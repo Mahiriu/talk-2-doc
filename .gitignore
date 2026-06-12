@@ -1,3 +1,65 @@
-.venv
-venv/
+# ==========================================
+#  myproject .gitignore
+#  Django Ninja (backend) + React/Vite (frontend)
+#  Place this file in the project root
+# ==========================================
+
+# ----- Secrets / environment variables -----
 .env
+.env.*
+!.env.example
+
+# ----- Python / Django (backend) -----
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Django runtime files
+backend/db.sqlite3
+backend/db.sqlite3-journal
+backend/media/
+backend/staticfiles/
+backend/static_root/
+*.log
+
+# Python testing & tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ----- Node / React / Vite (frontend) -----
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+*.local
+
+# npm debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ----- Editors / IDEs -----
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ----- OS files -----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==========================================
+#  NOT ignored on purpose (must be committed):
+#  - .env.example files
+#  - requirements.txt, package.json, package-lock.json
+#  - apps/*/migrations/
+# ==========================================
