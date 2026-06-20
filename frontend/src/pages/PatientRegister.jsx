@@ -1,5 +1,6 @@
 import {useState} from "react";
 import {Eye, EyeOff} from "lucide-react";
+import { Link } from "react-router-dom";
 import Logo from "../assets/logo.png";
 
 function GoogleIcon() {
@@ -106,7 +107,9 @@ export default function PatientRegister() {
       `}</style>
 
       <header className="px-5 py-4 sm:px-7">
-        <LogoDisplay />
+        <Link to="/">
+          <LogoDisplay />
+        </Link>
       </header>
 
       <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">
@@ -172,7 +175,9 @@ export default function PatientRegister() {
 
                 <p className="mt-5 text-center text-[12px] text-gray-500">
                   Already have an account?{" "}
-                  <a href="#" className="font-medium underline" style={{ color: accent }}>Log In</a>
+                  <Link to="/login" className="font-medium underline" style={{ color: accent }}>
+                    Log In
+                  </Link>
                 </p>
 
                 {error && (

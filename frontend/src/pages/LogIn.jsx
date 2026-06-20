@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import Logo from "../assets/logo.png";
+import { Link } from "react-router-dom";
 
 const page_color = "linear-gradient(150deg, #d4efe8 0%, #b4e3d9 48%, #84cfc2 100%)";
 const blue_border = "#2E9FE6";
@@ -40,7 +41,9 @@ export default function LogIn() {
         style={{ background: page_color }}>
 
       <div className="absolute left-5 top-5 sm:left-8 sm:top-6">
-        <LogoDisplay />
+        <Link to="/">
+          <LogoDisplay />
+        </Link>
       </div>
 
       <div className="w-full max-w-md rounded-xl bg-white p-7 shadow-lg sm:p-9"
@@ -105,11 +108,19 @@ export default function LogIn() {
         </div>
 
         <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account?{" "}
-            <a href="#" className="font-semibold hover:underline" style={{ color: link }}>
-            Register
-          </a>
+            Don't have an account as Patient?{" "}
+            <Link to="/patient-register" className="font-semibold hover:underline" style={{ color: link }}>
+            Register here
+          </Link>
         </p>
+
+        <p className="mt-5 text-center text-sm text-gray-500">
+            Don't have an account as Doctor?{" "}
+            <Link to="/doctor-register" className="font-semibold hover:underline" style={{ color: link }}>
+            Register here
+          </Link>
+        </p>
+
       </div>
         </div>
     )

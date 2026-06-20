@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Camera, Eye, EyeOff } from "lucide-react";
+import { Link } from "react-router-dom";
 import Logo from "../assets/logo.png";
 
 const TEAL = "#0E8C7D";
@@ -17,15 +18,21 @@ function LogoDisplay() {
   );
 }
 
-function Field({ label, className = "", children }) {
+function Field({ label, className = "", required = false, children }) {
   return (
     <div className={className}>
       <label className="block text-sm font-semibold text-slate-700 mb-1.5">
         {label}
+        {required && <span className="text-red-500 ml-0.5">*</span>}
       </label>
       {children}
     </div>
   );
+}
+
+function ErrorText({ children }) {
+  if (!children) return null;
+  return <p className="mt-4 text-center text-sm text-red-500">{children}</p>;
 }
 
 const pill =
@@ -58,40 +65,42 @@ function CardHeader() {
   );
 }
 
-function Step1({ onNext }) {
+function Step1({ form, set, error, onNext }) {
   return (
     <>
       <CardHeader />
       <div className="mt-8 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-        <Field label="First Name">
-          <input className={pill} placeholder="Enter you first name" />
+        <Field label="First Name" required>
+          <input className={pill} placeholder="Enter you first name" value={form.fName} onChange={set("fName")} />
         </Field>
-        <Field label="Middle Name">
-          <input className={pill} placeholder="Enter your middle name" />
+        <Field label="Middle Name" required>
+          <input className={pill} placeholder="Enter your middle name" value={form.mName} onChange={set("mName")} />
         </Field>
-        <Field label="Last Name">
-          <input className={pill} placeholder="Enter you last name" />
+        <Field label="Last Name" required>
+          <input className={pill} placeholder="Enter you last name" value={form.lName} onChange={set("lName")} />
         </Field>
         <Field label="Suffix">
-          <input className={pill} placeholder="ex. Jr." />
+          <input className={pill} placeholder="ex. Jr." value={form.suffix} onChange={set("suffix")} />
         </Field>
-        <Field label="Date of Birth">
-          <input className={pill} placeholder="mm/dd/yyyy" type="date" />
+        <Field label="Date of Birth" required>
+          <input className={pill} placeholder="mm/dd/yyyy" type="date" value={form.dob} onChange={set("dob")} />
         </Field>
-        <Field label="Phone Number">
-          <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" />
+        <Field label="Phone Number" required>
+          <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" value={form.phone} onChange={set("phone")} />
         </Field>
-        <Field label="Email" className="sm:col-span-2">
-          <input className={pill} placeholder="your@gmail.com" type="email" />
+        <Field label="Email" className="sm:col-span-2" required>
+          <input className={pill} placeholder="your@gmail.com" type="email" value={form.email} onChange={set("email")} />
         </Field>
       </div>
 
       <p className="mt-6 text-center text-sm text-gray-400">
         Already have an account?{" "}
-        <a href="#" className="font-semibold hover:underline" style={{ color: LINK }}>
+        <Link to="/login" className="font-semibold hover:underline" style={{ color: LINK }}>
           Log in
-        </a>
+        </Link>
       </p>
+
+      <ErrorText>{error}</ErrorText>
 
       <div className="mt-4 flex justify-end">
         <GhostButton onClick={onNext}>Next</GhostButton>
@@ -100,9 +109,7 @@ function Step1({ onNext }) {
   );
 }
 
-function Step2({ onPrev, onNext }) {
-  const [valid, setValid] = useState(null);
-  const [file, setFile] = useState("");
+function Step2({ form, set, error, file, setFile, valid, setValid, onPrev, onNext }) {
   const fileRef = useRef(null);
   const status = ["Active", "Expiring", "Expired"];
 
@@ -111,7 +118,6 @@ function Step2({ onPrev, onNext }) {
       <CardHeader />
       <h2 className="mt-7 text-lg font-bold text-gray-900">Medical License</h2>
 
-      {/* For uploading pics */}
       <div className="mt-4">
         <button
           type="button"
@@ -145,17 +151,17 @@ function Step2({ onPrev, onNext }) {
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-        <Field label="Medical License Number">
-          <input className={rectangle} />
+        <Field label="Medical License Number" required>
+          <input className={rectangle} value={form.licenseNumber} onChange={set("licenseNumber")} />
         </Field>
-        <Field label="Registration Number">
-          <input className={rectangle} />
+        <Field label="Registration Number" required>
+          <input className={rectangle} value={form.regNumber} onChange={set("regNumber")} />
         </Field>
-        <Field label="Date of Registration">
-          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" />
+        <Field label="Date of Registration" required>
+          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" value={form.regDate} onChange={set("regDate")} />
         </Field>
-        <Field label="Expiry Date">
-          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" />
+        <Field label="Expiry Date" required>
+          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" value={form.expiryDate} onChange={set("expiryDate")} />
         </Field>
       </div>
 
@@ -183,6 +189,8 @@ function Step2({ onPrev, onNext }) {
         </div>
       </div>
 
+      <ErrorText>{error}</ErrorText>
+
       <div className="mt-8 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
         <GhostButton onClick={onNext}>Next</GhostButton>
@@ -191,17 +199,9 @@ function Step2({ onPrev, onNext }) {
   );
 }
 
-function Step3({ onPrev, onSubmit }) {
+function Step3({ form, set, error, rules, onPrev, onSubmit }) {
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-
-  const rules = [
-    "8 characters",
-    "1 number",
-    "1 special character",
-    "1 uppercase alphabet",
-    "1 lowercase alphabet",
-  ];
 
   return (
     <>
@@ -209,12 +209,16 @@ function Step3({ onPrev, onSubmit }) {
       <h2 className="mt-7 text-lg font-bold text-gray-900">Create Password</h2>
 
       <div className="mt-5">
-        <label className="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
+        <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+          Password <span className="text-red-500">*</span>
+        </label>
         <div className="relative">
           <input
             type={showPw ? "text" : "password"}
             className={pill + " pr-11"}
             placeholder="Enter your password"
+            value={form.pass}
+            onChange={set("pass")}
           />
           <button
             type="button"
@@ -229,20 +233,26 @@ function Step3({ onPrev, onSubmit }) {
 
       <div className="mt-4">
         <p className="text-sm font-semibold text-gray-700">Set up a strong password with at least</p>
-        <ul className="mt-1 list-disc space-y-0.5 pl-6 text-xs text-gray-500">
+        <ul className="mt-1 list-disc space-y-0.5 pl-6 text-xs">
           {rules.map((r) => (
-            <li key={r}>{r}</li>
+            <li key={r.label} style={{ color: r.ok ? "#059669" : "#6b7280" }}>
+              {r.label}
+            </li>
           ))}
         </ul>
       </div>
 
       <div className="mt-5">
-        <label className="block text-sm font-semibold text-gray-700 mb-1.5">Confirm Password</label>
+        <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+          Confirm Password <span className="text-red-500">*</span>
+        </label>
         <div className="relative">
           <input
             type={showConfirm ? "text" : "password"}
             className={pill + " pr-11"}
             placeholder="Confirm your password"
+            value={form.confirm}
+            onChange={set("confirm")}
           />
           <button
             type="button"
@@ -253,6 +263,9 @@ function Step3({ onPrev, onSubmit }) {
             {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
         </div>
+        {form.confirm && form.confirm !== form.pass && (
+          <p className="mt-1 text-xs text-red-500">Passwords don't match.</p>
+        )}
       </div>
 
       <p className="mt-5 text-xs leading-relaxed text-gray-400">
@@ -266,6 +279,8 @@ function Step3({ onPrev, onSubmit }) {
         </a>
       </p>
 
+      <ErrorText>{error}</ErrorText>
+
       <div className="mt-7 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
         <GhostButton onClick={onSubmit}>Register</GhostButton>
@@ -274,8 +289,64 @@ function Step3({ onPrev, onSubmit }) {
   );
 }
 
-export default function Talk2DocRegister() {
+export default function DoctorRegister() {
   const [step, setStep] = useState(1);
+  const [error, setError] = useState("");
+
+  const [form, setForm] = useState({
+    fName: "", mName: "", lName: "", suffix: "", dob: "", phone: "", email: "",
+    licenseNumber: "", regNumber: "", regDate: "", expiryDate: "",
+    pass: "", confirm: "",
+  });
+
+  const [file, setFile] = useState("");
+  const [valid, setValid] = useState(null);
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const rules = [
+    { label: "8 characters", ok: form.pass.length >= 8 },
+    { label: "1 number", ok: /[0-9]/.test(form.pass) },
+    { label: "1 special character", ok: /[^A-Za-z0-9]/.test(form.pass) },
+    { label: "1 uppercase alphabet", ok: /[A-Z]/.test(form.pass) },
+    { label: "1 lowercase alphabet", ok: /[a-z]/.test(form.pass) },
+  ];
+
+  const validateStep1 = () => {
+    if (!form.fName || !form.mName || !form.lName || !form.dob || !form.phone || !form.email) {
+      setError("Please fill in all required fields before continuing.");
+      return false;
+    }
+    setError("");
+    return true;
+  };
+
+  const validateStep2 = () => {
+    if (!form.licenseNumber || !form.regNumber || !form.regDate || !form.expiryDate) {
+      setError("Please fill in all required fields before continuing.");
+      return false;
+    }
+    setError("");
+    return true;
+  };
+
+  const validateStep3 = () => {
+    if (!rules.every((r) => r.ok)) {
+      setError("Your password does not meet all requirements.");
+      return false;
+    }
+    if (form.pass !== form.confirm) {
+      setError("Passwords don't match.");
+      return false;
+    }
+    setError("");
+    return true;
+  };
+
+  const goTo = (target) => {
+    setError("");
+    setStep(target);
+  };
 
   return (
     <div
@@ -283,14 +354,42 @@ export default function Talk2DocRegister() {
       style={{ background: PAGE_BG }}
     >
       <div className="absolute left-5 top-5 sm:left-8 sm:top-6">
-        <LogoDisplay />
+        <Link to="/">
+          <LogoDisplay />
+        </Link>
       </div>
 
       <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
-        {step === 1 && <Step1 onNext={() => setStep(2)} />}
-        {step === 2 && <Step2 onPrev={() => setStep(1)} onNext={() => setStep(3)} />}
+        {step === 1 && (
+          <Step1
+            form={form}
+            set={set}
+            error={error}
+            onNext={() => { if (validateStep1()) goTo(2); }}
+          />
+        )}
+        {step === 2 && (
+          <Step2
+            form={form}
+            set={set}
+            error={error}
+            file={file}
+            setFile={setFile}
+            valid={valid}
+            setValid={setValid}
+            onPrev={() => goTo(1)}
+            onNext={() => { if (validateStep2()) goTo(3); }}
+          />
+        )}
         {step === 3 && (
-          <Step3 onPrev={() => setStep(2)} onSubmit={() => alert("Account registered!")} />
+          <Step3
+            form={form}
+            set={set}
+            error={error}
+            rules={rules}
+            onPrev={() => goTo(2)}
+            onSubmit={() => { if (validateStep3()) alert("Account registered!"); }}
+          />
         )}
       </div>
     </div>
