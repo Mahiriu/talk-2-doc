@@ -76,7 +76,7 @@ function Step1({ onNext }) {
           <input className={pill} placeholder="ex. Jr." />
         </Field>
         <Field label="Date of Birth">
-          <input className={pill} placeholder="mm/dd/yyyy" />
+          <input className={pill} placeholder="mm/dd/yyyy" type="date" />
         </Field>
         <Field label="Phone Number">
           <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" />
@@ -152,10 +152,10 @@ function Step2({ onPrev, onNext }) {
           <input className={rectangle} />
         </Field>
         <Field label="Date of Registration">
-          <input className={rectangle} placeholder="mm/dd/yyyy" />
+          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" />
         </Field>
         <Field label="Expiry Date">
-          <input className={rectangle} placeholder="mm/dd/yyyy" />
+          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" />
         </Field>
       </div>
 

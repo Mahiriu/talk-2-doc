@@ -1,17 +1,17 @@
 import React from "react";
 import {Routes, Route} from "react-router-dom";
 import Landing from "./pages/Landing";
-import PatientRegister from "./pages/PatientRegister";
+import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
-import PatientSignIn from "./pages/PatientSignIn";
+import PatientRegister from "./pages/PatientRegister";
 
 function App  () {
     return (
         <Routes>
             <Route path="/" element={<Landing/>}/>
-            <Route path="/patient-register" element={<PatientRegister/>}/>
+            <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
-            <Route path="/patient-signin" element={<PatientSignIn/>}/>
+            <Route path="/patient-register" element={<PatientRegister/>}/>
         </Routes>
     );
 }

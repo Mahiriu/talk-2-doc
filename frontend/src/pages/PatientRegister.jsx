@@ -157,7 +157,7 @@ export default function PatientRegister() {
                         <input className={inputBox} placeholder="Enter your last name." value = {form.lName} onChange={set("lName")}/>
                     </Field>
                     <Field label="Date of Birth">
-                        <input className={inputBox} placeholder="mm/dd/yyyy" value = {form.DoB} onChange={set("DoB")}/>
+                        <input className={inputBox} placeholder="mm/dd/yyyy" value = {form.DoB} onChange={set("DoB")} type="date" />
                     </Field>
                     <Field label="Phone Number">
                         <input className={inputBox} placeholder="09XXXXXXXXX" value = {form.phone} onChange={set("phone")}/>
