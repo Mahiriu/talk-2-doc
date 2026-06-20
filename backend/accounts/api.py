@@ -9,6 +9,10 @@ router = Router()
 
 @router.post("/register/patient", response=TokenOutSchema)
 def register_patient(request, data: PatientRegisterSchema):
+
+    if User.objects.filter(email=data.email).exists():
+        raise HttpError(409, "Email already registered")
+    
     user = User.objects.create_user(
         username=data.email,
         email=data.email,
@@ -29,6 +33,9 @@ def register_patient(request, data: PatientRegisterSchema):
 
 @router.post("/register/doctor", response=TokenOutSchema)
 def register_doctor(request, data: DoctorRegisterSchema):
+    if User.objects.filter(email=data.email).exists():
+        raise HttpError(409, "Email already registered")
+    
     user = User.objects.create_user(
         username=data.email,
         email=data.email,
@@ -45,6 +52,7 @@ def register_doctor(request, data: DoctorRegisterSchema):
         "refresh": str(refresh),
         "user": user,
     }
+
 
 @router.post("/login", response=TokenOutSchema)
 def login(request, data: LoginSchema):
