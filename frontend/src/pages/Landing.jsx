@@ -55,7 +55,7 @@ return (
         </div>
 
       <div className="hidden md:flex items-center gap-6">
-        <a href="#" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Sign In</a>
+        <Link to="/patient-signin" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Sign In</Link>
         <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
         <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</Link>
       </div>
@@ -72,7 +72,7 @@ return (
 
       {openMenu && (
         <div className="md:hidden bg-white border-t border-slate-100 px-4 py-3 space-y-2">
-        <a href="#" className="block py-2 text-sm font-medium text-slate-700"> Sign In</a>
+        <Link to="/patient-signin" className="block py-2 text-sm font-medium text-slate-700"> Sign In</Link>
         <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
         <Link to="/doctor-register" className="block py-2 text-sm font-medium text-teal-700"> Are you a Doctor?</Link> 
         </div>
