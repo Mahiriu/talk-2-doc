@@ -1,4 +1,5 @@
 import React, {useState} from "react";
+import { Link } from "react-router-dom";
 import Logo from "../assets/logo.png";
 import Hero from "../assets/hero-pic.png";
 
@@ -55,7 +56,7 @@ return (
 
       <div className="hidden md:flex items-center gap-6">
         <a href="#" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Sign In</a>
-        <a href="#" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</a>
+        <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
         <a href="#" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</a>
       </div>
 
@@ -72,7 +73,7 @@ return (
       {openMenu && (
         <div className="md:hidden bg-white border-t border-slate-100 px-4 py-3 space-y-2">
         <a href="#" className="block py-2 text-sm font-medium text-slate-700"> Sign In</a>
-        <a href="#" className="block py-2 text-sm font-medium text-slate-700"> Register</a>
+        <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
         <a href="#" className="block py-2 text-sm font-medium text-teal-700"> Are you a Doctor?</a> 
         </div>
       )}
@@ -86,20 +87,22 @@ return (
       <p className="text-teal-600 text-sm font-medium mb-2"> Talk to a Doctor Online</p>
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
     <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center">
-      <select className="w-full md:w-auto flex-1 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
+      <div className="flex flex-row gap-3 md:contents">
+      <select className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
       <option>What do you need help with?</option>
       <option>General consultation</option>
       <option>Follow-up visit</option>
       <option>Lab results review</option>
       </select>
 
-      <select className="w-full md:w-auto flex-1 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
+      <select className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
       <option>Select Region (optional)</option>
       <option>Luzon</option>
       <option>Visayas</option>
       <option>Mindanao</option>
       </select>
-    <button className="w-full md:w-auto rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
+      </div>
+    <button className="mx-auto md:mx-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
     </div>
     </div>
 
@@ -137,7 +140,7 @@ return (
     <span className="text-teal-500"> one place.</span>
   </h3>
 
-<div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+<div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
 <div className="bg-gradient-to-br from-teal-100 to-slate-200 rounded-3xl p-6 sm:p-8 flex flex-col overflow-hidden">
   <h4 className="text-lg sm:text-xl font-bold text-slate-800">Never miss your next step</h4>
   <p className="text-sm text-slate-600 mt-2 max-w-xs">
@@ -150,8 +153,8 @@ return (
 </div>
 
 <div className="flex flex-col gap-5">
-  <div className="bg-white rounded-3xl shadow-sm flex-1 overflow-hidden grid grid-cols-1 sm:grid-cols-[10rem_1fr]">
-    <img src={Every2} alt="" className="h-48 w-full sm:h-full object-cover"/>
+  <div className="bg-white rounded-3xl shadow-sm flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-[10rem_1fr]">
+    <img src={Every2} alt="" className="h-48 w-full lg:h-full object-cover"/>
     <div className="flex flex-col justify-center p-6 sm:p-8">
       <h4 className="text-lg font-bold text-slate-800">
         Share Medical Files Instantly
@@ -161,9 +164,9 @@ return (
     </div>
   </div>
 
-<div className="bg-white rounded-3xl shadow-sm flex-1 overflow-hidden grid grid-cols-1 sm:grid-cols-[1fr_18rem]">
-  <img src={Every3} alt="" className="h-48 w-full sm:h-full object-cover object-center sm:col-start-2 sm:row-start-1"/>
-  <div className="flex flex-col justify-center p-6 sm:p-8 sm:col-start-1 sm:row-start-1">
+<div className="bg-white rounded-3xl shadow-sm flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-[1fr_18rem]">
+  <img src={Every3} alt="" className="h-48 w-full lg:h-full object-contain lg:object-cover object-center lg:col-start-2 lg:row-start-1"/>
+  <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-start-1 lg:row-start-1">
     <h4 className="text-lg font-bold text-slate-800">Track every change</h4>
      <p className="text-sm text-slate-600 mt-2">
       Keep a complete history of notes and easily revert to
@@ -274,7 +277,7 @@ return (
   </div>
 
   <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12">
-    <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr]" gap-10>
+    <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-10">
       <div>
         <div className="flex items-center gap-2">
           <img src={Logo} alt="" className="h-7 w-7"/>
