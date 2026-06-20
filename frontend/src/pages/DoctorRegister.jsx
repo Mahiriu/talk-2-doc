@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Camera, Eye, EyeOff } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { registerDoctor, extractError } from "../api/authService"; // <-- service
 import Logo from "../assets/logo.png";
 
 const TEAL = "#0E8C7D";
@@ -41,12 +42,13 @@ const pill =
 const rectangle =
   "w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 placeholder-gray-300 outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
 
-function GhostButton({ children, onClick }) {
+function GhostButton({ children, onClick, disabled = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="rounded-full border bg-white px-9 py-2 text-sm font-semibold transition hover:bg-teal-50 active:scale-95"
+      disabled={disabled}
+      className="rounded-full border bg-white px-9 py-2 text-sm font-semibold transition hover:bg-teal-50 active:scale-95 disabled:opacity-60"
       style={{ color: TEAL, borderColor: TEAL_BORDER }}
     >
       {children}
@@ -199,7 +201,7 @@ function Step2({ form, set, error, file, setFile, valid, setValid, onPrev, onNex
   );
 }
 
-function Step3({ form, set, error, rules, onPrev, onSubmit }) {
+function Step3({ form, set, error, rules, loading, onPrev, onSubmit }) {
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -283,7 +285,9 @@ function Step3({ form, set, error, rules, onPrev, onSubmit }) {
 
       <div className="mt-7 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
-        <GhostButton onClick={onSubmit}>Register</GhostButton>
+        <GhostButton onClick={onSubmit} disabled={loading}>
+          {loading ? "Registering..." : "Register"}
+        </GhostButton>
       </div>
     </>
   );
@@ -292,6 +296,9 @@ function Step3({ form, set, error, rules, onPrev, onSubmit }) {
 export default function DoctorRegister() {
   const [step, setStep] = useState(1);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const navigate = useNavigate();
 
   const [form, setForm] = useState({
     fName: "", mName: "", lName: "", suffix: "", dob: "", phone: "", email: "",
@@ -348,6 +355,23 @@ export default function DoctorRegister() {
     setStep(target);
   };
 
+  // The component handles validation + UI state. The network call and field
+  // mapping live in registerDoctor() inside the service.
+  const handleRegister = async () => {
+    if (!validateStep3()) return;
+    setError("");
+    setLoading(true);
+    try {
+      await registerDoctor(form);   // <-- one clean call, mapping done inside
+      alert("Account registered!");
+      navigate("/login");
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div
       className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
@@ -387,8 +411,9 @@ export default function DoctorRegister() {
             set={set}
             error={error}
             rules={rules}
+            loading={loading}
             onPrev={() => goTo(2)}
-            onSubmit={() => { if (validateStep3()) alert("Account registered!"); }}
+            onSubmit={handleRegister}
           />
         )}
       </div>

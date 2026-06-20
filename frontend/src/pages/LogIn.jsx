@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import Logo from "../assets/logo.png";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { login, extractError } from "../api/authService"; // <-- service layer
 
 const page_color = "linear-gradient(150deg, #d4efe8 0%, #b4e3d9 48%, #84cfc2 100%)";
 const blue_border = "#2E9FE6";
@@ -28,12 +29,28 @@ function GoogleIcon() {
 }
 
 const inputs = "w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 placeholder-gray-300 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
+
 export default function LogIn() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
 
-    const helperSignIn = () => {
-        alert ("Signing you in...");
+    const navigate = useNavigate();
+
+    // The component only cares about UI state. The actual network call,
+    // token storage, and error parsing all live in the service.
+    const helperSignIn = async () => {
+        setError("");
+        setLoading(true);
+        try {
+            await login(email, password);   // <-- one clean call
+            navigate("/");                  // change to your post-login route
+        } catch (err) {
+            setError(extractError(err));    // <-- readable message from service
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
@@ -97,13 +114,18 @@ export default function LogIn() {
           </a>
         </div>
 
+        {error && (
+            <p className="mt-4 text-center text-sm text-red-500">{error}</p>
+        )}
+
         <div className="mt-6 flex justify-center">
             <button
             type="button"
             onClick={helperSignIn}
-            className="rounded-lg px-16 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 active:scale-95"
+            disabled={loading}
+            className="rounded-lg px-16 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 active:scale-95 disabled:opacity-60"
             style={{ background: blue_button }}>
-                Log In
+                {loading ? "Signing in..." : "Log In"}
             </button>
         </div>
 

@@ -1,6 +1,7 @@
 import {useState} from "react";
 import {Eye, EyeOff} from "lucide-react";
 import { Link } from "react-router-dom";
+import { registerPatient, extractError } from "../api/authService"; // <-- service
 import Logo from "../assets/logo.png";
 
 function GoogleIcon() {
@@ -48,6 +49,7 @@ export default function PatientRegister() {
     const [showConfirm, setShowConfirm] = useState(false);
     const [done, setDone] = useState(false);
     const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
 
     const go = (target, direction) => {
         setError("");
@@ -75,6 +77,24 @@ export default function PatientRegister() {
         }
         setError("");
         return true;
+    };
+
+    // The component validates + manages UI. registerPatient() in the service
+    // does the network call and field mapping. We pass password along since
+    // the service reads it from the form object.
+    const handleRegister = async () => {
+        if (!validatePage2()) return;
+        setError("");
+        setLoading(true);
+        try {
+            await registerPatient({ ...form, pass }); // merge password into payload
+            setDir("next");
+            setDone(true);   // show your existing success screen
+        } catch (err) {
+            setError(extractError(err));
+        } finally {
+            setLoading(false);
+        }
     };
 
     const set = (k) => (e) => setForm((f)=> ({...f, [k]:e.target.value}));
@@ -267,10 +287,11 @@ export default function PatientRegister() {
                         </button>
 
                         <button
-                            onClick={()=> {if (validatePage2()) {setDir("next"); setDone(true); }}}
-                            className="rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50"
+                            onClick={handleRegister}
+                            disabled={loading}
+                            className="rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50 disabled:opacity-60"
                             style={{color:accent}}>
-                                Register
+                                {loading ? "Registering..." : "Register"}
                             </button>
                     </div>
                 </div>
