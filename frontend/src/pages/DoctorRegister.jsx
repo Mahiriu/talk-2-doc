@@ -1,0 +1,298 @@
+import React, { useState, useRef } from 'react';
+import { Camera, Eye, EyeOff } from "lucide-react";
+import Logo from "../assets/logo.png";
+
+const TEAL = "#0E8C7D";
+const TEAL_BORDER = "#A6DDD3";
+const LINK = "#2563EB";
+const PAGE_BG =
+  "linear-gradient(150deg, #d4efe8 0%, #b4e3d9 48%, #84cfc2 100%)";
+
+function LogoDisplay() {
+  return (
+    <div className="flex items-center gap-2 select-none">
+      <img src={Logo} alt="Logo" className="h-8 w-8" />
+      <span className="text-xl font-bold text-slate-800">Talk2Doc</span>
+    </div>
+  );
+}
+
+function Field({ label, className = "", children }) {
+  return (
+    <div className={className}>
+      <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+const pill =
+  "w-full rounded-full border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-700 placeholder-gray-300 outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+
+const rectangle =
+  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 placeholder-gray-300 outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+
+function GhostButton({ children, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-full border bg-white px-9 py-2 text-sm font-semibold transition hover:bg-teal-50 active:scale-95"
+      style={{ color: TEAL, borderColor: TEAL_BORDER }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function CardHeader() {
+  return (
+    <div className="text-center">
+      <h1 className="text-3xl font-bold text-gray-900">Register</h1>
+      <p className="mt-1.5 text-sm text-gray-400">
+        Please fill in the details below to create your account.
+      </p>
+    </div>
+  );
+}
+
+function Step1({ onNext }) {
+  return (
+    <>
+      <CardHeader />
+      <div className="mt-8 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+        <Field label="First Name">
+          <input className={pill} placeholder="Enter you first name" />
+        </Field>
+        <Field label="Middle Name">
+          <input className={pill} placeholder="Enter your middle name" />
+        </Field>
+        <Field label="Last Name">
+          <input className={pill} placeholder="Enter you last name" />
+        </Field>
+        <Field label="Suffix">
+          <input className={pill} placeholder="ex. Jr." />
+        </Field>
+        <Field label="Date of Birth">
+          <input className={pill} placeholder="mm/dd/yyyy" />
+        </Field>
+        <Field label="Phone Number">
+          <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" />
+        </Field>
+        <Field label="Email" className="sm:col-span-2">
+          <input className={pill} placeholder="your@gmail.com" type="email" />
+        </Field>
+      </div>
+
+      <p className="mt-6 text-center text-sm text-gray-400">
+        Already have an account?{" "}
+        <a href="#" className="font-semibold hover:underline" style={{ color: LINK }}>
+          Log in
+        </a>
+      </p>
+
+      <div className="mt-4 flex justify-end">
+        <GhostButton onClick={onNext}>Next</GhostButton>
+      </div>
+    </>
+  );
+}
+
+function Step2({ onPrev, onNext }) {
+  const [valid, setValid] = useState(null);
+  const [file, setFile] = useState("");
+  const fileRef = useRef(null);
+  const status = ["Active", "Expiring", "Expired"];
+
+  return (
+    <>
+      <CardHeader />
+      <h2 className="mt-7 text-lg font-bold text-gray-900">Medical License</h2>
+
+      {/* For uploading pics */}
+      <div className="mt-4">
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className="flex h-24 w-28 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-2 text-center transition hover:bg-gray-100 hover:cursor-pointer"
+        >
+          <Camera className="h-5 w-5 text-gray-400" />
+          <span className="font-semibold leading-none" style={{ color: TEAL, fontSize: "11px" }}>
+            Click to Upload
+          </span>
+          <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
+            or drag and drop
+          </span>
+          <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
+            Max File Size: 10 MB
+          </span>
+        </button>
+
+        <input
+          ref={fileRef}
+          type="file"
+          className="hidden"
+          accept="image/*,.pdf"
+          onChange={(e) => setFile(e.target.files?.[0]?.name || "")}
+        />
+        {file && (
+          <p className="mt-1 truncate text-gray-500" style={{ maxWidth: "11rem", fontSize: "11px" }}>
+            {file}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+        <Field label="Medical License Number">
+          <input className={rectangle} />
+        </Field>
+        <Field label="Registration Number">
+          <input className={rectangle} />
+        </Field>
+        <Field label="Date of Registration">
+          <input className={rectangle} placeholder="mm/dd/yyyy" />
+        </Field>
+        <Field label="Expiry Date">
+          <input className={rectangle} placeholder="mm/dd/yyyy" />
+        </Field>
+      </div>
+
+      <div className="mt-5">
+        <label className="block text-sm font-medium text-gray-700 mb-2">Validity Status</label>
+        <div className="flex flex-wrap gap-3">
+          {status.map((s) => {
+            const selected = valid === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setValid(s)}
+                className="rounded-lg border px-6 py-2 text-sm font-medium transition"
+                style={
+                  selected
+                    ? { backgroundColor: TEAL, borderColor: TEAL, color: "#fff" }
+                    : { backgroundColor: "#fff", borderColor: "#D1D5DB", color: "#374151" }
+                }
+              >
+                {s}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="mt-8 flex justify-between">
+        <GhostButton onClick={onPrev}>Previous</GhostButton>
+        <GhostButton onClick={onNext}>Next</GhostButton>
+      </div>
+    </>
+  );
+}
+
+function Step3({ onPrev, onSubmit }) {
+  const [showPw, setShowPw] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const rules = [
+    "8 characters",
+    "1 number",
+    "1 special character",
+    "1 uppercase alphabet",
+    "1 lowercase alphabet",
+  ];
+
+  return (
+    <>
+      <CardHeader />
+      <h2 className="mt-7 text-lg font-bold text-gray-900">Create Password</h2>
+
+      <div className="mt-5">
+        <label className="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
+        <div className="relative">
+          <input
+            type={showPw ? "text" : "password"}
+            className={pill + " pr-11"}
+            placeholder="Enter your password"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPw((v) => !v)}
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-800"
+            aria-label={showPw ? "Hide password" : "Show password"}
+          >
+            {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <p className="text-sm font-semibold text-gray-700">Set up a strong password with at least</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-6 text-xs text-gray-500">
+          {rules.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="mt-5">
+        <label className="block text-sm font-semibold text-gray-700 mb-1.5">Confirm Password</label>
+        <div className="relative">
+          <input
+            type={showConfirm ? "text" : "password"}
+            className={pill + " pr-11"}
+            placeholder="Confirm your password"
+          />
+          <button
+            type="button"
+            onClick={() => setShowConfirm((v) => !v)}
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-800"
+            aria-label={showConfirm ? "Hide password" : "Show password"}
+          >
+            {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+
+      <p className="mt-5 text-xs leading-relaxed text-gray-400">
+        By clicking Register, you confirm that you have read, understood and accepted our{" "}
+        <a href="#" className="underline" style={{ color: LINK }}>
+          Terms and Conditions
+        </a>{" "}
+        and{" "}
+        <a href="#" className="underline" style={{ color: LINK }}>
+          Privacy Policy
+        </a>
+      </p>
+
+      <div className="mt-7 flex justify-between">
+        <GhostButton onClick={onPrev}>Previous</GhostButton>
+        <GhostButton onClick={onSubmit}>Register</GhostButton>
+      </div>
+    </>
+  );
+}
+
+export default function Talk2DocRegister() {
+  const [step, setStep] = useState(1);
+
+  return (
+    <div
+      className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
+      style={{ background: PAGE_BG }}
+    >
+      <div className="absolute left-5 top-5 sm:left-8 sm:top-6">
+        <LogoDisplay />
+      </div>
+
+      <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
+        {step === 1 && <Step1 onNext={() => setStep(2)} />}
+        {step === 2 && <Step2 onPrev={() => setStep(1)} onNext={() => setStep(3)} />}
+        {step === 3 && (
+          <Step3 onPrev={() => setStep(2)} onSubmit={() => alert("Account registered!")} />
+        )}
+      </div>
+    </div>
+  );
+}
