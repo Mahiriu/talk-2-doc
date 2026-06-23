@@ -1,7 +1,7 @@
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from .schemas import PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema
-from .models import User, Doctor
+from .models import User, Doctor, Patient
 from ninja.errors import HttpError
 from ninja_jwt.tokens import RefreshToken
 from django.db.models import Q
@@ -38,6 +38,7 @@ def register_patient(request, data: PatientRegisterSchema):
         phone=data.phone,
         role=User.Role.PATIENT,
     )
+    Patient.objects.create(user=user)
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
@@ -61,6 +62,7 @@ def register_doctor(request, data: DoctorRegisterSchema):
         phone=data.phone,
         role=User.Role.DOCTOR,
     )
+    Doctor.objects.create(user=user)
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
