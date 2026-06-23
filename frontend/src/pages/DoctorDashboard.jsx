@@ -216,7 +216,7 @@ export default function DoctorDashboard() {
             <span className="flex h-7 w-7 items-center justify-center rounded-md">
               <img src={Logo} alt="Logo" className="h-10 w-10 object-contain" />
             </span>
-            <span className="text-sm sm:text-base font-bold text-slate-700">Talk2Doc</span>
+            <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
           </div>
 
           {/* Desktop nav row (sm and up) */}

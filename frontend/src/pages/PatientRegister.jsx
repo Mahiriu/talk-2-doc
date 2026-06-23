@@ -19,7 +19,7 @@ function LogoDisplay() {
     return (
     <div className="flex items-center gap-2 select-none">
       <img src={Logo} alt="" className="h-8 w-8"/>
-      <span className="text-lg font-extrabold tracking-tight" style={{ color: "#16504b" }}>
+      <span className="text-slate-600/90 text-xl font-semibold tracking-tight">
         Talk2Doc
       </span>
     </div> 

@@ -173,7 +173,7 @@ function LogoDisplay() {
   return (
     <div className="flex items-center gap-2">
       <img src={Logo} alt="" className="h-10 w-10" />
-      <span className="text-lg font-bold text-slate-500">Talk2Doc</span>
+      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
   );
 }

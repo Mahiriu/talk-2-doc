@@ -51,7 +51,7 @@ return (
         
         <div className="flex items-center gap-2">
           <img src={Logo} alt="" className="h-8 w-8"/>
-          <h1 className="text-slate-800 text-lg font-bold">Talk2Doc</h1>
+          <h1 className="text-slate-600/90 text-xl font-semibold">Talk2Doc</h1>
         </div>
 
       <div className="hidden md:flex items-center gap-6">

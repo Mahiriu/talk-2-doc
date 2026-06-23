@@ -14,7 +14,7 @@ function LogoDisplay() {
   return (
     <div className="flex items-center gap-2 select-none">
       <img src={Logo} alt="Logo" className="h-8 w-8" />
-      <span className="text-xl font-bold text-slate-800">Talk2Doc</span>
+      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
   );
 }
