@@ -34,4 +34,23 @@ class TokenOutSchema(Schema):
     refresh: str
     user: UserOutSchema
 
+class DoctorOutSchema(Schema):
+    id: int
+    first_name: str
+    last_name: str
+    specialization: str
+    work_experience_years: int | None
+    bio: str
+    education: str
+    practice_location: str
+
+    @staticmethod
+    def resolve_first_name(obj):
+        return obj.user.first_name
+    
+    @staticmethod
+    def resolve_last_name(obj):
+        return obj.user.last_name
+    
+
 
