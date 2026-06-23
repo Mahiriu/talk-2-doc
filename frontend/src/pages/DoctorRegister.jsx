@@ -364,7 +364,7 @@ export default function DoctorRegister() {
     try {
       await registerDoctor(form);   // <-- one clean call, mapping done inside
       alert("Account registered!");
-      navigate("/login");
+      navigate("/doctor-dashboard");
     } catch (err) {
       setError(extractError(err));
     } finally {

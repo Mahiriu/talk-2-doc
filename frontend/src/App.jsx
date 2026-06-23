@@ -4,6 +4,8 @@ import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
 import PatientRegister from "./pages/PatientRegister";
+import DoctorDashboard from "./pages/DoctorDashboard";
+import PatientOverview from "./pages/PatientOverview";
 
 function App  () {
     return (
@@ -12,6 +14,8 @@ function App  () {
             <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
             <Route path="/patient-register" element={<PatientRegister/>}/>
+            <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
+            <Route path="/patient-overview" element={<PatientOverview/>}/>
         </Routes>
     );
 }
