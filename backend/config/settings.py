@@ -40,6 +40,7 @@ INSTALLED_APPS = [
 
     'corsheaders',
     'accounts',
+    'appointments',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
