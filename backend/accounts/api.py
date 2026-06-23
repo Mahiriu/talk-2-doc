@@ -1,12 +1,27 @@
 from ninja import Router
-from .schemas import PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema
-from .models import User
+from ninja.pagination import paginate, PageNumberPagination
+from .schemas import PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema
+from .models import User, Doctor
 from ninja.errors import HttpError
 from ninja_jwt.tokens import RefreshToken
+from django.db.models import Q
 
 router = Router()
 
+"""
+API Endpoints
 
+GET /doctors/{id}       - search for a doctor
+GET /doctors            - list all doctors in row of 10 (paginated)
+
+POST /register/patient  - patient registration
+POST /register/doctor   - doctor registration
+POST /login             - doctor and patient login
+
+"""
+
+
+# patient registration
 @router.post("/register/patient", response=TokenOutSchema)
 def register_patient(request, data: PatientRegisterSchema):
 
@@ -30,7 +45,7 @@ def register_patient(request, data: PatientRegisterSchema):
         "user": user,
     }
 
-
+# doctor registration
 @router.post("/register/doctor", response=TokenOutSchema)
 def register_doctor(request, data: DoctorRegisterSchema):
     if User.objects.filter(email=data.email).exists():
@@ -53,7 +68,7 @@ def register_doctor(request, data: DoctorRegisterSchema):
         "user": user,
     }
 
-
+# login for both doctor and patient
 @router.post("/login", response=TokenOutSchema)
 def login(request, data: LoginSchema):
     user = User.objects.filter(email=data.email).first()
@@ -67,3 +82,30 @@ def login(request, data: LoginSchema):
         "user": user,
     }
 
+
+# doctor listing (all)
+@router.get("/doctors", response=list[DoctorOutSchema])
+@paginate(PageNumberPagination, page_size=10)
+def list_doctors(request, search: str = None, specialization: str = None):
+    qs = Doctor.objects.select_related("user").filter(verification_status=True).order_by("id")
+
+    if search:
+        qs = qs.filter(
+            Q(user__first_name__icontains=search) |
+            Q(user__last_name__icontains=search) |
+            Q(practice_location__icontains=search)
+        )
+    
+    if specialization:
+        qs = qs.filter(specialization__icontains=specialization)
+    
+    return qs
+
+# doctor listing (single)
+
+@router.get("/doctors/{id}", response=DoctorOutSchema)
+def get_doctor(request, id: int):
+    doctor = Doctor.objects.select_related("user").filter(id=id, verification_status=True).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    return doctor
