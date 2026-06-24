@@ -323,7 +323,7 @@ return (
            { label: "Sign Up/Log In", to: "/login" },
            { label: "Conditions", to: "#" },
            { label: "Services", to: "#" },
-           { label: "Support Center", to: "#" },
+           { label: "Support Center", to: "/contact-us" },
            { label: "FAQ", to: "#" },
             ].map((l) => (
           <li key={l.label}>
