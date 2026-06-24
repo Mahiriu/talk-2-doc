@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Logo from "../assets/logo.png";
 import Hero from "../assets/hero-pic.png";
 
@@ -41,6 +41,7 @@ const ImagePlaceholder = ({label, className=""}) => (
 const Landing = () => {
   const [openMenu, setOpenMenu] = useState(false);
   const [openFaq, setOpenFaq] = useState(0);
+  const navigate = useNavigate();
 
 return (
 
@@ -102,7 +103,9 @@ return (
       <option>Mindanao</option>
       </select>
       </div>
-    <button className="mx-auto md:mx-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
+    <button 
+    onClick={()=> navigate("/patient-overview")}
+    className="mx-auto md:mx-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
     </div>
     </div>
 
@@ -315,8 +318,19 @@ return (
         <div>
           <h4 className="text-sm font-semibold text-white mb-4">Site Map</h4>
           <ul className="space-y-2.5 text-sm text-teal-100/80">
-            {["Find a Doctor", "Sign Up/Log In", "Conditions", "Services", "Support Center", "FAQ"].map((l) => (
-              <li key={l}><a href="#" className="hover:text-white transition-colors">{l}</a></li>
+           {[
+           { label: "Find a Doctor", to: "/patient-overview" },
+           { label: "Sign Up/Log In", to: "/login" },
+           { label: "Conditions", to: "#" },
+           { label: "Services", to: "#" },
+           { label: "Support Center", to: "#" },
+           { label: "FAQ", to: "#" },
+            ].map((l) => (
+          <li key={l.label}>
+          <Link to={l.to} className="hover:text-white transition-colors">
+          {l.label}
+          </Link>
+          </li>
             ))}
           </ul>
         </div>
