@@ -41,6 +41,11 @@ INSTALLED_APPS = [
     'corsheaders',
     'accounts',
     'appointments',
+    'doctors',
+    'telehealth',
+    'notifications',
+    'medical_records',
+    'core',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
