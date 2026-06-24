@@ -2,3 +2,5 @@ django==6.0.6
 django-ninja==1.6.2
 django-cors-headers==4.9.0
 django-ninja-jwt
+django-ninja-extra
+email-validator

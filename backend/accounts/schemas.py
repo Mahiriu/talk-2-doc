@@ -1,8 +1,9 @@
 from ninja import Schema
 from datetime import date
+from pydantic import EmailStr
 
 class PatientRegisterSchema(Schema):
-    email: str
+    email: EmailStr
     password: str
     first_name: str
     last_name: str
@@ -10,7 +11,7 @@ class PatientRegisterSchema(Schema):
     phone: str
 
 class DoctorRegisterSchema(Schema):
-    email: str
+    email: EmailStr
     password: str
     first_name: str
     last_name: str

@@ -25,7 +25,7 @@ POST /login             - doctor and patient login
 @router.post("/register/patient", response=TokenOutSchema)
 def register_patient(request, data: PatientRegisterSchema):
 
-    if User.objects.filter(email=data.email).exists():
+    if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
     
     user = User.objects.create_user(
@@ -49,7 +49,7 @@ def register_patient(request, data: PatientRegisterSchema):
 # doctor registration
 @router.post("/register/doctor", response=TokenOutSchema)
 def register_doctor(request, data: DoctorRegisterSchema):
-    if User.objects.filter(email=data.email).exists():
+    if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
     
     user = User.objects.create_user(
@@ -73,7 +73,7 @@ def register_doctor(request, data: DoctorRegisterSchema):
 # login for both doctor and patient
 @router.post("/login", response=TokenOutSchema)
 def login(request, data: LoginSchema):
-    user = User.objects.filter(email=data.email).first()
+    user = User.objects.filter(email__iexact=data.email).first()
     if user is None or not user.check_password(data.password):
         raise HttpError(401, "Invalid Credentials")
     
