@@ -337,8 +337,16 @@ return (
         <div>
           <h4 className="text-sm font-semibold text-white mb-4">Legal</h4>
           <ul className="space-y-2.5 text-sm text-teal-100/80">
-            {["Privacy Policy", "Terms of Service", "Cookies"].map((l) => (
-              <li key={l}><a href="#" className="hover:text-white transition-colors">{l}</a></li>
+           {[
+           { label: "Privacy Policy", to: "/privacy-policy" },
+           { label: "Terms of Service", to: "#" },
+           { label: "Cookies", to: "#" },
+            ].map((l) => (
+          <li key={l.label}>
+          <Link to={l.to} className="hover:text-white transition-colors">
+          {l.label}
+          </Link>
+          </li>
             ))}
           </ul>
         </div>

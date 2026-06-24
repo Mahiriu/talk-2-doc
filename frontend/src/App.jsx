@@ -7,6 +7,7 @@ import PatientRegister from "./pages/PatientRegister";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import PatientOverview from "./pages/PatientOverview";
 import ContactUs from "./pages/ContactUs";
+import PrivacyPolicy from "./pages/PrivacyPolicy";
 
 function App  () {
     return (
@@ -18,6 +19,7 @@ function App  () {
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
             <Route path="/patient-overview" element={<PatientOverview/>}/>
             <Route path="/contact-us" element={<ContactUs/>}/>
+            <Route path="privacy-policy" element={<PrivacyPolicy/>}/>
         </Routes>
     );
 }

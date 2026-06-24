@@ -276,9 +276,9 @@ function Step3({ form, set, error, rules, loading, onPrev, onSubmit }) {
           Terms and Conditions
         </a>{" "}
         and{" "}
-        <a href="#" className="underline" style={{ color: LINK }}>
+        <Link to="/privacy-policy" className="underline" style={{ color: LINK }}>
           Privacy Policy
-        </a>
+        </Link>
       </p>
 
       <ErrorText>{error}</ErrorText>
