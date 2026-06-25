@@ -65,6 +65,15 @@ function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   );
 }
 
+function LogoDisplay() {
+    return (
+        <div className="flex items-center gap-2">
+            <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
+            <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
+        </div>
+    );
+}
+
 const DocDash = {
   headerBg: "#d9ebef",
   green: "#16a34a",
@@ -212,13 +221,9 @@ export default function DoctorDashboard() {
       <header className="relative w-full" style={{ background: DocDash.headerBg }}>
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           {/* Brand */}
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md">
-              <img src={Logo} alt="Logo" className="h-10 w-10 object-contain" />
-            </span>
-            <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-          </div>
-
+          <Link to="/">
+          <LogoDisplay />
+        </Link>
           {/* Desktop nav row (sm and up) */}
           <div className="hidden items-center gap-3 sm:flex sm:gap-4">
             {navItems.map(({ key, Icon, active }) => (

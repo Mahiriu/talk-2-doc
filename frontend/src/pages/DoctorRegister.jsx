@@ -201,7 +201,7 @@ function Step2({ form, set, error, file, setFile, valid, setValid, onPrev, onNex
   );
 }
 
-function Step3({ form, set, error, rules, loading, onPrev, onSubmit }) {
+function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSubmit }) {
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -270,22 +270,35 @@ function Step3({ form, set, error, rules, loading, onPrev, onSubmit }) {
         )}
       </div>
 
-      <p className="mt-5 text-xs leading-relaxed text-gray-400">
-        By clicking Register, you confirm that you have read, understood and accepted our{" "}
-        <Link to="/ToS" className="underline" style={{ color: LINK }}>
-          Terms and Conditions
-        </Link>{" "}
-        and{" "}
-        <Link to="/privacy-policy" className="underline" style={{ color: LINK }}>
-          Privacy Policy
-        </Link>
-      </p>
+      <div className="mt-5 flex items-start gap-2.5">
+        <input
+          id="agreeToTerms"
+          type="checkbox"
+          checked={agree}
+          onChange={(e) => setAgree(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-teal-200"
+          style={{ accentColor: TEAL }}
+        />
+        <label
+          htmlFor="agreeToTerms"
+          className="text-xs leading-relaxed text-gray-400 cursor-pointer select-none"
+        >
+          By clicking Register, you confirm that you have read, understood and accepted our{" "}
+          <Link to="/ToS" className="underline" style={{ color: LINK }}>
+            Terms and Conditions
+          </Link>{" "}
+          and{" "}
+          <Link to="/privacy-policy" className="underline" style={{ color: LINK }}>
+            Privacy Policy
+          </Link>
+        </label>
+      </div>
 
       <ErrorText>{error}</ErrorText>
 
       <div className="mt-7 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
-        <GhostButton onClick={onSubmit} disabled={loading}>
+        <GhostButton onClick={onSubmit} disabled={loading || !agree}>
           {loading ? "Registering..." : "Register"}
         </GhostButton>
       </div>
@@ -308,6 +321,7 @@ export default function DoctorRegister() {
 
   const [file, setFile] = useState("");
   const [valid, setValid] = useState(null);
+  const [agree, setAgree] = useState(false);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -344,6 +358,10 @@ export default function DoctorRegister() {
     }
     if (form.pass !== form.confirm) {
       setError("Passwords don't match.");
+      return false;
+    }
+    if (!agree) {
+      setError("You must agree to the Terms and Conditions and Privacy Policy.");
       return false;
     }
     setError("");
@@ -412,6 +430,8 @@ export default function DoctorRegister() {
             error={error}
             rules={rules}
             loading={loading}
+            agree={agree}
+            setAgree={setAgree}
             onPrev={() => goTo(2)}
             onSubmit={handleRegister}
           />

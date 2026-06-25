@@ -16,14 +16,12 @@ function GoogleIcon() {
 }
 
 function LogoDisplay() {
-    return (
-    <div className="flex items-center gap-2 select-none">
-      <img src={Logo} alt="" className="h-8 w-8"/>
-      <span className="text-slate-600/90 text-xl font-semibold tracking-tight">
-        Talk2Doc
-      </span>
-    </div> 
-    );
+  return (
+    <div className="flex items-center gap-2">
+      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
+      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
+    </div>
+  );
 }
 
 function Field({label, children}) {
@@ -50,6 +48,7 @@ export default function PatientRegister() {
     const [done, setDone] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    const [agree, setAgree] = useState(false);
 
     const go = (target, direction) => {
         setError("");
@@ -73,6 +72,10 @@ export default function PatientRegister() {
         }
         if (confirm !== pass) {
             setError("Passwords don't match");
+            return false;
+        }
+        if (!agree) {
+            setError("You must agree to the Terms and Conditions and Privacy Policy.");
             return false;
         }
         setError("");
@@ -268,11 +271,24 @@ export default function PatientRegister() {
                         )}
                     </div>
 
-                    <p className="mt-5 text-[11px] leading-relaxed text-gray-500">
-                        By clicking Register, you confirm that you have read, understood and accepted our{" "}
-                        <Link to="/ToS" className="underline" style={{ color: accent }}>Terms and Conditions</Link> and{" "}
-                        <Link to="/privacy-policy" className="underline" style={{ color: accent }}>Privacy Policy</Link>
-                    </p>
+                    <div className="mt-5 flex items-start gap-2.5">
+                        <input
+                            id="agreeToTerms"
+                            type="checkbox"
+                            checked={agree}
+                            onChange={(e) => setAgree(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
+                            style={{ accentColor: accent }}
+                        />
+                        <label
+                            htmlFor="agreeToTerms"
+                            className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none"
+                        >
+                            By clicking Register, you confirm that you have read, understood and accepted our{" "}
+                            <Link to="/ToS" className="underline" style={{ color: accent }}>Terms and Conditions</Link> and{" "}
+                            <Link to="/privacy-policy" className="underline" style={{ color: accent }}>Privacy Policy</Link>
+                        </label>
+                    </div>
 
                     {error && (
                         <p className="mt-4 text-center text-[12px] text-red-500">{error}</p>
@@ -288,7 +304,7 @@ export default function PatientRegister() {
 
                         <button
                             onClick={handleRegister}
-                            disabled={loading}
+                            disabled={loading || !agree}
                             className="rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50 disabled:opacity-60"
                             style={{color:accent}}>
                                 {loading ? "Registering..." : "Register"}
