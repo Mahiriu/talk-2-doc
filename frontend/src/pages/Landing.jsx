@@ -339,7 +339,7 @@ return (
           <ul className="space-y-2.5 text-sm text-teal-100/80">
            {[
            { label: "Privacy Policy", to: "/privacy-policy" },
-           { label: "Terms of Service", to: "#" },
+           { label: "Terms of Service", to: "/ToS" },
            { label: "Cookies", to: "#" },
             ].map((l) => (
           <li key={l.label}>

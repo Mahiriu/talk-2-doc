@@ -272,9 +272,9 @@ function Step3({ form, set, error, rules, loading, onPrev, onSubmit }) {
 
       <p className="mt-5 text-xs leading-relaxed text-gray-400">
         By clicking Register, you confirm that you have read, understood and accepted our{" "}
-        <a href="#" className="underline" style={{ color: LINK }}>
+        <Link to="/ToS" className="underline" style={{ color: LINK }}>
           Terms and Conditions
-        </a>{" "}
+        </Link>{" "}
         and{" "}
         <Link to="/privacy-policy" className="underline" style={{ color: LINK }}>
           Privacy Policy

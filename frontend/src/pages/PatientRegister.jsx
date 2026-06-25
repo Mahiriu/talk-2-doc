@@ -270,7 +270,7 @@ export default function PatientRegister() {
 
                     <p className="mt-5 text-[11px] leading-relaxed text-gray-500">
                         By clicking Register, you confirm that you have read, understood and accepted our{" "}
-                        <a href="#" className="underline" style={{ color: accent }}>Terms and Conditions</a> and{" "}
+                        <Link to="/ToS" className="underline" style={{ color: accent }}>Terms and Conditions</Link> and{" "}
                         <Link to="/privacy-policy" className="underline" style={{ color: accent }}>Privacy Policy</Link>
                     </p>
 
