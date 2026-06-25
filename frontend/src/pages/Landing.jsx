@@ -1,5 +1,6 @@
 import React, {useState} from "react";
 import { Link, useNavigate } from "react-router-dom";
+import CookiesModal from "./CookiesModal";
 import Logo from "../assets/logo.png";
 import Hero from "../assets/hero-pic.png";
 
@@ -355,6 +356,7 @@ return (
   </div>
 
 </footer>
+<CookiesModal/>
 </div>
 )
 }
