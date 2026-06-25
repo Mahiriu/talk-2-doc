@@ -1,5 +1,7 @@
 from django.db import models
-from accounts.models import Doctor, Patient
+from django.core.validators import MinValueValidator, MaxValueValidator
+from accounts.models import Doctor, Patient, User
+from doctors.models import ConsultationRate
 
 # Create your models here.
 class Appointment(models.Model):
@@ -11,6 +13,7 @@ class Appointment(models.Model):
     
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
+    consultation_rate = models.ForeignKey(ConsultationRate, on_delete=models.SET_NULL, null=True, blank=True, related_name="appointments")
     consultation_type = models.CharField(max_length=100)
     schedule_date = models.DateField()
     schedule_time = models.TimeField()
@@ -22,4 +25,29 @@ class Appointment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def __str__(self):
+        return f"{self.patient.user.get_full_name()} with {self.doctor.user.get_full_name()} ({self.schedule_date} {self.schedule_time})"
     
+class AppointmentStatusHistory(models.Model):
+    appointment = models.ForeignKey(Appointment, on_delete=models.CASCADE, related_name="status_history")
+    changed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name="appointment_status_changes"
+    )
+    old_status = models.CharField(max_length=50)
+    new_status = models.CharField(max_length=50)
+    reason = models.TextField(blank=True)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Appointment #{self.appointment_id}: {self.old_status} -> {self.new_status}"
+    
+class Review(models.Model):
+    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="review")
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="reviews_written")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="reviews_received")
+    rating = models.IntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.rating}/5 - {self.doctor.user.get_full_name()} by {self.patient.user.get_full_name()}"
