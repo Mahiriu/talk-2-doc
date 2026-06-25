@@ -33,6 +33,24 @@ import Concerns8 from "../assets/concerns-card-8.jpg";
 import Concerns9 from "../assets/concerns-card-9.jpg";
 
 
+function LogoDisplay() {
+  return (
+    <div className="flex items-center gap-2">
+      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
+      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
+    </div>
+  );
+}
+
+function FooterDisplay() {
+    return (
+        <div className="flex items-center gap-2">
+            <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
+            <span className="text-white text-xl font-semibold">Talk2Doc</span>
+        </div>
+    );
+}
+
 const ImagePlaceholder = ({label, className=""}) => (
 <div className={`flex items-center justify-center bg-gradient-to-br from-teal-100 to-slate-200 text-slate-400 text-xs font-medium ${className}`}>
   {label}
@@ -49,14 +67,10 @@ return (
   <div className="min-h-screen font-sans bg-slate-100 text-slate-800">
     <nav className="bg-teal-100 shadow-sm sticky top-0 z-50">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
-
-        
-        <div className="flex items-center gap-2">
-          <img src={Logo} alt="" className="h-8 w-8"/>
-          <h1 className="text-slate-600/90 text-xl font-semibold">Talk2Doc</h1>
-        </div>
-
-      <div className="hidden md:flex items-center gap-6">
+          <Link to="/">
+          <LogoDisplay />
+          </Link>
+       <div className="hidden md:flex items-center gap-6">
         <Link to="/login" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Log In</Link>
         <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
         <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</Link>
@@ -283,10 +297,9 @@ return (
   <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12">
     <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-10">
       <div>
-        <div className="flex items-center gap-2">
-          <img src={Logo} alt="" className="h-7 w-7"/>
-          <span className="text-lg font-bold text-white">Talk2Doc</span>
-        </div>
+        <Link to="/">
+        <FooterDisplay />
+        </Link>
         <p className="mt-4 text-sm text-teal-100/80 max-w-xs">
         Secure and simple online consultations for freelance physicians— anytime, anywhere.
         </p>
