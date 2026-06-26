@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {Eye, EyeOff} from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { registerPatient, extractError } from "../api/authService"; // <-- service
 import Logo from "../assets/logo.png";
 
@@ -49,6 +49,7 @@ export default function PatientRegister() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [agree, setAgree] = useState(false);
+    const navigate = useNavigate();
 
     const go = (target, direction) => {
         setError("");
@@ -145,19 +146,20 @@ export default function PatientRegister() {
         <div key={step} className={dir === "next" ? "t2d-next" : "t2d-prev"}>
             {done ? (
                 <div className="mt-8 text-center">
-                    <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50">
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-                        <path d="M5 13l4 4L19 7" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                    </div>
-                    <p className="text-base font-semibold text-gray-900">Account created.</p>
-                    <p className="mt-1 text-sm text-gray-500">Welcome to Talk2Doc , {form.fName || "there"}!</p>
-                    <button
-                        onClick={()=>{setDone(false); go(1, "prev");}}
-                        className="mt-6 rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50"
-                        style={{color:accent}}>
-                            Start over
-                        </button>
+                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                <path d="M5 13l4 4L19 7" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                </div>
+                <p className="text-base font-semibold text-gray-900">Account created.</p>
+                <p className="mt-1 text-sm text-gray-500">Welcome to Talk2Doc, {form.fName || "there"}!</p>
+                    <Link
+                        to="/patient-dashboard"
+                        className="mt-6 inline-block rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50"
+                        style={{ color: accent }}
+                    >
+                    Go to Dashboard
+                    </Link>
                 </div>
             ) : step === 1 ? (
                 <div className="mt-6">

@@ -12,8 +12,8 @@ const PAGE_BG =
 
 function LogoDisplay() {
   return (
-    <div className="flex items-center gap-2 select-none">
-      <img src={Logo} alt="Logo" className="h-8 w-8" />
+    <div className="flex items-center gap-2">
+      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
       <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
   );

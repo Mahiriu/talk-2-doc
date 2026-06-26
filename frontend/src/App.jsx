@@ -6,6 +6,7 @@ import DoctorRegister from "./pages/DoctorRegister";
 import PatientRegister from "./pages/PatientRegister";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import PatientOverview from "./pages/PatientOverview";
+import PatientDashboard from "./pages/PatientDashboard";
 import ContactUs from "./pages/ContactUs";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import ToS from "./pages/ToS";
@@ -18,6 +19,7 @@ function App  () {
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
             <Route path="/patient-register" element={<PatientRegister/>}/>
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
+            <Route path="/patient-dashboard" element={<PatientDashboard/>}/>
             <Route path="/patient-overview" element={<PatientOverview/>}/>
             <Route path="/contact-us" element={<ContactUs/>}/>
             <Route path="privacy-policy" element={<PrivacyPolicy/>}/>
