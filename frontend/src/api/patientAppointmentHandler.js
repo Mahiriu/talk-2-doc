@@ -1,0 +1,40 @@
+import api from "./axios";
+
+const extractError = (error) =>
+  error.response?.data?.detail ||
+  error.response?.data?.message ||
+  "Something went wrong. Please try again.";
+
+// GET the logged-in patient's booked appointments
+export const getPatientAppointments = async () => {
+  try {
+    const { data } = await api.get("/appointments/", {
+      params: { role: "patient" },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET available slots for a doctor on a given date (for the booking flow)
+export const getAvailableSlots = async (doctorId, date) => {
+  try {
+    const { data } = await api.get("/appointments/slots/", {
+      params: { doctor: doctorId, date },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST a new booking
+export const bookAppointment = async (payload) => {
+  try {
+    const { data } = await api.post("/appointments/", payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

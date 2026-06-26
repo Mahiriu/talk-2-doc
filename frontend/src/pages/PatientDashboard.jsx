@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Calendar,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import Logo from "../assets/logo.png";
+import { getPatientAppointments } from "../api/patientAppointmentHandler";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -64,6 +65,7 @@ const Colors = {
   blue: "#2563eb",
   blueSoft: "#dbeafe",
   panel: "#f8fafc",
+  danger: "#dc2626",
 };
 
 const itemsNav = [
@@ -71,23 +73,6 @@ const itemsNav = [
   { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon },
   { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
-];
-
-const sample_nextAppts = [
-  { id: 1, label: "Next Appointment", value: "April 27, 09:00 AM", Icon: Video, tint: Colors.blueSoft, fg: Colors.blue },
-  { id: 2, label: "Next Appointment", value: "April 27, 09:00 AM", Icon: Calendar, tint: "#e2e8f0", fg: Colors.textMute },
-];
-
-const sample_Upcoming = [
-  { id: 1, name: "Dr. Marc Salvador", field: "General Medicine", reason: "Follow-up - Hypertension", date: "Apr 27", time: "09:00 AM" },
-  { id: 2, name: "Dr. Shann Felaire", field: "General Practitioner", reason: "Knee Injury", date: "Apr 27", time: "12:00 PM" },
-  { id: 3, name: "Dr. Rai Garcia", field: "Dermatology", reason: "Acne", date: "Apr 28", time: "01:00 PM" },
-  { id: 4, name: "Dr. Maine Mendoza", field: "Neurology", reason: "Migraine", date: "Apr 29", time: "11:00 AM" },
-];
-
-const sample_Recent = [
-  { id: 5, name: "Dr. Liza Soberano", field: "General Medicine", reason: "Annual check-up", date: "Apr 12", time: "10:00 AM" },
-  { id: 6, name: "Dr. Coco Martin", field: "Cardiology", reason: "ECG review", date: "Apr 05", time: "02:30 PM" },
 ];
 
 const sample_otherDoctors = [
@@ -169,7 +154,7 @@ function CardView({ a }) {
   );
 }
 
-function AppointmentPanelView({ tab, setTab, viewing }) {
+function AppointmentPanelView({ tab, setTab, viewing, loading, error }) {
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
       <h2 className="text-center text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -200,7 +185,15 @@ function AppointmentPanelView({ tab, setTab, viewing }) {
       </div>
 
       <div className="mt-4 space-y-3">
-        {viewing.length ? (
+        {loading ? (
+          <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
+            Loading appointments…
+          </p>
+        ) : error ? (
+          <p className="py-6 text-center text-xs" style={{ color: Colors.danger }}>
+            {error}
+          </p>
+        ) : viewing.length ? (
           viewing.map((a) => <CardView key={a.id} a={a} />)
         ) : (
           <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
@@ -215,7 +208,6 @@ function AppointmentPanelView({ tab, setTab, viewing }) {
 function LogoDisplay() {
   return (
     <div className="flex items-center gap-2">
-      {/* Fixed: restored h-9 w-9 to match reference */}
       <img src={Logo} alt="Talk2Doc logo" className="h-9 w-9 object-contain" />
       <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
@@ -226,16 +218,47 @@ export default function PatientDashboard() {
   const [openMenu, setOpenMenu] = useState(false);
   const [tab, setTab] = useState("upcoming");
 
-  const viewing = tab === "upcoming" ? sample_Upcoming : sample_Recent;
+  // Fetched appointment state (replaces sample_Upcoming / sample_Recent)
+  const [upcoming, setUpcoming] = useState([]);
+  const [recent, setRecent] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true; // guard against setting state after unmount
+
+    const load = async () => {
+      try {
+        const data = await getPatientAppointments();
+        if (!active) return;
+
+        const now = new Date();
+        // NOTE: assumes each appointment has an ISO date field `scheduled_at`.
+        // Adjust this partition to match what your Django Ninja Out schema returns.
+        setUpcoming(data.filter((a) => new Date(a.scheduled_at) >= now));
+        setRecent(data.filter((a) => new Date(a.scheduled_at) < now));
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const viewing = tab === "upcoming" ? upcoming : recent;
 
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-slate-50 via-white to-teal-100/40" style={{ color: Colors.textDark }}>
       <header className="relative w-full" style={{ background: Colors.headerBg }}>
-        {/* Fixed: max-w-6xl → max-w-7xl to match reference */}
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/"> 
-          <LogoDisplay />
-         </Link>
+          <Link to="/">
+            <LogoDisplay />
+          </Link>
           <div className="hidden items-center gap-4 sm:flex">
             {itemsNav.map(({ key, Icon, active }) => (
               <Icon
@@ -284,7 +307,6 @@ export default function PatientDashboard() {
         )}
       </header>
 
-      {/* Fixed: max-w-6xl → max-w-7xl to match reference */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -306,9 +328,9 @@ export default function PatientDashboard() {
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
-            
+
             <div className="lg:hidden">
-              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} />
+              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} />
             </div>
 
             <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
@@ -361,7 +383,7 @@ export default function PatientDashboard() {
           </div>
 
           <aside className="hidden lg:col-span-1 lg:block">
-            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} />
+            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} />
           </aside>
         </div>
       </main>

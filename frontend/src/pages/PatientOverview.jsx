@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Search,
   MapPin,
@@ -12,163 +12,11 @@ import {
 } from "lucide-react";
 
 import Logo from "../assets/logo.png";
-import {Link, useNavigate} from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { searchDoctors } from "../api/doctorAppointmentHandler";
 
 const mint = "#d8eceb";
 const blue_book = "#7c8ae0";
-
-const sampleDocs = [
-  {
-    id: 1,
-    name: "Dr. Mara Sy",
-    location: "Angeles City, Pampanga (Region III)",
-    specialty: "MD- General Medicine",
-    photo: "https://i.pravatar.cc/150?img=5",
-    bio: "General practitioner with over a decade of primary-care experience. Focuses on preventive health, chronic-condition management, and same-day online consultations for families.",
-    slots: [
-      { date: "April 1", available: true },
-      { date: "April 2", available: false },
-      { date: "April 3", available: true },
-      { date: "April 4", available: true },
-      { date: "April 5", available: false },
-    ],
-  },
-  {
-    id: 2,
-    name: "Dr. Rafael Domingo",
-    location: "Quezon City, Metro Manila (NCR)",
-    specialty: "MD- Cardiology",
-    photo: "https://i.pravatar.cc/150?img=12",
-    bio: "Board-certified cardiologist specializing in hypertension, heart-failure follow-ups, and remote ECG review for patients managing long-term cardiac care.",
-    slots: [
-      { date: "April 1", available: false },
-      { date: "April 2", available: true },
-      { date: "April 3", available: true },
-      { date: "April 4", available: false },
-      { date: "April 5", available: true },
-    ],
-  },
-  {
-    id: 3,
-    name: "Dr. Liza Mercado",
-    location: "Cebu City, Cebu (Region VII)",
-    specialty: "MD- Pediatrics",
-    photo: "https://i.pravatar.cc/150?img=20",
-    bio: "Pediatrician caring for newborns through adolescents. Handles routine check-ups, vaccination guidance, and quick advice for worried parents over video calls.",
-    slots: [
-      { date: "April 1", available: true },
-      { date: "April 2", available: true },
-      { date: "April 3", available: false },
-      { date: "April 4", available: true },
-      { date: "April 5", available: true },
-    ],
-  },
-  {
-    id: 4,
-    name: "Dr. Anton Villanueva",
-    location: "Davao City, Davao del Sur (Region XI)",
-    specialty: "MD- Internal Medicine",
-    photo: "https://i.pravatar.cc/150?img=33",
-    bio: "Internist managing diabetes, thyroid disorders, and other adult chronic illnesses, with a practical approach to medication and lifestyle planning.",
-    slots: [
-      { date: "April 1", available: true },
-      { date: "April 2", available: false },
-      { date: "April 3", available: false },
-      { date: "April 4", available: true },
-      { date: "April 5", available: true },
-    ],
-  },
-  {
-    id: 5,
-    name: "Dr. Camille Reyes",
-    location: "Baguio City, Benguet (CAR)",
-    specialty: "MD- Dermatology",
-    photo: "https://i.pravatar.cc/150?img=45",
-    bio: "Dermatologist treating acne, eczema, and skin allergies. Offers teledermatology reviews where patients share photos before a guided treatment plan.",
-    slots: [
-      { date: "April 1", available: false },
-      { date: "April 2", available: true },
-      { date: "April 3", available: true },
-      { date: "April 4", available: true },
-      { date: "April 5", available: false },
-    ],
-  },
-  {
-    id: 6,
-    name: "Dr. Grace Pelaez",
-    location: "Iloilo City, Iloilo (Region VI)",
-    specialty: "MD- Obstetrics & Gynecology",
-    photo: "https://i.pravatar.cc/150?img=24",
-    bio: "OB-GYN supporting prenatal care, family planning, and women's health concerns through private, judgment-free online consultations.",
-    slots: [
-      { date: "April 1", available: true },
-      { date: "April 2", available: true },
-      { date: "April 3", available: true },
-      { date: "April 4", available: false },
-      { date: "April 5", available: false },
-    ],
-  },
-  {
-    id: 7,
-    name: "Dr. Miguel Aquino",
-    location: "Cagayan de Oro, Misamis Oriental (Region X)",
-    specialty: "MD- Orthopedics",
-    photo: "https://i.pravatar.cc/150?img=51",
-    bio: "Orthopedic surgeon advising on joint pain, sports injuries, and post-operative recovery, with clear guidance on when an in-person visit is needed.",
-    slots: [
-      { date: "April 1", available: false },
-      { date: "April 2", available: false },
-      { date: "April 3", available: true },
-      { date: "April 4", available: true },
-      { date: "April 5", available: true },
-    ],
-  },
-  {
-    id: 8,
-    name: "Dr. Patricia Lim",
-    location: "Makati City, Metro Manila (NCR)",
-    specialty: "MD- Psychiatry",
-    photo: "https://i.pravatar.cc/150?img=32",
-    bio: "Psychiatrist offering confidential support for anxiety, depression, and stress management, combining talk-based sessions with careful medication review.",
-    slots: [
-      { date: "April 1", available: true },
-      { date: "April 2", available: false },
-      { date: "April 3", available: true },
-      { date: "April 4", available: false },
-      { date: "April 5", available: true },
-    ],
-  },
-  {
-    id: 9,
-    name: "Dr. Emmanuel Tan",
-    location: "Bacolod City, Negros Occidental (Region VI)",
-    specialty: "MD- Family Medicine",
-    photo: "https://i.pravatar.cc/150?img=60",
-    bio: "Family physician treating patients of all ages, from coughs and fevers to long-term wellness check-ins for the whole household.",
-    slots: [
-      { date: "April 1", available: true },
-      { date: "April 2", available: true },
-      { date: "April 3", available: false },
-      { date: "April 4", available: true },
-      { date: "April 5", available: false },
-    ],
-  },
-  {
-    id: 10,
-    name: "Dr. Sofia Castillo",
-    location: "Zamboanga City (Region IX)",
-    specialty: "MD- ENT (Otolaryngology)",
-    photo: "https://i.pravatar.cc/150?img=16",
-    bio: "ENT specialist handling sinus issues, ear infections, and throat concerns, with practical home-care advice between appointments.",
-    slots: [
-      { date: "April 1", available: false },
-      { date: "April 2", available: true },
-      { date: "April 3", available: true },
-      { date: "April 4", available: false },
-      { date: "April 5", available: true },
-    ],
-  },
-];
 
 function LogoDisplay() {
   return (
@@ -197,7 +45,7 @@ function Avatar({ doctors }) {
     .join("")
     .slice(0, 2);
 
-  if (errored) {
+  if (errored || !doctors.photo) {
     return (
       <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-teal-100 text-base font-semibold text-teal-700">
         {nicknames}
@@ -283,7 +131,7 @@ function DoctorCards({ doctors }) {
       {/* Slots (desktop) + actions */}
       <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="hidden gap-2 md:flex">
-          {doctors.slots.map((slot, i) => (
+          {(doctors.slots ?? []).map((slot, i) => (
             <Availability key={i} slot={slot} />
           ))}
         </div>
@@ -295,6 +143,40 @@ function DoctorCards({ doctors }) {
 
 export default function PatientOverview() {
   const [openMenu, setOpenMenu] = useState(false);
+
+  // Search + results state (replaces the sampleDocs constant)
+  const [specialization, setSpecialization] = useState("");
+  const [docs, setDocs] = useState([]);
+  const [total, setTotal] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Debounced search: waits 350ms after the last keystroke before calling the
+  // API, so typing "Cardiology" fires one request instead of ten.
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+
+    const timer = setTimeout(async () => {
+      try {
+        const data = await searchDoctors({ specialization });
+        if (!active) return;
+        // Expected shape: { results: [...], count: <number> }.
+        setDocs(data.results ?? []);
+        setTotal(data.count ?? null);
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 350);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [specialization]);
 
   return (
     <div className="min-h-screen bg-white text-gray-800">
@@ -345,6 +227,8 @@ export default function PatientOverview() {
             />
             <input
               type="text"
+              value={specialization}
+              onChange={(e) => setSpecialization(e.target.value)}
               placeholder="Specialization"
               className="w-full rounded-full border border-gray-200 py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
             />
@@ -370,14 +254,26 @@ export default function PatientOverview() {
 
         <p className="mt-6 text-center text-sm text-gray-500">
           We've found{" "}
-          <span className="font-semibold text-gray-700">872,348</span> physicians
-          available for online consultation.
+          <span className="font-semibold text-gray-700">
+            {total != null ? total.toLocaleString() : "—"}
+          </span>{" "}
+          physicians available for online consultation.
         </p>
 
         <div className="mt-6 flex flex-col gap-5">
-          {sampleDocs.map((doctors) => (
-            <DoctorCards key={doctors.id} doctors={doctors} />
-          ))}
+          {loading ? (
+            <p className="py-10 text-center text-sm text-gray-500">Loading doctors…</p>
+          ) : error ? (
+            <p className="py-10 text-center text-sm" style={{ color: "#dc2626" }}>
+              {error}
+            </p>
+          ) : docs.length ? (
+            docs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} />)
+          ) : (
+            <p className="py-10 text-center text-sm text-gray-500">
+              No doctors found. Try a different search.
+            </p>
+          )}
         </div>
       </main>
 

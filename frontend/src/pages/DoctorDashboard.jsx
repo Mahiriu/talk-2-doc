@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Calendar,
   Plus,
@@ -24,6 +25,7 @@ import {
   Cell,
 } from "recharts";
 import Logo from "../assets/logo.png";
+import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -87,6 +89,7 @@ const DocDash = {
   blue: "#2563eb",
   amberBg: "#fef9c3",
   amberText: "#a16207",
+  danger: "#dc2626",
 };
 
 // Single source of truth for nav icons so the desktop row and the
@@ -99,38 +102,26 @@ const navItems = [
   { key: "alerts", label: "Notifications", Icon: Bell },
 ];
 
-const sample_Weekly = [
-  { day: "SAT", patients: 9 },
-  { day: "SUN", patients: 12 },
-  { day: "MON", patients: 11 },
-  { day: "TUE", patients: 8 },
-  { day: "WED", patients: 12 },
-  { day: "THU", patients: 5 },
-  { day: "FRI", patients: 10 },
+// Stat-card icons live in the frontend (they're JSX, so they can't come from
+// the API). The API only supplies value + sub, keyed by `apiKey`, and we merge
+// them in. Adjust the apiKey strings to match your Django Ninja Out schema.
+const STAT_FIELDS = [
+  { apiKey: "today_appointments", label: "Today's Appointment", icon: <Calendar size={20} /> },
+  { apiKey: "total_patients", label: "Total Patients", icon: <Plus size={20} /> },
+  { apiKey: "monthly_revenue", label: "Revenue (Monthly)", icon: <PhilippinePeso size={20} /> },
+  { apiKey: "avg_consultation", label: "Avg. Consultation", icon: <Clock size={20} /> },
 ];
 
-const sample_Revenue = [
-  { label: "Wk 1", revenue: 7000 },
-  { label: "Wk 2", revenue: 9500 },
-  { label: "Wk 3", revenue: 8000 },
-  { label: "Wk 4", revenue: 9000 },
-];
-
-const sample_Appointments = [
-  { id: 1, name: "John Doe", reason: "Follow up – Hypertension", time: "9:00 AM", status: "Confirmed" },
-  { id: 2, name: "Lolly Marie Zamora", reason: "Sinusitis", time: "10:00 AM", status: "Confirmed" },
-  { id: 3, name: "Anny David", reason: "Gastroenteritis", time: "12:00 PM", status: "Pending" },
-  { id: 4, name: "Almy Garzon", reason: "Back pain/Muscle Strain", time: "3:00 PM", status: "Confirmed" },
-  { id: 5, name: "Tolits Sison", reason: "Tonsillitis/Strep Throat", time: "6:00 PM", status: "Confirmed" },
-];
-
-// Stat card data — swap these for your API values later
-const sample_Stats = [
-  { label: "Today's Appointment", value: "4", sub: "+10% month", icon: <Calendar size={20} /> },
-  { label: "Total Patients", value: "67", sub: "+5% month", icon: <Plus size={20} /> },
-  { label: "Revenue (Monthly)", value: "33,500", sub: "+12% month", icon: <PhilippinePeso size={20} /> },
-  { label: "Avg. Consultation", value: "30 min", sub: "on target", icon: <Clock size={20} /> },
-];
+// Maps the API's stats object onto the card template. Falls back to "—" so the
+// cards render cleanly before data arrives or if a field is missing.
+function buildStats(apiStats = {}) {
+  return STAT_FIELDS.map((f) => ({
+    label: f.label,
+    icon: f.icon,
+    value: apiStats[f.apiKey]?.value ?? "—",
+    sub: apiStats[f.apiKey]?.sub ?? "",
+  }));
+}
 
 function nicknNames(name) {
   return name
@@ -212,9 +203,52 @@ function ToolTips({ active, payload, label, unit }) {
   );
 }
 
+// Small filler shown inside a chart's fixed-height box while loading or empty.
+function ChartMessage({ children }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center text-xs" style={{ color: DocDash.textMute }}>
+      {children}
+    </div>
+  );
+}
+
 // Main component
 export default function DoctorDashboard() {
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Fetched dashboard state (replaces the sample_* constants)
+  const [stats, setStats] = useState(() => buildStats()); // placeholder cards with "—"
+  const [weekly, setWeekly] = useState([]);
+  const [revenue, setRevenue] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true; // guard against setting state after unmount
+
+    const load = async () => {
+      try {
+        const data = await getDoctorDashboard();
+        if (!active) return;
+
+        // Adjust these field names to match your dashboard Out schema.
+        setStats(buildStats(data.stats));
+        setWeekly(data.weekly_patients ?? []);
+        setRevenue(data.revenue_trend ?? []);
+        setAppointments(data.appointments ?? []);
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="min-h-screen w-full" style={{ background: DocDash.page, color: DocDash.textDark }}>
@@ -293,9 +327,19 @@ export default function DoctorDashboard() {
           </p>
         </div>
 
+        {/* Error banner — shows if the dashboard fetch failed */}
+        {error && (
+          <div
+            className="mb-6 rounded-xl px-4 py-3 text-sm"
+            style={{ background: "#fef2f2", border: `1px solid #fecaca`, color: DocDash.danger }}
+          >
+            {error}
+          </div>
+        )}
+
         {/* Stat cards — 2x2 on mobile, 4 across on large screens */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {sample_Stats.map((s) => (
+          {stats.map((s) => (
             <StatCard key={s.label} {...s} />
           ))}
         </div>
@@ -308,17 +352,23 @@ export default function DoctorDashboard() {
               Weekly Patients
             </h2>
             <div className="h-44 sm:h-48 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={sample_Weekly} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
-                  <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
-                  <Tooltip cursor={{ fill: "rgba(52,211,153,0.08)" }} content={<ToolTips unit="pts" />} />
-                  <Bar dataKey="patients" radius={[4, 4, 0, 0]} animationDuration={500}>
-                    {sample_Weekly.map((_, i) => (
-                      <Cell key={i} fill={DocDash.greenSoft} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {loading ? (
+                <ChartMessage>Loading…</ChartMessage>
+              ) : weekly.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekly} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
+                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
+                    <Tooltip cursor={{ fill: "rgba(52,211,153,0.08)" }} content={<ToolTips unit="pts" />} />
+                    <Bar dataKey="patients" radius={[4, 4, 0, 0]} animationDuration={500}>
+                      {weekly.map((_, i) => (
+                        <Cell key={i} fill={DocDash.greenSoft} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <ChartMessage>No data yet</ChartMessage>
+              )}
             </div>
           </div>
 
@@ -328,21 +378,27 @@ export default function DoctorDashboard() {
               Revenue Trend
             </h2>
             <div className="h-44 sm:h-48 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={sample_Revenue} margin={{ top: 6, right: 8, left: 8, bottom: 0 }}>
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
-                  <Tooltip content={<ToolTips unit="₱" />} />
-                  <Line
-                    type="linear"
-                    dataKey="revenue"
-                    stroke={DocDash.teal}
-                    strokeWidth={2}
-                    dot={{ fill: DocDash.teal, r: 3 }}
-                    activeDot={{ r: 5 }}
-                    animationDuration={500}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              {loading ? (
+                <ChartMessage>Loading…</ChartMessage>
+              ) : revenue.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={revenue} margin={{ top: 6, right: 8, left: 8, bottom: 0 }}>
+                    <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
+                    <Tooltip content={<ToolTips unit="₱" />} />
+                    <Line
+                      type="linear"
+                      dataKey="revenue"
+                      stroke={DocDash.teal}
+                      strokeWidth={2}
+                      dot={{ fill: DocDash.teal, r: 3 }}
+                      activeDot={{ r: 5 }}
+                      animationDuration={500}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <ChartMessage>No data yet</ChartMessage>
+              )}
             </div>
           </div>
         </div>
@@ -353,42 +409,52 @@ export default function DoctorDashboard() {
             Today's Appointment
           </h2>
           <div className="divide-y" style={{ borderColor: DocDash.cardBorder }}>
-            {sample_Appointments.map((a) => (
-              <div key={a.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-                {/* left: avatar + name */}
-                <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-                    style={{ background: avatarColor(a.name), color: "#374151" }}
-                  >
-                    {nicknNames(a.name)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium" style={{ color: DocDash.textDark }}>
-                      {a.name}
-                    </p>
-                    <p className="truncate text-xs" style={{ color: DocDash.textMute }}>
-                      {a.reason}
-                    </p>
+            {loading ? (
+              <p className="py-6 text-center text-xs" style={{ color: DocDash.textMute }}>
+                Loading appointments…
+              </p>
+            ) : appointments.length ? (
+              appointments.map((a) => (
+                <div key={a.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  {/* left: avatar + name */}
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                      style={{ background: avatarColor(a.name), color: "#374151" }}
+                    >
+                      {nicknNames(a.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium" style={{ color: DocDash.textDark }}>
+                        {a.name}
+                      </p>
+                      <p className="truncate text-xs" style={{ color: DocDash.textMute }}>
+                        {a.reason}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* right: time + status + join */}
+                  <div className="flex items-center justify-between gap-3 sm:justify-end sm:gap-4">
+                    <span className="text-sm font-medium" style={{ color: DocDash.textDark }}>
+                      {a.time}
+                    </span>
+                    <StatusBadge status={a.status} />
+                    <button
+                      className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
+                      style={{ background: DocDash.blue }}
+                    >
+                      <Video size={13} />
+                      Join
+                    </button>
                   </div>
                 </div>
-
-                {/* right: time + status + join */}
-                <div className="flex items-center justify-between gap-3 sm:justify-end sm:gap-4">
-                  <span className="text-sm font-medium" style={{ color: DocDash.textDark }}>
-                    {a.time}
-                  </span>
-                  <StatusBadge status={a.status} />
-                  <button
-                    className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-                    style={{ background: DocDash.blue }}
-                  >
-                    <Video size={13} />
-                    Join
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))
+            ) : (
+              <p className="py-6 text-center text-xs" style={{ color: DocDash.textMute }}>
+                No appointments today.
+              </p>
+            )}
           </div>
         </div>
       </main>
