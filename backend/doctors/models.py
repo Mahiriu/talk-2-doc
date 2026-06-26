@@ -1,3 +1,80 @@
 from django.db import models
+from accounts.models import Doctor, User
+
 
 # Create your models here.
+class DoctorLicense(models.Model):
+    class VerificationStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+        EXPIRED = "expired", "Expired"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="licenses")
+    license_number = models.CharField(max_length=100)
+    license_image = models.CharField(max_length=255)
+    registration_date = models.DateField()
+    valid_from = models.DateField()
+    expiry_date = models.DateField()
+    issuing_authority = models.CharField(max_length=100)
+    verification_status = models.CharField(max_length=20, choices=VerificationStatus.choices, default=VerificationStatus.PENDING)
+    verification_data = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.license_number}({self.doctor.user.get_full_name()})"
+
+class DoctorIdentityVerification(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="identity_verifications")
+    license = models.ForeignKey(DoctorLicense, on_delete=models.CASCADE, related_name="identity_verifications")
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_verifications")
+    submitted_selfie_url = models.CharField(max_length=255)
+    submitted_id_image_url = models.CharField(max_length=255)
+    face_match_score = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    review_notes = models.TextField(blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Verification #{self.id} - {self.doctor.user.get_full_name()} ({self.status})"
+    
+class DoctorAvailability(models.Model):
+    class DayOfWeek(models.TextChoices):
+        MONDAY = "monday", "Monday"
+        TUESDAY = "tuesday", "Tuesday"
+        WEDNESDAY = "wednesday", "Wednesday"
+        THURSDAY = "thursday", "Thursday"
+        FRIDAY = "friday", "Friday"
+        SATURDAY = "saturday", "Saturday"
+        SUNDAY = "sunday", "Sunday"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="availability_slots")
+    day_of_week = models.CharField(max_length=20, choices=DayOfWeek.choices)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.doctor.user.get_full_name()} - {self.day_of_week} {self.start_time}-{self.end_time}"
+
+class ConsultationRate(models.Model):
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="consultation_rates")
+    label = models.CharField(max_length=100)
+    duration_minutes = models.IntegerField()
+    rate_amount = models.IntegerField()
+    currency = models.CharField(max_length=10, default="PHP")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.label} - {self.rate_amount} {self.currency} ({self.doctor.user.get_full_name()})"
