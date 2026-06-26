@@ -68,8 +68,8 @@ def create_appointment(request, data: AppointmentCreateSchema):
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     
-    rate = doctor.consultation_rates.filter(id=data.doctor_id, verification_status=True).first()
-    if doctor is None:
+    rate = doctor.consultation_rates.filter(id=data.consultation_rate_id).first()
+    if rate is None:
         raise HttpError(404, "Consultation rate not found for this doctor")
     
     end_time = _compute_end_time(data.schedule_date, data.schedule_time, rate.duration_minutes)
@@ -94,7 +94,7 @@ def create_appointment(request, data: AppointmentCreateSchema):
         consultation_type=data.consultation_type,
         schedule_date=data.schedule_date,
         schedule_time=data.schedule_time,
-        duration_minutes=data.duration_minutes,
+        duration_minutes=rate.duration_minutes,
         consultation_fee=rate.rate_amount,
         currency=rate.currency,
     )
@@ -128,7 +128,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     elif request.user.role == "patient":
         appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
     else:
-        raise HttpError(403, "Only doctors and patients can updated appointment status")
+        raise HttpError(403, "Only doctors and patients can update appointment status")
     
     if appointment is None:
         raise HttpError(404, "Appointment not found")
@@ -140,7 +140,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         raise HttpError(400, f"Cannot change status from '{old_status}' to '{new_status}'")
     
     if request.user.role == "patient" and new_status not in PATIENT_ALLOWED_NEW_STATUSES:
-        raise HttpError(403, "Patients can ony cancel appointments")
+        raise HttpError(403, "Patients can only cancel appointments")
 
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")

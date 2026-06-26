@@ -3,16 +3,16 @@ from datetime import date, time, datetime
 
 class AppointmentCreateSchema(Schema):
     doctor_id: int
+    consultation_rate_id: int
     consultation_type: str
     schedule_date: date
     schedule_time: time
-    duration_minutes: int = 30
 
 class AppointmentOutSchema(Schema):
     id: int
     doctor_id: int
     patient_id: int
-    consultation_rate: int | None
+    consultation_rate_id: int | None
     consultation_type: str
     schedule_date: date
     schedule_time: time
