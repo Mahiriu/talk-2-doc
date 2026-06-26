@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
@@ -35,27 +35,54 @@ ALLOWED_TRANSITIONS = {
 
 PATIENT_ALLOWED_NEW_STATUSES = {Appointment.Status.CANCELLED}
 
-def _compute_end_time(schedule_date, schedule_time, duration_minutes):
+def _compute_schedule_end(schedule_date, schedule_time, duration_minutes):
+    """Returns (end_date, end_time), allowing the appointment to roll into the next day."""
     start_dt = datetime.combine(schedule_date, schedule_time)
     end_dt = start_dt + timedelta(minutes=duration_minutes)
-    
-    # Not sure pa here, depends if ano time range natin sa apppointments.
-    if end_dt.date() != schedule_date:
-        raise HttpError(400, "Appointment cannot extend past midnight - pick an earlier time or shorter duration")
-    return end_dt.time()
+    return end_dt.date(), end_dt.time()
 
-def _has_conflict(doctor, schedule_date, start_time, end_time):
+
+def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_time):
+    if end_date == schedule_date:
+        day_name = schedule_date.strftime("%A").lower()
+        return doctor.availability_slots.filter(
+            day_of_week=day_name, is_active=True,
+            start_time__lte=schedule_time, end_time__gte=end_time,
+        ).exists()
+
+    # Crosses midnight: the doctor needs a slot running to the end of the start
+    # day, AND a slot starting at the very beginning of the next day.
+    start_day_name = schedule_date.strftime("%A").lower()
+    end_day_name = end_date.strftime("%A").lower()
+
+    covers_until_midnight = doctor.availability_slots.filter(
+        day_of_week=start_day_name, is_active=True,
+        start_time__lte=schedule_time, end_time__gte=time(23, 59),
+    ).exists()
+    covers_from_midnight = doctor.availability_slots.filter(
+        day_of_week=end_day_name, is_active=True,
+        start_time__lte=time(0, 0), end_time__gte=end_time,
+    ).exists()
+    return covers_until_midnight and covers_from_midnight
+
+
+def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
+    """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative."""
+    new_start = datetime.combine(schedule_date, schedule_time)
+    new_end = datetime.combine(end_date, end_time)
+
+    # An existing appointment up to a day before/after could still spill into this window.
+    nearby_dates = [schedule_date - timedelta(days=1), schedule_date, schedule_date + timedelta(days=1)]
     candidates = Appointment.objects.filter(
         doctor=doctor,
-        schedule_date=schedule_date,
+        schedule_date__in=nearby_dates,
         status__in=[Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
     )
+
     for appt in candidates:
-        existing_start = appt.schedule_time
-        existing_end = (
-            datetime.combine(schedule_date, appt.schedule_time) + timedelta(minutes=appt.duration_minutes)
-        ).time()
-        if start_time < existing_end and existing_start < end_time:
+        existing_start = datetime.combine(appt.schedule_date, appt.schedule_time)
+        existing_end = existing_start + timedelta(minutes=appt.duration_minutes)
+        if new_start < existing_end and existing_start < new_end:
             return True
     return False
 
@@ -72,19 +99,12 @@ def create_appointment(request, data: AppointmentCreateSchema):
     if rate is None:
         raise HttpError(404, "Consultation rate not found for this doctor")
     
-    end_time = _compute_end_time(data.schedule_date, data.schedule_time, rate.duration_minutes)
+    end_date, end_time = _compute_schedule_end(data.schedule_date, data.schedule_time, rate.duration_minutes)
 
-    day_name = data.schedule_date.strftime("%A").lower()
-    is_available = doctor.availability_slots.filter(
-        day_of_week=day_name,
-        is_active=True,
-        start_time__lte=data.schedule_time,
-        end_time__gte=end_time,
-    ).exists()
-    if not is_available:
+    if not _is_doctor_available(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
         raise HttpError(400, "Doctor is not available at the selected date/time")
-    
-    if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_time):
+
+    if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
         raise HttpError(409, "This time slot is already booked")
 
     appointment = Appointment.objects.create(

@@ -1,5 +1,5 @@
 from ninja import Schema
-from datetime import date, time, datetime
+from datetime import date, time, datetime, timedelta
 
 class AppointmentCreateSchema(Schema):
     doctor_id: int
@@ -17,11 +17,23 @@ class AppointmentOutSchema(Schema):
     schedule_date: date
     schedule_time: time
     duration_minutes: int
+    end_date: date
+    end_time: time
     consultation_fee: int | None
     currency: str
     status: str
     cancellation_reason: str
     created_at: datetime
+
+    @staticmethod
+    def resolve_end_date(obj):
+        end_dt = datetime.combine(obj.schedule_date, obj.schedule_time) + timedelta(minutes=obj.duration_minutes)
+        return end_dt.date()
+
+    @staticmethod
+    def resolve_end_time(obj):
+        end_dt = datetime.combine(obj.schedule_date, obj.schedule_time) + timedelta(minutes=obj.duration_minutes)
+        return end_dt.time()
 
 class AppointmentStatusUpdateSchema(Schema):
     status: str
