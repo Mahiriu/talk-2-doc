@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Camera, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerDoctor, extractError } from "../api/authService"; // <-- service
@@ -111,45 +111,97 @@ function Step1({ form, set, error, onNext }) {
   );
 }
 
-function Step2({ form, set, error, file, setFile, valid, setValid, onPrev, onNext }) {
-  const fileRef = useRef(null);
+// Builds an object URL preview for an image File and revokes the previous
+// one whenever the file changes, so we don't leak blob URLs.
+function useFilePreview(file) {
+  const [preview, setPreview] = useState(null);
+
+  useEffect(() => {
+    if (!file || !file.type?.startsWith("image/")) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return preview;
+}
+
+function DocumentUploadBox({ label, file, onSelect }) {
+  const inputRef = useRef(null);
+  const preview = useFilePreview(file);
+
+  return (
+    <div>
+      <p className="mb-1.5 text-xs font-semibold text-gray-600">
+        {label} <span className="text-red-500">*</span>
+      </p>
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        className="flex h-24 w-28 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 px-2 text-center transition hover:bg-gray-100 hover:cursor-pointer"
+      >
+        {preview ? (
+          <img src={preview} alt={`${label} preview`} className="h-full w-full object-cover" />
+        ) : (
+          <>
+            <Camera className="h-5 w-5 text-gray-400" />
+            <span className="font-semibold leading-none" style={{ color: TEAL, fontSize: "11px" }}>
+              Click to Upload
+            </span>
+            <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
+              or drag and drop
+            </span>
+            <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
+              Max File Size: 10 MB
+            </span>
+          </>
+        )}
+      </button>
+
+      <input
+        ref={inputRef}
+        type="file"
+        className="hidden"
+        accept="image/*,.pdf"
+        onChange={(e) => onSelect(e.target.files?.[0] || null)}
+      />
+      {file && (
+        <p className="mt-1 truncate text-gray-500" style={{ maxWidth: "7rem", fontSize: "11px" }}>
+          {file.name}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFile, valid, setValid, onPrev, onNext }) {
   const status = ["Active", "Expiring", "Expired"];
+  const uploadedCount = [frontFile, backFile].filter(Boolean).length;
 
   return (
     <>
       <CardHeader />
-      <h2 className="mt-7 text-lg font-bold text-gray-900">Medical License</h2>
-
-      <div className="mt-4">
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          className="flex h-24 w-28 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-2 text-center transition hover:bg-gray-100 hover:cursor-pointer"
+      <div className="mt-7 flex items-center justify-between">
+        <h2 className="text-lg font-bold text-gray-900">Medical License</h2>
+        <span
+          className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
+          style={
+            uploadedCount === 2
+              ? { backgroundColor: "#D1FAE5", color: "#059669" }
+              : { backgroundColor: "#F3F4F6", color: "#6B7280" }
+          }
         >
-          <Camera className="h-5 w-5 text-gray-400" />
-          <span className="font-semibold leading-none" style={{ color: TEAL, fontSize: "11px" }}>
-            Click to Upload
-          </span>
-          <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
-            or drag and drop
-          </span>
-          <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
-            Max File Size: 10 MB
-          </span>
-        </button>
+          {uploadedCount}/2 uploaded
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-gray-400">Upload clear photos of the front and back of your license.</p>
 
-        <input
-          ref={fileRef}
-          type="file"
-          className="hidden"
-          accept="image/*,.pdf"
-          onChange={(e) => setFile(e.target.files?.[0]?.name || "")}
-        />
-        {file && (
-          <p className="mt-1 truncate text-gray-500" style={{ maxWidth: "11rem", fontSize: "11px" }}>
-            {file}
-          </p>
-        )}
+      <div className="mt-4 flex gap-5">
+        <DocumentUploadBox label="Front" file={frontFile} onSelect={setFrontFile} />
+        <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
@@ -319,7 +371,8 @@ export default function DoctorRegister() {
     pass: "", confirm: "",
   });
 
-  const [file, setFile] = useState("");
+  const [frontFile, setFrontFile] = useState(null);
+  const [backFile, setBackFile] = useState(null);
   const [valid, setValid] = useState(null);
   const [agree, setAgree] = useState(false);
 
@@ -345,6 +398,10 @@ export default function DoctorRegister() {
   const validateStep2 = () => {
     if (!form.licenseNumber || !form.regNumber || !form.regDate || !form.expiryDate) {
       setError("Please fill in all required fields before continuing.");
+      return false;
+    }
+    if (!frontFile || !backFile) {
+      setError("Please upload both the front and back of your medical license.");
       return false;
     }
     setError("");
@@ -415,8 +472,10 @@ export default function DoctorRegister() {
             form={form}
             set={set}
             error={error}
-            file={file}
-            setFile={setFile}
+            frontFile={frontFile}
+            setFrontFile={setFrontFile}
+            backFile={backFile}
+            setBackFile={setBackFile}
             valid={valid}
             setValid={setValid}
             onPrev={() => goTo(1)}

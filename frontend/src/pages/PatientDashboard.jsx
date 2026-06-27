@@ -13,6 +13,7 @@ import {
 
 import Logo from "../assets/logo.png";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
+import { getCurrentUser } from "../api/authService";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -218,6 +219,9 @@ export default function PatientDashboard() {
   const [openMenu, setOpenMenu] = useState(false);
   const [tab, setTab] = useState("upcoming");
 
+  const user = getCurrentUser();
+  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : "Patient";
+
   // Fetched appointment state (replaces sample_Upcoming / sample_Recent)
   const [upcoming, setUpcoming] = useState([]);
   const [recent, setRecent] = useState([]);
@@ -268,12 +272,12 @@ export default function PatientDashboard() {
               />
             ))}
             <button type="button" className="flex items-center gap-1">
-              <Avatar name="Oh Sehun" size="h-8 w-8" />
+              <Avatar name={displayName} size="h-8 w-8" />
             </button>
           </div>
 
           <div className="flex items-center gap-3 sm:hidden">
-            <Avatar name="Oh Sehun" size="h-8 w-8" />
+            <Avatar name={displayName} size="h-8 w-8" />
             <button
               type="button"
               onClick={() => setOpenMenu((v) => !v)}
@@ -314,7 +318,7 @@ export default function PatientDashboard() {
               <span style={{ color: Colors.green }}>Welcome back</span>,
             </h1>
             <p className="text-2xl font-bold sm:text-3xl" style={{ color: Colors.textDark }}>
-              Oh Sehun
+              {displayName}
             </p>
           </div>
           <button

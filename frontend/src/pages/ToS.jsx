@@ -59,7 +59,7 @@ export default function ToS() {
     <div className="min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
       <header className="sticky top-0 z-20 border-b border-slate-100 bg-teal-100">
         <nav className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-         <Link to="/">
+         <Link to="/" onClick={() => window.scrollTo({top:0, behavior:"smooth"})}>
         <LogoDisplay />
         </Link>
 
@@ -148,7 +148,7 @@ export default function ToS() {
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12">
           <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-10">
             <div>
-              <Link to="/">
+              <Link to="/" onClick={() => window.scrollTo({top:0, behavior:"smooth"})}>
               <FooterDisplay />
               </Link>
               <p className="mt-4 text-sm text-teal-100/80 max-w-xs">
@@ -189,7 +189,7 @@ export default function ToS() {
                  { label: "Conditions", to: "#" },
                  { label: "Services", to: "#" },
                  { label: "Support Center", to: "/contact-us" },
-                 { label: "FAQ", to: "#" },
+                 { label: "FAQ", to: "/#faq" },
                   ].map((l) => (
                 <li key={l.label}>
                 <Link to={l.to} className="hover:text-white transition-colors">
@@ -205,7 +205,7 @@ export default function ToS() {
                  {[
                  { label: "Privacy Policy", to: "/privacy-policy" },
                  { label: "Terms of Service", to: "/ToS" },
-                 { label: "Cookies", to: "#" },
+                 { label: "Cookies", to: "/cookies-policy" },
                   ].map((l) => (
                 <li key={l.label}>
                 <Link to={l.to} className="hover:text-white transition-colors">

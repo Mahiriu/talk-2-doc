@@ -252,8 +252,8 @@ return (
   </div>
 </section>
 
-<section className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
-  <h3 className="text-2xl sm:text-3xl font-bold">Frequently Asked 
+<section id="faq" className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
+  <h3 className="text-2xl sm:text-3xl font-bold">Frequently Asked
     <span className="text-emerald-400"> Questions</span>
   </h3>
   <div className="mt-8 max-w-2xl space-y-3">
@@ -297,8 +297,8 @@ return (
   <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12">
     <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-10">
       <div>
-        <Link to="/">
-        <FooterDisplay />
+        <Link to="/" onClick={() => window.scrollTo({top:0, behavior:"smooth"})}>
+        <FooterDisplay/>
         </Link>
         <p className="mt-4 text-sm text-teal-100/80 max-w-xs">
         Secure and simple online consultations for freelance physicians— anytime, anywhere.
@@ -338,7 +338,7 @@ return (
            { label: "Conditions", to: "#" },
            { label: "Services", to: "#" },
            { label: "Support Center", to: "/contact-us" },
-           { label: "FAQ", to: "#" },
+           { label: "FAQ", to: "/#faq" },
             ].map((l) => (
           <li key={l.label}>
           <Link to={l.to} className="hover:text-white transition-colors">
@@ -354,7 +354,7 @@ return (
            {[
            { label: "Privacy Policy", to: "/privacy-policy" },
            { label: "Terms of Service", to: "/ToS" },
-           { label: "Cookies", to: "#" },
+           { label: "Cookies", to: "/cookies-policy" },
             ].map((l) => (
           <li key={l.label}>
           <Link to={l.to} className="hover:text-white transition-colors">

@@ -44,8 +44,8 @@ export default function LogIn() {
         setError("");
         setLoading(true);
         try {
-            await login(email, password);   // <-- one clean call
-            navigate("/");                  // change to your post-login route
+            const data = await login(email, password);   // <-- one clean call
+            navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
         } catch (err) {
             setError(extractError(err));    // <-- readable message from service
         } finally {

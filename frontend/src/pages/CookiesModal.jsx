@@ -36,7 +36,7 @@ return (
     <p className="text-sm leading-relaxed sm:text-base">
         This website uses cookies to ensure you get the best experience on our website.{" "}
         <Link
-          to="#"
+          to="/cookies-policy"
           className="font-medium underline underline-offset-2 hover:text-teal-50 transition-colors duration-300"
         >
           Cookies Policy

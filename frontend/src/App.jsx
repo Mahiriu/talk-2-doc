@@ -1,5 +1,6 @@
 import React from "react";
 import {Routes, Route} from "react-router-dom";
+import ScrollToTop from "./components/ScrollToTop";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
@@ -10,9 +11,12 @@ import PatientDashboard from "./pages/PatientDashboard";
 import ContactUs from "./pages/ContactUs";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import ToS from "./pages/ToS";
+import CookiesPolicy from "./pages/CookiesPolicy";
 
 function App  () {
     return (
+        <>
+        <ScrollToTop/>
         <Routes>
             <Route path="/" element={<Landing/>}/>
             <Route path="/login" element={<LogIn/>}/>
@@ -24,7 +28,9 @@ function App  () {
             <Route path="/contact-us" element={<ContactUs/>}/>
             <Route path="privacy-policy" element={<PrivacyPolicy/>}/>
             <Route path="ToS" element={<ToS/>}/>
+            <Route path="cookies-policy" element={<CookiesPolicy/>}/>
         </Routes>
+        </>
     );
 }
 

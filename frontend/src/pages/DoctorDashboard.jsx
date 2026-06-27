@@ -26,6 +26,7 @@ import {
 } from "recharts";
 import Logo from "../assets/logo.png";
 import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
+import { getCurrentUser } from "../api/authService";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -216,6 +217,11 @@ function ChartMessage({ children }) {
 export default function DoctorDashboard() {
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const user = getCurrentUser();
+  const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
+  const displayName = user ? `Dr. ${fullName}` : "Doctor";
+  const initials = nicknNames(fullName);
+
   // Fetched dashboard state (replaces the sample_* constants)
   const [stats, setStats] = useState(() => buildStats()); // placeholder cards with "—"
   const [weekly, setWeekly] = useState([]);
@@ -271,7 +277,7 @@ export default function DoctorDashboard() {
               className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
               style={{ background: "#cbe7dd", color: DocDash.green }}
             >
-              MS
+              {initials}
             </span>
           </div>
 
@@ -281,7 +287,7 @@ export default function DoctorDashboard() {
               className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
               style={{ background: "#cbe7dd", color: DocDash.green }}
             >
-              MS
+              {initials}
             </span>
             <button
               type="button"
@@ -323,7 +329,7 @@ export default function DoctorDashboard() {
             <span style={{ color: DocDash.green }}>Welcome back</span>,
           </h1>
           <p className="text-lg sm:text-xl font-bold" style={{ color: DocDash.textDark }}>
-            Dr. Mara Sy
+            {displayName}
           </p>
         </div>
 

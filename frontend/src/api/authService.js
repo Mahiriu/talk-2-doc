@@ -28,10 +28,22 @@ export function saveTokens({ access, refresh }) {
 export function clearTokens() {
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
+  localStorage.removeItem("user");
 }
 
 export function isAuthenticated() {
   return Boolean(localStorage.getItem("access"));
+}
+
+// Stash the logged-in user (first_name, last_name, role, ...) so components
+// can show "Welcome back, <name>" without re-fetching it on every page.
+export function saveUser(user) {
+  if (user) localStorage.setItem("user", JSON.stringify(user));
+}
+
+export function getCurrentUser() {
+  const raw = localStorage.getItem("user");
+  return raw ? JSON.parse(raw) : null;
 }
 
 // --- Error helper ----------------------------------------------------------
@@ -57,6 +69,7 @@ export function extractError(err) {
 export async function login(email, password) {
   const res = await api.post("/accounts/login", { email, password });
   saveTokens(res.data); // assumes the API returns { access, refresh }
+  saveUser(res.data.user); // so components can show the patient/doctor's name
   return res.data;
 }
 
@@ -76,6 +89,10 @@ export async function registerDoctor(form) {
     date_of_birth: form.dob, // <input type="date"> already gives YYYY-MM-DD
     phone: form.phone,
   });
+  // Registration also returns fresh tokens + the new user, so the doctor
+  // lands on their dashboard already logged in (no separate login step).
+  saveTokens(res.data);
+  saveUser(res.data.user);
   return res.data;
 }
 
@@ -89,5 +106,9 @@ export async function registerPatient(form) {
     date_of_birth: form.DoB,
     phone: form.phone,
   });
+  // Registration also returns fresh tokens + the new user, so the patient
+  // lands on their dashboard already logged in (no separate login step).
+  saveTokens(res.data);
+  saveUser(res.data.user);
   return res.data;
 }
