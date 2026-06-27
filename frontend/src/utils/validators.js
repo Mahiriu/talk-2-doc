@@ -1,0 +1,42 @@
+// Shared format checks used by the registration (and login) forms.
+// Centralized here so PatientRegister/DoctorRegister/LogIn don't each
+// redefine slightly different regexes for the same field.
+
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Requires at least one letter so whitespace-only input doesn't pass.
+const NAME_REGEX = /^(?=.*[A-Za-zÀ-ÖØ-öø-ÿ])[A-Za-zÀ-ÖØ-öø-ÿ'’\- ]+$/;
+const SUFFIX_REGEX = /^[A-Za-z.\s]*$/; // optional, e.g. "Jr.", "III"
+const PH_PHONE_REGEX = /^09\d{9}$/; // e.g. 09123456789
+const LICENSE_REGEX = /^[A-Za-z0-9/-]+$/;
+
+export const isValidEmail = (value) => EMAIL_REGEX.test((value || "").trim());
+
+export const isValidName = (value) => NAME_REGEX.test((value || "").trim());
+
+export const isValidSuffix = (value) => SUFFIX_REGEX.test((value || "").trim());
+
+// Strips spaces/dashes before checking so "0912 345 6789" still validates.
+export const isValidPhone = (value) => PH_PHONE_REGEX.test((value || "").replace(/\D/g, ""));
+
+export const isValidLicenseNumber = (value) => LICENSE_REGEX.test((value || "").trim());
+
+export const isPastOrPresentDate = (value) => {
+  if (!value) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  return date <= endOfToday;
+};
+
+export const isValidDate = (value) => {
+  if (!value) return false;
+  return !Number.isNaN(new Date(value).getTime());
+};
+
+export const isDateAfter = (laterValue, earlierValue) => {
+  const later = new Date(laterValue);
+  const earlier = new Date(earlierValue);
+  if (Number.isNaN(later.getTime()) || Number.isNaN(earlier.getTime())) return false;
+  return later > earlier;
+};

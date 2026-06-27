@@ -2,7 +2,20 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Camera, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerDoctor, extractError } from "../api/authService"; // <-- service
+import {
+  isValidName,
+  isValidSuffix,
+  isValidPhone,
+  isValidEmail,
+  isPastOrPresentDate,
+  isValidLicenseNumber,
+  isValidDate,
+  isDateAfter,
+} from "../utils/validators";
+import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
+
+const SESSION_KEY = "t2d_doctor_register";
 
 const TEAL = "#0E8C7D";
 const TEAL_BORDER = "#A6DDD3";
@@ -336,13 +349,13 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSu
           className="text-xs leading-relaxed text-gray-400 cursor-pointer select-none"
         >
           By clicking Register, you confirm that you have read, understood and accepted our{" "}
-          <Link to="/ToS" className="underline" style={{ color: LINK }}>
+          <a href="/ToS" target="_blank" className="underline" style={{ color: LINK }}>
             Terms and Conditions
-          </Link>{" "}
+          </a>{" "}
           and{" "}
-          <Link to="/privacy-policy" className="underline" style={{ color: LINK }}>
+          <a href="/privacy-policy" target="_blank" className="underline" style={{ color: LINK }}>
             Privacy Policy
-          </Link>
+          </a>
         </label>
       </div>
 
@@ -358,23 +371,38 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSu
   );
 }
 
+const defaultDoctorSession = {
+  step: 1,
+  form: {
+    fName: "", mName: "", lName: "", suffix: "", dob: "", phone: "", email: "",
+    licenseNumber: "", regNumber: "", regDate: "", expiryDate: "",
+    pass: "", confirm: "",
+  },
+  valid: null,
+  agree: false,
+};
+
 export default function DoctorRegister() {
-  const [step, setStep] = useState(1);
+  const [saved] = useState(() => loadSession(SESSION_KEY, defaultDoctorSession));
+  const [step, setStep] = useState(saved.step);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const navigate = useNavigate();
 
-  const [form, setForm] = useState({
-    fName: "", mName: "", lName: "", suffix: "", dob: "", phone: "", email: "",
-    licenseNumber: "", regNumber: "", regDate: "", expiryDate: "",
-    pass: "", confirm: "",
-  });
+  const [form, setForm] = useState(saved.form);
 
+  // Selected files can't survive sessionStorage (browsers don't allow
+  // serializing File objects), so they're re-prompted if the user navigates
+  // away and back; everything else on this page is restored.
   const [frontFile, setFrontFile] = useState(null);
   const [backFile, setBackFile] = useState(null);
-  const [valid, setValid] = useState(null);
-  const [agree, setAgree] = useState(false);
+  const [valid, setValid] = useState(saved.valid);
+  const [agree, setAgree] = useState(saved.agree);
+
+  useEffect(() => {
+    saveSession(SESSION_KEY, { step, form, valid, agree });
+  }, [step, form, valid, agree]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -391,6 +419,26 @@ export default function DoctorRegister() {
       setError("Please fill in all required fields before continuing.");
       return false;
     }
+    if (!isValidName(form.fName) || !isValidName(form.mName) || !isValidName(form.lName)) {
+      setError("Names can only contain letters, spaces, hyphens, and apostrophes.");
+      return false;
+    }
+    if (!isValidSuffix(form.suffix)) {
+      setError("Suffix can only contain letters and periods (e.g. Jr., III).");
+      return false;
+    }
+    if (!isPastOrPresentDate(form.dob)) {
+      setError("Please enter a valid date of birth.");
+      return false;
+    }
+    if (!isValidPhone(form.phone)) {
+      setError("Please enter a valid phone number (e.g. 09123456789).");
+      return false;
+    }
+    if (!isValidEmail(form.email)) {
+      setError("Please enter a valid email address.");
+      return false;
+    }
     setError("");
     return true;
   };
@@ -398,6 +446,22 @@ export default function DoctorRegister() {
   const validateStep2 = () => {
     if (!form.licenseNumber || !form.regNumber || !form.regDate || !form.expiryDate) {
       setError("Please fill in all required fields before continuing.");
+      return false;
+    }
+    if (!isValidLicenseNumber(form.licenseNumber) || !isValidLicenseNumber(form.regNumber)) {
+      setError("License and registration numbers can only contain letters, numbers, and hyphens.");
+      return false;
+    }
+    if (!isPastOrPresentDate(form.regDate)) {
+      setError("Please enter a valid date of registration.");
+      return false;
+    }
+    if (!isValidDate(form.expiryDate)) {
+      setError("Please enter a valid expiry date.");
+      return false;
+    }
+    if (!isDateAfter(form.expiryDate, form.regDate)) {
+      setError("Expiry date must be after the date of registration.");
       return false;
     }
     if (!frontFile || !backFile) {
@@ -438,6 +502,7 @@ export default function DoctorRegister() {
     setLoading(true);
     try {
       await registerDoctor(form);   // <-- one clean call, mapping done inside
+      clearSession(SESSION_KEY);
       alert("Account registered!");
       navigate("/doctor-dashboard");
     } catch (err) {

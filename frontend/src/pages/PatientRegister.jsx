@@ -1,8 +1,12 @@
-import {useState} from "react";
+import {useState, useEffect} from "react";
 import {Eye, EyeOff} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerPatient, extractError } from "../api/authService"; // <-- service
+import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate } from "../utils/validators";
+import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
+
+const SESSION_KEY = "t2d_patient_register";
 
 function GoogleIcon() {
     return (
@@ -37,19 +41,32 @@ const inputBox = "w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 
 
 const accent = "#2563eb";
 
+const defaultSession = {
+    step: 1,
+    form: {fName:"", lName:"", DoB:"", phone:"", email:""},
+    pass: "",
+    confirm: "",
+    agree: false,
+};
+
 export default function PatientRegister() {
-    const [step, setStep] = useState(1);
+    const [saved] = useState(() => loadSession(SESSION_KEY, defaultSession));
+    const [step, setStep] = useState(saved.step);
     const [dir, setDir] = useState("next");
-    const [form, setForm] = useState({fName:"", lName:"", DoB:"", phone:"", email:""});
-    const [pass, setPass] = useState("");
-    const [confirm, setConfirm] = useState("");
+    const [form, setForm] = useState(saved.form);
+    const [pass, setPass] = useState(saved.pass);
+    const [confirm, setConfirm] = useState(saved.confirm);
     const [showPass, setShowPass] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
     const [done, setDone] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
-    const [agree, setAgree] = useState(false);
+    const [agree, setAgree] = useState(saved.agree);
     const navigate = useNavigate();
+
+    useEffect(() => {
+        saveSession(SESSION_KEY, { step, form, pass, confirm, agree });
+    }, [step, form, pass, confirm, agree]);
 
     const go = (target, direction) => {
         setError("");
@@ -59,7 +76,23 @@ export default function PatientRegister() {
 
     const validatePage1 = () => {
         if (!form.fName || !form.lName || !form.DoB || !form.phone || !form.email) {
-            setError ("Please fill in all fields before continuing.");
+            setError("Please fill in all fields before continuing.");
+            return false;
+        }
+        if (!isValidName(form.fName) || !isValidName(form.lName)) {
+            setError("Names can only contain letters, spaces, hyphens, and apostrophes.");
+            return false;
+        }
+        if (!isPastOrPresentDate(form.DoB)) {
+            setError("Please enter a valid date of birth.");
+            return false;
+        }
+        if (!isValidPhone(form.phone)) {
+            setError("Please enter a valid phone number (e.g. 09123456789).");
+            return false;
+        }
+        if (!isValidEmail(form.email)) {
+            setError("Please enter a valid email address.");
             return false;
         }
         setError("");
@@ -92,6 +125,7 @@ export default function PatientRegister() {
         setLoading(true);
         try {
             await registerPatient({ ...form, pass }); // merge password into payload
+            clearSession(SESSION_KEY);
             setDir("next");
             setDone(true);   // show your existing success screen
         } catch (err) {
@@ -287,8 +321,8 @@ export default function PatientRegister() {
                             className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none"
                         >
                             By clicking Register, you confirm that you have read, understood and accepted our{" "}
-                            <Link to="/ToS" className="underline" style={{ color: accent }}>Terms and Conditions</Link> and{" "}
-                            <Link to="/privacy-policy" className="underline" style={{ color: accent }}>Privacy Policy</Link>
+                            <a href="/ToS" target="_blank" className="underline" style={{ color: accent }}>Terms and Conditions</a> and{" "}
+                            <a href="/privacy-policy" target="_blank" className="underline" style={{ color: accent }}>Privacy Policy</a>
                         </label>
                     </div>
 
