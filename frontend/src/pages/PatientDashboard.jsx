@@ -324,6 +324,7 @@ export default function PatientDashboard() {
             </p>
           </div>
           <button
+            onClick={() => navigate("/patient-overview")}
             className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-95"
             style={{ background: Colors.teal }}
           >
@@ -344,7 +345,11 @@ export default function PatientDashboard() {
                 <h2 className="text-base font-semibold sm:text-lg" style={{ color: Colors.textDark }}>
                   Other Doctors
                 </h2>
-                <button className="text-sm font-medium hover:underline" style={{ color: Colors.textMute }}>
+                <button
+                  onClick={() => navigate("/patient-overview")}
+                  className="text-sm font-medium hover:underline"
+                  style={{ color: Colors.textMute }}
+                >
                   See all
                 </button>
               </div>
