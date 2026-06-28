@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Camera, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { registerDoctor, extractError } from "../api/authService"; // <-- service
+import { registerDoctor, extractError, logout } from "../api/authService"; // <-- service
 import {
   isValidName,
   isValidSuffix,
@@ -503,9 +503,10 @@ export default function DoctorRegister() {
     setLoading(true);
     try {
       await registerDoctor(form);   // <-- one clean call, mapping done inside
+      logout();                     // registration auto-issues tokens; drop them so the doctor has to log in
       clearSession(SESSION_KEY);
-      alert("Account registered!");
-      navigate("/doctor-dashboard");
+      alert("Account registered! Please log in to continue.");
+      navigate("/login");
     } catch (err) {
       setError(extractError(err));
     } finally {

@@ -1,7 +1,7 @@
 import {useState, useEffect} from "react";
 import {Eye, EyeOff} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { registerPatient, extractError } from "../api/authService"; // <-- service
+import { registerPatient, extractError, logout } from "../api/authService"; // <-- service
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
@@ -125,6 +125,7 @@ export default function PatientRegister() {
         setLoading(true);
         try {
             await registerPatient({ ...form, pass }); // merge password into payload
+            logout();         // registration auto-issues tokens; drop them so the patient has to log in
             clearSession(SESSION_KEY);
             setDir("next");
             setDone(true);   // show your existing success screen
@@ -186,13 +187,13 @@ export default function PatientRegister() {
                 </svg>
                 </div>
                 <p className="text-base font-semibold text-gray-900">Account created.</p>
-                <p className="mt-1 text-sm text-gray-500">Welcome to Talk2Doc, {form.fName || "there"}!</p>
+                <p className="mt-1 text-sm text-gray-500">Welcome to Talk2Doc, {form.fName || "there"}! Please log in to continue.</p>
                     <Link
-                        to="/patient-dashboard"
+                        to="/login"
                         className="mt-6 inline-block rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50"
                         style={{ color: accent }}
                     >
-                    Go to Dashboard
+                    Go to Log In
                     </Link>
                 </div>
             ) : step === 1 ? (
