@@ -40,3 +40,23 @@ export const isDateAfter = (laterValue, earlierValue) => {
   if (Number.isNaN(later.getTime()) || Number.isNaN(earlier.getTime())) return false;
   return later > earlier;
 };
+
+// A license counts as "Expiring" once it's within the last 10% of its
+// registration-to-expiry window (rather than a flat day count), so a
+// 10-year license and a 1-year license each get a proportional warning period.
+const EXPIRING_WINDOW_RATIO = 0.1;
+
+export const getLicenseStatus = (regDateValue, expiryDateValue) => {
+  if (!isValidDate(regDateValue) || !isValidDate(expiryDateValue)) return null;
+
+  const regDate = new Date(regDateValue);
+  const expiryDate = new Date(expiryDateValue);
+  const today = new Date();
+
+  if (today > expiryDate) return "Expired";
+
+  const totalSpan = expiryDate - regDate;
+  const remaining = expiryDate - today;
+  if (totalSpan > 0 && remaining <= totalSpan * EXPIRING_WINDOW_RATIO) return "Expiring";
+  return "Active";
+};

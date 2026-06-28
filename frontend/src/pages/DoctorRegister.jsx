@@ -11,6 +11,7 @@ import {
   isValidLicenseNumber,
   isValidDate,
   isDateAfter,
+  getLicenseStatus,
 } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
@@ -190,8 +191,9 @@ function DocumentUploadBox({ label, file, onSelect }) {
   );
 }
 
-function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFile, valid, setValid, onPrev, onNext }) {
-  const status = ["Active", "Expiring", "Expired"];
+function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFile, onPrev, onNext }) {
+  const statuses = ["Active", "Expiring", "Expired"];
+  const currentStatus = getLicenseStatus(form.regDate, form.expiryDate);
   const uploadedCount = [frontFile, backFile].filter(Boolean).length;
 
   return (
@@ -233,24 +235,25 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
       </div>
 
       <div className="mt-5">
-        <label className="block text-sm font-medium text-gray-700 mb-2">Validity Status</label>
+        <label className="block text-sm font-medium text-gray-700 mb-2">
+          Validity Status
+          <span className="ml-1.5 font-normal text-gray-400">(auto-detected from your license dates)</span>
+        </label>
         <div className="flex flex-wrap gap-3">
-          {status.map((s) => {
-            const selected = valid === s;
+          {statuses.map((s) => {
+            const active = currentStatus === s;
             return (
-              <button
+              <span
                 key={s}
-                type="button"
-                onClick={() => setValid(s)}
-                className="rounded-lg border px-6 py-2 text-sm font-medium transition"
+                className="rounded-lg border px-6 py-2 text-sm font-medium"
                 style={
-                  selected
+                  active
                     ? { backgroundColor: TEAL, borderColor: TEAL, color: "#fff" }
                     : { backgroundColor: "#fff", borderColor: "#D1D5DB", color: "#374151" }
                 }
               >
                 {s}
-              </button>
+              </span>
             );
           })}
         </div>
@@ -378,7 +381,6 @@ const defaultDoctorSession = {
     licenseNumber: "", regNumber: "", regDate: "", expiryDate: "",
     pass: "", confirm: "",
   },
-  valid: null,
   agree: false,
 };
 
@@ -397,12 +399,11 @@ export default function DoctorRegister() {
   // away and back; everything else on this page is restored.
   const [frontFile, setFrontFile] = useState(null);
   const [backFile, setBackFile] = useState(null);
-  const [valid, setValid] = useState(saved.valid);
   const [agree, setAgree] = useState(saved.agree);
 
   useEffect(() => {
-    saveSession(SESSION_KEY, { step, form, valid, agree });
-  }, [step, form, valid, agree]);
+    saveSession(SESSION_KEY, { step, form, agree });
+  }, [step, form, agree]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -541,8 +542,6 @@ export default function DoctorRegister() {
             setFrontFile={setFrontFile}
             backFile={backFile}
             setBackFile={setBackFile}
-            valid={valid}
-            setValid={setValid}
             onPrev={() => goTo(1)}
             onNext={() => { if (validateStep2()) goTo(3); }}
           />
