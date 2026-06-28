@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 
 import Logo from "../assets/logo.png";
-import Footer from "../components/Footer";
 import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { bookAppointment } from "../api/patientAppointmentHandler";
@@ -211,7 +210,7 @@ function DoneModal({ onClose }) {
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-6 py-2 text-sm font-semibold text-white transition"
+          className="rounded-lg px-6 py-2 text-sm font-semibold text-white transition active:brightness-90"
           style={{ backgroundColor: Colors.green }}
         >
           OK
@@ -564,7 +563,7 @@ export default function PatientBooking() {
                                         setSelectedDay(day);
                                         setSelectedSlot(null);
                                       }}
-                                      className="h-7 w-7 rounded-md text-xs transition"
+                                      className="h-7 w-7 rounded-md text-xs transition active:brightness-90"
                                       style={{
                                         backgroundColor: isSelected
                                           ? Colors.green
@@ -643,7 +642,7 @@ export default function PatientBooking() {
                       type="button"
                       disabled={!selectedSlot}
                       onClick={() => setStep(2)}
-                      className="mt-4 self-end rounded-lg px-5 py-2 text-sm font-semibold text-white transition disabled:opacity-40"
+                      className="mt-4 self-end rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                       style={{ backgroundColor: Colors.green }}
                     >
                       Continue
@@ -758,8 +757,8 @@ export default function PatientBooking() {
                     Terms and Conditions
                   </a>{" "}
                   and{" "}
-                  <a href="/cookies-policy" target="_blank" className="underline" style={{ color: Colors.blue }}>
-                    Cookies Policy
+                  <a href="/privacy-policy" target="_blank" className="underline" style={{ color: Colors.blue }}>
+                    Privacy Policy
                   </a>
                   .
                 </label>
@@ -769,7 +768,7 @@ export default function PatientBooking() {
                     type="button"
                     disabled={!agree || !dob || !sex}
                     onClick={() => setStep(3)}
-                    className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition disabled:opacity-40"
+                    className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                     style={{ backgroundColor: Colors.blue }}
                   >
                     Continue
@@ -826,7 +825,7 @@ export default function PatientBooking() {
                   <button
                     type="button"
                     onClick={() => setStep(4)}
-                    className="rounded-full px-10 py-2 text-sm font-semibold text-white transition"
+                    className="rounded-full px-10 py-2 text-sm font-semibold text-white transition active:brightness-90"
                     style={{ backgroundColor: Colors.green }}
                   >
                     Continue
@@ -895,7 +894,7 @@ export default function PatientBooking() {
                       type="button"
                       disabled={booking}
                       onClick={() => handleBook(method.id)}
-                      className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 disabled:opacity-50"
+                      className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50"
                       style={{ borderColor: Colors.panelBorder }}
                     >
                       <Icon size={22} style={{ color: Colors.green }} />
@@ -942,7 +941,7 @@ export default function PatientBooking() {
               </div>
               <Link
                 to="/patient-dashboard"
-                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white"
+                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90"
                 style={{ backgroundColor: Colors.green }}
               >
                 Go to Dashboard
@@ -951,8 +950,6 @@ export default function PatientBooking() {
           )}
         </div>
       </main>
-
-      <Footer />
 
       {showDoneModal && <DoneModal onClose={() => setShowDoneModal(false)} />}
     </div>
