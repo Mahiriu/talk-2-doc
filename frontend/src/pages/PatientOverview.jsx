@@ -13,11 +13,34 @@ import {
 
 import Logo from "../assets/logo.png";
 import { Link, useNavigate } from "react-router-dom";
+
 import { searchDoctors } from "../api/doctorAppointmentHandler";
 import Footer from "../components/Footer";
 
 const mint = "#d8eceb";
 const blue_book = "#7c8ae0";
+
+// Sentinel id recognized by PatientBooking.jsx — lets you click "Book Now" and
+// walk through the full booking flow without a real doctor in the backend.
+export const EXAMPLE_DOCTOR_ID = "example-doctor";
+
+const exampleDoctor = {
+  id: EXAMPLE_DOCTOR_ID,
+  name: "Dr. Maria Santos",
+  credentials: "MD, FPCP",
+  location: "Quezon City, Metro Manila",
+  specialty: "Internal Medicine",
+  subspecialty: "Diabetes Management",
+  experience: 9,
+  bio: "Dr. Santos focuses on adult primary care, with a special interest in chronic disease management and preventive health.",
+  photo: "",
+  slots: [
+    { date: "Mon", available: true },
+    { date: "Tue", available: true },
+    { date: "Wed", available: false },
+    { date: "Thu", available: true },
+  ],
+};
 
 function LogoDisplay() {
   return (
@@ -88,13 +111,16 @@ function Availability({ slot }) {
   );
 }
 
-function CardButtons() {
+function CardButtons({ doctors }) {
+  const navigate = useNavigate();
+
   return (
     <div className="flex shrink-0 gap-3">
       <button className="rounded-md border border-gray-300 bg-gray-100 px-5 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
         View Info
       </button>
       <button
+        onClick={() => navigate("/patient-booking", { state: { doctor: doctors } })}
         className="rounded-md px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
         style={{ backgroundColor: blue_book }}
       >
@@ -127,7 +153,7 @@ function DoctorCards({ doctors }) {
             <Availability key={i} slot={slot} />
           ))}
         </div>
-        <CardButtons />
+        <CardButtons doctors={doctors} />
       </div>
     </div>
   );
@@ -253,6 +279,8 @@ export default function PatientOverview() {
         </p>
 
         <div className="mt-6 flex flex-col gap-5">
+          <DoctorCards doctors={exampleDoctor} />
+
           {loading ? (
             <p className="py-10 text-center text-sm text-gray-500">Loading doctors…</p>
           ) : error ? (

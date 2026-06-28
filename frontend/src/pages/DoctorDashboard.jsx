@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   Calendar,
   Plus,
-  PhilippinePeso,
   Clock,
   Bell,
   LayoutDashboard,
@@ -18,8 +17,6 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
-  LineChart,
-  Line,
   XAxis,
   Tooltip,
   Cell,
@@ -109,7 +106,6 @@ const navItems = [
 const STAT_FIELDS = [
   { apiKey: "today_appointments", label: "Today's Appointment", icon: <Calendar size={20} /> },
   { apiKey: "total_patients", label: "Total Patients", icon: <Plus size={20} /> },
-  { apiKey: "monthly_revenue", label: "Revenue (Monthly)", icon: <PhilippinePeso size={20} /> },
   { apiKey: "avg_consultation", label: "Avg. Consultation", icon: <Clock size={20} /> },
 ];
 
@@ -196,7 +192,6 @@ function ToolTips({ active, payload, label, unit }) {
         {label}
       </div>
       <div style={{ color: DocDash.textMute }}>
-        {unit === "₱" ? "₱" : ""}
         {payload[0].value.toLocaleString()}
         {unit === "pts" ? " patients" : ""}
       </div>
@@ -225,7 +220,6 @@ export default function DoctorDashboard() {
   // Fetched dashboard state (replaces the sample_* constants)
   const [stats, setStats] = useState(() => buildStats()); // placeholder cards with "—"
   const [weekly, setWeekly] = useState([]);
-  const [revenue, setRevenue] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -241,7 +235,6 @@ export default function DoctorDashboard() {
         // Adjust these field names to match your dashboard Out schema.
         setStats(buildStats(data.stats));
         setWeekly(data.weekly_patients ?? []);
-        setRevenue(data.revenue_trend ?? []);
         setAppointments(data.appointments ?? []);
       } catch (err) {
         if (active) setError(err.message);
@@ -343,69 +336,36 @@ export default function DoctorDashboard() {
           </div>
         )}
 
-        {/* Stat cards — 2x2 on mobile, 4 across on large screens */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {/* Stat cards — stacked on mobile, 3 across from sm and up */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
           {stats.map((s) => (
             <StatCard key={s.label} {...s} />
           ))}
         </div>
 
-        {/* Charts */}
-        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Weekly patients chart */}
-          <div className="rounded-2xl bg-white p-4 sm:p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
-            <h2 className="mb-4 text-sm font-semibold" style={{ color: DocDash.textDark }}>
-              Weekly Patients
-            </h2>
-            <div className="h-44 sm:h-48 w-full">
-              {loading ? (
-                <ChartMessage>Loading…</ChartMessage>
-              ) : weekly.length ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weekly} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
-                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
-                    <Tooltip cursor={{ fill: "rgba(52,211,153,0.08)" }} content={<ToolTips unit="pts" />} />
-                    <Bar dataKey="patients" radius={[4, 4, 0, 0]} animationDuration={500}>
-                      {weekly.map((_, i) => (
-                        <Cell key={i} fill={DocDash.greenSoft} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <ChartMessage>No data yet</ChartMessage>
-              )}
-            </div>
-          </div>
-
-          {/* Revenue chart */}
-          <div className="rounded-2xl bg-white p-4 sm:p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
-            <h2 className="mb-4 text-sm font-semibold" style={{ color: DocDash.textDark }}>
-              Revenue Trend
-            </h2>
-            <div className="h-44 sm:h-48 w-full">
-              {loading ? (
-                <ChartMessage>Loading…</ChartMessage>
-              ) : revenue.length ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={revenue} margin={{ top: 6, right: 8, left: 8, bottom: 0 }}>
-                    <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
-                    <Tooltip content={<ToolTips unit="₱" />} />
-                    <Line
-                      type="linear"
-                      dataKey="revenue"
-                      stroke={DocDash.teal}
-                      strokeWidth={2}
-                      dot={{ fill: DocDash.teal, r: 3 }}
-                      activeDot={{ r: 5 }}
-                      animationDuration={500}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : (
-                <ChartMessage>No data yet</ChartMessage>
-              )}
-            </div>
+        {/* Weekly patients chart */}
+        <div className="mt-6 rounded-2xl bg-white p-4 sm:p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
+          <h2 className="mb-4 text-sm font-semibold" style={{ color: DocDash.textDark }}>
+            Weekly Patients
+          </h2>
+          <div className="h-44 sm:h-56 lg:h-64 w-full">
+            {loading ? (
+              <ChartMessage>Loading…</ChartMessage>
+            ) : weekly.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={weekly} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
+                  <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
+                  <Tooltip cursor={{ fill: "rgba(52,211,153,0.08)" }} content={<ToolTips unit="pts" />} />
+                  <Bar dataKey="patients" radius={[4, 4, 0, 0]} animationDuration={500}>
+                    {weekly.map((_, i) => (
+                      <Cell key={i} fill={DocDash.greenSoft} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <ChartMessage>No data yet</ChartMessage>
+            )}
           </div>
         </div>
 

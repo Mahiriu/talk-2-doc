@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Calendar,
   MapPin,
@@ -103,9 +103,23 @@ function LogoDisplay() {
   );
 }
 
+// This page is currently a static design preview (no doctor id is fetched
+// yet), so we hand the booking flow this sample profile until DoctorInfo is
+// wired up to load a real doctor by id.
+const sampleDoctor = {
+  id: 1,
+  name: "Dr. Mara Sy",
+  credentials: "LPT, MD",
+  specialty: "General Medicine",
+  subspecialty: "Occupational & Industrial Medicine",
+  experience: 8,
+  photo: "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80",
+};
+
 export default function DoctorInfo() {
   const [openMenu, setOpenMenu] = useState(false);
   const rows = buildCalendar();
+  const navigate = useNavigate();
 
   const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
@@ -242,6 +256,7 @@ export default function DoctorInfo() {
               </div>
 
               <button
+                onClick={() => navigate("/patient-booking", { state: { doctor: sampleDoctor } })}
                 className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
                 style={{ backgroundColor: Colors.blue }}
                 onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
