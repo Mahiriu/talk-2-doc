@@ -29,6 +29,9 @@ class UserOutSchema(Schema):
     first_name: str
     last_name: str
     is_verified: bool
+    phone: str
+    date_of_birth: date | None
+    gender: str
 
 class TokenOutSchema(Schema):
     access: str

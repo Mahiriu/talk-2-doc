@@ -269,6 +269,11 @@ export default function PatientBooking() {
   const fileInputRef = useRef(null);
   const attachmentPreview = useFilePreview(attachment);
 
+  // Date of birth/sex pre-fill from the patient's profile when available,
+  // but stay editable here since the profile may not have them on file yet.
+  const [dob, setDob] = useState(user?.date_of_birth || "");
+  const [sex, setSex] = useState(user?.gender || "");
+
   const [booking, setBooking] = useState(false);
   const [bookError, setBookError] = useState("");
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
@@ -707,14 +712,37 @@ export default function PatientBooking() {
                 />
 
                 <div className="mt-6 rounded-lg p-4" style={{ backgroundColor: "#f8fafc", border: `1px solid ${Colors.panelBorder}` }}>
-                  <p className="text-xs font-semibold mb-2" style={{ color: Colors.muted }}>
+                  <p className="text-xs font-semibold mb-3" style={{ color: Colors.muted }}>
                     Your details (automatically shared with the doctor)
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                     <p><span className="font-medium">Name:</span> {displayName}</p>
                     <p><span className="font-medium">Email:</span> {user?.email || "—"}</p>
                     <p><span className="font-medium">Phone:</span> {user?.phone || "—"}</p>
-                    <p><span className="font-medium">Date of Birth:</span> {user?.date_of_birth || "—"}</p>
+
+                    <label className="block">
+                      <span className="block font-medium mb-1">Date of Birth</span>
+                      <input
+                        type="date"
+                        value={dob}
+                        onChange={(e) => setDob(e.target.value)}
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="block font-medium mb-1">Sex</span>
+                      <select
+                        value={sex}
+                        onChange={(e) => setSex(e.target.value)}
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                      >
+                        <option value="">Select…</option>
+                        <option value="female">Female</option>
+                        <option value="male">Male</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </label>
                   </div>
                 </div>
 
@@ -739,7 +767,7 @@ export default function PatientBooking() {
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={!agree}
+                    disabled={!agree || !dob || !sex}
                     onClick={() => setStep(3)}
                     className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition disabled:opacity-40"
                     style={{ backgroundColor: Colors.blue }}

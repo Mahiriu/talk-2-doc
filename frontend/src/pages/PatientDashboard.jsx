@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Calendar,
   Bell,
@@ -14,6 +14,7 @@ import {
 import Logo from "../assets/logo.png";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
+import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -216,6 +217,7 @@ function LogoDisplay() {
 }
 
 export default function PatientDashboard() {
+  const navigate = useNavigate();
   const [openMenu, setOpenMenu] = useState(false);
   const [tab, setTab] = useState("upcoming");
 
@@ -374,6 +376,20 @@ export default function PatientDashboard() {
                         View Info
                       </button>
                       <button
+                        onClick={() =>
+                          navigate("/patient-booking", {
+                            // These sample doctors aren't real backend records, so route
+                            // them through the same demo sentinel id PatientOverview uses.
+                            state: {
+                              doctor: {
+                                id: EXAMPLE_DOCTOR_ID,
+                                name: d.name,
+                                credentials: "MD",
+                                specialty: d.field,
+                              },
+                            },
+                          })
+                        }
                         className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-white transition active:scale-95 sm:flex-none"
                         style={{ background: Colors.blue }}
                       >
