@@ -4,6 +4,7 @@ import Logo from "../assets/logo.png";
 import { Link, useNavigate } from "react-router-dom";
 import { login, extractError } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
+import StatusModal from "../components/StatusModal";
 
 const SESSION_KEY = "t2d_login";
 
@@ -48,6 +49,7 @@ export default function LogIn() {
     const [passwordError, setPasswordError] = useState("");
     const [loading, setLoading] = useState(false);
     const [showPass, setShowPass] = useState(false);
+    const [statusModal, setStatusModal] = useState(null);
 
     const navigate = useNavigate();
 
@@ -96,11 +98,16 @@ export default function LogIn() {
         if (!emailValid || !passwordValid) return;
 
         setLoading(true);
+        setStatusModal({ status: "loading", title: "Logging you in...", message: "Please wait a moment." });
         try {
             const data = await login(email, password);   // <-- one clean call
             clearSession(SESSION_KEY);
-            navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
+            setStatusModal({ status: "success", title: "You are successfully logged in!" });
+            setTimeout(() => {
+                navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
+            }, 900);
         } catch (err) {
+            setStatusModal(null);
             setError(extractError(err));    // <-- readable message from service, e.g. wrong password
         } finally {
             setLoading(false);
@@ -216,6 +223,14 @@ export default function LogIn() {
         </p>
 
       </div>
+
+      <StatusModal
+        open={Boolean(statusModal)}
+        status={statusModal?.status}
+        title={statusModal?.title}
+        message={statusModal?.message}
+        accent={blue_button}
+      />
         </div>
     )
 }

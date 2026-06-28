@@ -26,6 +26,7 @@ import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { bookAppointment } from "../api/patientAppointmentHandler";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
+import StatusModal from "../components/StatusModal";
 
 // Mock availability/rates for the example doctor on the overview page, so the
 // full booking flow can be demoed without a real doctor in the backend.
@@ -961,6 +962,14 @@ export default function PatientBooking() {
       </main>
 
       {showDoneModal && <DoneModal onClose={() => setShowDoneModal(false)} />}
+
+      <StatusModal
+        open={booking}
+        status="loading"
+        title="Booking your appointment..."
+        message="Please wait while we confirm your slot."
+        accent={Colors.green}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Mail, Phone, Clock } from "lucide-react";
 import { Link } from "react-router-dom";
 import Footer from "../components/Footer";
 import Logo from "../assets/logo.png";
+import StatusModal from "../components/StatusModal";
 
 const colors = {
     iconColor: "#0f857a",
@@ -91,11 +92,17 @@ function ContactForm() {
         message: "",
     });
 
+    const [statusModal, setStatusModal] = useState(null);
+
     const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-    const submitHandler = () => {
+    const submitHandler = async () => {
         // For Axios
         console.log("Contact form submitted:", form);
+        setStatusModal({ status: "loading", title: "Sending your message...", message: "Please wait a moment." });
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        setStatusModal({ status: "success", title: "Message sent!", message: "We'll get back to you as soon as we can." });
+        setForm({ firstName: "", lastName: "", email: "", phone: "", message: "" });
     };
 
     return (
@@ -162,9 +169,10 @@ function ContactForm() {
 
                 <button
                     onClick={submitHandler}
-                    className="w-full rounded-lg py-3 text-sm font-semibold text-white bg-teal-500 hover:bg-teal-600 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                    disabled={statusModal?.status === "loading"}
+                    className="w-full rounded-lg py-3 text-sm font-semibold text-white bg-teal-500 hover:bg-teal-600 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-500/40 disabled:opacity-60"
                 >
-                    Send Message
+                    {statusModal?.status === "loading" ? "Sending..." : "Send Message"}
                 </button>
 
                 <p className="text-center text-xs text-gray-400">
@@ -174,6 +182,15 @@ function ContactForm() {
                     </a>
                 </p>
             </div>
+
+            <StatusModal
+                open={Boolean(statusModal)}
+                status={statusModal?.status}
+                title={statusModal?.title}
+                message={statusModal?.message}
+                accent={colors.iconColor}
+                onClose={statusModal?.status === "success" ? () => setStatusModal(null) : undefined}
+            />
         </div>
     );
 }

@@ -5,6 +5,7 @@ import { registerPatient, extractError, logout } from "../api/authService"; // <
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
+import StatusModal from "../components/StatusModal";
 
 const SESSION_KEY = "t2d_patient_register";
 
@@ -58,7 +59,7 @@ export default function PatientRegister() {
     const [confirm, setConfirm] = useState(saved.confirm);
     const [showPass, setShowPass] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
-    const [done, setDone] = useState(false);
+    const [statusModal, setStatusModal] = useState(null);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [agree, setAgree] = useState(saved.agree);
@@ -123,13 +124,18 @@ export default function PatientRegister() {
         if (!validatePage2()) return;
         setError("");
         setLoading(true);
+        setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
         try {
             await registerPatient({ ...form, pass }); // merge password into payload
             logout();         // registration auto-issues tokens; drop them so the patient has to log in
             clearSession(SESSION_KEY);
-            setDir("next");
-            setDone(true);   // show your existing success screen
+            setStatusModal({
+                status: "success",
+                title: "Account created!",
+                message: `Welcome to Talk2Doc, ${form.fName || "there"}! Please log in to continue.`,
+            });
         } catch (err) {
+            setStatusModal(null);
             setError(extractError(err));
         } finally {
             setLoading(false);
@@ -179,24 +185,7 @@ export default function PatientRegister() {
         </p>
 
         <div key={step} className={dir === "next" ? "t2d-next" : "t2d-prev"}>
-            {done ? (
-                <div className="mt-8 text-center">
-                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-                <path d="M5 13l4 4L19 7" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                </div>
-                <p className="text-base font-semibold text-gray-900">Account created.</p>
-                <p className="mt-1 text-sm text-gray-500">Welcome to Talk2Doc, {form.fName || "there"}! Please log in to continue.</p>
-                    <Link
-                        to="/login"
-                        className="mt-6 inline-block rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50"
-                        style={{ color: accent }}
-                    >
-                    Go to Log In
-                    </Link>
-                </div>
-            ) : step === 1 ? (
+            {step === 1 ? (
                 <div className="mt-6">
                     <button
                   className="flex w-full items-center justify-center gap-2.5 rounded-md border border-gray-200 bg-white py-2.5 text-sm font-medium shadow-sm transition hover:bg-gray-50"
@@ -352,6 +341,15 @@ export default function PatientRegister() {
         </div>
         </div>
       </main>
+
+      <StatusModal
+        open={Boolean(statusModal)}
+        status={statusModal?.status}
+        title={statusModal?.title}
+        message={statusModal?.message}
+        accent={accent}
+        onClose={statusModal?.status === "success" ? () => navigate("/login") : undefined}
+      />
         </div>
     )
 }

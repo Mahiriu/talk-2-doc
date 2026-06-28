@@ -15,6 +15,7 @@ import {
 } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
+import StatusModal from "../components/StatusModal";
 
 const SESSION_KEY = "t2d_doctor_register";
 
@@ -389,6 +390,7 @@ export default function DoctorRegister() {
   const [step, setStep] = useState(saved.step);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [statusModal, setStatusModal] = useState(null);
 
   const navigate = useNavigate();
 
@@ -501,13 +503,14 @@ export default function DoctorRegister() {
     if (!validateStep3()) return;
     setError("");
     setLoading(true);
+    setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
     try {
       await registerDoctor(form);   // <-- one clean call, mapping done inside
       logout();                     // registration auto-issues tokens; drop them so the doctor has to log in
       clearSession(SESSION_KEY);
-      alert("Account registered! Please log in to continue.");
-      navigate("/login");
+      setStatusModal({ status: "success", title: "Account registered!", message: "Please log in to continue." });
     } catch (err) {
+      setStatusModal(null);
       setError(extractError(err));
     } finally {
       setLoading(false);
@@ -561,6 +564,15 @@ export default function DoctorRegister() {
           />
         )}
       </div>
+
+      <StatusModal
+        open={Boolean(statusModal)}
+        status={statusModal?.status}
+        title={statusModal?.title}
+        message={statusModal?.message}
+        accent={TEAL}
+        onClose={statusModal?.status === "success" ? () => navigate("/login") : undefined}
+      />
     </div>
   );
 }
