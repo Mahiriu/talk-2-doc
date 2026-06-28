@@ -285,7 +285,7 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSu
         <div className="relative">
           <input
             type={showPw ? "text" : "password"}
-            className={pill + " pr-11"}
+            className={pill + " pr-11 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
             placeholder="Enter your password"
             value={form.pass}
             onChange={set("pass")}
@@ -319,7 +319,7 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSu
         <div className="relative">
           <input
             type={showConfirm ? "text" : "password"}
-            className={pill + " pr-11"}
+            className={pill + " pr-11 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
             placeholder="Confirm your password"
             value={form.confirm}
             onChange={set("confirm")}

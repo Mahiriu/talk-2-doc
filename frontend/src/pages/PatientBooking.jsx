@@ -348,10 +348,18 @@ export default function PatientBooking() {
 
   const todayAtMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 
-  const isSelectable = (day) => {
-    if (!day) return false;
+  // Any future date can be picked on the calendar; whether the doctor is
+  // actually available that day only determines styling and which time
+  // slots show up — booking itself is blocked by the lack of slots, not by
+  // disabling the date.
+  const isPastDay = (day) => {
+    if (!day) return true;
     const cellDate = new Date(viewYear, viewMonth, day);
-    if (cellDate < todayAtMidnight) return false;
+    return cellDate < todayAtMidnight;
+  };
+
+  const isAvailableDay = (day) => {
+    if (!day) return false;
     return availableWeekdays.has(dayNameFor(viewYear, viewMonth, day));
   };
 
@@ -551,14 +559,15 @@ export default function PatientBooking() {
                         {rows.map((row, ri) => (
                           <tr key={ri}>
                             {row.map((day, ci) => {
-                              const selectable = isSelectable(day);
-                              const isSelected = selectable && day === selectedDay;
+                              const disabled = isPastDay(day);
+                              const available = !disabled && isAvailableDay(day);
+                              const isSelected = !disabled && day === selectedDay;
                               return (
                                 <td key={ci} className="py-1">
                                   {day ? (
                                     <button
                                       type="button"
-                                      disabled={!selectable}
+                                      disabled={disabled}
                                       onClick={() => {
                                         setSelectedDay(day);
                                         setSelectedSlot(null);
@@ -567,11 +576,11 @@ export default function PatientBooking() {
                                       style={{
                                         backgroundColor: isSelected
                                           ? Colors.green
-                                          : selectable
+                                          : available
                                           ? "#dcfce7"
                                           : "transparent",
-                                        color: isSelected ? "#fff" : selectable ? Colors.greenDeep : Colors.faint,
-                                        cursor: selectable ? "pointer" : "default",
+                                        color: isSelected ? "#fff" : available ? Colors.greenDeep : disabled ? Colors.faint : Colors.ink,
+                                        cursor: disabled ? "default" : "pointer",
                                       }}
                                     >
                                       {day}
