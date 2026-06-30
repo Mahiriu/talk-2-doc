@@ -42,6 +42,7 @@ class DoctorOutSchema(Schema):
     id: int
     first_name: str
     last_name: str
+    credentials: str
     specialization: str
     work_experience_years: int | None
     bio: str

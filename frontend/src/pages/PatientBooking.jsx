@@ -329,7 +329,7 @@ export default function PatientBooking() {
     () => ({
       id: doctorId,
       name: doctorDetail ? `Dr. ${doctorDetail.first_name} ${doctorDetail.last_name}`.trim() : passedDoctor?.name || "Doctor",
-      credentials: passedDoctor?.credentials || "MD",
+      credentials: doctorDetail?.credentials || passedDoctor?.credentials || "MD",
       specialty: doctorDetail?.specialization || passedDoctor?.specialty || "General Medicine",
       subspecialty: passedDoctor?.subspecialty || "",
       experience: doctorDetail?.work_experience_years ?? passedDoctor?.experience ?? null,

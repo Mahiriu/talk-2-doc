@@ -116,7 +116,10 @@ function CardButtons({ doctors }) {
 
   return (
     <div className="flex shrink-0 gap-3">
-      <button className="rounded-md border border-gray-300 bg-gray-100 px-5 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400">
+      <button
+        onClick={() => navigate("/doctor-info", { state: { doctor: doctors } })}
+        className="rounded-md border border-gray-300 bg-gray-100 px-5 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+      >
         View Info
       </button>
       <button

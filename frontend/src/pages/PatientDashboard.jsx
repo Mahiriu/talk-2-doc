@@ -377,7 +377,23 @@ export default function PatientDashboard() {
                     </div>
 
                     <div className="flex items-center gap-2 sm:shrink-0">
-                      <button className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none bg-slate-200">
+                      <button
+                        onClick={() =>
+                          navigate("/doctor-info", {
+                            // These sample doctors aren't real backend records, so route
+                            // them through the same demo sentinel id PatientOverview uses.
+                            state: {
+                              doctor: {
+                                id: EXAMPLE_DOCTOR_ID,
+                                name: d.name,
+                                credentials: "MD",
+                                specialty: d.field,
+                              },
+                            },
+                          })
+                        }
+                        className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none bg-slate-200"
+                      >
                         View Info
                       </button>
                       <button

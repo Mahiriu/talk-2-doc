@@ -1,19 +1,18 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Calendar,
   MapPin,
-  Globe,
   Lightbulb,
-  Star,
   GraduationCap,
-  Award,
   ClipboardList,
-  MessageSquare,
+  Loader2,
 } from "lucide-react";
 
 import Logo from "../assets/logo.png";
 import Footer from "../components/Footer";
+import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -24,51 +23,74 @@ const Colors = {
   blueHover: "#5179de",
   doctorBorder: "#9fb6ee",
   footer: "#006a5d",
-  star: "#f5b50a",
   ink: "#1f2937",
   muted: "#6b7280",
   faint: "#9ca3af",
 };
 
-/* Sample comments */
-const sampleReviews = [
-  {
-    date: "March 20, 2026",
-    text:
-      "Dr. Mara Sy is a highly competent and compassionate physician known for her patient-centered approach and strong clinical expertise. She communicates clearly, takes time to understand her patients' concerns, and provides thorough, effective care.",
-  },
-  {
-    date: "March 20, 2026",
-    text:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
-  },
-  {
-    date: "February 02, 2026",
-    text:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
-  },
-  {
-    date: "January 12, 2026",
-    text:
-      "Tempus leo eu neque sed diam urna tempor. Pulvinar vivamus fringilla lacus nec metus bibendum egestas. Iaculis massa nisl malesuada lacinia integer nunc posuere. Ut hendrerit semper vel class aptent taciti sociosqu.",
-  },
+const FALLBACK_PHOTO =
+  "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
+
+const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
 ];
+const WEEKDAY_ORDER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
-const Days = ["SAT", "SUN", "MON", "TUE", "WED", "THU", "FRI"];
+const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
 
-function buildCalendar() {
-  const offset = 6;
-  const totalDays = 31;
-  const cells = [];
-  for (let i = 0; i < offset; i++) cells.push(null);
-  for (let a = 1; a <= totalDays; a++) {
-    cells.push(`04/${String(a).padStart(2, "0")}`);
-  }
+function formatTime(hhmmss) {
+  if (!hhmmss) return "";
+  const [h, m] = hhmmss.split(":").map(Number);
+  const d = new Date(2000, 0, 1, h, m);
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function dayNameFor(year, monthIndex, day) {
+  return new Date(year, monthIndex, day).toLocaleDateString("en-US", { weekday: "long" }).toLowerCase();
+}
+
+function buildMonthGrid(year, monthIndex) {
+  const firstDayOffset = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells = [...Array(firstDayOffset).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   while (cells.length % 7 !== 0) cells.push(null);
   const rows = [];
   for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
   return rows;
 }
+
+function summarizeAvailability(availability) {
+  if (!availability.length) return { days: "No availability set", hours: "" };
+  const days = [...new Set(availability.map((a) => a.day_of_week))].sort(
+    (a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b)
+  );
+  const isWeekdaysOnly =
+    days.length === 5 && ["monday", "tuesday", "wednesday", "thursday", "friday"].every((d) => days.includes(d));
+  const dayText = days.length === 7 ? "Every day" : isWeekdaysOnly ? "Monday to Friday" : days.map(capitalize).join(", ");
+  const minStart = [...availability.map((a) => a.start_time)].sort()[0];
+  const maxEnd = [...availability.map((a) => a.end_time)].sort().slice(-1)[0];
+  return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
+}
+
+// Mock availability/rates/profile for the example doctor on the overview
+// page, so this page can be demoed without a real doctor in the backend.
+const EXAMPLE_AVAILABILITY = [
+  { day_of_week: "monday", start_time: "09:00:00", end_time: "12:00:00", is_active: true },
+  { day_of_week: "wednesday", start_time: "13:00:00", end_time: "17:00:00", is_active: true },
+  { day_of_week: "friday", start_time: "09:00:00", end_time: "12:00:00", is_active: true },
+];
+const EXAMPLE_RATES = [
+  { id: "example-rate", rate_amount: 500, duration_minutes: 30 },
+];
+const EXAMPLE_DETAIL = {
+  credentials: "MD, FPCP",
+  bio: "Dr. Santos focuses on adult primary care, with a special interest in chronic disease management and preventive health.",
+  education: "University of the Philippines College of Medicine",
+  practice_location: "Quezon City, Metro Manila",
+};
 
 function CardsHeading({ icon: Icon, children }) {
   return (
@@ -76,21 +98,6 @@ function CardsHeading({ icon: Icon, children }) {
       <Icon size={20} style={{ color: Colors.green }} strokeWidth={2.2} />
       <h2 className="text-lg sm:text-xl font-semibold text-black">{children}</h2>
     </div>
-  );
-}
-
-function Stars({ count = 5, size = 13 }) {
-  return (
-    <span className="inline-flex items-center gap-0.5 align-middle">
-      {Array.from({ length: count }).map((_, i) => (
-        <Star
-          key={i}
-          size={size}
-          style={{ color: Colors.star }}
-          fill={Colors.star}
-        />
-      ))}
-    </span>
   );
 }
 
@@ -103,25 +110,100 @@ function LogoDisplay() {
   );
 }
 
-// This page is currently a static design preview (no doctor id is fetched
-// yet), so we hand the booking flow this sample profile until DoctorInfo is
-// wired up to load a real doctor by id.
-const sampleDoctor = {
-  id: 1,
-  name: "Dr. Mara Sy",
-  credentials: "LPT, MD",
-  specialty: "General Medicine",
-  subspecialty: "Occupational & Industrial Medicine",
-  experience: 8,
-  photo: "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80",
-};
-
 export default function DoctorInfo() {
   const [openMenu, setOpenMenu] = useState(false);
-  const rows = buildCalendar();
   const navigate = useNavigate();
+  const location = useLocation();
+  const passedDoctor = location.state?.doctor;
+  const doctorId = passedDoctor?.id;
+
+  const [doctorDetail, setDoctorDetail] = useState(null);
+  const [availability, setAvailability] = useState([]);
+  const [rates, setRates] = useState([]);
+  const [loading, setLoading] = useState(Boolean(doctorId));
+  const [loadError, setLoadError] = useState("");
+
+  const today = new Date();
+  const viewYear = today.getFullYear();
+  const viewMonth = today.getMonth();
+  const rows = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
 
   const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+
+  useEffect(() => {
+    if (!doctorId) {
+      setLoading(false);
+      return;
+    }
+    if (doctorId === EXAMPLE_DOCTOR_ID) {
+      setDoctorDetail(EXAMPLE_DETAIL);
+      setAvailability(EXAMPLE_AVAILABILITY);
+      setRates(EXAMPLE_RATES);
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    setLoadError("");
+
+    Promise.all([
+      getDoctorById(doctorId).catch(() => null),
+      getDoctorAvailability(doctorId),
+      getDoctorRates(doctorId),
+    ])
+      .then(([detail, avail, rts]) => {
+        if (!active) return;
+        setDoctorDetail(detail);
+        setAvailability(avail ?? []);
+        setRates(rts ?? []);
+      })
+      .catch((err) => {
+        if (active) setLoadError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [doctorId]);
+
+  const doctor = useMemo(
+    () => ({
+      id: doctorId,
+      name: doctorDetail?.first_name
+        ? `Dr. ${doctorDetail.first_name} ${doctorDetail.last_name}`.trim()
+        : passedDoctor?.name || "Doctor",
+      credentials: doctorDetail?.credentials || passedDoctor?.credentials || "MD",
+      specialty: doctorDetail?.specialization || passedDoctor?.specialty || "General Medicine",
+      experience: doctorDetail?.work_experience_years ?? passedDoctor?.experience ?? null,
+      bio: doctorDetail?.bio || "",
+      education: doctorDetail?.education || "",
+      practiceLocation: doctorDetail?.practice_location || "",
+      photo: passedDoctor?.photo || FALLBACK_PHOTO,
+    }),
+    [doctorDetail, passedDoctor, doctorId]
+  );
+
+  const cheapestRate = useMemo(() => {
+    if (!rates.length) return null;
+    return [...rates].sort((a, b) => a.rate_amount - b.rate_amount)[0];
+  }, [rates]);
+
+  const availableWeekdays = useMemo(() => new Set(availability.map((a) => a.day_of_week)), [availability]);
+  const summary = useMemo(() => summarizeAvailability(availability), [availability]);
+
+  if (!doctorId) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
+        <p className="text-slate-600">No doctor was selected.</p>
+        <Link to="/patient-overview" className="text-sm font-semibold" style={{ color: Colors.green }}>
+          Browse doctors
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
@@ -131,8 +213,8 @@ export default function DoctorInfo() {
         style={{ backgroundColor: Colors.headerBg }}
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
-          <Link to="/">
-          <LogoDisplay />
+          <Link to="/" onClick={scrollTop}>
+            <LogoDisplay />
           </Link>
           <div className="hidden md:flex items-center gap-6">
             <Link
@@ -193,38 +275,51 @@ export default function DoctorInfo() {
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8">
-          <p className="text-sm mb-5 text-slate-500">Return</p>
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="mb-5 text-sm text-slate-500 hover:text-slate-700 transition"
+          >
+            ← Return
+          </button>
+
+          {loadError && (
+            <p className="mb-4 text-sm" style={{ color: "#e23d3d" }}>
+              {loadError}
+            </p>
+          )}
 
           {/* Doctor card + booking card */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
               <div className="flex flex-col sm:flex-row gap-5">
                 <img
-                  src="https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80"
-                  alt="Dr. Mara Sy"
+                  src={doctor.photo}
+                  alt={doctor.name}
                   className="w-full h-auto max-h-80 sm:w-36 sm:h-40 sm:max-h-none object-cover rounded-xl flex-shrink-0"
                 />
 
                 <div className="flex-1">
-                  <h1 className="text-xl font-bold">Dr. Mara Sy</h1>
-                  <p className="text-base font-semibold mb-5">LPT, MD</p>
+                  <h1 className="text-xl font-bold">{doctor.name}</h1>
+                  <p className="text-base font-semibold mb-5">{doctor.credentials}</p>
 
                   <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
                     <div>
                       <p className="font-semibold">Specialty</p>
-                      <p className="text-slate-400">General Medicine</p>
+                      <p className="text-slate-400">{doctor.specialty}</p>
                     </div>
                     <div>
                       <p className="font-semibold">Experience</p>
-                      <p className="text-slate-400">8 years</p>
-                    </div>
-                    <div>
-                      <p className="font-semibold">Subspecialty</p>
                       <p className="text-slate-400">
-                        Occupational &amp; <br />
-                        Industrial Medicine
+                        {doctor.experience != null ? `${doctor.experience} years` : "—"}
                       </p>
                     </div>
+                    {doctor.practiceLocation && (
+                      <div className="col-span-2">
+                        <p className="font-semibold">Practice Location</p>
+                        <p className="text-slate-400">{doctor.practiceLocation}</p>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -236,27 +331,25 @@ export default function DoctorInfo() {
                 <h3 className="font-semibold text-base">Book for as low as:</h3>
               </div>
 
-              <div className="flex items-start gap-8 mb-5">
-                <div>
-                  <p className="text-xl font-bold">₱500</p>
-                  <p className="text-xs text-slate-400">Fee</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Monday to Friday</p>
-                  <p className="text-xs text-slate-400">9:00 AM - 10:00 PM</p>
-                </div>
-              </div>
-
-              <div className="mb-6">
-                <p className="text-lg font-bold flex items-center gap-1">
-                  4.85
-                  <Star size={16} style={{ color: Colors.star }} fill={Colors.star} />
+              {loading ? (
+                <p className="text-sm flex items-center gap-2 mb-6" style={{ color: Colors.muted }}>
+                  <Loader2 size={14} className="animate-spin" /> Loading doctor's schedule…
                 </p>
-                <p className="text-xs text-slate-400">84 reviews</p>
-              </div>
+              ) : (
+                <div className="flex items-start gap-8 mb-6">
+                  <div>
+                    <p className="text-xl font-bold">{cheapestRate ? formatPeso(cheapestRate.rate_amount) : "—"}</p>
+                    <p className="text-xs text-slate-400">Fee</p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">{summary.days}</p>
+                    <p className="text-xs text-slate-400">{summary.hours}</p>
+                  </div>
+                </div>
+              )}
 
               <button
-                onClick={() => navigate("/patient-booking", { state: { doctor: sampleDoctor } })}
+                onClick={() => navigate("/patient-booking", { state: { doctor } })}
                 className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
                 style={{ backgroundColor: Colors.blue }}
                 onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
@@ -269,12 +362,12 @@ export default function DoctorInfo() {
 
           {/* Calendar */}
           <section className="mt-10">
-            <CardsHeading icon={Calendar}>Doctor's Calendar</CardsHeading>
+            <CardsHeading icon={Calendar}>Doctor's Calendar — {MONTHS[viewMonth]} {viewYear}</CardsHeading>
             <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-8 mx-auto max-w-2xl overflow-x-auto">
               <table className="w-full min-w-[440px] text-center text-sm border-collapse">
                 <thead>
                   <tr>
-                    {Days.map((a) => (
+                    {DOW_LABELS.map((a) => (
                       <th
                         key={a}
                         className="pb-4 font-semibold tracking-wide"
@@ -288,23 +381,19 @@ export default function DoctorInfo() {
                 <tbody>
                   {rows.map((row, ri) => (
                     <tr key={ri}>
-                      {row.map((cell, ci) => {
-                        const weekends = ci === 0 || ci === 1; // Saturday & Sunday
+                      {row.map((day, ci) => {
+                        const available = day && availableWeekdays.has(dayNameFor(viewYear, viewMonth, day));
                         return (
                           <td
                             key={ci}
                             className="py-2.5"
                             style={{
-                              color: !cell
-                                ? "transparent"
-                                : weekends
-                                ? Colors.faint
-                                : Colors.ink,
-                              textDecoration:
-                                cell && weekends ? "line-through" : "none",
+                              color: !day ? "transparent" : available ? Colors.greenDeep : Colors.faint,
+                              fontWeight: available ? 600 : 400,
+                              textDecoration: day && !available ? "line-through" : "none",
                             }}
                           >
-                            {cell || "·"}
+                            {day || "·"}
                           </td>
                         );
                       })}
@@ -312,6 +401,12 @@ export default function DoctorInfo() {
                   ))}
                 </tbody>
               </table>
+              <div className="mt-4 flex gap-2 text-xs justify-center">
+                <span className="rounded-md px-3 py-1" style={{ backgroundColor: "#dcfce7", color: Colors.greenDeep }}>
+                  Available
+                </span>
+                <span className="rounded-md px-3 py-1 bg-slate-100 text-slate-400">Unavailable</span>
+              </div>
             </div>
           </section>
 
@@ -323,14 +418,7 @@ export default function DoctorInfo() {
                 <MapPin size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
                 <p>
                   <span className="font-semibold">Location:</span>{" "}
-                  <span style={{ color: Colors.muted }}>Angeles City, Pampanga (Region III)</span>
-                </p>
-              </div>
-              <div className="flex items-start gap-2 text-sm">
-                <Globe size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
-                <p>
-                  <span className="font-semibold">Experienced Language:</span>{" "}
-                  <span style={{ color: Colors.muted }}>English, Tagalog, Kapampangan</span>
+                  <span style={{ color: Colors.muted }}>{doctor.practiceLocation || "Not provided yet."}</span>
                 </p>
               </div>
 
@@ -339,89 +427,30 @@ export default function DoctorInfo() {
                 <div>
                   <p className="font-semibold mb-1">About:</p>
                   <p className="leading-relaxed" style={{ color: Colors.muted }}>
-                    Dr. Mara Sy is a Philippine-licensed physician who previously served as a resident
-                    doctor in a leading tertiary hospital under the Department of Health (DOH). She
-                    specializes in internal medicine, with a focus on preventive care, chronic disease
-                    management, and patient-centered treatment. During her residency, she handled over
-                    1,000 patient cases, managing a wide range of conditions including cardiovascular
-                    diseases, diabetes, infectious diseases, and emergency medical cases. She was
-                    recognized as an Outstanding Resident Physician for her exemplary clinical performance
-                    and commitment to patient care. Dr. Sy graduated in the top 10% of her Doctor of
-                    Medicine batch and is currently pursuing further specialization as a diplomate in
-                    Internal Medicine. She also holds certifications in Advanced Cardiac Life Support
-                    (ACLS) and Basic Life Support (BLS), and actively participates in medical outreach
-                    programs and health education initiatives in underserved communities.
+                    {doctor.bio || "This doctor hasn't added a bio yet."}
                   </p>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Education + Certification */}
-          <section className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <CardsHeading icon={GraduationCap}>Education</CardsHeading>
-              <div className="bg-white rounded-2xl shadow-sm p-5">
-                <div className="flex items-center gap-2 mb-2">
-                  <GraduationCap size={16} style={{ color: Colors.green }} />
-                  <p className="font-semibold text-sm">Med School</p>
-                </div>
-                <p className="text-xs tracking-wide pl-6" style={{ color: Colors.muted }}>
-                  UNIVERSITY OF SANTO TOMAS, 2014
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <CardsHeading icon={Award}>Certification</CardsHeading>
-              <div className="bg-white rounded-2xl shadow-sm p-5">
-                <div className="flex items-center gap-2 mb-2">
-                  <Award size={16} style={{ color: Colors.green }} />
-                  <p className="font-semibold text-sm">Local Board Certification</p>
-                </div>
-                <p className="text-xs tracking-wide pl-6" style={{ color: Colors.muted }}>
-                  Philippine Pediatric Society
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Reviews */}
+          {/* Education */}
           <section className="mt-10">
-            <CardsHeading icon={MessageSquare}>Reviews</CardsHeading>
-            <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-              <div className="p-5 border-b border-gray-100">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold">4.85/5</span>
-                  <Stars size={14} />
-                </div>
-                <p className="text-xs mt-1" style={{ color: Colors.muted }}>
-                  Based on 84 reviews
-                </p>
+            <CardsHeading icon={GraduationCap}>Education</CardsHeading>
+            <div className="bg-white rounded-2xl shadow-sm p-5">
+              <div className="flex items-center gap-2 mb-2">
+                <GraduationCap size={16} style={{ color: Colors.green }} />
+                <p className="font-semibold text-sm">Med School</p>
               </div>
-
-              {sampleReviews.map((r, i) => (
-                <div
-                  key={i}
-                  className={`p-5 ${
-                    i !== sampleReviews.length - 1 ? "border-b border-gray-100" : ""
-                  }`}
-                >
-                  <Stars size={12} />
-                  <p className="text-xs mt-2 mb-2" style={{ color: Colors.muted }}>
-                    {r.date}
-                  </p>
-                  <p className="text-sm leading-relaxed" style={{ color: Colors.muted }}>
-                    {r.text}
-                  </p>
-                </div>
-              ))}
+              <p className="text-xs tracking-wide pl-6" style={{ color: Colors.muted }}>
+                {doctor.education || "Not provided yet."}
+              </p>
             </div>
           </section>
         </div>
       </main>
 
- <Footer />
+      <Footer />
     </div>
   );
 }

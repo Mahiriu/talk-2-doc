@@ -26,6 +26,7 @@ class User(AbstractUser):
 
 class Doctor(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="doctor_profile")
+    credentials = models.CharField(max_length=100, blank=True)
     specialization = models.CharField(max_length=100, blank=True)
     work_experience_years = models.IntegerField(null=True, blank=True)
     bio = models.TextField(blank=True)
