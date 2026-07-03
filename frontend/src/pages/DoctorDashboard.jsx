@@ -94,7 +94,7 @@ const DocDash = {
 // mobile dropdown stay in sync (and nothing gets dropped on small screens).
 const navItems = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, active: true },
-  { key: "records", label: "Records", Icon: FileText },
+  { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
   { key: "history", label: "Patient History", Icon: PatientHistoryIcon },
   { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
@@ -259,13 +259,16 @@ export default function DoctorDashboard() {
         </Link>
           {/* Desktop nav row (sm and up) */}
           <div className="hidden items-center gap-3 sm:flex sm:gap-4">
-            {navItems.map(({ key, Icon, active }) => (
-              <Icon
-                key={key}
-                size={18}
-                className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`}
-              />
-            ))}
+            {navItems.map(({ key, Icon, active, to }) => {
+              const icon = (
+                <Icon
+                  key={key}
+                  size={18}
+                  className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`}
+                />
+              );
+              return to ? <Link key={key} to={to}>{icon}</Link> : icon;
+            })}
             <span
               className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
               style={{ background: "#cbe7dd", color: DocDash.green }}
@@ -300,18 +303,25 @@ export default function DoctorDashboard() {
             className="absolute right-4 top-full z-20 mt-1 w-56 rounded-xl bg-white p-2 shadow-lg sm:hidden"
             style={{ border: `1px solid ${DocDash.cardBorder}` }}
           >
-            {navItems.map(({ key, label, Icon, active }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition hover:bg-slate-50"
-                style={{ color: active ? DocDash.textDark : DocDash.teal }}
-              >
-                <Icon size={18} />
-                {label}
-              </button>
-            ))}
+            {navItems.map(({ key, label, Icon, active, to }) => {
+              const content = (
+                <>
+                  <Icon size={18} />
+                  {label}
+                </>
+              );
+              const className = "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition hover:bg-slate-50";
+              const style = { color: active ? DocDash.textDark : DocDash.teal };
+              return to ? (
+                <Link key={key} to={to} onClick={() => setMenuOpen(false)} className={className} style={style}>
+                  {content}
+                </Link>
+              ) : (
+                <button key={key} type="button" onClick={() => setMenuOpen(false)} className={className} style={style}>
+                  {content}
+                </button>
+              );
+            })}
           </div>
         )}
       </header>

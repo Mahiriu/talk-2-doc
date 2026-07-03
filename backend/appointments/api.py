@@ -124,9 +124,12 @@ def create_appointment(request, data: AppointmentCreateSchema):
 
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
-def list_appointments(request):
+def list_appointments(request, patient_id: int = None):
     if request.user.role == "doctor":
-        return Appointment.objects.filter(doctor__user=request.user).order_by("-schedule_date", "-schedule_time")
+        qs = Appointment.objects.filter(doctor__user=request.user)
+        if patient_id:
+            qs = qs.filter(patient_id=patient_id)
+        return qs.order_by("-schedule_date", "-schedule_time")
     return Appointment.objects.filter(patient__user=request.user).order_by("-schedule_date", "-schedule_time")
 
 

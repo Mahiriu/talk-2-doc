@@ -24,6 +24,11 @@ class AppointmentOutSchema(Schema):
     status: str
     cancellation_reason: str
     created_at: datetime
+    has_emr: bool
+
+    @staticmethod
+    def resolve_has_emr(obj):
+        return hasattr(obj, "emr")
 
     @staticmethod
     def resolve_end_date(obj):

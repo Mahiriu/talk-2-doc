@@ -1,11 +1,16 @@
 from ninja import Router
 from ninja.errors import HttpError
+from ninja.pagination import paginate, PageNumberPagination
 from ninja_jwt.authentication import JWTAuth
+from django.db.models import Count, OuterRef, Q, Subquery
 from appointments.models import Appointment
+from accounts.models import Patient
 from .models import Emr, Prescription
 from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema,
     PrescriptionCreateSchema, PrescriptionOutSchema,
+    PatientListOutSchema, PatientDetailOutSchema,
+    _age_from_dob,
 )
 
 """
@@ -19,6 +24,9 @@ PATCH  /emr/{id}                         - doctor updates an EMR (bumps current_
 POST   /emr/{emr_id}/prescriptions       - doctor adds a prescription to an EMR
 GET    /emr/{emr_id}/prescriptions       - list prescriptions for an EMR
 DELETE /prescriptions/{id}               - doctor removes a prescription
+
+GET    /patients                         - doctor lists the patients they treat (paginated)
+GET    /patients/{id}                    - doctor views one patient's aggregated record
 
 """
 
@@ -120,3 +128,77 @@ def delete_prescription(request, id: int):
         raise HttpError(404, "Prescription not found")
     prescription.delete()
     return {"success": True}
+
+# Patients (doctor's own patient list / detail)
+@router.get("/patients", response=list[PatientListOutSchema])
+@paginate(PageNumberPagination, page_size=10)
+def list_my_patients(request, search: str = None, status: str = None):
+    doctor = _require_doctor(request)
+    mine = Appointment.objects.filter(doctor=doctor, patient=OuterRef("pk"))
+    qs = (
+        Patient.objects.filter(appointments__doctor=doctor)
+        .distinct()
+        .select_related("user")
+        .annotate(
+            latest_date=Subquery(mine.order_by("-schedule_date", "-schedule_time").values("schedule_date")[:1]),
+            latest_type=Subquery(mine.order_by("-schedule_date", "-schedule_time").values("consultation_type")[:1]),
+            appt_count=Count("appointments", filter=Q(appointments__doctor=doctor)),
+        )
+        .order_by("user__last_name", "user__first_name")
+    )
+
+    if search:
+        qs = qs.filter(
+            Q(user__first_name__icontains=search) | Q(user__last_name__icontains=search)
+        )
+
+    if status == "new":
+        qs = qs.filter(appt_count=1)
+    elif status == "returning":
+        qs = qs.filter(appt_count__gt=1)
+
+    return qs
+
+@router.get("/patients/{id}", response=PatientDetailOutSchema)
+def get_my_patient(request, id: int):
+    doctor = _require_doctor(request)
+    patient = (
+        Patient.objects.select_related("user")
+        .filter(id=id, appointments__doctor=doctor)
+        .distinct()
+        .first()
+    )
+    if patient is None:
+        raise HttpError(404, "Patient not found")
+
+    doctor_appointments = Appointment.objects.filter(doctor=doctor, patient=patient)
+    last_appointment = doctor_appointments.order_by("-schedule_date", "-schedule_time").first()
+    appt_count = doctor_appointments.count()
+
+    latest_emr = (
+        Emr.objects.filter(doctor=doctor, patient=patient)
+        .select_related("appointment")
+        .order_by("-created_at")
+        .first()
+    )
+    encounters = (
+        Emr.objects.filter(doctor=doctor, patient=patient)
+        .select_related("appointment")
+        .order_by("-created_at")
+    )
+
+    return {
+        "id": patient.id,
+        "first_name": patient.user.first_name,
+        "last_name": patient.user.last_name,
+        "age": _age_from_dob(patient.user.date_of_birth),
+        "gender": patient.user.gender,
+        "phone": patient.user.phone,
+        "address": patient.user.address,
+        "profile_picture": patient.user.profile_picture,
+        "status": "New Patient" if appt_count <= 1 else "Returning",
+        "last_consultation": last_appointment.schedule_date if last_appointment else None,
+        "latest_emr": latest_emr,
+        "encounters": list(encounters),
+        "prescriptions": list(latest_emr.prescriptions.all()) if latest_emr else [],
+    }

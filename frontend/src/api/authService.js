@@ -89,6 +89,7 @@ export async function registerDoctor(form) {
     date_of_birth: form.dob, // <input type="date"> already gives YYYY-MM-DD
     phone: form.phone,
   });
+  
   // Registration also returns fresh tokens + the new user, so the doctor
   // lands on their dashboard already logged in (no separate login step).
   saveTokens(res.data);

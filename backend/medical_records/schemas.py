@@ -1,5 +1,13 @@
 from ninja import Schema
-from datetime import datetime
+from datetime import date, datetime
+
+
+def _age_from_dob(dob):
+    if dob is None:
+        return None
+    today = date.today()
+    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
 
 # EMR
 class EmrCreateSchema(Schema):
@@ -42,3 +50,73 @@ class PrescriptionOutSchema(Schema):
     duration: str
     instructions: str
     created_at: datetime
+
+
+# Patients (doctor's own patient list / detail)
+class PatientListOutSchema(Schema):
+    id: int
+    ref: str
+    first_name: str
+    last_name: str
+    age: int | None
+    profile_picture: str
+    status: str
+    latest_date: date | None
+    latest_type: str | None
+
+    @staticmethod
+    def resolve_ref(obj):
+        return f"{obj.id:06d}"
+
+    @staticmethod
+    def resolve_first_name(obj):
+        return obj.user.first_name
+
+    @staticmethod
+    def resolve_last_name(obj):
+        return obj.user.last_name
+
+    @staticmethod
+    def resolve_age(obj):
+        return _age_from_dob(obj.user.date_of_birth)
+
+    @staticmethod
+    def resolve_profile_picture(obj):
+        return obj.user.profile_picture
+
+    @staticmethod
+    def resolve_status(obj):
+        return "New Patient" if getattr(obj, "appt_count", 0) <= 1 else "Returning"
+
+
+class EncounterOutSchema(Schema):
+    id: int
+    appointment_id: int
+    consultation_type: str
+    schedule_date: date
+    diagnosis: str
+    current_version: int
+
+    @staticmethod
+    def resolve_consultation_type(obj):
+        return obj.appointment.consultation_type
+
+    @staticmethod
+    def resolve_schedule_date(obj):
+        return obj.appointment.schedule_date
+
+
+class PatientDetailOutSchema(Schema):
+    id: int
+    first_name: str
+    last_name: str
+    age: int | None
+    gender: str
+    phone: str
+    address: str
+    profile_picture: str
+    status: str
+    last_consultation: date | None
+    latest_emr: EmrOutSchema | None
+    encounters: list[EncounterOutSchema]
+    prescriptions: list[PrescriptionOutSchema]

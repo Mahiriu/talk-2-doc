@@ -1,0 +1,88 @@
+import api from "./axios";
+
+const extractError = (error) =>
+  error.response?.data?.detail ||
+  error.response?.data?.message ||
+  "Something went wrong. Please try again.";
+
+// GET a paginated, filterable list of the patients the logged-in doctor treats.
+// Returns the raw ninja-pagination shape: { items: [...], count: <number> }.
+export const listMyPatients = async ({ search, status, page = 1 } = {}) => {
+  try {
+    const { data } = await api.get("/medical-records/patients", {
+      params: {
+        search: search || undefined,
+        status: status || undefined,
+        page,
+      },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET one patient's aggregated record (demographics, latest EMR, encounter
+// history, prescriptions) — doctor must have an appointment with them.
+export const getPatientDetail = async (patientId) => {
+  try {
+    const { data } = await api.get(`/medical-records/patients/${patientId}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET a single EMR (used when switching between a patient's past encounters).
+export const getEmr = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH an EMR (diagnosis / treatment_plan / notes are all optional/partial).
+export const updateEmr = async (emrId, changes) => {
+  try {
+    const { data } = await api.patch(`/medical-records/emr/${emrId}`, changes);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET the prescriptions attached to one EMR (used when switching encounters).
+export const listPrescriptions = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}/prescriptions`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST a new EMR for one of the doctor's appointments that doesn't have one
+// yet — this is how "Add Encounter" creates a new visit record.
+export const createEmr = async (data) => {
+  try {
+    const { data: emr } = await api.post("/medical-records/emr", data);
+    return emr;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET this doctor's appointments with one patient (used to pick which
+// appointment a new encounter should attach to).
+export const listPatientAppointments = async (patientId) => {
+  try {
+    const { data } = await api.get("/appointments/", {
+      params: { patient_id: patientId },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
