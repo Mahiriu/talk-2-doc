@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { listMyPatients } from "../api/emrHandler";
+import { getCurrentUser } from "../api/authService";
 import PatientDetailModal from "../components/PatientDetailModal";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
@@ -107,6 +108,10 @@ export default function PatientRecords() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
+  const user = getCurrentUser();
+  const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
+  const initials = nicknNames(fullName);
+
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
@@ -163,16 +168,28 @@ export default function PatientRecords() {
             <LogoDisplay />
           </Link>
 
-          <div className="hidden items-center gap-4 sm:flex">
+          <div className="hidden items-center gap-3 sm:flex sm:gap-4">
             {navItems.map(({ key, Icon, active, to }) => {
               const icon = (
                 <Icon key={key} size={18} className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`} />
               );
               return to ? <Link key={key} to={to}>{icon}</Link> : icon;
             })}
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+              style={{ background: "#cbe7dd", color: Colors.green }}
+            >
+              {initials}
+            </span>
           </div>
 
           <div className="flex items-center gap-3 sm:hidden">
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+              style={{ background: "#cbe7dd", color: Colors.green }}
+            >
+              {initials}
+            </span>
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
