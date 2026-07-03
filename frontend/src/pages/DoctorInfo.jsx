@@ -7,11 +7,16 @@ import {
   GraduationCap,
   ClipboardList,
   Loader2,
+  LayoutDashboard,
+  User,
+  MessageCircleMore,
+  Bell,
 } from "lucide-react";
 
 import Logo from "../assets/logo.png";
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 
 const Colors = {
@@ -110,12 +115,40 @@ function LogoDisplay() {
   );
 }
 
+function patientNicknames(name) {
+  const parts = name.split(" ").filter((p) => !p.includes(".") && p.length > 1);
+  const pick = parts.length ? parts : name.split(" ");
+  return pick.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+}
+
+function patientAvatarColor(name) {
+  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
+  let a = 0;
+  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
+  return colors[Math.abs(a) % colors.length];
+}
+
+function PatientAvatar({ name }) {
+  return (
+    <span
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+      style={{ background: patientAvatarColor(name || "Patient"), color: "#374151" }}
+    >
+      {patientNicknames(name || "Patient")}
+    </span>
+  );
+}
+
 export default function DoctorInfo() {
   const [openMenu, setOpenMenu] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
   const doctorId = passedDoctor?.id;
+
+  const loggedIn = isAuthenticated();
+  const currentUser = getCurrentUser();
+  const displayName = currentUser ? `${currentUser.first_name} ${currentUser.last_name}`.trim() : "Patient";
 
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
@@ -216,26 +249,42 @@ export default function DoctorInfo() {
           <Link to="/" onClick={scrollTop}>
             <LogoDisplay />
           </Link>
-          <div className="hidden md:flex items-center gap-6">
-            <Link
-              to="/login"
-              className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300"
-            >
-              Sign In
-            </Link>
-            <Link
-              to="/patient-register"
-              className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300"
-            >
-              Register
-            </Link>
-            <Link
-              to="/doctor-register"
-              className="text-sm font-medium text-slate-700 border rounded-full px-4 py-1.5 hover:bg-white transition-all duration-300"
-              style={{ borderColor: Colors.doctorBorder }}
-            >
-              Are you a Doctor?
-            </Link>
+          <div className="hidden md:flex items-center gap-5">
+            {loggedIn ? (
+              <>
+                <Link to="/patient-dashboard" aria-label="Dashboard">
+                  <LayoutDashboard size={18} className="text-slate-700 transition hover:text-teal-600" />
+                </Link>
+                <User size={18} className="text-teal-500" />
+                <MessageCircleMore size={18} className="text-teal-500" />
+                <Bell size={18} className="text-teal-500" />
+                <Link to="/patient-dashboard">
+                  <PatientAvatar name={displayName} />
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  to="/patient-register"
+                  className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300"
+                >
+                  Register
+                </Link>
+                <Link
+                  to="/doctor-register"
+                  className="text-sm font-medium text-slate-700 border rounded-full px-4 py-1.5 hover:bg-white transition-all duration-300"
+                  style={{ borderColor: Colors.doctorBorder }}
+                >
+                  Are you a Doctor?
+                </Link>
+              </>
+            )}
           </div>
 
           <button
@@ -253,21 +302,37 @@ export default function DoctorInfo() {
 
         {openMenu && (
           <div className="md:hidden bg-white border-t border-slate-100 px-4 py-3 space-y-2">
-            <Link to="/login" className="block py-2 text-sm font-medium text-slate-700">
-              Sign In
-            </Link>
-            <Link
-              to="/patient-register"
-              className="block py-2 text-sm font-medium text-slate-700"
-            >
-              Register
-            </Link>
-            <Link
-              to="/doctor-register"
-              className="block py-2 text-sm font-medium text-teal-700"
-            >
-              Are you a Doctor?
-            </Link>
+            {loggedIn ? (
+              <div className="flex items-center gap-5 py-1">
+                <Link to="/patient-dashboard" aria-label="Dashboard">
+                  <LayoutDashboard size={18} className="text-slate-700" />
+                </Link>
+                <User size={18} className="text-teal-500" />
+                <MessageCircleMore size={18} className="text-teal-500" />
+                <Bell size={18} className="text-teal-500" />
+                <Link to="/patient-dashboard">
+                  <PatientAvatar name={displayName} />
+                </Link>
+              </div>
+            ) : (
+              <>
+                <Link to="/login" className="block py-2 text-sm font-medium text-slate-700">
+                  Sign In
+                </Link>
+                <Link
+                  to="/patient-register"
+                  className="block py-2 text-sm font-medium text-slate-700"
+                >
+                  Register
+                </Link>
+                <Link
+                  to="/doctor-register"
+                  className="block py-2 text-sm font-medium text-teal-700"
+                >
+                  Are you a Doctor?
+                </Link>
+              </>
+            )}
           </div>
         )}
       </nav>

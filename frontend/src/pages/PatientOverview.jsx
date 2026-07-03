@@ -9,12 +9,17 @@ import {
   Menu,
   X,
   Activity,
+  LayoutDashboard,
+  User,
+  MessageCircleMore,
+  Bell,
 } from "lucide-react";
 
 import Logo from "../assets/logo.png";
 import { Link, useNavigate } from "react-router-dom";
 
 import { searchDoctors } from "../api/doctorAppointmentHandler";
+import { isAuthenticated, getCurrentUser } from "../api/authService";
 import Footer from "../components/Footer";
 
 const mint = "#d8eceb";
@@ -48,6 +53,30 @@ function LogoDisplay() {
       <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
       <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
+  );
+}
+
+function patientNicknames(name) {
+  const parts = name.split(" ").filter((p) => !p.includes(".") && p.length > 1);
+  const pick = parts.length ? parts : name.split(" ");
+  return pick.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+}
+
+function patientAvatarColor(name) {
+  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
+  let a = 0;
+  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
+  return colors[Math.abs(a) % colors.length];
+}
+
+function PatientAvatar({ name }) {
+  return (
+    <span
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+      style={{ background: patientAvatarColor(name || "Patient"), color: "#374151" }}
+    >
+      {patientNicknames(name || "Patient")}
+    </span>
   );
 }
 
@@ -165,6 +194,10 @@ function DoctorCards({ doctors }) {
 export default function PatientOverview() {
   const [openMenu, setOpenMenu] = useState(false);
 
+  const loggedIn = isAuthenticated();
+  const user = getCurrentUser();
+  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : "Patient";
+
   // Search + results state (replaces the sampleDocs constant)
   const [specialization, setSpecialization] = useState("");
   const [docs, setDocs] = useState([]);
@@ -206,10 +239,26 @@ export default function PatientOverview() {
           <Link to="/">
           <LogoDisplay />
           </Link>
-          <nav className="hidden items-center gap-6 md:flex">
-            <Link to="/login" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Log In</Link>
-            <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
-            <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</Link>
+          <nav className="hidden items-center gap-5 md:flex">
+            {loggedIn ? (
+              <>
+                <Link to="/patient-dashboard" aria-label="Dashboard">
+                  <LayoutDashboard size={18} className="text-slate-700 transition hover:text-teal-600" />
+                </Link>
+                <User size={18} className="text-teal-500" />
+                <MessageCircleMore size={18} className="text-teal-500" />
+                <Bell size={18} className="text-teal-500" />
+                <Link to="/patient-dashboard">
+                  <PatientAvatar name={displayName} />
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link to="/login" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Log In</Link>
+                <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
+                <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</Link>
+              </>
+            )}
           </nav>
           <button
             onClick={() => setOpenMenu((o) => !o)}
@@ -222,15 +271,31 @@ export default function PatientOverview() {
         </div>
         {openMenu && (
           <nav className="flex flex-col gap-1 px-4 pb-4 md:hidden">
-            <button className="rounded-md px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-teal-300 hover:text-white transition-all duration-300">
-             <Link to="/login" className="block py-2 text-sm font-medium text-slate-700"> Log In</Link>
-            </button>
-            <button className="rounded-md px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-teal-300 hover:text-white transition-all duration-300">
-               <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
-            </button>
-            <button className="mt-1 rounded-full border border-teal-400 px-4 py-2 text-sm font-medium text-teal-600 hover:bg-teal-300 hover:text-white transition-all duration-300">
-              <Link to="/doctor-register" className="block py-2 text-sm font-medium text-teal-700"> Are you a Doctor?</Link> 
-            </button>
+            {loggedIn ? (
+              <div className="flex items-center gap-5 py-2">
+                <Link to="/patient-dashboard" aria-label="Dashboard">
+                  <LayoutDashboard size={18} className="text-slate-700" />
+                </Link>
+                <User size={18} className="text-teal-500" />
+                <MessageCircleMore size={18} className="text-teal-500" />
+                <Bell size={18} className="text-teal-500" />
+                <Link to="/patient-dashboard">
+                  <PatientAvatar name={displayName} />
+                </Link>
+              </div>
+            ) : (
+              <>
+                <button className="rounded-md px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-teal-300 hover:text-white transition-all duration-300">
+                 <Link to="/login" className="block py-2 text-sm font-medium text-slate-700"> Log In</Link>
+                </button>
+                <button className="rounded-md px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-teal-300 hover:text-white transition-all duration-300">
+                   <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
+                </button>
+                <button className="mt-1 rounded-full border border-teal-400 px-4 py-2 text-sm font-medium text-teal-600 hover:bg-teal-300 hover:text-white transition-all duration-300">
+                  <Link to="/doctor-register" className="block py-2 text-sm font-medium text-teal-700"> Are you a Doctor?</Link>
+                </button>
+              </>
+            )}
           </nav>
         )}
       </header>
