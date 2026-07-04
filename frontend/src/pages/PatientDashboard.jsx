@@ -15,6 +15,7 @@ import Logo from "../assets/logo.png";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
+import ProfileMenu from "../components/ProfileMenu";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -273,13 +274,11 @@ export default function PatientDashboard() {
                 className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`}
               />
             ))}
-            <button type="button" className="flex items-center gap-1">
-              <Avatar name={displayName} size="h-8 w-8" />
-            </button>
+            <ProfileMenu name={displayName} size="h-8 w-8" />
           </div>
 
           <div className="flex items-center gap-3 sm:hidden">
-            <Avatar name={displayName} size="h-8 w-8" />
+            <ProfileMenu name={displayName} size="h-8 w-8" />
             <button
               type="button"
               onClick={() => setOpenMenu((v) => !v)}

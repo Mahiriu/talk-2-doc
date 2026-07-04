@@ -21,6 +21,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { searchDoctors } from "../api/doctorAppointmentHandler";
 import { isAuthenticated, getCurrentUser } from "../api/authService";
 import Footer from "../components/Footer";
+import ProfileMenu from "../components/ProfileMenu";
 
 const mint = "#d8eceb";
 const blue_book = "#7c8ae0";
@@ -53,30 +54,6 @@ function LogoDisplay() {
       <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
       <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
-  );
-}
-
-function patientNicknames(name) {
-  const parts = name.split(" ").filter((p) => !p.includes(".") && p.length > 1);
-  const pick = parts.length ? parts : name.split(" ");
-  return pick.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
-}
-
-function patientAvatarColor(name) {
-  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
-  let a = 0;
-  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
-  return colors[Math.abs(a) % colors.length];
-}
-
-function PatientAvatar({ name }) {
-  return (
-    <span
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-      style={{ background: patientAvatarColor(name || "Patient"), color: "#374151" }}
-    >
-      {patientNicknames(name || "Patient")}
-    </span>
   );
 }
 
@@ -272,9 +249,7 @@ export default function PatientOverview() {
                 <User size={18} className="text-teal-500" />
                 <MessageCircleMore size={18} className="text-teal-500" />
                 <Bell size={18} className="text-teal-500" />
-                <Link to="/patient-dashboard">
-                  <PatientAvatar name={displayName} />
-                </Link>
+                <ProfileMenu name={displayName} />
               </>
             ) : (
               <>
@@ -303,9 +278,7 @@ export default function PatientOverview() {
                 <User size={18} className="text-teal-500" />
                 <MessageCircleMore size={18} className="text-teal-500" />
                 <Bell size={18} className="text-teal-500" />
-                <Link to="/patient-dashboard">
-                  <PatientAvatar name={displayName} />
-                </Link>
+                <ProfileMenu name={displayName} />
               </div>
             ) : (
               <>

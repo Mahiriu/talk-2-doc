@@ -26,6 +26,7 @@ import Logo from "../assets/logo.png";
 import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
+import ProfileMenu from "../components/ProfileMenu";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -218,7 +219,6 @@ export default function DoctorDashboard() {
   const user = getCurrentUser();
   const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
   const displayName = user ? `Dr. ${fullName}` : "Doctor";
-  const initials = nicknNames(fullName);
 
   // Fetched dashboard state (replaces the sample_* constants)
   const [stats, setStats] = useState(() => buildStats()); // placeholder cards with "—"
@@ -272,30 +272,18 @@ export default function DoctorDashboard() {
               );
               return to ? <Link key={key} to={to}>{icon}</Link> : icon;
             })}
-            <span
-              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
-              style={{ background: "#cbe7dd", color: DocDash.green }}
-            >
-              {user?.profile_picture ? (
-                <img src={resolveMediaUrl(user.profile_picture)} alt={displayName} className="h-full w-full object-cover" />
-              ) : (
-                initials
-              )}
-            </span>
+            <ProfileMenu
+              name={displayName}
+              photoUrl={user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined}
+            />
           </div>
 
           {/* Mobile cluster (below sm): avatar + hamburger */}
           <div className="flex items-center gap-3 sm:hidden">
-            <span
-              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
-              style={{ background: "#cbe7dd", color: DocDash.green }}
-            >
-              {user?.profile_picture ? (
-                <img src={resolveMediaUrl(user.profile_picture)} alt={displayName} className="h-full w-full object-cover" />
-              ) : (
-                initials
-              )}
-            </span>
+            <ProfileMenu
+              name={displayName}
+              photoUrl={user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined}
+            />
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}

@@ -25,6 +25,7 @@ import {
   updateMyDoctorProfile,
   uploadMyDoctorPhoto,
 } from "../api/doctorProfileHandler";
+import ProfileMenu from "../components/ProfileMenu";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -326,7 +327,7 @@ function PhotoCropModal({ file, onCancel, onConfirm }) {
               src={objectUrl}
               alt="Crop preview"
               draggable={false}
-              className="absolute select-none"
+              className="absolute max-w-none select-none"
               style={{
                 width: dispW,
                 height: dispH,
@@ -466,17 +467,20 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border border-dashed border-gray-300 bg-gray-50"
+            aria-label="Change profile photo"
+            className="relative h-20 w-20 shrink-0"
           >
-            {currentPhoto ? (
-              <img src={currentPhoto} alt="Profile preview" className="h-full w-full object-cover" />
-            ) : (
-              <span className="flex h-full w-full items-center justify-center" style={{ background: avatarColor(form.first_name || "Doctor"), color: "#374151" }}>
-                {nicknNames(`${form.first_name} ${form.last_name}`.trim() || "Doctor")}
-              </span>
-            )}
-            <span className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full" style={{ background: DocDash.teal, color: "white" }}>
-              <Camera size={12} />
+            <span className="block h-20 w-20 overflow-hidden rounded-full border border-dashed border-gray-300 bg-gray-50">
+              {currentPhoto ? (
+                <img src={currentPhoto} alt="Profile preview" className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center" style={{ background: avatarColor(form.first_name || "Doctor"), color: "#374151" }}>
+                  {nicknNames(`${form.first_name} ${form.last_name}`.trim() || "Doctor")}
+                </span>
+              )}
+            </span>
+            <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white" style={{ background: DocDash.teal, color: "white" }}>
+              <Camera size={13} />
             </span>
           </button>
           <input
@@ -633,15 +637,11 @@ export default function DoctorProfile() {
                 icon
               );
             })}
-            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full text-xs font-semibold" style={{ background: "#cbe7dd", color: DocDash.green }}>
-              {photoUrl ? <img src={photoUrl} alt={displayName} className="h-full w-full object-cover" /> : nicknNames(displayName)}
-            </span>
+            <ProfileMenu name={displayName} photoUrl={photoUrl} />
           </div>
 
           <div className="flex items-center gap-3 sm:hidden">
-            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full text-xs font-semibold" style={{ background: "#cbe7dd", color: DocDash.green }}>
-              {photoUrl ? <img src={photoUrl} alt={displayName} className="h-full w-full object-cover" /> : nicknNames(displayName)}
-            </span>
+            <ProfileMenu name={displayName} photoUrl={photoUrl} />
             <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} className="text-slate-700">
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
             </button>

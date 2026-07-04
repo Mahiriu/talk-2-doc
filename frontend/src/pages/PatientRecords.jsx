@@ -17,6 +17,7 @@ import Logo from "../assets/logo.png";
 import { listMyPatients } from "../api/emrHandler";
 import { getCurrentUser } from "../api/authService";
 import PatientDetailModal from "../components/PatientDetailModal";
+import ProfileMenu from "../components/ProfileMenu";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -110,7 +111,6 @@ export default function PatientRecords() {
 
   const user = getCurrentUser();
   const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
-  const initials = nicknNames(fullName);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -175,21 +175,11 @@ export default function PatientRecords() {
               );
               return to ? <Link key={key} to={to}>{icon}</Link> : icon;
             })}
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
-              style={{ background: "#cbe7dd", color: Colors.green }}
-            >
-              {initials}
-            </span>
+            <ProfileMenu name={fullName} />
           </div>
 
           <div className="flex items-center gap-3 sm:hidden">
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
-              style={{ background: "#cbe7dd", color: Colors.green }}
-            >
-              {initials}
-            </span>
+            <ProfileMenu name={fullName} />
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}

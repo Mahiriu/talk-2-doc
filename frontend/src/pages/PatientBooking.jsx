@@ -5,7 +5,6 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   LayoutDashboard,
   User,
   MessageCircleMore,
@@ -27,6 +26,7 @@ import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doc
 import { bookAppointment } from "../api/patientAppointmentHandler";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import StatusModal from "../components/StatusModal";
+import ProfileMenu from "../components/ProfileMenu";
 
 // Mock availability/rates for the example doctor on the overview page, so the
 // full booking flow can be demoed without a real doctor in the backend.
@@ -130,30 +130,6 @@ function summarizeAvailability(availability) {
   const minStart = [...availability.map((a) => a.start_time)].sort()[0];
   const maxEnd = [...availability.map((a) => a.end_time)].sort().slice(-1)[0];
   return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
-}
-
-function nicknames(name) {
-  const parts = name.split(" ").filter((p) => !p.includes(".") && p.length > 1);
-  const pick = parts.length ? parts : name.split(" ");
-  return pick.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
-}
-
-function avatarColors(name) {
-  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
-  let a = 0;
-  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
-  return colors[Math.abs(a) % colors.length];
-}
-
-function Avatar({ name, size = "h-8 w-8" }) {
-  return (
-    <span
-      className={`flex ${size} shrink-0 items-center justify-center rounded-full text-xs font-semibold`}
-      style={{ background: avatarColors(name || "Patient"), color: "#374151" }}
-    >
-      {nicknames(name || "Patient")}
-    </span>
-  );
 }
 
 function LogoDisplay() {
@@ -453,10 +429,7 @@ export default function PatientBooking() {
             <User size={18} className="text-teal-500" />
             <MessageCircleMore size={18} className="text-teal-500" />
             <Bell size={18} className="text-teal-500" />
-            <button type="button" className="flex items-center gap-1">
-              <Avatar name={displayName} />
-              <ChevronDown size={14} className="text-slate-500" />
-            </button>
+            <ProfileMenu name={displayName} />
           </div>
           <button
             className="p-1 text-slate-700 sm:hidden"
@@ -474,7 +447,7 @@ export default function PatientBooking() {
             <User size={18} className="text-teal-500" />
             <MessageCircleMore size={18} className="text-teal-500" />
             <Bell size={18} className="text-teal-500" />
-            <Avatar name={displayName} />
+            <ProfileMenu name={displayName} />
           </div>
         )}
       </header>
