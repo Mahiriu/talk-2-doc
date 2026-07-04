@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'notifications',
     'medical_records',
     'core',
+    'chats',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
