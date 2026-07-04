@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Search,
   MapPin,
@@ -191,6 +191,22 @@ function DoctorCards({ doctors }) {
   );
 }
 
+// Maps the API's Doctor shape (first_name/last_name/specialization/practice_location/...)
+// to the shape DoctorCards/Avatar/DoctorInfo expect (name/location/specialty/...).
+function mapDoctor(doctor) {
+  return {
+    id: doctor.id,
+    name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
+    credentials: doctor.credentials,
+    location: doctor.practice_location,
+    specialty: doctor.specialization,
+    experience: doctor.work_experience_years,
+    bio: doctor.bio,
+    photo: "",
+    slots: [],
+  };
+}
+
 export default function PatientOverview() {
   const [openMenu, setOpenMenu] = useState(false);
 
@@ -205,32 +221,40 @@ export default function PatientOverview() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Debounced search: waits 350ms after the last keystroke before calling the
-  // API, so typing "Cardiology" fires one request instead of ten.
-  useEffect(() => {
-    let active = true;
+  // Guards against an older request's response overwriting a newer one.
+  const requestIdRef = useRef(0);
+
+  const runSearch = async (query) => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError("");
 
-    const timer = setTimeout(async () => {
-      try {
-        const data = await searchDoctors({ specialization });
-        if (!active) return;
-        // Expected shape: { results: [...], count: <number> }.
-        setDocs(data.results ?? []);
-        setTotal(data.count ?? null);
-      } catch (err) {
-        if (active) setError(err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    }, 350);
+    try {
+      const data = await searchDoctors({ specialization: query });
+      if (requestIdRef.current !== requestId) return;
+      // Expected shape: { items: [...], count: <number> }.
+      setDocs((data.items ?? []).map(mapDoctor));
+      setTotal(data.count ?? null);
+    } catch (err) {
+      if (requestIdRef.current === requestId) setError(err.message);
+    } finally {
+      if (requestIdRef.current === requestId) setLoading(false);
+    }
+  };
 
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [specialization]);
+  // Load every registered doctor on first render.
+  useEffect(() => {
+    runSearch("");
+  }, []);
+
+  const handleSearch = () => runSearch(specialization);
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleSearch();
+    }
+  };
 
   return (
     <div className="min-h-screen bg-white text-gray-800">
@@ -307,14 +331,19 @@ export default function PatientOverview() {
 
         <div className="mt-6 flex flex-col gap-3 md:mt-8 md:flex-row md:items-center">
           <div className="relative flex-1">
-            <Search
-              size={18}
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400"
-            />
+            <button
+              type="button"
+              onClick={handleSearch}
+              aria-label="Search doctors"
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400 hover:text-teal-500 focus:outline-none"
+            >
+              <Search size={18} />
+            </button>
             <input
               type="text"
               value={specialization}
               onChange={(e) => setSpecialization(e.target.value)}
+              onKeyDown={handleSearchKeyDown}
               placeholder="Specialization"
               className="w-full rounded-full border border-gray-200 py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
             />

@@ -17,6 +17,7 @@ import Logo from "../assets/logo.png";
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { isAuthenticated, getCurrentUser } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 
 const Colors = {
@@ -214,7 +215,9 @@ export default function DoctorInfo() {
       bio: doctorDetail?.bio || "",
       education: doctorDetail?.education || "",
       practiceLocation: doctorDetail?.practice_location || "",
-      photo: passedDoctor?.photo || FALLBACK_PHOTO,
+      photo: doctorDetail?.profile_picture
+        ? resolveMediaUrl(doctorDetail.profile_picture)
+        : passedDoctor?.photo || FALLBACK_PHOTO,
     }),
     [doctorDetail, passedDoctor, doctorId]
   );

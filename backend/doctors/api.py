@@ -1,14 +1,17 @@
-from ninja import Router
+from datetime import date
+from ninja import Router, File
+from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.utils import timezone
-from accounts.models import Doctor
+from accounts.models import Doctor, User
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate
 from .schemas import (
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
     IdentityVerificationCreateSchema, IdentityVerificationOutSchema, IdentityVerificationReviewSchema,
     AvailabilityCreateSchema, AvailabilityOutSchema,
     ConsultationRateCreateSchema, ConsultationRateOutSchema,
+    DoctorProfileOutSchema, DoctorProfileUpdateSchema,
 )
 
 """
@@ -32,6 +35,10 @@ GET    /{doctor_id}/rates           - public: list a doctor's consultation rates
 POST   /me/rates                    - doctor creates a consultation rate
 PATCH  /me/rates/{id}               - doctor updates a consultation rate
 DELETE /me/rates/{id}               - doctor deletes a consultation rate
+
+GET    /me/profile                  - doctor views own full profile (fields + stats + chart data)
+PATCH  /me/profile                  - doctor updates own editable fields
+POST   /me/profile/photo            - doctor uploads/replaces profile picture
 
 """
 
@@ -229,3 +236,64 @@ def delete_rate(request, id: int):
         raise HttpError(404, "Rate not found")
     rate.delete()
     return {"success": True}
+
+# Doctor Profile (self-service)
+@router.get("/me/profile", response=DoctorProfileOutSchema)
+def get_my_profile(request):
+    return _require_doctor(request)
+
+@router.patch("/me/profile", response=DoctorProfileOutSchema)
+def update_my_profile(request, data: DoctorProfileUpdateSchema):
+    doctor = _require_doctor(request)
+    user = doctor.user
+
+    if data.first_name is not None:
+        user.first_name = data.first_name
+    if data.last_name is not None:
+        user.last_name = data.last_name
+    if data.gender is not None:
+        user.gender = data.gender
+    if data.address is not None:
+        user.address = data.address
+    if data.email is not None and data.email.lower() != user.email.lower():
+        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
+            raise HttpError(409, "Email already in use")
+        user.email = data.email
+        user.username = data.email
+    user.save()
+
+    if data.specialization is not None:
+        doctor.specialization = data.specialization
+    if data.work_experience_years is not None:
+        doctor.work_experience_years = data.work_experience_years
+    if data.education is not None:
+        doctor.education = data.education
+    doctor.save()
+
+    if data.license_number is not None:
+        license = doctor.licenses.order_by("-created_at").first()
+        if license is not None:
+            license.license_number = data.license_number
+            license.save()
+        else:
+            today = date.today()
+            DoctorLicense.objects.create(
+                doctor=doctor,
+                license_number=data.license_number,
+                license_image="",
+                registration_date=today,
+                valid_from=today,
+                expiry_date=today,
+                issuing_authority="",
+            )
+
+    return doctor
+
+@router.post("/me/profile/photo", response=DoctorProfileOutSchema)
+def upload_profile_photo(request, file: UploadedFile = File(...)):
+    doctor = _require_doctor(request)
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HttpError(400, "File must be an image")
+    doctor.user.profile_picture = file
+    doctor.user.save()
+    return doctor

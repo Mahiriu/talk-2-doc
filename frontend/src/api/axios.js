@@ -13,9 +13,19 @@ import axios from "axios";
 // Your Django backend's address. The "/api" is included here so every call
 // you write is just the part after it, e.g. api.post("/accounts/login").
 // If you deploy later, change this one line (or read it from an env var).
+const BACKEND_ORIGIN = "http://localhost:8000";
+
 const api = axios.create({
-  baseURL: "http://localhost:8000/api",
+  baseURL: `${BACKEND_ORIGIN}/api`,
 });
+
+// Media (uploaded images) is served from the Django host root, e.g.
+// /media/profile_pictures/xyz.jpg — NOT under /api like every other call
+// in this file, so it needs its own resolver instead of the `api` baseURL.
+export function resolveMediaUrl(path) {
+  if (!path) return null;
+  return path.startsWith("http") ? path : `${BACKEND_ORIGIN}${path}`;
+}
 
 // ---------------------------------------------------------------------------
 // REQUEST interceptor: runs right BEFORE every request leaves the browser.

@@ -261,8 +261,8 @@ export default function PatientBooking() {
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [takenSlots, setTakenSlots] = useState(new Set());
 
-  // Step 2: concern + attachment are UI-only — the appointment model has no
-  // field to store them yet, so we just hold them in state for now.
+  // Step 2: concern is sent to the backend as consultation_type (the doctor's
+  // "reason for visit" data); attachment is still UI-only for now.
   const [concern, setConcern] = useState("");
   const [attachment, setAttachment] = useState(null);
   const [agree, setAgree] = useState(false);
@@ -408,7 +408,7 @@ export default function PatientBooking() {
       const appt = await bookAppointment({
         doctor_id: doctorId,
         consultation_rate_id: cheapestRate.id,
-        consultation_type: "online",
+        consultation_type: concern.trim().slice(0, 100),
         schedule_date: scheduleDate,
         schedule_time: selectedSlot.start,
       });
@@ -686,11 +686,15 @@ export default function PatientBooking() {
                 <label className="block text-sm font-medium mb-1.5">Describe your concern</label>
                 <textarea
                   value={concern}
-                  onChange={(e) => setConcern(e.target.value)}
+                  onChange={(e) => setConcern(e.target.value.slice(0, 100))}
                   rows={4}
+                  maxLength={100}
                   placeholder="Tell the doctor what's going on…"
                   className="w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                 />
+                <p className="mt-1 text-right text-xs" style={{ color: Colors.muted }}>
+                  {concern.length}/100
+                </p>
 
                 <label className="mt-5 block text-sm font-medium mb-1.5">Upload concern (optional, PDF/JPEG/PNG)</label>
                 <button
@@ -776,7 +780,7 @@ export default function PatientBooking() {
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={!agree || !dob || !sex}
+                    disabled={!agree || !dob || !sex || !concern.trim()}
                     onClick={() => setStep(3)}
                     className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                     style={{ backgroundColor: Colors.blue }}

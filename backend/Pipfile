@@ -10,6 +10,7 @@ django-cors-headers = "==4.9.0"
 django-ninja-jwt = "*"
 django-ninja-extra = "*"
 email-validator = "*"
+pillow = "*"
 
 [dev-packages]
 

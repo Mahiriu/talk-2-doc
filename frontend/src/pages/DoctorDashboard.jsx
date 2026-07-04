@@ -12,6 +12,7 @@ import {
   TrendingUp,
   Menu,
   X,
+  CircleUserRound,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -24,6 +25,7 @@ import {
 import Logo from "../assets/logo.png";
 import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -98,6 +100,7 @@ const navItems = [
   { key: "history", label: "Patient History", Icon: PatientHistoryIcon },
   { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
+  { key: "profile", label: "Profile", Icon: CircleUserRound, to: "/doctor-profile" },
 ];
 
 // Stat-card icons live in the frontend (they're JSX, so they can't come from
@@ -270,20 +273,28 @@ export default function DoctorDashboard() {
               return to ? <Link key={key} to={to}>{icon}</Link> : icon;
             })}
             <span
-              className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
               style={{ background: "#cbe7dd", color: DocDash.green }}
             >
-              {initials}
+              {user?.profile_picture ? (
+                <img src={resolveMediaUrl(user.profile_picture)} alt={displayName} className="h-full w-full object-cover" />
+              ) : (
+                initials
+              )}
             </span>
           </div>
 
           {/* Mobile cluster (below sm): avatar + hamburger */}
           <div className="flex items-center gap-3 sm:hidden">
             <span
-              className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
               style={{ background: "#cbe7dd", color: DocDash.green }}
             >
-              {initials}
+              {user?.profile_picture ? (
+                <img src={resolveMediaUrl(user.profile_picture)} alt={displayName} className="h-full w-full object-cover" />
+              ) : (
+                initials
+              )}
             </span>
             <button
               type="button"
