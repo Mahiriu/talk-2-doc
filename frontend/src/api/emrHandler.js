@@ -33,6 +33,18 @@ export const getPatientDetail = async (patientId) => {
   }
 };
 
+// GET the logged-in user's own EMRs — a doctor gets the ones they wrote,
+// a patient gets the ones written about them (same endpoint, backend scopes
+// it by role).
+export const listMyEmr = async () => {
+  try {
+    const { data } = await api.get("/medical-records/me/emr");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET a single EMR (used when switching between a patient's past encounters).
 export const getEmr = async (emrId) => {
   try {

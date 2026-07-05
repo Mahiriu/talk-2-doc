@@ -13,9 +13,18 @@ import {
 
 import Logo from "../assets/logo.png";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
+import { getDoctorById } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import ProfileMenu from "../components/ProfileMenu";
+
+// The API returns schedule_date + schedule_time as separate fields (no
+// combined timestamp), so this combines them into a real Date to sort/split by.
+function appointmentDateTime(a) {
+  if (!a?.schedule_date) return null;
+  const d = new Date(`${a.schedule_date}T${a.schedule_time || "00:00:00"}`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -85,6 +94,7 @@ const sample_otherDoctors = [
 ];
 
 function nicknames(name) {
+  if (!name) return "";
   const parts = name
     .split(" ")
     .filter((p) => !p.includes(".") && p.length > 1);
@@ -114,33 +124,35 @@ function Avatar({ name, size = "h-10 w-10" }) {
   );
 }
 
-function CardView({ a }) {
+function CardView({ a, doctor }) {
+  const date = appointmentDateTime(a);
+  const name = doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : "Doctor";
   return (
     <div
       className="rounded-xl p-3 transition hover:shadow-sm"
       style={{ background: Colors.panel, border: `1px solid ${Colors.cardBorder}` }}
     >
       <div className="flex items-start gap-3">
-        <Avatar name={a.name} size="h-9 w-9" />
+        <Avatar name={name} size="h-9 w-9" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-              {a.name}
+              {name}
             </p>
             <span className="shrink-0 text-xs font-medium" style={{ color: Colors.textMute }}>
-              {a.date}
+              {date ? date.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
             </span>
           </div>
           <div className="flex items-start justify-between gap-2">
             <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-              {a.field}
+              {doctor?.specialization || "General Medicine"}
             </p>
             <span className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
-              {a.time}
+              {date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
             </span>
           </div>
           <p className="mt-1 truncate text-xs" style={{ color: Colors.textMute }}>
-            {a.reason}
+            {a.consultation_type}
           </p>
         </div>
       </div>
@@ -157,7 +169,7 @@ function CardView({ a }) {
   );
 }
 
-function AppointmentPanelView({ tab, setTab, viewing, loading, error }) {
+function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsById }) {
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
       <h2 className="text-center text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -197,7 +209,7 @@ function AppointmentPanelView({ tab, setTab, viewing, loading, error }) {
             {error}
           </p>
         ) : viewing.length ? (
-          viewing.map((a) => <CardView key={a.id} a={a} />)
+          viewing.map((a) => <CardView key={a.id} a={a} doctor={doctorsById[a.doctor_id]} />)
         ) : (
           <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
             No appointments to show.
@@ -228,6 +240,7 @@ export default function PatientDashboard() {
   // Fetched appointment state (replaces sample_Upcoming / sample_Recent)
   const [upcoming, setUpcoming] = useState([]);
   const [recent, setRecent] = useState([]);
+  const [doctorsById, setDoctorsById] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -240,10 +253,17 @@ export default function PatientDashboard() {
         if (!active) return;
 
         const now = new Date();
-        // NOTE: assumes each appointment has an ISO date field `scheduled_at`.
-        // Adjust this partition to match what your Django Ninja Out schema returns.
-        setUpcoming(data.filter((a) => new Date(a.scheduled_at) >= now));
-        setRecent(data.filter((a) => new Date(a.scheduled_at) < now));
+        setUpcoming(data.filter((a) => appointmentDateTime(a) >= now));
+        setRecent(data.filter((a) => appointmentDateTime(a) < now));
+
+        const doctorIds = [...new Set(data.map((a) => a.doctor_id))];
+        const doctors = await Promise.all(doctorIds.map((id) => getDoctorById(id).catch(() => null)));
+        if (!active) return;
+        const map = {};
+        doctorIds.forEach((id, i) => {
+          if (doctors[i]) map[id] = doctors[i];
+        });
+        setDoctorsById(map);
       } catch (err) {
         if (active) setError(err.message);
       } finally {
@@ -336,7 +356,7 @@ export default function PatientDashboard() {
           <div className="space-y-6 lg:col-span-2">
 
             <div className="lg:hidden">
-              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} />
+              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} />
             </div>
 
             <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
@@ -423,7 +443,7 @@ export default function PatientDashboard() {
           </div>
 
           <aside className="hidden lg:col-span-1 lg:block">
-            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} />
+            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} />
           </aside>
         </div>
       </main>

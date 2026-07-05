@@ -44,6 +44,68 @@ class TokenOutSchema(Schema):
     refresh: str
     user: UserOutSchema
 
+class PatientProfileOutSchema(Schema):
+    id: int
+    user_id: int
+    first_name: str
+    last_name: str
+    email: str
+    gender: str
+    address: str
+    phone: str
+    date_of_birth: date | None
+    profile_picture: str | None
+    member_since: date
+
+    @staticmethod
+    def resolve_user_id(obj):
+        return obj.user_id
+
+    @staticmethod
+    def resolve_first_name(obj):
+        return obj.user.first_name
+
+    @staticmethod
+    def resolve_last_name(obj):
+        return obj.user.last_name
+
+    @staticmethod
+    def resolve_email(obj):
+        return obj.user.email
+
+    @staticmethod
+    def resolve_gender(obj):
+        return obj.user.gender
+
+    @staticmethod
+    def resolve_address(obj):
+        return obj.user.address
+
+    @staticmethod
+    def resolve_phone(obj):
+        return obj.user.phone
+
+    @staticmethod
+    def resolve_date_of_birth(obj):
+        return obj.user.date_of_birth
+
+    @staticmethod
+    def resolve_profile_picture(obj):
+        return obj.user.profile_picture.url if obj.user.profile_picture else None
+
+    @staticmethod
+    def resolve_member_since(obj):
+        return obj.user.created_at.date()
+
+class PatientProfileUpdateSchema(Schema):
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    gender: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    date_of_birth: date | None = None
+
 class DoctorOutSchema(Schema):
     id: int
     first_name: str

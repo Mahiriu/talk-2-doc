@@ -5,13 +5,14 @@ const extractError = (error) =>
   error.response?.data?.message ||
   "Something went wrong. Please try again.";
 
-// GET the logged-in patient's booked appointments
+// GET the logged-in patient's booked appointments.
+// The backend paginates this endpoint (django-ninja PageNumberPagination), so
+// the raw response is `{ items: [...], count }` — unwrap it here so callers
+// always get a plain array.
 export const getPatientAppointments = async () => {
   try {
-    const { data } = await api.get("/appointments/", {
-      params: { role: "patient" },
-    });
-    return data;
+    const { data } = await api.get("/appointments/");
+    return data.items ?? [];
   } catch (error) {
     throw new Error(extractError(error));
   }
