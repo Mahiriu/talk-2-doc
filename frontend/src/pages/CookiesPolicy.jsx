@@ -1,8 +1,7 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { X, Tag, Cookie, Activity } from "lucide-react";
 import Footer from "../components/Footer";
-import Logo from "../assets/logo.png";
+import Navbar from "../components/Navbar";
 
 const cookieTypes = [
   {
@@ -46,17 +45,7 @@ const usageReasons = [
   },
 ];
 
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
-
 export default function CookiesPolicy() {
-  const [openMenu, setOpenMenu] = useState(false);
   const navigate = useNavigate();
 
   const closeHandler = () => {
@@ -71,38 +60,7 @@ export default function CookiesPolicy() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
-      <header className="sticky top-0 z-20 border-b border-slate-100 bg-teal-100">
-        <nav className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-          <Link to="/" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-            <LogoDisplay />
-          </Link>
-
-          <div className="hidden items-center gap-6 md:flex">
-            <Link to="/login" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Sign In</Link>
-            <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
-            <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</Link>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setOpenMenu((a) => !a)}
-            aria-label="Toggle menu"
-            aria-expanded={openMenu}
-            className="grid h-9 w-9 place-items-center rounded-md text-slate-700 hover:bg-slate-100 md:hidden">
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
-          </button>
-        </nav>
-
-        {openMenu && (
-          <div className="md:hidden bg-white border-t border-slate-100 px-4 py-3 space-y-2">
-            <Link to="/login" className="block py-2 text-sm font-medium text-slate-700"> Sign In</Link>
-            <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
-            <Link to="/doctor-register" className="block py-2 text-sm font-medium text-teal-700"> Are you a Doctor?</Link>
-          </div>
-        )}
-      </header>
+      <Navbar />
 
       <main className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
         <div className="flex justify-start gap-3">

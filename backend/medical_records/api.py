@@ -195,7 +195,7 @@ def get_my_patient(request, id: int):
         "gender": patient.user.gender,
         "phone": patient.user.phone,
         "address": patient.user.address,
-        "profile_picture": patient.user.profile_picture,
+        "profile_picture": patient.user.profile_picture.url if patient.user.profile_picture else None,
         "status": "New Patient" if appt_count <= 1 else "Returning",
         "last_consultation": last_appointment.schedule_date if last_appointment else None,
         "latest_emr": latest_emr,

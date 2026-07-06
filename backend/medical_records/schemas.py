@@ -59,7 +59,7 @@ class PatientListOutSchema(Schema):
     first_name: str
     last_name: str
     age: int | None
-    profile_picture: str
+    profile_picture: str | None
     status: str
     latest_date: date | None
     latest_type: str | None
@@ -82,7 +82,7 @@ class PatientListOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture
+        return obj.user.profile_picture.url if obj.user.profile_picture else None
 
     @staticmethod
     def resolve_status(obj):
@@ -114,7 +114,7 @@ class PatientDetailOutSchema(Schema):
     gender: str
     phone: str
     address: str
-    profile_picture: str
+    profile_picture: str | None
     status: str
     last_consultation: date | None
     latest_emr: EmrOutSchema | None

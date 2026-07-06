@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  LayoutDashboard,
+  FileText,
+  MessageCircleMore,
+  Bell,
+  CircleUserRound,
+  Menu,
+  X,
+} from "lucide-react";
+import Logo from "../assets/logo.png";
+import { getCurrentUser, isAuthenticated } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
+import ProfileMenu from "./ProfileMenu";
+
+export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 25 25" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
+      <path d="M12.5003 9.37498C14.5139 9.37498 16.1462 7.74268 16.1462 5.72915C16.1462 3.71561 14.5139 2.08331 12.5003 2.08331C10.4868 2.08331 8.85449 3.71561 8.85449 5.72915C8.85449 7.74268 10.4868 9.37498 12.5003 9.37498Z" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M2.0835 21.3541C2.0835 16.7515 6.28089 13.0208 11.4585 13.0208" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M17.7085 22.3958C20.2973 22.3958 22.396 20.2971 22.396 17.7083C22.396 15.1195 20.2973 13.0208 17.7085 13.0208C15.1197 13.0208 13.021 15.1195 13.021 17.7083C13.021 20.2971 15.1197 22.3958 17.7085 22.3958Z" stroke={color} strokeWidth="2" />
+      <path d="M17.1875 16.1458V18.2291H19.2708" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function LogoDisplay() {
+  return (
+    <div className="flex items-center gap-2">
+      <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
+      <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
+    </div>
+  );
+}
+
+// Canonical nav destinations per role. Kept here as the single source of
+// truth so every page's icon row, mobile dropdown, and active-highlight stay
+// in sync — previously each page hand-copied its own (slightly different)
+// list. `to: undefined` marks a feature that isn't wired up yet
+// (messages/notifications have no route anywhere in the app).
+const DOCTOR_NAV_ITEMS = [
+  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
+  { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
+  { key: "appointments", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
+  { key: "messages", label: "Messages", Icon: MessageCircleMore },
+  { key: "alerts", label: "Notifications", Icon: Bell },
+  { key: "profile", label: "Profile", Icon: CircleUserRound, to: "/doctor-profile" },
+];
+
+const PATIENT_NAV_ITEMS = [
+  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/patient-dashboard" },
+  { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/patient-dashboard" },
+  { key: "messages", label: "Messages", Icon: MessageCircleMore },
+  { key: "alerts", label: "Notifications", Icon: Bell },
+];
+
+const GUEST_LINKS = [
+  { key: "login", label: "Log In", to: "/login" },
+  { key: "register", label: "Register", to: "/patient-register" },
+  { key: "doctor-register", label: "Are you a Doctor?", to: "/doctor-register", pill: true },
+];
+
+function NavIcon({ label, Icon, to, active }) {
+  const content = (
+    <span
+      className={`flex items-center justify-center rounded-full p-2 transition ${
+        active
+          ? "bg-white text-teal-700 shadow-sm"
+          : to
+          ? "text-slate-600 hover:bg-white/70 hover:text-teal-600"
+          : "cursor-not-allowed text-slate-400"
+      }`}
+      title={to ? label : `${label} (coming soon)`}
+    >
+      <Icon size={18} />
+    </span>
+  );
+  return to ? (
+    <Link to={to} aria-label={label}>
+      {content}
+    </Link>
+  ) : (
+    <span aria-disabled="true">{content}</span>
+  );
+}
+
+function MobileItem({ label, Icon, to, active, onNavigate }) {
+  const className = `flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+    active ? "bg-teal-50 text-teal-700" : to ? "text-slate-700 hover:bg-slate-50" : "cursor-not-allowed text-slate-400"
+  }`;
+  const content = (
+    <>
+      <Icon size={18} />
+      {label}
+    </>
+  );
+  return to ? (
+    <Link to={to} onClick={onNavigate} className={className}>
+      {content}
+    </Link>
+  ) : (
+    <span className={className} title="Coming soon">
+      {content}
+    </span>
+  );
+}
+
+// Single shared header for every page in the app. Shows the role-aware
+// dashboard nav (icon row + ProfileMenu) when logged in, or marketing links
+// (Log In / Register / "Are you a Doctor?") when logged out — so pages no
+// longer need to hand-roll either version or branch on auth state themselves.
+// Pass `active` (a nav item `key`) to highlight the current page.
+export default function Navbar({ active }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  const authed = isAuthenticated();
+  const user = authed ? getCurrentUser() : null;
+  const role = user?.role === "doctor" ? "doctor" : "patient";
+  const navItems = role === "doctor" ? DOCTOR_NAV_ITEMS : PATIENT_NAV_ITEMS;
+  const photoUrl = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined;
+
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  return (
+    <header
+      ref={rootRef}
+      className="sticky top-0 z-40 border-b border-white/60 bg-[#d9ebef]/90 shadow-sm backdrop-blur"
+    >
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <Link to="/" className="shrink-0" onClick={() => setMenuOpen(false)}>
+          <LogoDisplay />
+        </Link>
+
+        {/* Desktop row */}
+        <nav className="hidden items-center gap-1 sm:flex">
+          {authed
+            ? navItems.map(({ key, label, Icon, to }) => (
+                <NavIcon key={key} label={label} Icon={Icon} to={to} active={active === key} />
+              ))
+            : GUEST_LINKS.map((l) => (
+                <Link
+                  key={l.key}
+                  to={l.to}
+                  className={
+                    l.pill
+                      ? "ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
+                      : "rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
+                  }
+                >
+                  {l.label}
+                </Link>
+              ))}
+        </nav>
+
+        <div className="flex items-center gap-3">
+          {authed && <ProfileMenu photoUrl={photoUrl} />}
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            className="text-slate-700 sm:hidden"
+          >
+            {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile dropdown */}
+      {menuOpen && (
+        <div className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden">
+          {authed
+            ? navItems.map(({ key, label, Icon, to }) => (
+                <MobileItem
+                  key={key}
+                  label={label}
+                  Icon={Icon}
+                  to={to}
+                  active={active === key}
+                  onNavigate={() => setMenuOpen(false)}
+                />
+              ))
+            : GUEST_LINKS.map((l) => (
+                <Link
+                  key={l.key}
+                  to={l.to}
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  {l.label}
+                </Link>
+              ))}
+        </div>
+      )}
+    </header>
+  );
+}

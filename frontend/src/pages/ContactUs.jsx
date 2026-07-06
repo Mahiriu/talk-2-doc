@@ -1,75 +1,12 @@
 import { useState } from "react";
 import { Mail, Phone, Clock } from "lucide-react";
-import { Link } from "react-router-dom";
 import Footer from "../components/Footer";
-import Logo from "../assets/logo.png";
+import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 
 const colors = {
     iconColor: "#0f857a",
 };
-
-function LogoDisplay() {
-    return (
-        <div className="flex items-center gap-2">
-            <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
-            <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-        </div>
-    );
-}
-
-function NavBar() {
-    const [openMenu, setOpenMenu] = useState(false);
-
-    return (
-        <nav className="bg-teal-100 shadow-sm sticky top-0 z-50">
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
-                <Link to="/" onClick={() => window.scrollTo({top:0, behavior:"smooth"})}>
-                          <LogoDisplay />
-                        </Link>
-
-                <div className="hidden md:flex items-center gap-6">
-                    <Link to="/login" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">
-                        Log In
-                    </Link>
-                    <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">
-                        Register
-                    </Link>
-                    <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">
-                        Are you a Doctor?
-                    </Link>
-                </div>
-
-                <button
-                    className="md:hidden p-2 rounded-md hover:bg-slate-100 transition-all duration-300"
-                    onClick={() => setOpenMenu(!openMenu)}
-                    aria-label="Toggle menu"
-                    aria-expanded={openMenu}
-                >
-                    <div className="space-y-1.5">
-                        <span className="block w-6 h-0.5 bg-slate-700"></span>
-                        <span className="block w-6 h-0.5 bg-slate-700"></span>
-                        <span className="block w-6 h-0.5 bg-slate-700"></span>
-                    </div>
-                </button>
-            </div>
-
-            {openMenu && (
-                <div className="md:hidden bg-white border-t border-slate-100 px-4 py-3 space-y-2">
-                    <Link to="/login" className="block py-2 text-sm font-medium text-slate-700">
-                        Log In
-                    </Link>
-                    <Link to="/patient-register" className="block py-2 text-sm font-medium text-slate-700">
-                        Register
-                    </Link>
-                    <Link to="/doctor-register" className="block py-2 text-sm font-medium text-teal-700">
-                        Are you a Doctor?
-                    </Link>
-                </div>
-            )}
-        </nav>
-    );
-}
 
 function Field({ label, children }) {
     return (
@@ -209,7 +146,7 @@ function ContactInfo({ icon: Icon, children }) {
 export default function ContactUs() {
     return (
         <div className="min-h-screen font-sans text-slate-800 bg-gradient-to-br from-white via-white to-teal-100">
-            <NavBar />
+            <Navbar />
 
             <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
                 <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-x-16">

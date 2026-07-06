@@ -1,11 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard,
-  MessageCircleMore,
-  Bell,
-  CircleUserRound,
-  Menu,
   X,
   VenusAndMars,
   HeartHandshake,
@@ -24,7 +19,6 @@ import {
   Camera,
 } from "lucide-react";
 
-import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated, saveUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
@@ -35,28 +29,8 @@ import {
   updateMyPatientProfile,
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
-import ProfileMenu from "../components/ProfileMenu";
+import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
-
-function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 25 25" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
-      <path d="M12.5003 9.37498C14.5139 9.37498 16.1462 7.74268 16.1462 5.72915C16.1462 3.71561 14.5139 2.08331 12.5003 2.08331C10.4868 2.08331 8.85449 3.71561 8.85449 5.72915C8.85449 7.74268 10.4868 9.37498 12.5003 9.37498Z" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M2.0835 21.3541C2.0835 16.7515 6.28089 13.0208 11.4585 13.0208" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M17.7085 22.3958C20.2973 22.3958 22.396 20.2971 22.396 17.7083C22.396 15.1195 20.2973 13.0208 17.7085 13.0208C15.1197 13.0208 13.021 15.1195 13.021 17.7083C13.021 20.2971 15.1197 22.3958 17.7085 22.3958Z" stroke={color} strokeWidth="2" />
-      <path d="M17.1875 16.1458V18.2291H19.2708" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -72,14 +46,6 @@ const Colors = {
   blue: "#658fea",
   blueHover: "#5179de",
 };
-
-const navItems = [
-  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/patient-dashboard" },
-  { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/patient-dashboard" },
-  { key: "messages", label: "Messages", Icon: MessageCircleMore },
-  { key: "alerts", label: "Notifications", Icon: Bell },
-  { key: "profile", label: "Profile", Icon: CircleUserRound, active: true },
-];
 
 const TABS = [
   { key: "account", label: "Account" },
@@ -492,7 +458,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 
 export default function PatientProfile() {
   const navigate = useNavigate();
-  const [openMenu, setOpenMenu] = useState(false);
   const [tab, setTab] = useState("account");
   const [inviteCode, setInviteCode] = useState("");
   const [search, setSearch] = useState("");
@@ -690,70 +655,7 @@ export default function PatientProfile() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      {/* ===================== HEADER ===================== */}
-      <header className="relative w-full" style={{ background: Colors.headerBg }}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/">
-            <LogoDisplay />
-          </Link>
-
-          <div className="hidden items-center gap-4 sm:flex">
-            {navItems.map(({ key, Icon, active, to }) => {
-              const icon = (
-                <Icon key={key} size={18} className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`} />
-              );
-              return to ? (
-                <Link key={key} to={to}>
-                  {icon}
-                </Link>
-              ) : (
-                icon
-              );
-            })}
-            <ProfileMenu name={displayName} photoUrl={photoUrl} />
-          </div>
-
-          <div className="flex items-center gap-3 sm:hidden">
-            <ProfileMenu name={displayName} photoUrl={photoUrl} />
-            <button
-              type="button"
-              onClick={() => setOpenMenu((v) => !v)}
-              aria-label={openMenu ? "Close menu" : "Open menu"}
-              aria-expanded={openMenu}
-              className="text-slate-700"
-            >
-              {openMenu ? <X size={22} /> : <Menu size={22} />}
-            </button>
-          </div>
-        </div>
-
-        {openMenu && (
-          <div
-            className="absolute right-4 top-full z-20 mt-1 w-56 rounded-xl bg-white p-2 shadow-lg sm:hidden"
-            style={{ border: `1px solid ${Colors.cardBorder}` }}
-          >
-            {navItems.map(({ key, label, Icon, active, to }) => {
-              const content = (
-                <>
-                  <Icon size={18} />
-                  {label}
-                </>
-              );
-              const className = "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition hover:bg-slate-50";
-              const style = { color: active ? Colors.textDark : "#14b8a6" };
-              return to ? (
-                <Link key={key} to={to} onClick={() => setOpenMenu(false)} className={className} style={style}>
-                  {content}
-                </Link>
-              ) : (
-                <button key={key} type="button" onClick={() => setOpenMenu(false)} className={className} style={style}>
-                  {content}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </header>
+      <Navbar active="profile" />
 
       {/* ===================== MAIN ===================== */}
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">

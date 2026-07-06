@@ -7,19 +7,13 @@ import {
   GraduationCap,
   ClipboardList,
   Loader2,
-  LayoutDashboard,
-  User,
-  MessageCircleMore,
-  Bell,
 } from "lucide-react";
 
-import Logo from "../assets/logo.png";
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
-import ProfileMenu from "../components/ProfileMenu";
+import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -108,25 +102,11 @@ function CardsHeading({ icon: Icon, children }) {
   );
 }
 
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
-
 export default function DoctorInfo() {
-  const [openMenu, setOpenMenu] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
   const doctorId = passedDoctor?.id;
-
-  const loggedIn = isAuthenticated();
-  const currentUser = getCurrentUser();
-  const displayName = currentUser ? `${currentUser.first_name} ${currentUser.last_name}`.trim() : "Patient";
 
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
@@ -138,8 +118,6 @@ export default function DoctorInfo() {
   const viewYear = today.getFullYear();
   const viewMonth = today.getMonth();
   const rows = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
-
-  const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
   useEffect(() => {
     if (!doctorId) {
@@ -220,98 +198,7 @@ export default function DoctorInfo() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      {/* ===================== NAV ===================== */}
-      <nav
-        className="shadow-sm sticky top-0 z-50"
-        style={{ backgroundColor: Colors.headerBg }}
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
-          <Link to="/" onClick={scrollTop}>
-            <LogoDisplay />
-          </Link>
-          <div className="hidden md:flex items-center gap-5">
-            {loggedIn ? (
-              <>
-                <Link to="/patient-dashboard" aria-label="Dashboard">
-                  <LayoutDashboard size={18} className="text-slate-700 transition hover:text-teal-600" />
-                </Link>
-                <User size={18} className="text-teal-500" />
-                <MessageCircleMore size={18} className="text-teal-500" />
-                <Bell size={18} className="text-teal-500" />
-                <ProfileMenu name={displayName} />
-              </>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/patient-register"
-                  className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300"
-                >
-                  Register
-                </Link>
-                <Link
-                  to="/doctor-register"
-                  className="text-sm font-medium text-slate-700 border rounded-full px-4 py-1.5 hover:bg-white transition-all duration-300"
-                  style={{ borderColor: Colors.doctorBorder }}
-                >
-                  Are you a Doctor?
-                </Link>
-              </>
-            )}
-          </div>
-
-          <button
-            className="md:hidden p-2 rounded-md hover:bg-slate-100 transition-all duration-300"
-            onClick={() => setOpenMenu(!openMenu)}
-            aria-label="Toggle menu"
-          >
-            <div className="space-y-1.5">
-              <span className="block w-6 h-0.5 bg-slate-700"></span>
-              <span className="block w-6 h-0.5 bg-slate-700"></span>
-              <span className="block w-6 h-0.5 bg-slate-700"></span>
-            </div>
-          </button>
-        </div>
-
-        {openMenu && (
-          <div className="md:hidden bg-white border-t border-slate-100 px-4 py-3 space-y-2">
-            {loggedIn ? (
-              <div className="flex items-center gap-5 py-1">
-                <Link to="/patient-dashboard" aria-label="Dashboard">
-                  <LayoutDashboard size={18} className="text-slate-700" />
-                </Link>
-                <User size={18} className="text-teal-500" />
-                <MessageCircleMore size={18} className="text-teal-500" />
-                <Bell size={18} className="text-teal-500" />
-                <ProfileMenu name={displayName} />
-              </div>
-            ) : (
-              <>
-                <Link to="/login" className="block py-2 text-sm font-medium text-slate-700">
-                  Sign In
-                </Link>
-                <Link
-                  to="/patient-register"
-                  className="block py-2 text-sm font-medium text-slate-700"
-                >
-                  Register
-                </Link>
-                <Link
-                  to="/doctor-register"
-                  className="block py-2 text-sm font-medium text-teal-700"
-                >
-                  Are you a Doctor?
-                </Link>
-              </>
-            )}
-          </div>
-        )}
-      </nav>
+      <Navbar />
 
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">

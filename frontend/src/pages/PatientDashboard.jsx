@@ -1,22 +1,12 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import {
-  Calendar,
-  Bell,
-  LayoutDashboard,
-  MessageCircleMore,
-  Video,
-  Menu,
-  X,
-  MapPin,
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Calendar, Video, MapPin } from "lucide-react";
 
-import Logo from "../assets/logo.png";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
-import ProfileMenu from "../components/ProfileMenu";
+import Navbar from "../components/Navbar";
 
 // The API returns schedule_date + schedule_time as separate fields (no
 // combined timestamp), so this combines them into a real Date to sort/split by.
@@ -24,46 +14,6 @@ function appointmentDateTime(a) {
   if (!a?.schedule_date) return null;
   const d = new Date(`${a.schedule_date}T${a.schedule_time || "00:00:00"}`);
   return Number.isNaN(d.getTime()) ? null : d;
-}
-
-function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 25 25"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      {...props}
-    >
-      <path
-        d="M12.5003 9.37498C14.5139 9.37498 16.1462 7.74268 16.1462 5.72915C16.1462 3.71561 14.5139 2.08331 12.5003 2.08331C10.4868 2.08331 8.85449 3.71561 8.85449 5.72915C8.85449 7.74268 10.4868 9.37498 12.5003 9.37498Z"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M2.0835 21.3541C2.0835 16.7515 6.28089 13.0208 11.4585 13.0208"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M17.7085 22.3958C20.2973 22.3958 22.396 20.2971 22.396 17.7083C22.396 15.1195 20.2973 13.0208 17.7085 13.0208C15.1197 13.0208 13.021 15.1195 13.021 17.7083C13.021 20.2971 15.1197 22.3958 17.7085 22.3958Z"
-        stroke={color}
-        strokeWidth="2"
-      />
-      <path
-        d="M17.1875 16.1458V18.2291H19.2708"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 const Colors = {
@@ -79,13 +29,6 @@ const Colors = {
   panel: "#f8fafc",
   danger: "#dc2626",
 };
-
-const itemsNav = [
-  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, active: true },
-  { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon },
-  { key: "messages", label: "Messages", Icon: MessageCircleMore },
-  { key: "alerts", label: "Notifications", Icon: Bell },
-];
 
 const sample_otherDoctors = [
   { id: 1, name: "Doc mcstuffin E Gininaw", field: "General Medicine", location: "Mabalacat City, Pampanga (Region III)" },
@@ -220,18 +163,8 @@ function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsByI
   );
 }
 
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc logo" className="h-9 w-9 object-contain" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
-
 export default function PatientDashboard() {
   const navigate = useNavigate();
-  const [openMenu, setOpenMenu] = useState(false);
   const [tab, setTab] = useState("upcoming");
 
   const user = getCurrentUser();
@@ -281,56 +214,7 @@ export default function PatientDashboard() {
 
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-slate-50 via-white to-teal-100/40" style={{ color: Colors.textDark }}>
-      <header className="relative w-full" style={{ background: Colors.headerBg }}>
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/">
-            <LogoDisplay />
-          </Link>
-          <div className="hidden items-center gap-4 sm:flex">
-            {itemsNav.map(({ key, Icon, active }) => (
-              <Icon
-                key={key}
-                size={18}
-                className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`}
-              />
-            ))}
-            <ProfileMenu name={displayName} size="h-8 w-8" />
-          </div>
-
-          <div className="flex items-center gap-3 sm:hidden">
-            <ProfileMenu name={displayName} size="h-8 w-8" />
-            <button
-              type="button"
-              onClick={() => setOpenMenu((v) => !v)}
-              aria-label={openMenu ? "Close menu" : "Open menu"}
-              aria-expanded={openMenu}
-              className="text-slate-700"
-            >
-              {openMenu ? <X size={22} /> : <Menu size={22} />}
-            </button>
-          </div>
-        </div>
-
-        {openMenu && (
-          <div
-            className="absolute right-4 top-full z-20 mt-1 w-56 rounded-xl bg-white p-2 shadow-lg sm:hidden"
-            style={{ border: `1px solid ${Colors.cardBorder}` }}
-          >
-            {itemsNav.map(({ key, label, Icon, active }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setOpenMenu(false)}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition hover:bg-slate-50"
-                style={{ color: active ? Colors.textDark : Colors.teal }}
-              >
-                <Icon size={18} />
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-      </header>
+      <Navbar active="dashboard" />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

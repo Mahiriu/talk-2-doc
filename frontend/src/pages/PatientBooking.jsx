@@ -5,12 +5,6 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  LayoutDashboard,
-  User,
-  MessageCircleMore,
-  Bell,
-  Menu,
-  X,
   UploadCloud,
   CheckCircle2,
   Loader2,
@@ -20,13 +14,12 @@ import {
   PartyPopper,
 } from "lucide-react";
 
-import Logo from "../assets/logo.png";
 import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { bookAppointment } from "../api/patientAppointmentHandler";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import StatusModal from "../components/StatusModal";
-import ProfileMenu from "../components/ProfileMenu";
+import Navbar from "../components/Navbar";
 
 // Mock availability/rates for the example doctor on the overview page, so the
 // full booking flow can be demoed without a real doctor in the backend.
@@ -132,15 +125,6 @@ function summarizeAvailability(availability) {
   return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
 }
 
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
-
 function DoctorCard({ doctor }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
@@ -216,7 +200,6 @@ export default function PatientBooking() {
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
 
-  const [openMenu, setOpenMenu] = useState(false);
   const [step, setStep] = useState(1);
 
   const doctorId = passedDoctor?.id;
@@ -416,41 +399,7 @@ export default function PatientBooking() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      {/* ===================== NAV ===================== */}
-      <header className="shadow-sm sticky top-0 z-50" style={{ backgroundColor: Colors.headerBg }}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/patient-dashboard">
-            <LogoDisplay />
-          </Link>
-          <div className="hidden items-center gap-5 sm:flex">
-            <Link to="/patient-dashboard" aria-label="Dashboard">
-              <LayoutDashboard size={18} className="text-slate-700 transition hover:text-teal-600" />
-            </Link>
-            <User size={18} className="text-teal-500" />
-            <MessageCircleMore size={18} className="text-teal-500" />
-            <Bell size={18} className="text-teal-500" />
-            <ProfileMenu name={displayName} />
-          </div>
-          <button
-            className="p-1 text-slate-700 sm:hidden"
-            onClick={() => setOpenMenu((o) => !o)}
-            aria-label="Toggle menu"
-          >
-            {openMenu ? <X size={22} /> : <Menu size={22} />}
-          </button>
-        </div>
-        {openMenu && (
-          <div className="flex items-center gap-5 border-t border-white/40 px-4 py-3 sm:hidden">
-            <Link to="/patient-dashboard" aria-label="Dashboard">
-              <LayoutDashboard size={18} className="text-slate-700" />
-            </Link>
-            <User size={18} className="text-teal-500" />
-            <MessageCircleMore size={18} className="text-teal-500" />
-            <Bell size={18} className="text-teal-500" />
-            <ProfileMenu name={displayName} />
-          </div>
-        )}
-      </header>
+      <Navbar active="dashboard" />
 
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">

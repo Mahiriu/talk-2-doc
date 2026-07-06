@@ -1,10 +1,12 @@
-from datetime import date
+from datetime import date, timedelta
 from ninja import Router, File
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
+from django.db.models import Avg, Count
 from django.utils import timezone
 from accounts.models import Doctor, User
+from appointments.models import Appointment
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate
 from .schemas import (
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
@@ -12,6 +14,7 @@ from .schemas import (
     AvailabilityCreateSchema, AvailabilityOutSchema,
     ConsultationRateCreateSchema, ConsultationRateOutSchema,
     DoctorProfileOutSchema, DoctorProfileUpdateSchema,
+    DoctorDashboardOutSchema,
 )
 
 """
@@ -39,6 +42,8 @@ DELETE /me/rates/{id}               - doctor deletes a consultation rate
 GET    /me/profile                  - doctor views own full profile (fields + stats + chart data)
 PATCH  /me/profile                  - doctor updates own editable fields
 POST   /me/profile/photo            - doctor uploads/replaces profile picture
+
+GET    /me/dashboard                - doctor views dashboard stats, weekly patient chart, and today's appointments
 
 """
 
@@ -297,3 +302,52 @@ def upload_profile_photo(request, file: UploadedFile = File(...)):
     doctor.user.profile_picture = file
     doctor.user.save()
     return doctor
+
+@router.get("/me/dashboard", response=DoctorDashboardOutSchema)
+def get_my_dashboard(request):
+    doctor = _require_doctor(request)
+    today = timezone.localdate()
+
+    # Only paid appointments count toward dashboard stats, matching the
+    # doctor-facing appointments list (unpaid bookings never reach a doctor).
+    paid = doctor.appointments.filter(is_paid=True)
+    today_qs = paid.filter(schedule_date=today).exclude(status=Appointment.Status.CANCELLED)
+
+    total_patients = paid.values("patient_id").distinct().count()
+    avg_minutes = paid.filter(status=Appointment.Status.COMPLETED).aggregate(v=Avg("duration_minutes"))["v"]
+
+    week_start = today - timedelta(days=6)
+    weekly_rows = (
+        paid.filter(schedule_date__gte=week_start, schedule_date__lte=today)
+        .values("schedule_date")
+        .annotate(n=Count("patient_id", distinct=True))
+    )
+    counts_by_date = {row["schedule_date"]: row["n"] for row in weekly_rows}
+    weekly_patients = [
+        {"day": (week_start + timedelta(days=i)).strftime("%a"), "patients": counts_by_date.get(week_start + timedelta(days=i), 0)}
+        for i in range(7)
+    ]
+
+    appointments = [
+        {
+            "id": a.id,
+            "name": f"{a.patient.user.first_name} {a.patient.user.last_name}".strip(),
+            "reason": a.consultation_type,
+            "time": a.schedule_time.strftime("%I:%M %p").lstrip("0"),
+            "status": a.get_status_display(),
+        }
+        for a in today_qs.select_related("patient__user").order_by("schedule_time")
+    ]
+
+    return {
+        "stats": {
+            "today_appointments": {"value": str(today_qs.count()), "sub": "Scheduled today"},
+            "total_patients": {"value": str(total_patients), "sub": "All time"},
+            "avg_consultation": {
+                "value": f"{round(avg_minutes)} min" if avg_minutes else "—",
+                "sub": "Based on completed visits",
+            },
+        },
+        "weekly_patients": weekly_patients,
+        "appointments": appointments,
+    }

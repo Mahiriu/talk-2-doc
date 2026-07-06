@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard,
-  FileText,
-  MessageCircleMore,
-  Bell,
-  Menu,
-  X,
   Mail,
   Phone,
   Search,
@@ -21,7 +15,6 @@ import {
   ChevronUp,
 } from "lucide-react";
 
-import Logo from "../assets/logo.png";
 import {
   getCurrentUser,
   isAuthenticated,
@@ -29,9 +22,9 @@ import {
   logout,
   extractError,
 } from "../api/authService";
-import { resolveMediaUrl } from "../api/axios";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
-import ProfileMenu from "../components/ProfileMenu";
+import { updateMyPatientProfile } from "../api/patientProfileHandler";
+import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 
 const Colors = {
@@ -47,15 +40,6 @@ const Colors = {
   blue: "#2563eb",
 };
 
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
-
 function GoogleIcon() {
   return (
     <svg className="h-4 w-4" viewBox="0 0 48 48" aria-hidden="true">
@@ -64,108 +48,6 @@ function GoogleIcon() {
       <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
       <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
     </svg>
-  );
-}
-
-function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 25 25" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
-      <path d="M12.5003 9.37498C14.5139 9.37498 16.1462 7.74268 16.1462 5.72915C16.1462 3.71561 14.5139 2.08331 12.5003 2.08331C10.4868 2.08331 8.85449 3.71561 8.85449 5.72915C8.85449 7.74268 10.4868 9.37498 12.5003 9.37498Z" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M2.0835 21.3541C2.0835 16.7515 6.28089 13.0208 11.4585 13.0208" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M17.7085 22.3958C20.2973 22.3958 22.396 20.2971 22.396 17.7083C22.396 15.1195 20.2973 13.0208 17.7085 13.0208C15.1197 13.0208 13.021 15.1195 13.021 17.7083C13.021 20.2971 15.1197 22.3958 17.7085 22.3958Z" stroke={color} strokeWidth="2" />
-      <path d="M17.1875 16.1458V18.2291H19.2708" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-const NAV_BY_ROLE = {
-  doctor: [
-    { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
-    { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
-    { key: "history", label: "Patient History", Icon: PatientHistoryIcon },
-    { key: "messages", label: "Messages", Icon: MessageCircleMore },
-    { key: "alerts", label: "Notifications", Icon: Bell },
-  ],
-  patient: [
-    { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/patient-dashboard" },
-    { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/patient-dashboard" },
-    { key: "messages", label: "Messages", Icon: MessageCircleMore },
-    { key: "alerts", label: "Notifications", Icon: Bell },
-  ],
-};
-
-// Shared top bar for both the settings shell and the full-width Audit/History
-// Logs view, so navigating away from Settings never stranded the user
-// without the rest of the app's chrome (the log-page mock doesn't show this
-// bar, but every other page in the app relies on it for navigation).
-function SettingsHeader({ user, role }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : "Account";
-  const photoUrl = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined;
-  const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.patient;
-
-  return (
-    <header className="relative w-full" style={{ background: Colors.headerBg }}>
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-        <Link to="/">
-          <LogoDisplay />
-        </Link>
-
-        <div className="hidden items-center gap-3 sm:flex sm:gap-4">
-          {navItems.map(({ key, Icon, to }) => {
-            const icon = <Icon key={key} size={18} className="cursor-pointer text-teal-500" />;
-            return to ? (
-              <Link key={key} to={to}>
-                {icon}
-              </Link>
-            ) : (
-              icon
-            );
-          })}
-          <ProfileMenu name={displayName} photoUrl={photoUrl} />
-        </div>
-
-        <div className="flex items-center gap-3 sm:hidden">
-          <ProfileMenu name={displayName} photoUrl={photoUrl} />
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            className="text-slate-700"
-          >
-            {menuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
-        </div>
-      </div>
-
-      {menuOpen && (
-        <div
-          className="absolute right-4 top-full z-20 mt-1 w-56 rounded-xl bg-white p-2 shadow-lg sm:hidden"
-          style={{ border: `1px solid ${Colors.cardBorder}` }}
-        >
-          {navItems.map(({ key, label, Icon, to }) => {
-            const content = (
-              <>
-                <Icon size={18} />
-                {label}
-              </>
-            );
-            const className =
-              "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-teal-600 transition hover:bg-slate-50";
-            return to ? (
-              <Link key={key} to={to} onClick={() => setMenuOpen(false)} className={className}>
-                {content}
-              </Link>
-            ) : (
-              <button key={key} type="button" onClick={() => setMenuOpen(false)} className={className}>
-                {content}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </header>
   );
 }
 
@@ -287,15 +169,18 @@ function AccountPanel({ user, role, onSaved }) {
           phone: form.phone.trim(),
         };
       } else {
-        // No patient "update own profile" endpoint exists yet — persist
-        // locally so the change survives a refresh instead of pretending
-        // to round-trip to a server that can't accept it.
-        updatedUser = {
-          ...user,
+        const updated = await updateMyPatientProfile({
           first_name: form.firstName.trim(),
           last_name: form.lastName.trim(),
           email: form.email.trim(),
           phone: form.phone.trim(),
+        });
+        updatedUser = {
+          ...user,
+          first_name: updated.first_name,
+          last_name: updated.last_name,
+          email: updated.email,
+          phone: updated.phone,
         };
       }
       saveUser(updatedUser);
@@ -938,7 +823,7 @@ function AuditLogsPage({ user, role, onBack }) {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <SettingsHeader user={user} role={role} />
+      <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <button type="button" onClick={onBack} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
@@ -1117,7 +1002,7 @@ export default function Settings() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <SettingsHeader user={user} role={role} />
+      <Navbar />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <button type="button" onClick={() => navigate(-1)} className="mb-5 text-sm text-slate-500 transition hover:text-slate-700">

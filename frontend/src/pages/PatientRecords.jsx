@@ -1,43 +1,14 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link } from "react-router-dom";
 import {
   Search,
   SlidersHorizontal,
-  Bell,
-  LayoutDashboard,
-  FileText,
-  MessageCircleMore,
-  Menu,
-  X,
   ChevronLeft,
   ChevronRight,
   Check,
 } from "lucide-react";
-import Logo from "../assets/logo.png";
 import { listMyPatients } from "../api/emrHandler";
-import { getCurrentUser } from "../api/authService";
 import PatientDetailModal from "../components/PatientDetailModal";
-import ProfileMenu from "../components/ProfileMenu";
-
-function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 25 25" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
-      <path d="M12.5003 9.37498C14.5139 9.37498 16.1462 7.74268 16.1462 5.72915C16.1462 3.71561 14.5139 2.08331 12.5003 2.08331C10.4868 2.08331 8.85449 3.71561 8.85449 5.72915C8.85449 7.74268 10.4868 9.37498 12.5003 9.37498Z" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M2.0835 21.3541C2.0835 16.7515 6.28089 13.0208 11.4585 13.0208" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M17.7085 22.3958C20.2973 22.3958 22.396 20.2971 22.396 17.7083C22.396 15.1195 20.2973 13.0208 17.7085 13.0208C15.1197 13.0208 13.021 15.1195 13.021 17.7083C13.021 20.2971 15.1197 22.3958 17.7085 22.3958Z" stroke={color} strokeWidth="2" />
-      <path d="M17.1875 16.1458V18.2291H19.2708" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc logo" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
+import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -50,14 +21,6 @@ const Colors = {
   textMute: "#5c6166",
   danger: "#dc2626",
 };
-
-const navItems = [
-  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
-  { key: "records", label: "Records", Icon: FileText, to: "/patient-records", active: true },
-  { key: "history", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
-  { key: "messages", label: "Messages", Icon: MessageCircleMore },
-  { key: "alerts", label: "Notifications", Icon: Bell },
-];
 
 function nicknNames(name) {
   return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
@@ -106,11 +69,7 @@ function formatDate(dateStr) {
 }
 
 export default function PatientRecords() {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-
-  const user = getCurrentUser();
-  const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -162,63 +121,7 @@ export default function PatientRecords() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <header className="relative w-full" style={{ background: Colors.headerBg }}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/doctor-dashboard">
-            <LogoDisplay />
-          </Link>
-
-          <div className="hidden items-center gap-3 sm:flex sm:gap-4">
-            {navItems.map(({ key, Icon, active, to }) => {
-              const icon = (
-                <Icon key={key} size={18} className={`cursor-pointer ${active ? "text-slate-900" : "text-teal-500"}`} />
-              );
-              return to ? <Link key={key} to={to}>{icon}</Link> : icon;
-            })}
-            <ProfileMenu name={fullName} />
-          </div>
-
-          <div className="flex items-center gap-3 sm:hidden">
-            <ProfileMenu name={fullName} />
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
-              aria-expanded={menuOpen}
-              className="text-slate-700"
-            >
-              {menuOpen ? <X size={22} /> : <Menu size={22} />}
-            </button>
-          </div>
-        </div>
-
-        {menuOpen && (
-          <div
-            className="absolute right-4 top-full z-20 mt-1 w-56 rounded-xl bg-white p-2 shadow-lg sm:hidden"
-            style={{ border: `1px solid ${Colors.cardBorder}` }}
-          >
-            {navItems.map(({ key, label, Icon, active, to }) => {
-              const content = (
-                <>
-                  <Icon size={18} />
-                  {label}
-                </>
-              );
-              const className = "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition hover:bg-slate-50";
-              const style = { color: active ? Colors.textDark : Colors.teal };
-              return to ? (
-                <Link key={key} to={to} onClick={() => setMenuOpen(false)} className={className} style={style}>
-                  {content}
-                </Link>
-              ) : (
-                <button key={key} type="button" onClick={() => setMenuOpen(false)} className={className} style={style}>
-                  {content}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </header>
+      <Navbar active="records" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>

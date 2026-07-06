@@ -179,3 +179,29 @@ class DoctorProfileUpdateSchema(Schema):
     work_experience_years: int | None = None
     education: str | None = None
     license_number: str | None = None
+
+# Doctor Dashboard
+class DashboardStatSchema(Schema):
+    value: str
+    sub: str
+
+class DashboardStatsSchema(Schema):
+    today_appointments: DashboardStatSchema
+    total_patients: DashboardStatSchema
+    avg_consultation: DashboardStatSchema
+
+class WeeklyPatientPointSchema(Schema):
+    day: str
+    patients: int
+
+class DashboardAppointmentSchema(Schema):
+    id: int
+    name: str
+    reason: str
+    time: str
+    status: str
+
+class DoctorDashboardOutSchema(Schema):
+    stats: DashboardStatsSchema
+    weekly_patients: list[WeeklyPatientPointSchema]
+    appointments: list[DashboardAppointmentSchema]

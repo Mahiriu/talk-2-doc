@@ -6,24 +6,15 @@ import {
   MapPinned,
   Stethoscope,
   SlidersHorizontal,
-  Menu,
-  X,
-  Activity,
-  LayoutDashboard,
-  User,
-  MessageCircleMore,
-  Bell,
 } from "lucide-react";
 
-import Logo from "../assets/logo.png";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import { searchDoctors } from "../api/doctorAppointmentHandler";
-import { isAuthenticated, getCurrentUser } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 import Footer from "../components/Footer";
-import ProfileMenu from "../components/ProfileMenu";
+import Navbar from "../components/Navbar";
 
-const mint = "#d8eceb";
 const blue_book = "#7c8ae0";
 
 // Sentinel id recognized by PatientBooking.jsx — lets you click "Book Now" and
@@ -48,14 +39,6 @@ const exampleDoctor = {
   ],
 };
 
-function LogoDisplay() {
-  return (
-    <div className="flex items-center gap-2">
-      <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
-      <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
-    </div>
-  );
-}
 
 function Avatar({ doctors }) {
   const [errored, setErrored] = useState(false);
@@ -179,18 +162,12 @@ function mapDoctor(doctor) {
     specialty: doctor.specialization,
     experience: doctor.work_experience_years,
     bio: doctor.bio,
-    photo: "",
+    photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
     slots: [],
   };
 }
 
 export default function PatientOverview() {
-  const [openMenu, setOpenMenu] = useState(false);
-
-  const loggedIn = isAuthenticated();
-  const user = getCurrentUser();
-  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : "Patient";
-
   // Search + results state (replaces the sampleDocs constant)
   const [specialization, setSpecialization] = useState("");
   const [docs, setDocs] = useState([]);
@@ -235,67 +212,7 @@ export default function PatientOverview() {
 
   return (
     <div className="min-h-screen bg-white text-gray-800">
-      <header style={{ backgroundColor: mint }}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 md:px-6 md:py-4">
-          <Link to="/">
-          <LogoDisplay />
-          </Link>
-          <nav className="hidden items-center gap-5 md:flex">
-            {loggedIn ? (
-              <>
-                <Link to="/patient-dashboard" aria-label="Dashboard">
-                  <LayoutDashboard size={18} className="text-slate-700 transition hover:text-teal-600" />
-                </Link>
-                <User size={18} className="text-teal-500" />
-                <MessageCircleMore size={18} className="text-teal-500" />
-                <Bell size={18} className="text-teal-500" />
-                <ProfileMenu name={displayName} />
-              </>
-            ) : (
-              <>
-                <Link to="/login" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Log In</Link>
-                <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
-                <Link to="/doctor-register" className="text-sm font-medium text-teal-600 border border-teal-400 rounded-full px-4 py-1.5 hover:bg-teal-50 transition-all duration-300">Are you a Doctor?</Link>
-              </>
-            )}
-          </nav>
-          <button
-            onClick={() => setOpenMenu((o) => !o)}
-            aria-label="Toggle menu"
-            aria-expanded={openMenu}
-            className="rounded-md p-1 text-gray-700 md:hidden"
-          >
-            {openMenu ? <X size={22} /> : <Menu size={22} />}
-          </button>
-        </div>
-        {openMenu && (
-          <nav className="flex flex-col gap-1 px-4 pb-4 md:hidden">
-            {loggedIn ? (
-              <div className="flex items-center gap-5 py-2">
-                <Link to="/patient-dashboard" aria-label="Dashboard">
-                  <LayoutDashboard size={18} className="text-slate-700" />
-                </Link>
-                <User size={18} className="text-teal-500" />
-                <MessageCircleMore size={18} className="text-teal-500" />
-                <Bell size={18} className="text-teal-500" />
-                <ProfileMenu name={displayName} />
-              </div>
-            ) : (
-              <>
-                <button className="rounded-md px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-teal-300 hover:text-white transition-all duration-300">
-                 <Link to="/login" className="block py-2 text-sm font-medium text-slate-700"> Log In</Link>
-                </button>
-                <button className="rounded-md px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-teal-300 hover:text-white transition-all duration-300">
-                   <Link to="/patient-register" className="text-sm font-medium text-slate-700 hover:text-teal-600 transition-all duration-300">Register</Link>
-                </button>
-                <button className="mt-1 rounded-full border border-teal-400 px-4 py-2 text-sm font-medium text-teal-600 hover:bg-teal-300 hover:text-white transition-all duration-300">
-                  <Link to="/doctor-register" className="block py-2 text-sm font-medium text-teal-700"> Are you a Doctor?</Link>
-                </button>
-              </>
-            )}
-          </nav>
-        )}
-      </header>
+      <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 pb-16 pt-6 md:px-6 md:pt-10">
         <p className="text-center text-sm text-gray-500 md:text-lg">

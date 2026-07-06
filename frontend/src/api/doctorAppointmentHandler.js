@@ -9,7 +9,7 @@ const extractError = (error) =>
 // stats, weekly patient counts, revenue trend, and today's appointments.
 export const getDoctorDashboard = async () => {
   try {
-    const { data } = await api.get("/doctor/dashboard/");
+    const { data } = await api.get("/doctors/me/dashboard");
     return data;
   } catch (error) {
     throw new Error(extractError(error));
