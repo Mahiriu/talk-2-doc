@@ -1,0 +1,47 @@
+import api from "./axios";
+
+const extractError = (error) =>
+  error.response?.data?.detail ||
+  error.response?.data?.message ||
+  "Something went wrong. Please try again.";
+
+// POST get-or-create a conversation thread with another user (must share an
+// appointment). Returns { id, other_participant, created_at }.
+export const openThread = async (recipientId) => {
+  try {
+    const { data } = await api.post("/chats/threads", { recipient_id: recipientId });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET messages in a thread (paginated, newest first) — unwrapped + reversed
+// so callers get plain chronological (oldest-first) array.
+export const listMessages = async (threadId) => {
+  try {
+    const { data } = await api.get(`/chats/threads/${threadId}/messages`);
+    return (data.items ?? []).slice().reverse();
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST send a message in a thread.
+export const sendMessage = async (threadId, messageText) => {
+  try {
+    const { data } = await api.post(`/chats/threads/${threadId}/messages`, { message_text: messageText });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST mark a thread as read (for the logged-in user).
+export const markThreadRead = async (threadId) => {
+  try {
+    await api.post(`/chats/threads/${threadId}/read`);
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

@@ -65,3 +65,62 @@ export const getDoctorRates = async (doctorId) => {
     throw new Error(extractError(error));
   }
 };
+
+// GET a paginated, filterable list of the logged-in doctor's appointments
+// (search by patient name, filter by status). Returns the raw ninja-pagination
+// shape: { items: [...], count: <number> }.
+export const getDoctorAppointments = async ({ search, status, page = 1 } = {}) => {
+  try {
+    const { data } = await api.get("/appointments/", {
+      params: {
+        search: search || undefined,
+        status: status || undefined,
+        page,
+      },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET one appointment's full detail (patient info, clinical notes, last
+// consultation) — doctor must own the appointment.
+export const getAppointmentDetail = async (appointmentId) => {
+  try {
+    const { data } = await api.get(`/appointments/${appointmentId}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH an appointment's status (e.g. cancel with a reason).
+export const updateAppointmentStatus = async (appointmentId, { status, reason = "" }) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH doctor starts the scheduled meet (pending/confirmed -> in_progress).
+export const startMeet = async (appointmentId) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/start-meet`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH doctor ends the meet (in_progress -> completed).
+export const endMeet = async (appointmentId) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/end-meet`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

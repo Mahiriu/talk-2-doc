@@ -3,11 +3,13 @@ from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
+from django.db.models import Q
+from django.utils import timezone
 from accounts.models import Doctor
 from .models import Appointment, AppointmentStatusHistory, Review
-from .schemas import( 
-    AppointmentCreateSchema, AppointmentOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, ReviewCreateSchema, ReviewOutSchema
+from .schemas import(
+    AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
+    AppointmentStatusHistoryOutSchema, ReviewCreateSchema, ReviewOutSchema, _is_meet_available,
 )
 
 """
@@ -17,6 +19,8 @@ POST   /                          - patient books an appointment
 GET    /                          - list my appointments (doctor or patient)
 GET    /{id}                      - view one appointment
 PATCH  /{id}/status                - confirm/cancel/complete an appointment
+PATCH  /{id}/start-meet            - doctor starts the scheduled meet (pending/confirmed -> in_progress)
+PATCH  /{id}/end-meet               - doctor ends the meet (in_progress -> completed)
 GET    /{id}/status-history        - view status change history for an appointment
 POST   /{id}/review                - patient leaves a review for a completed appointment
 GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews
@@ -27,8 +31,9 @@ router = Router(auth=JWTAuth())
 
 # Which statuses an appointment can legally move to, from its current status.
 ALLOWED_TRANSITIONS = {
-    Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
-    Appointment.Status.CONFIRMED: {Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
+    Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.IN_PROGRESS, Appointment.Status.CANCELLED},
+    Appointment.Status.CONFIRMED: {Appointment.Status.IN_PROGRESS, Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
+    Appointment.Status.IN_PROGRESS: {Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
     Appointment.Status.CANCELLED: set(),
     Appointment.Status.COMPLETED: set(),
 }
@@ -117,6 +122,10 @@ def create_appointment(request, data: AppointmentCreateSchema):
         duration_minutes=rate.duration_minutes,
         consultation_fee=rate.rate_amount,
         currency=rate.currency,
+        # Booking only reaches this point after the patient has gone through
+        # the payment-method step in the wizard, so treat it as paid.
+        is_paid=True,
+        paid_at=timezone.now(),
     )
 
     return appointment
@@ -124,16 +133,31 @@ def create_appointment(request, data: AppointmentCreateSchema):
 
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
-def list_appointments(request, patient_id: int = None):
+def list_appointments(request, patient_id: int = None, search: str = None, status: str = None):
+    # Status filters accept a single value or a comma-separated list (e.g.
+    # "pending,confirmed") so the frontend can group statuses into buckets.
+    statuses = [s for s in status.split(",") if s] if status else None
+
     if request.user.role == "doctor":
-        qs = Appointment.objects.filter(doctor__user=request.user)
+        # Only paid appointments are visible to the doctor.
+        qs = Appointment.objects.select_related("patient__user").filter(doctor__user=request.user, is_paid=True)
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
+        if search:
+            qs = qs.filter(
+                Q(patient__user__first_name__icontains=search) | Q(patient__user__last_name__icontains=search)
+            )
+        if statuses:
+            qs = qs.filter(status__in=statuses)
         return qs.order_by("-schedule_date", "-schedule_time")
-    return Appointment.objects.filter(patient__user=request.user).order_by("-schedule_date", "-schedule_time")
+
+    qs = Appointment.objects.select_related("patient__user").filter(patient__user=request.user)
+    if statuses:
+        qs = qs.filter(status__in=statuses)
+    return qs.order_by("-schedule_date", "-schedule_time")
 
 
-@router.get("/{id}", response=AppointmentOutSchema)
+@router.get("/{id}", response=AppointmentDetailOutSchema)
 def get_appointment(request, id: int):
     if request.user.role == "doctor":
         appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
@@ -144,7 +168,7 @@ def get_appointment(request, id: int):
         raise HttpError(404, "Appointment not found")
     return appointment
 
-@router.patch("/{id}/status", response=AppointmentOutSchema)
+@router.patch("/{id}/status", response=AppointmentDetailOutSchema)
 def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     if request.user.role == "doctor":
         appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
@@ -181,6 +205,62 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         reason=data.reason,
     )
 
+    return appointment
+
+@router.patch("/{id}/start-meet", response=AppointmentDetailOutSchema)
+def start_meet(request, id: int):
+    if request.user.role != "doctor":
+        raise HttpError(403, "Only the doctor can start the meet")
+
+    appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+
+    if not appointment.is_paid:
+        raise HttpError(400, "This appointment has not been paid for")
+
+    if appointment.status not in (Appointment.Status.PENDING, Appointment.Status.CONFIRMED):
+        raise HttpError(400, f"Cannot start a meet from status '{appointment.status}'")
+
+    if not _is_meet_available(appointment):
+        raise HttpError(400, "It's not yet time for this appointment")
+
+    old_status = appointment.status
+    appointment.status = Appointment.Status.IN_PROGRESS
+    appointment.meeting_started_at = timezone.now()
+    appointment.save()
+
+    AppointmentStatusHistory.objects.create(
+        appointment=appointment,
+        changed_by=request.user,
+        old_status=old_status,
+        new_status=appointment.status,
+        reason="Meeting started",
+    )
+    return appointment
+
+@router.patch("/{id}/end-meet", response=AppointmentDetailOutSchema)
+def end_meet(request, id: int):
+    if request.user.role != "doctor":
+        raise HttpError(403, "Only the doctor can end the meet")
+
+    appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+
+    if appointment.status != Appointment.Status.IN_PROGRESS:
+        raise HttpError(400, "This meeting is not in progress")
+
+    appointment.status = Appointment.Status.COMPLETED
+    appointment.save()
+
+    AppointmentStatusHistory.objects.create(
+        appointment=appointment,
+        changed_by=request.user,
+        old_status=Appointment.Status.IN_PROGRESS,
+        new_status=appointment.status,
+        reason="Meeting ended",
+    )
     return appointment
 
 @router.get("/{id}/status-history", response=list[AppointmentStatusHistoryOutSchema])

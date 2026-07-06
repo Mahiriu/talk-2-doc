@@ -13,6 +13,8 @@ import PatientProfile from "./pages/PatientProfile";
 import PatientBooking from "./pages/PatientBooking";
 import DoctorInfo from "./pages/DoctorInfo";
 import PatientRecords from "./pages/PatientRecords";
+import Appointments from "./pages/Appointments";
+import Room from "./pages/Room";
 import Settings from "./pages/Settings";
 import ContactUs from "./pages/ContactUs";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
@@ -35,6 +37,8 @@ function App  () {
             <Route path="/patient-booking" element={<PatientBooking/>}/>
             <Route path="/doctor-info" element={<DoctorInfo/>}/>
             <Route path="/patient-records" element={<PatientRecords/>}/>
+            <Route path="/appointments" element={<Appointments/>}/>
+            <Route path="/room/:appointmentId" element={<Room/>}/>
             <Route path="/patient-overview" element={<PatientOverview/>}/>
             <Route path="/settings" element={<Settings/>}/>
             <Route path="/contact-us" element={<ContactUs/>}/>
