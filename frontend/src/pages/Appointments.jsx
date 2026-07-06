@@ -6,14 +6,12 @@ import {
   Bell,
   LayoutDashboard,
   FileText,
-  MessageCircleMore,
   Menu,
   X,
   Check,
   Calendar,
   Clock,
   DoorOpen,
-  Plus,
   ChevronLeft,
   ChevronRight,
   CircleUserRound,
@@ -66,7 +64,6 @@ const navItems = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
   { key: "history", label: "Appointments", Icon: PatientHistoryIcon, active: true },
-  { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
   { key: "profile", label: "Profile", Icon: CircleUserRound, to: "/doctor-profile" },
 ];
@@ -287,19 +284,9 @@ export default function Appointments() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
-            <p className="text-sm" style={{ color: Colors.textMute }}>Manage your patients appointment</p>
-          </div>
-          <button
-            type="button"
-            className="flex items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white sm:w-auto"
-            style={{ background: Colors.teal }}
-          >
-            <Plus size={16} />
-            New Appointment
-          </button>
+        <div>
+          <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
+          <p className="text-sm" style={{ color: Colors.textMute }}>Manage your patients appointment</p>
         </div>
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">

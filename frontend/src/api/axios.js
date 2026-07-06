@@ -71,11 +71,14 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${res.data.access}`;
         return api(original);
       } catch (refreshError) {
-        // Refresh token is also dead -> log the user out cleanly.
+        // Refresh token is also dead -> log the user out cleanly and send
+        // them back to login instead of leaving them stuck on a page where
+        // every request will now fail with a generic error.
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
-        // Optional: send them back to login.
-        // window.location.href = "/login";
+        if (window.location.pathname !== "/login") {
+          window.location.href = "/login";
+        }
         return Promise.reject(refreshError);
       }
     }
