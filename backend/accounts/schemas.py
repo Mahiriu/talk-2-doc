@@ -97,6 +97,10 @@ class PatientProfileOutSchema(Schema):
     def resolve_member_since(obj):
         return obj.user.created_at.date()
 
+class ChangePasswordSchema(Schema):
+    current_password: str
+    new_password: str
+
 class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None

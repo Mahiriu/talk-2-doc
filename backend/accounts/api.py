@@ -3,7 +3,7 @@ from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
-    PatientProfileOutSchema, PatientProfileUpdateSchema,
+    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
 )
 from .models import User, Doctor, Patient
 from ninja.errors import HttpError
@@ -26,6 +26,8 @@ POST /login             - doctor and patient login
 GET   /patients/me/profile        - patient views own profile
 PATCH /patients/me/profile        - patient updates own editable fields
 POST  /patients/me/profile/photo  - patient uploads/replaces profile picture
+
+POST  /me/change-password         - doctor or patient changes their own password
 
 """
 
@@ -97,6 +99,20 @@ def login(request, data: LoginSchema):
         "refresh": str(refresh),
         "user": user,
     }
+
+
+# change password (doctor or patient)
+@router.post("/me/change-password", auth=JWTAuth())
+def change_password(request, data: ChangePasswordSchema):
+    user = request.user
+    if not user.check_password(data.current_password):
+        raise HttpError(400, "Current password is incorrect")
+    if len(data.new_password) < 8 or len(data.new_password) > 15:
+        raise HttpError(400, "Your new password should be 8-15 characters long")
+
+    user.set_password(data.new_password)
+    user.save()
+    return {"detail": "Password updated successfully"}
 
 
 # doctor listing (all)
