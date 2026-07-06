@@ -69,7 +69,7 @@ const OTHERS_COLOR = "#c3c2b7";
 const navItems = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
-  { key: "history", label: "Patient History", Icon: PatientHistoryIcon },
+  { key: "history", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
   { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
   { key: "profile", label: "Profile", Icon: CircleUserRound, to: "/doctor-profile", active: true },

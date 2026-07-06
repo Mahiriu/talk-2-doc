@@ -15,7 +15,7 @@ class ParticipantOutSchema(Schema):
     user_id: int
     first_name: str
     last_name: str
-    profile_picture: str
+    profile_picture: str | None
     last_seen: datetime | None
 
 class ThreadListItemOutSchema(Schema):

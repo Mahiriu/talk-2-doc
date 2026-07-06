@@ -1,0 +1,196 @@
+import { useState, useEffect, useCallback } from "react";
+import { useParams, useLocation, Link } from "react-router-dom";
+import { ArrowLeft, Loader2 } from "lucide-react";
+import Logo from "../assets/logo.png";
+import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
+import { openThread, listMessages, sendMessage } from "../api/chatHandler";
+import { getCurrentUser } from "../api/authService";
+import WaitingRoom from "../components/WaitingRoom";
+
+const Colors = {
+  headerBg: "#d9ebef",
+  green: "#16a34a",
+  page: "#f7f9fb",
+  textDark: "#1f2731",
+  textMute: "#5c6166",
+  danger: "#dc2626",
+};
+
+const POLL_MS = 4000;
+
+function formatLongDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+// Container for /room/:appointmentId — owns data-fetching/polling for the
+// appointments+chat APIs and hands plain props to the reusable <WaitingRoom>.
+// If we arrived via a "Go to Room" link, the caller already had the full
+// appointment object, so we render immediately from that and revalidate in
+// the background instead of showing a spinner for data we already have.
+export default function Room() {
+  const { appointmentId } = useParams();
+  const location = useLocation();
+  const user = getCurrentUser();
+
+  const prefetched = location.state?.appointment ?? null;
+  const [appointment, setAppointment] = useState(prefetched);
+  const [loading, setLoading] = useState(!prefetched);
+  const [error, setError] = useState("");
+
+  const [thread, setThread] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [sending, setSending] = useState(false);
+
+  const loadAppointment = useCallback(async () => {
+    try {
+      const data = await getAppointmentDetail(appointmentId);
+      setAppointment(data);
+      return data;
+    } catch (err) {
+      setError(err.message);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [appointmentId]);
+
+  // Open (or fetch) the chat thread as soon as we know who the other party
+  // is. If we already have prefetched appointment data, this starts right
+  // away in parallel with the background revalidation fetch below, instead
+  // of waiting on it.
+  useEffect(() => {
+    let active = true;
+
+    (async () => {
+      const data = prefetched ?? (await loadAppointment());
+      if (prefetched) loadAppointment(); // revalidate in the background
+      if (!active || !data || !data.room_available) return;
+
+      const amDoctor = user?.id === data.doctor_user_id;
+      const otherUserId = amDoctor ? data.patient_user_id : data.doctor_user_id;
+      try {
+        const t = await openThread(otherUserId);
+        if (!active) return;
+        setThread(t);
+        const msgs = await listMessages(t.id);
+        if (active) setMessages(msgs);
+      } catch (err) {
+        if (active) setError(err.message);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointmentId]);
+
+  // Poll for appointment status changes (meet presence) and new messages.
+  useEffect(() => {
+    const id = setInterval(async () => {
+      loadAppointment();
+      if (thread) {
+        try {
+          setMessages(await listMessages(thread.id));
+        } catch {
+          // transient poll failure — next tick will retry
+        }
+      }
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [loadAppointment, thread]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center gap-2 text-sm" style={{ color: Colors.textMute }}>
+        <Loader2 size={18} className="animate-spin" />
+        Loading room…
+      </div>
+    );
+  }
+
+  if (error && !appointment) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm" style={{ color: Colors.danger }}>{error}</p>
+        <Link to="/appointments" className="text-sm font-semibold" style={{ color: Colors.green }}>
+          Back to Appointments
+        </Link>
+      </div>
+    );
+  }
+
+  const amDoctor = user?.id === appointment.doctor_user_id;
+  const otherName = thread
+    ? `${thread.other_participant.first_name} ${thread.other_participant.last_name}`.trim()
+    : amDoctor
+    ? `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim()
+    : "Doctor";
+  const myName = user ? `${user.first_name} ${user.last_name}`.trim() : "You";
+
+  const roomUnavailableReason =
+    appointment.status === "cancelled"
+      ? "This appointment was cancelled."
+      : `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
+
+  const handleSendMessage = async (text) => {
+    if (!thread) return;
+    setSending(true);
+    try {
+      const msg = await sendMessage(thread.id, text);
+      setMessages((list) => [...list, msg]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleStartMeet = async () => {
+    setAppointment(await startMeet(appointmentId));
+  };
+
+  const handleEndMeet = async () => {
+    setAppointment(await endMeet(appointmentId));
+  };
+
+  return (
+    <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
+      <header className="w-full" style={{ background: Colors.headerBg }}>
+        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 sm:px-6">
+          <Link to="/appointments" className="flex items-center gap-1 text-sm font-medium" style={{ color: Colors.textDark }}>
+            <ArrowLeft size={18} />
+            Back
+          </Link>
+          <div className="ml-2 flex items-center gap-2">
+            <img src={Logo} alt="Talk2Doc logo" className="h-6 w-6" />
+            <span className="text-lg font-semibold text-slate-600/90">Talk2Doc</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        <WaitingRoom
+          backTo="/appointments"
+          roomAvailable={appointment.room_available}
+          roomUnavailableReason={roomUnavailableReason}
+          otherName={otherName}
+          myName={myName}
+          currentUserId={user?.id}
+          scheduleDate={appointment.schedule_date}
+          scheduleTime={appointment.schedule_time}
+          durationMinutes={appointment.duration_minutes}
+          status={appointment.status}
+          meetingStartedAt={appointment.meeting_started_at}
+          isDoctor={amDoctor}
+          onStartMeet={handleStartMeet}
+          onEndMeet={handleEndMeet}
+          messages={messages}
+          onSendMessage={handleSendMessage}
+          sending={sending}
+        />
+      </main>
+    </div>
+  );
+}

@@ -8,9 +8,10 @@ class Appointment(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         CONFIRMED = "confirmed", "Confirmed"
+        IN_PROGRESS = "in_progress", "In Progress"
         CANCELLED = "cancelled", "Cancelled"
         COMPLETED = "completed", "Completed"
-    
+
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
     consultation_rate = models.ForeignKey(ConsultationRate, on_delete=models.SET_NULL, null=True, blank=True, related_name="appointments")
@@ -22,6 +23,9 @@ class Appointment(models.Model):
     currency = models.CharField(max_length=10, default="PHP")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     cancellation_reason = models.TextField(blank=True)
+    is_paid = models.BooleanField(default=False)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    meeting_started_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

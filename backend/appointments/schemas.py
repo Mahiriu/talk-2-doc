@@ -1,6 +1,48 @@
 from ninja import Schema
 from datetime import date, time, datetime, timedelta
 
+
+def _age_from_dob(dob):
+    if dob is None:
+        return None
+    today = date.today()
+    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+
+# How early a doctor/patient may enter the scheduled meet, and how long the
+# chat room stays open after the appointment date for post-consult follow-up.
+MEET_EARLY_JOIN_MINUTES = 10
+ROOM_POST_CONSULT_BUFFER_DAYS = 3
+
+
+def _is_within_meet_window(obj):
+    start = datetime.combine(obj.schedule_date, obj.schedule_time)
+    end = start + timedelta(minutes=obj.duration_minutes)
+    early = start - timedelta(minutes=MEET_EARLY_JOIN_MINUTES)
+    return early <= datetime.now() <= end
+
+
+def _is_meet_available(obj):
+    # The scheduled window covers the normal join button; once the doctor has
+    # actually started the meet it stays available regardless of the window
+    # (e.g. they started a few minutes late).
+    if obj.status == "in_progress":
+        return True
+    if obj.status in ("pending", "confirmed"):
+        return _is_within_meet_window(obj)
+    return False
+
+
+def _room_expires_at(obj):
+    return obj.schedule_date + timedelta(days=ROOM_POST_CONSULT_BUFFER_DAYS)
+
+
+def _is_room_available(obj):
+    if not obj.is_paid or obj.status == "cancelled":
+        return False
+    return date.today() <= _room_expires_at(obj)
+
+
 class AppointmentCreateSchema(Schema):
     doctor_id: int
     consultation_rate_id: int
@@ -25,6 +67,39 @@ class AppointmentOutSchema(Schema):
     cancellation_reason: str
     created_at: datetime
     has_emr: bool
+    patient_first_name: str
+    patient_last_name: str
+    patient_age: int | None
+    patient_email: str
+    patient_phone: str
+    patient_profile_picture: str | None
+    doctor_user_id: int
+    patient_user_id: int
+    is_paid: bool
+    meeting_started_at: datetime | None
+    room_available: bool
+    room_expires_at: date
+    meet_available: bool
+
+    @staticmethod
+    def resolve_doctor_user_id(obj):
+        return obj.doctor.user_id
+
+    @staticmethod
+    def resolve_patient_user_id(obj):
+        return obj.patient.user_id
+
+    @staticmethod
+    def resolve_room_available(obj):
+        return _is_room_available(obj)
+
+    @staticmethod
+    def resolve_room_expires_at(obj):
+        return _room_expires_at(obj)
+
+    @staticmethod
+    def resolve_meet_available(obj):
+        return _is_meet_available(obj)
 
     @staticmethod
     def resolve_has_emr(obj):
@@ -39,6 +114,58 @@ class AppointmentOutSchema(Schema):
     def resolve_end_time(obj):
         end_dt = datetime.combine(obj.schedule_date, obj.schedule_time) + timedelta(minutes=obj.duration_minutes)
         return end_dt.time()
+
+    @staticmethod
+    def resolve_patient_first_name(obj):
+        return obj.patient.user.first_name
+
+    @staticmethod
+    def resolve_patient_last_name(obj):
+        return obj.patient.user.last_name
+
+    @staticmethod
+    def resolve_patient_age(obj):
+        return _age_from_dob(obj.patient.user.date_of_birth)
+
+    @staticmethod
+    def resolve_patient_email(obj):
+        return obj.patient.user.email
+
+    @staticmethod
+    def resolve_patient_phone(obj):
+        return obj.patient.user.phone
+
+    @staticmethod
+    def resolve_patient_profile_picture(obj):
+        return obj.patient.user.profile_picture.url if obj.patient.user.profile_picture else None
+
+
+class AppointmentDetailOutSchema(AppointmentOutSchema):
+    clinical_notes: str
+    last_consultation: date | None
+
+    @staticmethod
+    def resolve_clinical_notes(obj):
+        emr = getattr(obj, "emr", None)
+        return emr.notes if emr else ""
+
+    @staticmethod
+    def resolve_last_consultation(obj):
+        from .models import Appointment
+        from django.db.models import Q
+
+        prev = (
+            Appointment.objects.filter(doctor_id=obj.doctor_id, patient_id=obj.patient_id)
+            .exclude(id=obj.id)
+            .filter(
+                Q(schedule_date__lt=obj.schedule_date)
+                | Q(schedule_date=obj.schedule_date, schedule_time__lt=obj.schedule_time)
+            )
+            .order_by("-schedule_date", "-schedule_time")
+            .first()
+        )
+        return prev.schedule_date if prev else None
+
 
 class AppointmentStatusUpdateSchema(Schema):
     status: str

@@ -54,7 +54,7 @@ const Colors = {
 const navItems = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records", active: true },
-  { key: "history", label: "Patient History", Icon: PatientHistoryIcon },
+  { key: "history", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
   { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
 ];

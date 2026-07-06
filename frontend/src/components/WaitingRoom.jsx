@@ -1,0 +1,274 @@
+import { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
+import { Send, Video } from "lucide-react";
+import MeetingTimer from "./MeetingTimer";
+import CallStub from "./CallStub";
+
+const Colors = {
+  green: "#16a34a",
+  page: "#f7f9fb",
+  cardBorder: "#eef0f2",
+  textDark: "#1f2731",
+  textMute: "#5c6166",
+  teal: "#14b8a6",
+  danger: "#dc2626",
+};
+
+function nicknNames(name) {
+  return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+}
+
+function avatarColor(name) {
+  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
+  let a = 0;
+  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
+  return colors[Math.abs(a) % colors.length];
+}
+
+function formatLongDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+function formatTime(timeStr) {
+  if (!timeStr) return "—";
+  const [h, m] = timeStr.split(":");
+  const d = new Date();
+  d.setHours(Number(h), Number(m ?? 0), 0, 0);
+  return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatMessageTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// Reusable "meeting + chat" surface for an appointment (or, later, any other
+// scheduled pairing). Fully controlled — the caller owns data-fetching and
+// polling; this component only owns local, presentation-only state (whether
+// the call overlay is showing).
+export default function WaitingRoom({
+  backTo = "/appointments",
+  roomAvailable,
+  roomUnavailableReason,
+  otherName,
+  myName,
+  currentUserId,
+  scheduleDate,
+  scheduleTime,
+  durationMinutes,
+  status,
+  meetingStartedAt,
+  isDoctor,
+  onStartMeet,
+  onEndMeet,
+  messages,
+  onSendMessage,
+  sending,
+}) {
+  const [showCall, setShowCall] = useState(false);
+  const [messageInput, setMessageInput] = useState("");
+  const [meetBusy, setMeetBusy] = useState(false);
+  const [meetError, setMeetError] = useState("");
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [messages]);
+
+  if (!roomAvailable) {
+    return (
+      <div className="rounded-2xl bg-white p-6 text-center shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is no longer available.</p>
+        <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{roomUnavailableReason}</p>
+        <Link to={backTo} className="mt-4 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
+          Back to Appointments
+        </Link>
+      </div>
+    );
+  }
+
+  const handleStart = async () => {
+    setMeetBusy(true);
+    setMeetError("");
+    try {
+      await onStartMeet();
+      setShowCall(true);
+    } catch (err) {
+      setMeetError(err.message);
+    } finally {
+      setMeetBusy(false);
+    }
+  };
+
+  const handleEnd = async () => {
+    setMeetBusy(true);
+    setMeetError("");
+    try {
+      await onEndMeet();
+      setShowCall(false);
+    } catch (err) {
+      setMeetError(err.message);
+    } finally {
+      setMeetBusy(false);
+    }
+  };
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    if (!messageInput.trim()) return;
+    const text = messageInput.trim();
+    setMessageInput("");
+    await onSendMessage(text);
+  };
+
+  const canJoinAsPatient = !isDoctor && (status === "in_progress" || status === "confirmed" || status === "pending");
+  const canStartAsDoctor = isDoctor && ["pending", "confirmed"].includes(status);
+  const canRejoinAsDoctor = isDoctor && status === "in_progress";
+
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.4fr]">
+        {/* Meeting panel */}
+        <div className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="flex items-center gap-3">
+            <span
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+              style={{ background: avatarColor(otherName), color: "#374151" }}
+            >
+              {nicknNames(otherName)}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                {formatLongDate(scheduleDate)} · {formatTime(scheduleTime)}
+              </p>
+            </div>
+          </div>
+
+          <MeetingTimer
+            scheduleDate={scheduleDate}
+            scheduleTime={scheduleTime}
+            durationMinutes={durationMinutes}
+            status={status}
+            meetingStartedAt={meetingStartedAt}
+          />
+
+          {meetError && <p className="text-xs" style={{ color: Colors.danger }}>{meetError}</p>}
+
+          {isDoctor ? (
+            canRejoinAsDoctor ? (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCall(true)}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
+                  style={{ background: Colors.teal }}
+                >
+                  <Video size={15} />
+                  Rejoin Call
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEnd}
+                  disabled={meetBusy}
+                  className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
+                  style={{ borderColor: "#fecaca", color: Colors.danger }}
+                >
+                  {meetBusy ? "Ending…" : "End Meeting"}
+                </button>
+              </div>
+            ) : ["completed", "cancelled"].includes(status) ? (
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStart}
+                disabled={!canStartAsDoctor || meetBusy}
+                className="flex items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                style={{ background: Colors.teal }}
+              >
+                <Video size={15} />
+                {meetBusy ? "Starting…" : "Start Meet"}
+              </button>
+            )
+          ) : status === "completed" ? (
+            <p className="text-xs" style={{ color: Colors.textMute }}>This session is complete.</p>
+          ) : status === "cancelled" ? (
+            <p className="text-xs" style={{ color: Colors.textMute }}>This appointment was cancelled.</p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCall(true)}
+              disabled={!canJoinAsPatient}
+              className="flex items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+              style={{ background: Colors.teal }}
+            >
+              <Video size={15} />
+              {status === "in_progress" ? "Join Meet" : "Meet"}
+            </button>
+          )}
+        </div>
+
+        {/* Chat panel */}
+        <div className="flex h-[28rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="border-b px-4 py-3 text-sm font-semibold" style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}>
+            Chat with {otherName}
+          </div>
+          <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+            {messages.length === 0 ? (
+              <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>
+                No messages yet — say hello.
+              </p>
+            ) : (
+              messages.map((m) => {
+                const mine = m.sender_id === currentUserId;
+                return (
+                  <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                    <div
+                      className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
+                      style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                    >
+                      <p>{m.message_text}</p>
+                      <p className="mt-0.5 text-[10px] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <form onSubmit={handleSend} className="flex items-center gap-2 border-t p-3" style={{ borderColor: Colors.cardBorder }}>
+            <input
+              value={messageInput}
+              onChange={(e) => setMessageInput(e.target.value)}
+              placeholder="Type a message…"
+              className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={sending || !messageInput.trim()}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-white disabled:opacity-50"
+              style={{ background: Colors.teal }}
+            >
+              <Send size={16} />
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {showCall && (
+        <CallStub
+          myName={myName}
+          otherName={otherName}
+          startedAt={meetingStartedAt}
+          isDoctor={isDoctor}
+          onEnd={handleEnd}
+          onLeave={() => setShowCall(false)}
+        />
+      )}
+    </>
+  );
+}

@@ -66,7 +66,7 @@ def _participant_out(user):
         "user_id": user.id,
         "first_name": user.first_name,
         "last_name": user.last_name,
-        "profile_picture": user.profile_picture,
+        "profile_picture": user.profile_picture.url if user.profile_picture else None,
         "last_seen": user.last_seen,
     }
 
@@ -155,8 +155,8 @@ def open_thread(request, data: OpenThreadSchema):
 @router.get("/threads/{id}/messages", response=list[MessageOutSchema])
 @paginate(PageNumberPagination, page_size=30)
 def list_messages(request, id: int):
-    _my_membership(request_id)
-    _touch_last_seen(request_user)
+    _my_membership(request, id)
+    _touch_last_seen(request.user)
     return ChatMessage.objects.filter(thread_id=id).order_by("-sent_at")
 
 @router.post("/threads/{id}/messages", response=MessageOutSchema)
@@ -184,7 +184,7 @@ def send_message(request, id: int, data: SendMessageSchema):
     _touch_last_seen(request.user)
     return message
 
-@router.post("threads/{id}/read")
+@router.post("/threads/{id}/read")
 def mark_read(request, id: int):
     membership = _my_membership(request, id)
     membership.last_read_at = timezone.now()
