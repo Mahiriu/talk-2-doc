@@ -5,6 +5,7 @@ import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 import WaitingRoom from "../components/WaitingRoom";
 
 const Colors = {
@@ -16,7 +17,9 @@ const Colors = {
   danger: "#dc2626",
 };
 
-const POLL_MS = 4000;
+// Short enough to feel like real-time chat/status updates without a
+// websocket, long enough not to hammer the API.
+const POLL_MS = 2500;
 
 function formatLongDate(dateStr) {
   if (!dateStr) return "—";
@@ -136,6 +139,17 @@ export default function Room() {
       ? "This appointment was cancelled."
       : `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
 
+  const patientDetails = {
+    name: `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim(),
+    age: appointment.patient_age,
+    reason: appointment.consultation_type,
+    phone: appointment.patient_phone,
+    email: appointment.patient_email,
+    photoUrl: appointment.patient_profile_picture ? resolveMediaUrl(appointment.patient_profile_picture) : null,
+    // Only present once the full detail fetch lands (list-view prefetch doesn't include it).
+    lastConsultation: appointment.last_consultation,
+  };
+
   const handleSendMessage = async (text) => {
     if (!thread) return;
     setSending(true);
@@ -189,6 +203,7 @@ export default function Room() {
           messages={messages}
           onSendMessage={handleSendMessage}
           sending={sending}
+          patientDetails={patientDetails}
         />
       </main>
     </div>

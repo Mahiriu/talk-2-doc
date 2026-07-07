@@ -7,6 +7,7 @@ import {
   Check,
 } from "lucide-react";
 import { listMyPatients } from "../api/emrHandler";
+import { resolveMediaUrl } from "../api/axios";
 import PatientDetailModal from "../components/PatientDetailModal";
 import Navbar from "../components/Navbar";
 
@@ -206,7 +207,7 @@ export default function PatientRecords() {
                   <tr key={p.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <Avatar name={`${p.first_name} ${p.last_name}`} src={p.profile_picture} />
+                        <Avatar name={`${p.first_name} ${p.last_name}`} src={resolveMediaUrl(p.profile_picture)} />
                         <div>
                           <p className="text-xs" style={{ color: Colors.textMute }}>Ref:{p.ref}</p>
                           <p className="font-semibold">
@@ -252,7 +253,7 @@ export default function PatientRecords() {
                 style={{ border: `1px solid ${Colors.cardBorder}` }}
               >
                 <div className="flex items-center gap-3">
-                  <Avatar name={`${p.first_name} ${p.last_name}`} src={p.profile_picture} />
+                  <Avatar name={`${p.first_name} ${p.last_name}`} src={resolveMediaUrl(p.profile_picture)} />
                   <div className="min-w-0 flex-1">
                     <p className="text-xs" style={{ color: Colors.textMute }}>Ref:{p.ref}</p>
                     <p className="truncate font-semibold">

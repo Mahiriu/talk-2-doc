@@ -3,9 +3,7 @@ import { Link } from "react-router-dom";
 import {
   LayoutDashboard,
   FileText,
-  MessageCircleMore,
   Bell,
-  CircleUserRound,
   Menu,
   X,
 } from "lucide-react";
@@ -38,20 +36,19 @@ function LogoDisplay() {
 // truth so every page's icon row, mobile dropdown, and active-highlight stay
 // in sync — previously each page hand-copied its own (slightly different)
 // list. `to: undefined` marks a feature that isn't wired up yet
-// (messages/notifications have no route anywhere in the app).
+// (notifications have no route anywhere in the app). Chat/profile icons were
+// dropped from this row — profile already lives in the ProfileMenu dropdown,
+// and chat happens inside the appointment's Waiting Room instead.
 const DOCTOR_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
   { key: "appointments", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
-  { key: "messages", label: "Messages", Icon: MessageCircleMore },
   { key: "alerts", label: "Notifications", Icon: Bell },
-  { key: "profile", label: "Profile", Icon: CircleUserRound, to: "/doctor-profile" },
 ];
 
 const PATIENT_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/patient-dashboard" },
-  { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/patient-dashboard" },
-  { key: "messages", label: "Messages", Icon: MessageCircleMore },
+  { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
   { key: "alerts", label: "Notifications", Icon: Bell },
 ];
 

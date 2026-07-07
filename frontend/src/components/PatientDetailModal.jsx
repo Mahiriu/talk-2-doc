@@ -8,6 +8,7 @@ import {
   listPrescriptions,
   listPatientAppointments,
 } from "../api/emrHandler";
+import { resolveMediaUrl } from "../api/axios";
 
 const Colors = {
   green: "#16a34a",
@@ -208,7 +209,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
               >
                 <div className="flex items-center gap-3">
                   {patient.profile_picture ? (
-                    <img src={patient.profile_picture} alt={fullName} className="h-14 w-14 rounded-full object-cover" />
+                    <img src={resolveMediaUrl(patient.profile_picture)} alt={fullName} className="h-14 w-14 rounded-full object-cover" />
                   ) : (
                     <span
                       className="flex h-14 w-14 items-center justify-center rounded-full text-base font-semibold"

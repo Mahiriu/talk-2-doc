@@ -125,7 +125,8 @@ def list_doctors(request, search: str = None, specialization: str = None):
         qs = qs.filter(
             Q(user__first_name__icontains=search) |
             Q(user__last_name__icontains=search) |
-            Q(practice_location__icontains=search)
+            Q(practice_location__icontains=search) |
+            Q(specialization__icontains=search)
         )
     
     if specialization:

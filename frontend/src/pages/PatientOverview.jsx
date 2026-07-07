@@ -169,7 +169,7 @@ function mapDoctor(doctor) {
 
 export default function PatientOverview() {
   // Search + results state (replaces the sampleDocs constant)
-  const [specialization, setSpecialization] = useState("");
+  const [query, setQuery] = useState("");
   const [docs, setDocs] = useState([]);
   const [total, setTotal] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -178,13 +178,16 @@ export default function PatientOverview() {
   // Guards against an older request's response overwriting a newer one.
   const requestIdRef = useRef(0);
 
-  const runSearch = async (query) => {
+  // `location` is sent to the backend as its `search` param, which matches
+  // doctor name, practice location, AND specialization — so this one box
+  // covers "search doctors by name" as well as "search by specialty".
+  const runSearch = async (q) => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError("");
 
     try {
-      const data = await searchDoctors({ specialization: query });
+      const data = await searchDoctors({ location: q });
       if (requestIdRef.current !== requestId) return;
       // Expected shape: { items: [...], count: <number> }.
       setDocs((data.items ?? []).map(mapDoctor));
@@ -201,7 +204,7 @@ export default function PatientOverview() {
     runSearch("");
   }, []);
 
-  const handleSearch = () => runSearch(specialization);
+  const handleSearch = () => runSearch(query);
 
   const handleSearchKeyDown = (e) => {
     if (e.key === "Enter") {
@@ -231,10 +234,10 @@ export default function PatientOverview() {
             </button>
             <input
               type="text"
-              value={specialization}
-              onChange={(e) => setSpecialization(e.target.value)}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Specialization"
+              placeholder="Search by doctor name or specialization"
               className="w-full rounded-full border border-gray-200 py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
             />
           </div>

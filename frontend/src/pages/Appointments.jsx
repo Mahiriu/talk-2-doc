@@ -10,9 +10,10 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { getDoctorAppointments } from "../api/doctorAppointmentHandler";
+import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
+import { getPatientAppointments } from "../api/patientAppointmentHandler";
+import { getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
-import AppointmentDetailModal from "../components/AppointmentDetailModal";
 import MeetingTimer from "../components/MeetingTimer";
 import Navbar from "../components/Navbar";
 
@@ -120,6 +121,9 @@ function StatusBadge({ status }) {
 }
 
 export default function Appointments() {
+  const user = getCurrentUser();
+  const isDoctor = user?.role === "doctor";
+
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -128,10 +132,14 @@ export default function Appointments() {
 
   const [appointments, setAppointments] = useState([]);
   const [count, setCount] = useState(0);
+  const [doctorsById, setDoctorsById] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedAppointmentId, setSelectedAppointmentId] = useState(null);
+  const [cancelId, setCancelId] = useState(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
+  const [cancelSaving, setCancelSaving] = useState(false);
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(count / pageSize));
@@ -140,6 +148,11 @@ export default function Appointments() {
     setPage(1);
   }, [search, status]);
 
+  // Doctors get a server-searched, server-paginated list. The backend only
+  // supports a status filter for a patient's own appointments (no search),
+  // and that list is small (one row per booking, not per patient), so the
+  // patient side fetches everything matching the status and paginates
+  // client-side — same as the "Other Doctors" resolution on PatientDashboard.
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -147,10 +160,30 @@ export default function Appointments() {
 
     const timer = setTimeout(async () => {
       try {
-        const data = await getDoctorAppointments({ search, status, page });
-        if (!active) return;
-        setAppointments(data.items ?? []);
-        setCount(data.count ?? 0);
+        if (isDoctor) {
+          const data = await getDoctorAppointments({ search, status, page });
+          if (!active) return;
+          setAppointments(data.items ?? []);
+          setCount(data.count ?? 0);
+        } else {
+          const items = await getPatientAppointments({ status });
+          if (!active) return;
+          setCount(items.length);
+          setAppointments(items.slice((page - 1) * pageSize, page * pageSize));
+
+          const missingIds = [...new Set(items.map((a) => a.doctor_id))].filter((id) => !(id in doctorsById));
+          if (missingIds.length) {
+            const doctors = await Promise.all(missingIds.map((id) => getDoctorById(id).catch(() => null)));
+            if (!active) return;
+            setDoctorsById((prev) => {
+              const next = { ...prev };
+              missingIds.forEach((id, i) => {
+                if (doctors[i]) next[id] = doctors[i];
+              });
+              return next;
+            });
+          }
+        }
       } catch (err) {
         if (active) setError(err.message);
       } finally {
@@ -162,18 +195,46 @@ export default function Appointments() {
       active = false;
       clearTimeout(timer);
     };
-  }, [search, status, page]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDoctor, search, status, page]);
 
   const statusLabel = useMemo(
     () => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Status",
     [status]
   );
 
-  // When the modal cancels an appointment, reflect the new status (and the
+  // When an appointment is cancelled, reflect the new status (and the
   // gating fields that depend on it) in the list right away instead of
   // waiting for a full re-fetch.
   const handleStatusChange = (updated) => {
     setAppointments((list) => list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
+  };
+
+  const openCancel = (appointmentId) => {
+    setCancelId(appointmentId);
+    setCancelReason("");
+    setCancelError("");
+  };
+
+  const closeCancel = () => {
+    setCancelId(null);
+    setCancelReason("");
+    setCancelError("");
+  };
+
+  const submitCancel = async (e, appointmentId) => {
+    e.preventDefault();
+    setCancelSaving(true);
+    setCancelError("");
+    try {
+      const updated = await updateAppointmentStatus(appointmentId, { status: "cancelled", reason: cancelReason });
+      handleStatusChange(updated);
+      closeCancel();
+    } catch (err) {
+      setCancelError(err.message);
+    } finally {
+      setCancelSaving(false);
+    }
   };
 
   return (
@@ -183,20 +244,24 @@ export default function Appointments() {
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div>
           <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
-          <p className="text-sm" style={{ color: Colors.textMute }}>Manage your patients appointment</p>
+          <p className="text-sm" style={{ color: Colors.textMute }}>
+            {isDoctor ? "Manage your patients appointment" : "View and join your upcoming appointments"}
+          </p>
         </div>
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search patient..."
-              className="w-full rounded-full border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
-            />
-          </div>
+          {isDoctor && (
+            <div className="relative flex-1">
+              <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search patient..."
+                className="w-full rounded-full border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
+              />
+            </div>
+          )}
 
           <div className="relative shrink-0">
             <button
@@ -245,20 +310,40 @@ export default function Appointments() {
             <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading appointments…</p>
           ) : appointments.length ? (
             appointments.map((a) => {
-              const patientName = `${a.patient_first_name} ${a.patient_last_name}`.trim();
+              const doctor = !isDoctor ? doctorsById[a.doctor_id] : null;
+              const displayName = isDoctor
+                ? `${a.patient_first_name} ${a.patient_last_name}`.trim()
+                : doctor
+                ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim()
+                : "Doctor";
+              const displaySuffix = isDoctor && a.patient_age != null ? `, ${a.patient_age}` : "";
+              const avatarSrc = isDoctor
+                ? a.patient_profile_picture
+                  ? resolveMediaUrl(a.patient_profile_picture)
+                  : null
+                : doctor?.profile_picture
+                ? resolveMediaUrl(doctor.profile_picture)
+                : null;
+              const canCancel = ["pending", "confirmed", "in_progress"].includes(a.status);
+              const isCancelling = cancelId === a.id;
               return (
                 <div
                   key={a.id}
-                  className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
                   style={{ border: `1px solid ${Colors.cardBorder}` }}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <Avatar name={patientName} src={a.patient_profile_picture ? resolveMediaUrl(a.patient_profile_picture) : null} />
+                    <Avatar name={displayName} src={avatarSrc} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-                        {patientName}
-                        {a.patient_age != null ? `, ${a.patient_age}` : ""}
+                        {displayName}
+                        {displaySuffix}
                       </p>
+                      {!isDoctor && doctor?.specialization && (
+                        <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+                          {doctor.specialization}
+                        </p>
+                      )}
                       <div className="mt-1 flex flex-wrap items-center gap-3">
                         <span className="flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
                           <Calendar size={14} />
@@ -282,13 +367,16 @@ export default function Appointments() {
                       compact
                     />
                     <StatusBadge status={a.status} />
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAppointmentId(a.id)}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
-                    >
-                      View Details
-                    </button>
+                    {canCancel && (
+                      <button
+                        type="button"
+                        onClick={() => (isCancelling ? closeCancel() : openCancel(a.id))}
+                        className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-red-50"
+                        style={{ borderColor: "#fecaca", color: Colors.danger }}
+                      >
+                        {isCancelling ? "Never Mind" : "Cancel"}
+                      </button>
+                    )}
                     {a.room_available ? (
                       <Link
                         to={`/room/${a.id}`}
@@ -310,6 +398,44 @@ export default function Appointments() {
                       </span>
                     )}
                   </div>
+
+                  {isCancelling && (
+                    <form
+                      onSubmit={(e) => submitCancel(e, a.id)}
+                      className="w-full rounded-xl p-3 text-sm sm:basis-full"
+                      style={{ border: "1px solid #fecaca", background: "#fef2f2" }}
+                    >
+                      <label className="block text-xs font-medium" style={{ color: Colors.danger }}>
+                        Reason for cancellation
+                      </label>
+                      <input
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        required
+                        autoFocus
+                        className="mt-1 w-full rounded-lg border border-red-200 px-2.5 py-1.5 text-sm"
+                        placeholder="e.g. Patient requested reschedule"
+                      />
+                      {cancelError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{cancelError}</p>}
+                      <div className="mt-3 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={closeCancel}
+                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={cancelSaving}
+                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                          style={{ background: Colors.danger }}
+                        >
+                          {cancelSaving ? "Cancelling…" : "Confirm Cancellation"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               );
             })
@@ -344,14 +470,6 @@ export default function Appointments() {
           </div>
         )}
       </main>
-
-      {selectedAppointmentId && (
-        <AppointmentDetailModal
-          appointmentId={selectedAppointmentId}
-          onClose={() => setSelectedAppointmentId(null)}
-          onStatusChange={handleStatusChange}
-        />
-      )}
     </div>
   );
 }

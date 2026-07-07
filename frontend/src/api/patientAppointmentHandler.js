@@ -5,13 +5,17 @@ const extractError = (error) =>
   error.response?.data?.message ||
   "Something went wrong. Please try again.";
 
-// GET the logged-in patient's booked appointments.
+// GET the logged-in patient's booked appointments (optionally filtered by
+// status, e.g. "pending,confirmed" — same comma-separated grouping the
+// doctor-facing list uses).
 // The backend paginates this endpoint (django-ninja PageNumberPagination), so
 // the raw response is `{ items: [...], count }` — unwrap it here so callers
 // always get a plain array.
-export const getPatientAppointments = async () => {
+export const getPatientAppointments = async ({ status } = {}) => {
   try {
-    const { data } = await api.get("/appointments/");
+    const { data } = await api.get("/appointments/", {
+      params: { status: status || undefined },
+    });
     return data.items ?? [];
   } catch (error) {
     throw new Error(extractError(error));

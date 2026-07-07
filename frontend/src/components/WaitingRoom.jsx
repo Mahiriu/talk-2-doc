@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Send, Video } from "lucide-react";
+import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
 
@@ -11,6 +11,7 @@ const Colors = {
   textDark: "#1f2731",
   textMute: "#5c6166",
   teal: "#14b8a6",
+  tealTint: "#ccfbf1",
   danger: "#dc2626",
 };
 
@@ -32,6 +33,13 @@ function formatLongDate(dateStr) {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 }
 
+function formatShortDate(dateStr) {
+  if (!dateStr) return null;
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
 function formatTime(timeStr) {
   if (!timeStr) return "—";
   const [h, m] = timeStr.split(":");
@@ -42,6 +50,49 @@ function formatTime(timeStr) {
 
 function formatMessageTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
+  const [errored, setErrored] = useState(false);
+  if (!photoUrl || errored) {
+    return (
+      <span
+        className={`flex ${size} shrink-0 items-center justify-center rounded-full text-sm font-semibold`}
+        style={{ background: avatarColor(name || "?"), color: "#374151" }}
+      >
+        {nicknNames(name || "?")}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={photoUrl}
+      alt={name}
+      onError={() => setErrored(true)}
+      className={`${size} shrink-0 rounded-full object-cover`}
+    />
+  );
+}
+
+function DetailRow({ icon: Icon, label, value }) {
+  return (
+    <div className="flex items-start gap-2.5 py-2.5">
+      <span
+        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+        style={{ background: Colors.tealTint, color: Colors.teal }}
+      >
+        <Icon size={14} />
+      </span>
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium uppercase tracking-wide" style={{ color: Colors.textMute }}>
+          {label}
+        </p>
+        <p className="truncate text-sm font-medium" style={{ color: Colors.textDark }}>
+          {value || "Not on file"}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 // Reusable "meeting + chat" surface for an appointment (or, later, any other
@@ -66,6 +117,7 @@ export default function WaitingRoom({
   messages,
   onSendMessage,
   sending,
+  patientDetails,
 }) {
   const [showCall, setShowCall] = useState(false);
   const [messageInput, setMessageInput] = useState("");
@@ -130,15 +182,36 @@ export default function WaitingRoom({
   return (
     <>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.4fr]">
-        {/* Meeting panel */}
-        <div className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
-              style={{ background: avatarColor(otherName), color: "#374151" }}
-            >
-              {nicknNames(otherName)}
-            </span>
+        {/* Patient details panel — always the patient's own info, since that's
+            the context relevant to the visit regardless of who's viewing. */}
+        <div className="flex h-fit flex-col rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <h2 className="mb-3 text-sm font-semibold" style={{ color: Colors.textDark }}>
+            Patient Details
+          </h2>
+          <div className="flex items-center gap-3 border-b pb-4" style={{ borderColor: Colors.cardBorder }}>
+            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                {patientDetails?.name || "—"}
+              </p>
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                {patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}
+              </p>
+            </div>
+          </div>
+          <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+            <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
+            <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
+            <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
+            <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
+          </div>
+        </div>
+
+        {/* Doctor / chat / join panel — one unified card: who you're meeting,
+            live chat, and the meet action, all in one place. */}
+        <div className="flex h-[32rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="flex items-center gap-3 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
+            <Avatar name={otherName} size="h-10 w-10" />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
               <p className="text-xs" style={{ color: Colors.textMute }}>
@@ -147,81 +220,10 @@ export default function WaitingRoom({
             </div>
           </div>
 
-          <MeetingTimer
-            scheduleDate={scheduleDate}
-            scheduleTime={scheduleTime}
-            durationMinutes={durationMinutes}
-            status={status}
-            meetingStartedAt={meetingStartedAt}
-          />
-
-          {meetError && <p className="text-xs" style={{ color: Colors.danger }}>{meetError}</p>}
-
-          {isDoctor ? (
-            canRejoinAsDoctor ? (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCall(true)}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
-                  style={{ background: Colors.teal }}
-                >
-                  <Video size={15} />
-                  Rejoin Call
-                </button>
-                <button
-                  type="button"
-                  onClick={handleEnd}
-                  disabled={meetBusy}
-                  className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
-                  style={{ borderColor: "#fecaca", color: Colors.danger }}
-                >
-                  {meetBusy ? "Ending…" : "End Meeting"}
-                </button>
-              </div>
-            ) : ["completed", "cancelled"].includes(status) ? (
-              <p className="text-xs" style={{ color: Colors.textMute }}>
-                {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
-              </p>
-            ) : (
-              <button
-                type="button"
-                onClick={handleStart}
-                disabled={!canStartAsDoctor || meetBusy}
-                className="flex items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
-                style={{ background: Colors.teal }}
-              >
-                <Video size={15} />
-                {meetBusy ? "Starting…" : "Start Meet"}
-              </button>
-            )
-          ) : status === "completed" ? (
-            <p className="text-xs" style={{ color: Colors.textMute }}>This session is complete.</p>
-          ) : status === "cancelled" ? (
-            <p className="text-xs" style={{ color: Colors.textMute }}>This appointment was cancelled.</p>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowCall(true)}
-              disabled={!canJoinAsPatient}
-              className="flex items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
-              style={{ background: Colors.teal }}
-            >
-              <Video size={15} />
-              {status === "in_progress" ? "Join Meet" : "Meet"}
-            </button>
-          )}
-        </div>
-
-        {/* Chat panel */}
-        <div className="flex h-[28rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <div className="border-b px-4 py-3 text-sm font-semibold" style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}>
-            Chat with {otherName}
-          </div>
           <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
             {messages.length === 0 ? (
               <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>
-                No messages yet — say hello.
+                No messages yet — say hello while you wait.
               </p>
             ) : (
               messages.map((m) => {
@@ -240,7 +242,8 @@ export default function WaitingRoom({
               })
             )}
           </div>
-          <form onSubmit={handleSend} className="flex items-center gap-2 border-t p-3" style={{ borderColor: Colors.cardBorder }}>
+
+          <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
             <input
               value={messageInput}
               onChange={(e) => setMessageInput(e.target.value)}
@@ -250,12 +253,83 @@ export default function WaitingRoom({
             <button
               type="submit"
               disabled={sending || !messageInput.trim()}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-white disabled:opacity-50"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
               style={{ background: Colors.teal }}
             >
               <Send size={16} />
             </button>
           </form>
+
+          <div className="border-t px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
+            <div className="mb-2.5">
+              <MeetingTimer
+                scheduleDate={scheduleDate}
+                scheduleTime={scheduleTime}
+                durationMinutes={durationMinutes}
+                status={status}
+                meetingStartedAt={meetingStartedAt}
+              />
+            </div>
+
+            {meetError && (
+              <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{meetError}</p>
+            )}
+
+            {isDoctor ? (
+              canRejoinAsDoctor ? (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCall(true)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
+                    style={{ background: Colors.teal }}
+                  >
+                    <Video size={15} />
+                    Rejoin Call
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleEnd}
+                    disabled={meetBusy}
+                    className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
+                    style={{ borderColor: "#fecaca", color: Colors.danger }}
+                  >
+                    {meetBusy ? "Ending…" : "End Meeting"}
+                  </button>
+                </div>
+              ) : ["completed", "cancelled"].includes(status) ? (
+                <p className="text-xs" style={{ color: Colors.textMute }}>
+                  {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  disabled={!canStartAsDoctor || meetBusy}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                  style={{ background: Colors.teal }}
+                >
+                  <Video size={15} />
+                  {meetBusy ? "Starting…" : "Start Meeting"}
+                </button>
+              )
+            ) : status === "completed" ? (
+              <p className="text-xs" style={{ color: Colors.textMute }}>This session is complete.</p>
+            ) : status === "cancelled" ? (
+              <p className="text-xs" style={{ color: Colors.textMute }}>This appointment was cancelled.</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowCall(true)}
+                disabled={!canJoinAsPatient}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                style={{ background: Colors.teal }}
+              >
+                <Video size={15} />
+                Join Meet
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
