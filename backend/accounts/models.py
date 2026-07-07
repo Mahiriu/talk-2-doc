@@ -21,7 +21,6 @@ class User(AbstractUser):
     address = models.CharField(max_length=255, blank=True)
     profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    last_seen = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 
