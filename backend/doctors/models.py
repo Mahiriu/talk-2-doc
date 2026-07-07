@@ -60,6 +60,7 @@ class DoctorAvailability(models.Model):
     day_of_week = models.CharField(max_length=20, choices=DayOfWeek.choices)
     start_time = models.TimeField()
     end_time = models.TimeField()
+    session_length_minutes = models.IntegerField(default=30)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

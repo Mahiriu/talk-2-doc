@@ -9,6 +9,7 @@ import {
   Camera,
   Pencil,
   X,
+  CalendarClock,
 } from "lucide-react";
 
 import { getCurrentUser, isAuthenticated, saveUser } from "../api/authService";
@@ -17,6 +18,7 @@ import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
   uploadMyDoctorPhoto,
+  getMyAvailability,
 } from "../api/doctorProfileHandler";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
@@ -62,6 +64,31 @@ function accountAgeLabel(memberSince) {
   if (years >= 1) return `${years} yr${years > 1 ? "s" : ""}${remMonths ? ` ${remMonths} mo` : ""}`;
   if (months >= 1) return `${months} mo${months > 1 ? "s" : ""}`;
   return "New";
+}
+
+const WEEKDAY_ORDER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function formatTime(hhmmss) {
+  if (!hhmmss) return "";
+  const [h, m] = hhmmss.split(":").map(Number);
+  const d = new Date(2000, 0, 1, h, m);
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+// Mirrors the day/hour summary shown to patients on the booking pages, so a
+// doctor sees their schedule reflected the same way here after saving it.
+function summarizeSchedule(slots) {
+  if (!slots.length) return null;
+  const days = [...new Set(slots.map((s) => s.day_of_week))].sort(
+    (a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b)
+  );
+  const isWeekdaysOnly =
+    days.length === 5 && ["monday", "tuesday", "wednesday", "thursday", "friday"].every((d) => days.includes(d));
+  const dayText = days.length === 7 ? "Every day" : isWeekdaysOnly ? "Monday to Friday" : days.map(capitalize).join(", ");
+  const minStart = [...slots.map((s) => s.start_time)].sort()[0];
+  const maxEnd = [...slots.map((s) => s.end_time)].sort().slice(-1)[0];
+  return `${dayText} · ${formatTime(minStart)} - ${formatTime(maxEnd)}`;
 }
 
 function StatTile({ label, value, sub, icon }) {
@@ -366,6 +393,7 @@ export default function DoctorProfile() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [scheduleSummary, setScheduleSummary] = useState(null);
 
   useEffect(() => {
     const user = getCurrentUser();
@@ -385,6 +413,13 @@ export default function DoctorProfile() {
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+    getMyAvailability()
+      .then((slots) => {
+        if (active) setScheduleSummary(summarizeSchedule(slots));
+      })
+      .catch(() => {
+        // Non-critical: the profile page still renders fine without this summary.
       });
     return () => {
       active = false;
@@ -470,6 +505,15 @@ export default function DoctorProfile() {
                     <p className="text-sm" style={{ color: DocDash.textMute }}>
                       {profile.specialization || "Specialization not set"}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/doctor-schedule")}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition active:brightness-90"
+                      style={{ background: DocDash.blue }}
+                    >
+                      <CalendarClock size={14} />
+                      Set Schedule
+                    </button>
                   </div>
                 </div>
 
@@ -481,6 +525,7 @@ export default function DoctorProfile() {
                   <FieldRow label="License number" value={profile.license_number} />
                   <FieldRow label="Specialization" value={profile.specialization} />
                   <FieldRow label="Email" value={profile.email} />
+                  <FieldRow label="Schedule" value={scheduleSummary} />
                 </div>
               </div>
             </div>

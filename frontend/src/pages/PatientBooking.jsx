@@ -24,9 +24,9 @@ import Navbar from "../components/Navbar";
 // Mock availability/rates for the example doctor on the overview page, so the
 // full booking flow can be demoed without a real doctor in the backend.
 const EXAMPLE_AVAILABILITY = [
-  { day_of_week: "monday", start_time: "09:00:00", end_time: "12:00:00", is_active: true },
-  { day_of_week: "wednesday", start_time: "13:00:00", end_time: "17:00:00", is_active: true },
-  { day_of_week: "friday", start_time: "09:00:00", end_time: "12:00:00", is_active: true },
+  { day_of_week: "monday", start_time: "09:00:00", end_time: "12:00:00", session_length_minutes: 30, is_active: true },
+  { day_of_week: "wednesday", start_time: "13:00:00", end_time: "17:00:00", session_length_minutes: 30, is_active: true },
+  { day_of_week: "friday", start_time: "09:00:00", end_time: "12:00:00", session_length_minutes: 30, is_active: true },
 ];
 const EXAMPLE_RATES = [
   { id: "example-rate", rate_amount: 500, duration_minutes: 30 },
@@ -90,10 +90,12 @@ function buildMonthGrid(year, monthIndex) {
 }
 
 // Slices a doctor's availability windows for one weekday into bookable
-// chunks the length of a consultation, e.g. 9:00-12:00 in 30-min steps.
-function buildSlotsForDay(slotsForDay, durationMinutes) {
+// chunks, each the length of that day's own session_length_minutes (set by
+// the doctor on their schedule page), e.g. 9:00-12:00 in 30-min steps.
+function buildSlotsForDay(slotsForDay) {
   const out = [];
   slotsForDay.forEach((slot) => {
+    const durationMinutes = slot.session_length_minutes || 30;
     const [sh, sm] = slot.start_time.split(":").map(Number);
     const [eh, em] = slot.end_time.split(":").map(Number);
     let cur = sh * 60 + sm;
@@ -324,11 +326,11 @@ export default function PatientBooking() {
   };
 
   const slotsForSelectedDay = useMemo(() => {
-    if (!selectedDay || !cheapestRate) return [];
+    if (!selectedDay) return [];
     const dayName = dayNameFor(viewYear, viewMonth, selectedDay);
     const daySlots = availability.filter((a) => a.day_of_week === dayName && a.is_active);
-    return buildSlotsForDay(daySlots, cheapestRate.duration_minutes);
-  }, [selectedDay, viewYear, viewMonth, availability, cheapestRate]);
+    return buildSlotsForDay(daySlots);
+  }, [selectedDay, viewYear, viewMonth, availability]);
 
   const changeMonth = (delta) => {
     let m = viewMonth + delta;

@@ -30,6 +30,7 @@ GET    /verifications/{id}          - staff views a single verification
 PATCH  /verifications/{id}/review   - staff approves/rejects a verification
 
 GET    /{doctor_id}/availability    - public: list a doctor's active availability slots
+GET    /me/availability             - doctor views own full weekly schedule (including inactive)
 POST   /me/availability             - doctor creates an availability slot
 PATCH  /me/availability/{id}        - doctor updates an availability slot
 DELETE /me/availability/{id}        - doctor deletes an availability slot
@@ -143,6 +144,15 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
     return verification
 
 # Availability
+# NOTE: "/me/availability" must be registered before "/{doctor_id}/availability" —
+# Ninja/Django tries path patterns in registration order, so if the dynamic
+# `{doctor_id}` route came first it would swallow "/me/..." requests too
+# (trying and failing to parse "me" as an int) before this one ever ran.
+@router.get("/me/availability", response=list[AvailabilityOutSchema])
+def list_my_availability(request):
+    doctor = _require_doctor(request)
+    return doctor.availability_slots.all()
+
 @router.get("/{doctor_id}/availability", response=list[AvailabilityOutSchema], auth=None)
 def list_doctor_availability(request, doctor_id: int):
     doctor = Doctor.objects.filter(id=doctor_id, verification_status=True).first()
@@ -150,11 +160,23 @@ def list_doctor_availability(request, doctor_id: int):
         raise HttpError(404, "Doctor not found")
     return doctor.availability_slots.filter(is_active=True)
 
+def _validate_availability_times(data):
+    if data.end_time <= data.start_time:
+        raise HttpError(400, "end_time must be after start_time")
+
+    span_minutes = (
+        data.end_time.hour * 60 + data.end_time.minute
+        - (data.start_time.hour * 60 + data.start_time.minute)
+    )
+    if not (5 <= data.session_length_minutes <= 240):
+        raise HttpError(400, "session_length_minutes must be between 5 and 240")
+    if data.session_length_minutes > span_minutes:
+        raise HttpError(400, "session_length_minutes must fit within the start/end time frame")
+
 @router.post("/me/availability", response=AvailabilityOutSchema)
 def create_availability(request, data: AvailabilityCreateSchema):
     doctor = _require_doctor(request)
-    if data.end_time <= data.start_time:
-        raise HttpError(400, "end_time must be after start_time")
+    _validate_availability_times(data)
 
     overlap = doctor.availability_slots.filter(
         day_of_week=data.day_of_week,
@@ -170,6 +192,7 @@ def create_availability(request, data: AvailabilityCreateSchema):
         day_of_week=data.day_of_week,
         start_time=data.start_time,
         end_time=data.end_time,
+        session_length_minutes=data.session_length_minutes,
     )
     return slot
 
@@ -179,13 +202,13 @@ def update_availability(request, id: int, data: AvailabilityCreateSchema):
     slot = doctor.availability_slots.filter(id=id).first()
     if slot is None:
         raise HttpError(404, "Availability slot not found")
-    
-    if data.end_time <= data.start_time:
-        raise HttpError(400, "end_time must be after start_time")
-    
+
+    _validate_availability_times(data)
+
     slot.day_of_week = data.day_of_week
     slot.start_time = data.start_time
     slot.end_time = data.end_time
+    slot.session_length_minutes = data.session_length_minutes
     slot.save()
     return slot
 

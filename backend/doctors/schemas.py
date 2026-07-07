@@ -54,6 +54,7 @@ class AvailabilityCreateSchema(Schema):
     day_of_week: str
     start_time: time
     end_time: time
+    session_length_minutes: int = 30
 
 class AvailabilityOutSchema(Schema):
     id: int
@@ -61,6 +62,7 @@ class AvailabilityOutSchema(Schema):
     day_of_week: str
     start_time: time
     end_time: time
+    session_length_minutes: int
     is_active: bool
 
 # Consultation Rate

@@ -136,38 +136,42 @@ export default function Navbar({ active }) {
           <LogoDisplay />
         </Link>
 
-        {/* Desktop row */}
-        <nav className="hidden items-center gap-1 sm:flex">
-          {authed
-            ? navItems.map(({ key, label, Icon, to }) => (
-                <NavIcon key={key} label={label} Icon={Icon} to={to} active={active === key} />
-              ))
-            : GUEST_LINKS.map((l) => (
-                <Link
-                  key={l.key}
-                  to={l.to}
-                  className={
-                    l.pill
-                      ? "ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
-                      : "rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
-                  }
-                >
-                  {l.label}
-                </Link>
-              ))}
-        </nav>
+        {/* Desktop row: nav icons and the avatar are one group so they stay
+            clustered together on the right instead of `justify-between`
+            spreading them apart on wide screens. */}
+        <div className="flex items-center gap-4">
+          <nav className="hidden items-center gap-2 sm:flex">
+            {authed
+              ? navItems.map(({ key, label, Icon, to }) => (
+                  <NavIcon key={key} label={label} Icon={Icon} to={to} active={active === key} />
+                ))
+              : GUEST_LINKS.map((l) => (
+                  <Link
+                    key={l.key}
+                    to={l.to}
+                    className={
+                      l.pill
+                        ? "ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
+                        : "rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
+                    }
+                  >
+                    {l.label}
+                  </Link>
+                ))}
+          </nav>
 
-        <div className="flex items-center gap-3">
-          {authed && <ProfileMenu photoUrl={photoUrl} />}
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            className="text-slate-700 sm:hidden"
-          >
-            {menuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
+          <div className="flex items-center gap-3">
+            {authed && <ProfileMenu photoUrl={photoUrl} />}
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              className="text-slate-700 sm:hidden"
+            >
+              {menuOpen ? <X size={22} /> : <Menu size={22} />}
+            </button>
+          </div>
         </div>
       </div>
 

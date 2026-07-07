@@ -39,3 +39,44 @@ export const uploadMyDoctorPhoto = async (file) => {
     throw new Error(extractError(error));
   }
 };
+
+// GET the logged-in doctor's own full weekly schedule (including days/slots
+// that are currently inactive), used to populate the schedule editor.
+export const getMyAvailability = async () => {
+  try {
+    const { data } = await api.get("/doctors/me/availability");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST a new availability slot for one weekday.
+export const createAvailability = async (payload) => {
+  try {
+    const { data } = await api.post("/doctors/me/availability", payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH an existing availability slot (time frame and/or session length).
+export const updateAvailability = async (id, payload) => {
+  try {
+    const { data } = await api.patch(`/doctors/me/availability/${id}`, payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// DELETE an availability slot (marks that weekday as unavailable).
+export const deleteAvailability = async (id) => {
+  try {
+    const { data } = await api.delete(`/doctors/me/availability/${id}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

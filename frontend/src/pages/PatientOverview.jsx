@@ -10,7 +10,7 @@ import {
 
 import { useNavigate } from "react-router-dom";
 
-import { searchDoctors } from "../api/doctorAppointmentHandler";
+import { searchDoctors, getDoctorAvailability } from "../api/doctorAppointmentHandler";
 import { resolveMediaUrl } from "../api/axios";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
@@ -151,9 +151,18 @@ function DoctorCards({ doctors }) {
   );
 }
 
+// Preview strip on each card only has room for a few days, so this shows the
+// same four weekdays as the demo doctor rather than trying to fit all seven.
+const WEEKDAY_CHIPS = [
+  { label: "Mon", key: "monday" },
+  { label: "Tue", key: "tuesday" },
+  { label: "Wed", key: "wednesday" },
+  { label: "Thu", key: "thursday" },
+];
+
 // Maps the API's Doctor shape (first_name/last_name/specialization/practice_location/...)
 // to the shape DoctorCards/Avatar/DoctorInfo expect (name/location/specialty/...).
-function mapDoctor(doctor) {
+function mapDoctor(doctor, availableWeekdays) {
   return {
     id: doctor.id,
     name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
@@ -163,7 +172,7 @@ function mapDoctor(doctor) {
     experience: doctor.work_experience_years,
     bio: doctor.bio,
     photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
-    slots: [],
+    slots: WEEKDAY_CHIPS.map((d) => ({ date: d.label, available: availableWeekdays.has(d.key) })),
   };
 }
 
@@ -190,7 +199,22 @@ export default function PatientOverview() {
       const data = await searchDoctors({ location: q });
       if (requestIdRef.current !== requestId) return;
       // Expected shape: { items: [...], count: <number> }.
-      setDocs((data.items ?? []).map(mapDoctor));
+      const items = data.items ?? [];
+
+      // Each card shows a weekly-availability preview, so fetch every listed
+      // doctor's schedule in parallel (same public endpoint the detail and
+      // booking pages already use) rather than leaving the strip empty.
+      const availabilityByDoctor = await Promise.all(
+        items.map((doc) => getDoctorAvailability(doc.id).catch(() => []))
+      );
+      if (requestIdRef.current !== requestId) return;
+
+      setDocs(
+        items.map((doc, i) => {
+          const weekdays = new Set(availabilityByDoctor[i].map((slot) => slot.day_of_week));
+          return mapDoctor(doc, weekdays);
+        })
+      );
       setTotal(data.count ?? null);
     } catch (err) {
       if (requestIdRef.current === requestId) setError(err.message);
