@@ -349,7 +349,15 @@ export default function PatientBooking() {
   const totalFee = bookingFee + SERVICE_FEE;
 
   const handleBook = async (paymentMethod) => {
-    if (!selectedSlot || !cheapestRate || !doctorId || booking) return;
+    if (booking) return;
+    if (!selectedSlot || !cheapestRate || !doctorId) {
+      setBookError(
+        !cheapestRate
+          ? "This doctor hasn't set a consultation fee yet, so booking isn't available right now."
+          : "Please select a date and time before choosing a payment method."
+      );
+      return;
+    }
     setBooking(true);
     setBookError("");
     setSelectedPaymentMethod(paymentMethod);
@@ -822,6 +830,11 @@ export default function PatientBooking() {
               </div>
 
               <p className="text-sm font-semibold mb-3">Payment Channel</p>
+              {!cheapestRate && (
+                <p className="mb-3 text-sm" style={{ color: Colors.red }}>
+                  This doctor hasn't set a consultation fee yet, so booking isn't available right now.
+                </p>
+              )}
               <div className="space-y-3">
                 {PAYMENT_METHODS.map((method) => {
                   const Icon = method.icon;
@@ -830,7 +843,7 @@ export default function PatientBooking() {
                     <button
                       key={method.id}
                       type="button"
-                      disabled={booking}
+                      disabled={booking || !cheapestRate}
                       onClick={() => handleBook(method.id)}
                       className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50"
                       style={{ borderColor: Colors.panelBorder }}
