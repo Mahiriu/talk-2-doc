@@ -155,7 +155,7 @@ def list_my_availability(request):
 
 @router.get("/{doctor_id}/availability", response=list[AvailabilityOutSchema], auth=None)
 def list_doctor_availability(request, doctor_id: int):
-    doctor = Doctor.objects.filter(id=doctor_id, verification_status=True).first()
+    doctor = Doctor.objects.filter(id=doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor.availability_slots.filter(is_active=True)
@@ -224,7 +224,7 @@ def delete_availability(request, id: int):
 # Consultation Rate
 @router.get("/{doctor_id}/rates", response=list[ConsultationRateOutSchema], auth=None)
 def list_doctor_rates(request, doctor_id: int):
-    doctor = Doctor.objects.filter(id=doctor_id, verification_status=True).first()
+    doctor = Doctor.objects.filter(id=doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor.consultation_rates.all()

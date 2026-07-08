@@ -96,7 +96,7 @@ def create_appointment(request, data: AppointmentCreateSchema):
     if request.user.role != "patient":
         raise HttpError(403, "Only patients can book appointments")
     
-    doctor = Doctor.objects.filter(id=data.doctor_id, verification_status=True).first()
+    doctor = Doctor.objects.filter(id=data.doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     

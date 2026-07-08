@@ -119,7 +119,9 @@ def change_password(request, data: ChangePasswordSchema):
 @router.get("/doctors", response=list[DoctorOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_doctors(request, search: str = None, specialization: str = None):
-    qs = Doctor.objects.select_related("user").filter(verification_status=True).order_by("id")
+    # All registered doctors are visible/bookable; verification_status is a
+    # separate trust signal (badge, staff review) and does not gate listing.
+    qs = Doctor.objects.select_related("user").order_by("id")
 
     if search:
         qs = qs.filter(
@@ -138,7 +140,7 @@ def list_doctors(request, search: str = None, specialization: str = None):
 
 @router.get("/doctors/{id}", response=DoctorOutSchema)
 def get_doctor(request, id: int):
-    doctor = Doctor.objects.select_related("user").filter(id=id, verification_status=True).first()
+    doctor = Doctor.objects.select_related("user").filter(id=id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor
