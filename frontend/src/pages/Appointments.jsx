@@ -9,6 +9,7 @@ import {
   DoorOpen,
   ChevronLeft,
   ChevronRight,
+  Banknote,
 } from "lucide-react";
 import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
@@ -91,6 +92,12 @@ function formatTime(timeStr) {
   const d = new Date();
   d.setHours(Number(h), Number(m ?? 0), 0, 0);
   return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatFee(amount, currency) {
+  if (amount == null) return "—";
+  const n = Number(amount).toLocaleString();
+  return currency === "PHP" ? `₱${n}` : `${currency} ${n}`;
 }
 
 // Maps the backend's five-value status onto the four buckets a doctor
@@ -352,6 +359,13 @@ export default function Appointments() {
                         <span className="flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
                           <Clock size={14} />
                           {formatTime(a.schedule_time)}
+                        </span>
+                        <span
+                          className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+                          style={{ background: Colors.greenTint, color: Colors.green }}
+                        >
+                          <Banknote size={13} />
+                          {formatFee(a.consultation_fee, a.currency)}
                         </span>
                       </div>
                     </div>

@@ -204,6 +204,9 @@ export default function Room() {
           onSendMessage={handleSendMessage}
           sending={sending}
           patientDetails={patientDetails}
+          consultationFee={appointment.consultation_fee}
+          currency={appointment.currency}
+          isPaid={appointment.is_paid}
         />
       </main>
     </div>

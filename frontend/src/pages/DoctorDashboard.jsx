@@ -115,6 +115,12 @@ function StatusBadge({ status }) {
   );
 }
 
+function formatFee(amount, currency) {
+  if (amount == null) return "—";
+  const n = Number(amount).toLocaleString();
+  return currency === "PHP" ? `₱${n}` : `${currency} ${n}`;
+}
+
 function ToolTips({ active, payload, label, unit }) {
   if (!active || !payload || !payload.length) return null;
   return (
@@ -268,10 +274,16 @@ export default function DoctorDashboard() {
                     </div>
                   </div>
 
-                  {/* right: time + status + join */}
-                  <div className="flex items-center justify-between gap-3 sm:justify-end sm:gap-4">
+                  {/* right: time + fee + status + join */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap sm:justify-end sm:gap-4">
                     <span className="text-sm font-medium" style={{ color: DocDash.textDark }}>
                       {a.time}
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-xs font-medium"
+                      style={{ background: DocDash.greenTint, color: DocDash.green }}
+                    >
+                      {formatFee(a.consultation_fee, a.currency)}
                     </span>
                     <StatusBadge status={a.status} />
                     <button

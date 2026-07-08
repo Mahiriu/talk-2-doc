@@ -6,11 +6,12 @@ import {
   MapPinned,
   Stethoscope,
   SlidersHorizontal,
+  Banknote,
 } from "lucide-react";
 
 import { useNavigate } from "react-router-dom";
 
-import { searchDoctors, getDoctorAvailability } from "../api/doctorAppointmentHandler";
+import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { resolveMediaUrl } from "../api/axios";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
@@ -30,6 +31,7 @@ const exampleDoctor = {
   subspecialty: "Diabetes Management",
   experience: 9,
   bio: "Dr. Santos focuses on adult primary care, with a special interest in chronic disease management and preventive health.",
+  fee: 500,
   photo: "",
   slots: [
     { date: "Mon", available: true },
@@ -66,7 +68,13 @@ function Avatar({ doctors }) {
   );
 }
 
+function formatFee(amount) {
+  if (amount == null) return null;
+  return `₱${Number(amount).toLocaleString()}`;
+}
+
 function DoctorInfo({ doctors }) {
+  const fee = formatFee(doctors.fee);
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5">
@@ -80,6 +88,10 @@ function DoctorInfo({ doctors }) {
       <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
         <Stethoscope size={14} className="shrink-0 text-gray-400" />
         {doctors.specialty}
+      </p>
+      <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-teal-700">
+        <Banknote size={14} className="shrink-0 text-teal-500" />
+        {fee ? `${fee} per consultation` : "Fee not set"}
       </p>
     </div>
   );
@@ -162,7 +174,7 @@ const WEEKDAY_CHIPS = [
 
 // Maps the API's Doctor shape (first_name/last_name/specialization/practice_location/...)
 // to the shape DoctorCards/Avatar/DoctorInfo expect (name/location/specialty/...).
-function mapDoctor(doctor, availableWeekdays) {
+function mapDoctor(doctor, availableWeekdays, cheapestFee) {
   return {
     id: doctor.id,
     name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
@@ -171,6 +183,7 @@ function mapDoctor(doctor, availableWeekdays) {
     specialty: doctor.specialization,
     experience: doctor.work_experience_years,
     bio: doctor.bio,
+    fee: cheapestFee,
     photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
     slots: WEEKDAY_CHIPS.map((d) => ({ date: d.label, available: availableWeekdays.has(d.key) })),
   };
@@ -201,18 +214,24 @@ export default function PatientOverview() {
       // Expected shape: { items: [...], count: <number> }.
       const items = data.items ?? [];
 
-      // Each card shows a weekly-availability preview, so fetch every listed
-      // doctor's schedule in parallel (same public endpoint the detail and
-      // booking pages already use) rather than leaving the strip empty.
-      const availabilityByDoctor = await Promise.all(
-        items.map((doc) => getDoctorAvailability(doc.id).catch(() => []))
-      );
+      // Each card shows a weekly-availability preview and a starting fee, so
+      // fetch every listed doctor's schedule and rates in parallel (same
+      // public endpoints the detail and booking pages already use) rather
+      // than leaving those spots empty.
+      const [availabilityByDoctor, ratesByDoctor] = await Promise.all([
+        Promise.all(items.map((doc) => getDoctorAvailability(doc.id).catch(() => []))),
+        Promise.all(items.map((doc) => getDoctorRates(doc.id).catch(() => []))),
+      ]);
       if (requestIdRef.current !== requestId) return;
 
       setDocs(
         items.map((doc, i) => {
           const weekdays = new Set(availabilityByDoctor[i].map((slot) => slot.day_of_week));
-          return mapDoctor(doc, weekdays);
+          const rates = ratesByDoctor[i] ?? [];
+          const cheapestFee = rates.length
+            ? rates.reduce((min, r) => Math.min(min, r.rate_amount), Infinity)
+            : null;
+          return mapDoctor(doc, weekdays, cheapestFee);
         })
       );
       setTotal(data.count ?? null);

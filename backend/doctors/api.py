@@ -36,6 +36,7 @@ PATCH  /me/availability/{id}        - doctor updates an availability slot
 DELETE /me/availability/{id}        - doctor deletes an availability slot
 
 GET    /{doctor_id}/rates           - public: list a doctor's consultation rates
+GET    /me/rates                    - doctor views own consultation rates
 POST   /me/rates                    - doctor creates a consultation rate
 PATCH  /me/rates/{id}               - doctor updates a consultation rate
 DELETE /me/rates/{id}               - doctor deletes a consultation rate
@@ -222,6 +223,14 @@ def delete_availability(request, id: int):
     return {"success": True}
 
 # Consultation Rate
+# NOTE: "/me/rates" must be registered before "/{doctor_id}/rates" for the
+# same reason as availability above — otherwise the dynamic route would try
+# (and fail) to parse "me" as an int before this one ever ran.
+@router.get("/me/rates", response=list[ConsultationRateOutSchema])
+def list_my_rates(request):
+    doctor = _require_doctor(request)
+    return doctor.consultation_rates.all()
+
 @router.get("/{doctor_id}/rates", response=list[ConsultationRateOutSchema], auth=None)
 def list_doctor_rates(request, doctor_id: int):
     doctor = Doctor.objects.filter(id=doctor_id).first()
@@ -358,6 +367,8 @@ def get_my_dashboard(request):
             "reason": a.consultation_type,
             "time": a.schedule_time.strftime("%I:%M %p").lstrip("0"),
             "status": a.get_status_display(),
+            "consultation_fee": a.consultation_fee,
+            "currency": a.currency,
         }
         for a in today_qs.select_related("patient__user").order_by("schedule_time")
     ]

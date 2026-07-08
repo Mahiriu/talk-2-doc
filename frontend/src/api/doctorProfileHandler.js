@@ -80,3 +80,34 @@ export const deleteAvailability = async (id) => {
     throw new Error(extractError(error));
   }
 };
+
+// GET the logged-in doctor's own consultation rates, used to populate the
+// consultation fee field in the schedule editor.
+export const getMyRates = async () => {
+  try {
+    const { data } = await api.get("/doctors/me/rates");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST a new consultation rate for the logged-in doctor.
+export const createRate = async (payload) => {
+  try {
+    const { data } = await api.post("/doctors/me/rates", payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH an existing consultation rate (e.g. the fee amount).
+export const updateRate = async (id, payload) => {
+  try {
+    const { data } = await api.patch(`/doctors/me/rates/${id}`, payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

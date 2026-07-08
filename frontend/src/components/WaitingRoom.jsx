@@ -52,6 +52,12 @@ function formatMessageTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function formatFee(amount, currency) {
+  if (amount == null) return null;
+  const n = Number(amount).toLocaleString();
+  return currency === "PHP" ? `₱${n}` : `${currency} ${n}`;
+}
+
 function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
   const [errored, setErrored] = useState(false);
   if (!photoUrl || errored) {
@@ -118,6 +124,9 @@ export default function WaitingRoom({
   onSendMessage,
   sending,
   patientDetails,
+  consultationFee,
+  currency,
+  isPaid,
 }) {
   const [showCall, setShowCall] = useState(false);
   const [messageInput, setMessageInput] = useState("");
@@ -210,14 +219,25 @@ export default function WaitingRoom({
         {/* Doctor / chat / join panel — one unified card: who you're meeting,
             live chat, and the meet action, all in one place. */}
         <div className="flex h-[32rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <div className="flex items-center gap-3 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
-            <Avatar name={otherName} size="h-10 w-10" />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
-              <p className="text-xs" style={{ color: Colors.textMute }}>
-                {formatLongDate(scheduleDate)} · {formatTime(scheduleTime)}
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar name={otherName} size="h-10 w-10" />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+                <p className="text-xs" style={{ color: Colors.textMute }}>
+                  {formatLongDate(scheduleDate)} · {formatTime(scheduleTime)}
+                </p>
+              </div>
             </div>
+            {formatFee(consultationFee, currency) && (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
+                style={{ background: Colors.tealTint, color: Colors.teal }}
+              >
+                {formatFee(consultationFee, currency)}
+                {isPaid ? " · Paid" : " · Unpaid"}
+              </span>
+            )}
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-3">

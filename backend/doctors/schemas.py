@@ -202,6 +202,8 @@ class DashboardAppointmentSchema(Schema):
     reason: str
     time: str
     status: str
+    consultation_fee: int | None
+    currency: str
 
 class DoctorDashboardOutSchema(Schema):
     stats: DashboardStatsSchema

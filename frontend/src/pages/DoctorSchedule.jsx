@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2 } from "lucide-react";
+import { ArrowLeft, CalendarClock, Wand2, Banknote } from "lucide-react";
 
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import {
@@ -8,6 +8,9 @@ import {
   createAvailability,
   updateAvailability,
   deleteAvailability,
+  getMyRates,
+  createRate,
+  updateRate,
 } from "../api/doctorProfileHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
@@ -36,6 +39,21 @@ const WEEKDAYS = [
 ];
 
 const SESSION_LENGTH_OPTIONS = [15, 20, 30, 45, 60, 90];
+
+// The doctor sets one standard consultation fee here; it's stored as a
+// ConsultationRate row so the rest of the app (booking, doctor profile) can
+// keep reading fees the same way it already does.
+const STANDARD_RATE_LABEL = "Standard Consultation";
+const STANDARD_RATE_DURATION = 30;
+const STANDARD_RATE_CURRENCY = "PHP";
+
+function validateFee(value) {
+  if (value === "" || value === null) return "Consultation fee is required.";
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return "Enter a fee greater than 0.";
+  if (n > 1000000) return "That fee looks too high — double-check the amount.";
+  return "";
+}
 
 const formatDuration = (minutes) => {
   const m = Number(minutes);
@@ -159,7 +177,11 @@ export default function DoctorSchedule() {
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null); // null | "success" | "error"
   const [saveMessage, setSaveMessage] = useState("");
+  const [fee, setFee] = useState("");
+  const [feeError, setFeeError] = useState("");
   const originalRef = useRef({});
+  const feeRateIdRef = useRef(null);
+  const originalFeeRef = useRef("");
 
   useEffect(() => {
     const user = getCurrentUser();
@@ -171,11 +193,17 @@ export default function DoctorSchedule() {
   const load = () => {
     setLoading(true);
     setLoadError("");
-    return getMyAvailability()
-      .then((slots) => {
+    return Promise.all([getMyAvailability(), getMyRates()])
+      .then(([slots, rates]) => {
         const built = buildScheduleFromSlots(slots);
         setSchedule(built);
         originalRef.current = snapshotOriginal(built);
+
+        const rate = rates?.[0] ?? null;
+        feeRateIdRef.current = rate?.id ?? null;
+        const feeValue = rate ? String(rate.rate_amount) : "";
+        setFee(feeValue);
+        originalFeeRef.current = feeValue;
       })
       .catch((err) => setLoadError(err.message))
       .finally(() => setLoading(false));
@@ -227,8 +255,11 @@ export default function DoctorSchedule() {
         if (err) errors[d.key] = err;
       }
     });
-    if (Object.keys(errors).length) {
+    const feeErr = validateFee(fee);
+
+    if (Object.keys(errors).length || feeErr) {
       setFieldErrors(errors);
+      setFeeError(feeErr);
       return;
     }
 
@@ -257,9 +288,24 @@ export default function DoctorSchedule() {
           await deleteAvailability(original.id);
         }
       }
+
+      if (fee !== originalFeeRef.current) {
+        const ratePayload = {
+          label: STANDARD_RATE_LABEL,
+          duration_minutes: STANDARD_RATE_DURATION,
+          rate_amount: Number(fee),
+          currency: STANDARD_RATE_CURRENCY,
+        };
+        if (feeRateIdRef.current) {
+          await updateRate(feeRateIdRef.current, ratePayload);
+        } else {
+          await createRate(ratePayload);
+        }
+      }
+
       await load();
       setSaveStatus("success");
-      setSaveMessage("Your weekly schedule is now live for patients.");
+      setSaveMessage("Your weekly schedule and consultation fee are now live for patients.");
     } catch (err) {
       setSaveStatus("error");
       setSaveMessage(err.message);
@@ -294,7 +340,7 @@ export default function DoctorSchedule() {
               Set Your <span style={{ color: DocDash.green }}>Schedule</span>
             </h1>
             <p className="text-xs sm:text-sm" style={{ color: DocDash.textMute }}>
-              Choose which days you're available, your hours, and how long each session runs.
+              Choose which days you're available, your hours, how long each session runs, and your consultation fee.
             </p>
           </div>
         </div>
@@ -329,6 +375,51 @@ export default function DoctorSchedule() {
               >
                 Apply to checked days
               </button>
+            </div>
+
+            {/* Consultation fee */}
+            <div className="rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
+              <div className="mb-4 flex items-center gap-2">
+                <Banknote size={17} style={{ color: DocDash.teal }} />
+                <h2 className="text-sm font-semibold">Consultation fee</h2>
+              </div>
+              <p className="mb-4 text-xs" style={{ color: DocDash.textMute }}>
+                Set the fee patients will see and pay when booking a consultation with you.
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:max-w-xs">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+                    Fee per consultation (PHP)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="flex h-full items-center rounded-lg px-3 py-2 text-sm font-semibold"
+                      style={{ background: DocDash.greenTint, color: DocDash.green }}
+                    >
+                      ₱
+                    </span>
+                    <input
+                      id="consultation-fee"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      placeholder="e.g. 500"
+                      className={timeInputClass}
+                      value={fee}
+                      onChange={(e) => {
+                        setFee(e.target.value);
+                        setFeeError("");
+                      }}
+                    />
+                  </div>
+                </label>
+                {feeError && (
+                  <p className="text-xs" style={{ color: DocDash.danger }}>
+                    {feeError}
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Weekly schedule */}
