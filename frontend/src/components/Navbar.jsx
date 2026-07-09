@@ -10,6 +10,7 @@ import {
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
+import { getUnreadNotificationCount } from "../api/notificationHandler";
 import ProfileMenu from "./ProfileMenu";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
@@ -35,21 +36,21 @@ function LogoDisplay() {
 // Canonical nav destinations per role. Kept here as the single source of
 // truth so every page's icon row, mobile dropdown, and active-highlight stay
 // in sync — previously each page hand-copied its own (slightly different)
-// list. `to: undefined` marks a feature that isn't wired up yet
-// (notifications have no route anywhere in the app). Chat/profile icons were
-// dropped from this row — profile already lives in the ProfileMenu dropdown,
-// and chat happens inside the appointment's Waiting Room instead.
+// list. `to: undefined` marks a feature that isn't wired up yet. Chat/profile
+// icons were dropped from this row — profile already lives in the
+// ProfileMenu dropdown, and chat happens inside the appointment's Waiting
+// Room instead.
 const DOCTOR_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
   { key: "appointments", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
-  { key: "alerts", label: "Notifications", Icon: Bell },
+  { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
 
 const PATIENT_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/patient-dashboard" },
   { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
-  { key: "alerts", label: "Notifications", Icon: Bell },
+  { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
 
 const GUEST_LINKS = [
@@ -58,10 +59,22 @@ const GUEST_LINKS = [
   { key: "doctor-register", label: "Are you a Doctor?", to: "/doctor-register", pill: true },
 ];
 
-function NavIcon({ label, Icon, to, active }) {
+function NavBadge({ count }) {
+  if (!count) return null;
+  return (
+    <span
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+      style={{ background: "#dc2626" }}
+    >
+      {count > 9 ? "9+" : count}
+    </span>
+  );
+}
+
+function NavIcon({ label, Icon, to, active, badge }) {
   const content = (
     <span
-      className={`flex items-center justify-center rounded-full p-2 transition ${
+      className={`relative flex items-center justify-center rounded-full p-2 transition ${
         active
           ? "bg-white text-teal-700 shadow-sm"
           : to
@@ -71,6 +84,7 @@ function NavIcon({ label, Icon, to, active }) {
       title={to ? label : `${label} (coming soon)`}
     >
       <Icon size={18} />
+      <NavBadge count={badge} />
     </span>
   );
   return to ? (
@@ -82,7 +96,7 @@ function NavIcon({ label, Icon, to, active }) {
   );
 }
 
-function MobileItem({ label, Icon, to, active, onNavigate }) {
+function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
   const className = `flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
     active ? "bg-teal-50 text-teal-700" : to ? "text-slate-700 hover:bg-slate-50" : "cursor-not-allowed text-slate-400"
   }`;
@@ -90,6 +104,14 @@ function MobileItem({ label, Icon, to, active, onNavigate }) {
     <>
       <Icon size={18} />
       {label}
+      {badge > 0 && (
+        <span
+          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+          style={{ background: "#dc2626" }}
+        >
+          {badge > 9 ? "9+" : badge}
+        </span>
+      )}
     </>
   );
   return to ? (
@@ -108,8 +130,11 @@ function MobileItem({ label, Icon, to, active, onNavigate }) {
 // (Log In / Register / "Are you a Doctor?") when logged out — so pages no
 // longer need to hand-roll either version or branch on auth state themselves.
 // Pass `active` (a nav item `key`) to highlight the current page.
+const UNREAD_POLL_MS = 30000;
+
 export default function Navbar({ active }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const rootRef = useRef(null);
 
   const authed = isAuthenticated();
@@ -125,6 +150,18 @@ export default function Navbar({ active }) {
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    let active = true;
+    const poll = () => getUnreadNotificationCount().then((n) => active && setUnreadCount(n)).catch(() => {});
+    poll();
+    const id = setInterval(poll, UNREAD_POLL_MS);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [authed]);
 
   return (
     <header
@@ -143,7 +180,14 @@ export default function Navbar({ active }) {
           <nav className="hidden items-center gap-2 sm:flex">
             {authed
               ? navItems.map(({ key, label, Icon, to }) => (
-                  <NavIcon key={key} label={label} Icon={Icon} to={to} active={active === key} />
+                  <NavIcon
+                    key={key}
+                    label={label}
+                    Icon={Icon}
+                    to={to}
+                    active={active === key}
+                    badge={key === "alerts" ? unreadCount : 0}
+                  />
                 ))
               : GUEST_LINKS.map((l) => (
                   <Link
@@ -187,6 +231,7 @@ export default function Navbar({ active }) {
                   to={to}
                   active={active === key}
                   onNavigate={() => setMenuOpen(false)}
+                  badge={key === "alerts" ? unreadCount : 0}
                 />
               ))
             : GUEST_LINKS.map((l) => (

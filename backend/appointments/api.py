@@ -6,6 +6,8 @@ from ninja_jwt.authentication import JWTAuth
 from django.db.models import Q
 from django.utils import timezone
 from accounts.models import Doctor
+from notifications.models import Notification
+from notifications.services import notify
 from .models import Appointment, AppointmentStatusHistory, Review
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
@@ -128,6 +130,23 @@ def create_appointment(request, data: AppointmentCreateSchema):
         paid_at=timezone.now(),
     )
 
+    patient_name = f"{request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=doctor.user,
+        notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
+        title="New appointment request",
+        body=f"{patient_name} booked a consultation with you on {data.schedule_date}.",
+        link="/appointments",
+    )
+    fee_label = f"₱{rate.rate_amount}" if rate.currency == "PHP" else f"{rate.currency} {rate.rate_amount}"
+    notify(
+        recipient=doctor.user,
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Payment received",
+        body=f"Payment of {fee_label} received from {patient_name} for consultation.",
+        link="/appointments",
+    )
+
     return appointment
 
 
@@ -205,6 +224,37 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         reason=data.reason,
     )
 
+    if new_status == Appointment.Status.CANCELLED:
+        if request.user.role == "patient":
+            actor_label = f"{request.user.first_name} {request.user.last_name}".strip()
+            notify(
+                recipient=appointment.doctor.user,
+                notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+                title="Appointment cancelled",
+                body=f"{actor_label} cancelled their appointment on {appointment.schedule_date}.",
+                link="/appointments",
+                is_urgent=True,
+            )
+        else:
+            actor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+            notify(
+                recipient=appointment.patient.user,
+                notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+                title="Appointment cancelled",
+                body=f"{actor_label} cancelled your appointment on {appointment.schedule_date}.",
+                link="/appointments",
+                is_urgent=True,
+            )
+    elif new_status == Appointment.Status.CONFIRMED and request.user.role == "doctor":
+        doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+        notify(
+            recipient=appointment.patient.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
+            title="Appointment confirmed",
+            body=f"{doctor_label} confirmed your appointment on {appointment.schedule_date}.",
+            link="/appointments",
+        )
+
     return appointment
 
 @router.patch("/{id}/start-meet", response=AppointmentDetailOutSchema)
@@ -236,6 +286,16 @@ def start_meet(request, id: int):
         old_status=old_status,
         new_status=appointment.status,
         reason="Meeting started",
+    )
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=appointment.patient.user,
+        notification_type=Notification.NotificationType.MEET_STARTED,
+        title="Consultation started",
+        body=f"{doctor_label} started your consultation — join now.",
+        link=f"/room/{appointment.id}",
+        is_urgent=True,
     )
     return appointment
 
@@ -296,6 +356,16 @@ def create_review(request, id: int, data: ReviewCreateSchema):
         rating=data.rating,
         comment=data.comment
     )
+
+    patient_name = f"{request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=appointment.doctor.user,
+        notification_type=Notification.NotificationType.NEW_REVIEW,
+        title="New review",
+        body=f"{patient_name} left a {data.rating}-star review for your consultation.",
+        link="/doctor-profile",
+    )
+
     return review
 
 @router.get("/doctors/{doctor_id}/reviews", response=list[ReviewOutSchema], auth=None)

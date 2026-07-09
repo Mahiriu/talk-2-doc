@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Calendar, Video, MapPin } from "lucide-react";
 
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
@@ -100,13 +100,14 @@ function CardView({ a, doctor }) {
         </div>
       </div>
       <div className="mt-2 flex justify-end">
-        <button
+        <Link
+          to={`/room/${a.id}`}
           className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
           style={{ background: Colors.blue }}
         >
           <Video size={13} />
           Join Call
-        </button>
+        </Link>
       </div>
     </div>
   );

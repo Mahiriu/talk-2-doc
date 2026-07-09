@@ -16,6 +16,7 @@ import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
+import JoinCallModal from "../components/JoinCallModal";
 import Navbar from "../components/Navbar";
 
 const Colors = {
@@ -147,6 +148,22 @@ export default function Appointments() {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelSaving, setCancelSaving] = useState(false);
+
+  const [roomNotice, setRoomNotice] = useState(null);
+
+  const explainRoomUnavailable = (a) => {
+    if (a.status === "cancelled") {
+      return { title: "Appointment cancelled", message: "This appointment was cancelled, so its room is no longer available." };
+    }
+    const expires = new Date(`${a.room_expires_at}T00:00:00`);
+    const expiresLabel = Number.isNaN(expires.getTime())
+      ? a.room_expires_at
+      : expires.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+    return {
+      title: "Room access has closed",
+      message: `Room access closes 3 days after the appointment (${expiresLabel}).`,
+    };
+  };
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(count / pageSize));
@@ -402,14 +419,15 @@ export default function Appointments() {
                         Go to Room
                       </Link>
                     ) : (
-                      <span
-                        title="Room access has closed for this appointment"
-                        className="inline-flex cursor-not-allowed items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium"
+                      <button
+                        type="button"
+                        onClick={() => setRoomNotice(explainRoomUnavailable(a))}
+                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-gray-200"
                         style={{ background: "#f3f4f6", color: "#9ca3af" }}
                       >
                         <DoorOpen size={13} />
                         Go to Room
-                      </span>
+                      </button>
                     )}
                   </div>
 
@@ -484,6 +502,13 @@ export default function Appointments() {
           </div>
         )}
       </main>
+
+      <JoinCallModal
+        open={!!roomNotice}
+        title={roomNotice?.title}
+        message={roomNotice?.message}
+        onClose={() => setRoomNotice(null)}
+      />
     </div>
   );
 }

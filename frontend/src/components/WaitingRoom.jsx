@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
+import JoinCallModal from "./JoinCallModal";
+import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
 
 const Colors = {
   green: "#16a34a",
@@ -132,6 +134,7 @@ export default function WaitingRoom({
   const [messageInput, setMessageInput] = useState("");
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
+  const [joinNotice, setJoinNotice] = useState(null);
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -150,7 +153,49 @@ export default function WaitingRoom({
     );
   }
 
+  // Figures out, purely from schedule + status, why a join/start click
+  // shouldn't proceed right now — returns null when it's fine to proceed.
+  // Checked at click time (rather than just disabling the button) so the
+  // user gets a clear reason instead of an inert button.
+  const describeJoinBlock = () => {
+    if (status === "cancelled") {
+      return { title: "Appointment cancelled", message: "This appointment was cancelled and can no longer be joined." };
+    }
+    if (status === "completed") {
+      return { title: "Session already ended", message: "This consultation has already been completed." };
+    }
+    if (status === "in_progress") return null;
+
+    const { early, end } = getMeetingWindow(scheduleDate, scheduleTime, durationMinutes);
+    const now = new Date();
+
+    if (now < early) {
+      return {
+        title: "It's too early to join",
+        message: `You can join up to ${MEET_EARLY_JOIN_MINUTES} minutes before the scheduled time (${formatTime(scheduleTime)}).`,
+      };
+    }
+    if (now > end) {
+      return {
+        title: "This session's time has passed",
+        message: "The scheduled window for this consultation has ended.",
+      };
+    }
+    if (!isDoctor) {
+      return {
+        title: "The doctor hasn't started yet",
+        message: "Please wait — you'll be able to join as soon as the doctor starts the session.",
+      };
+    }
+    return null;
+  };
+
   const handleStart = async () => {
+    const block = describeJoinBlock();
+    if (block) {
+      setJoinNotice(block);
+      return;
+    }
     setMeetBusy(true);
     setMeetError("");
     try {
@@ -161,6 +206,15 @@ export default function WaitingRoom({
     } finally {
       setMeetBusy(false);
     }
+  };
+
+  const handlePatientJoin = () => {
+    const block = describeJoinBlock();
+    if (block) {
+      setJoinNotice(block);
+      return;
+    }
+    setShowCall(true);
   };
 
   const handleEnd = async () => {
@@ -184,8 +238,6 @@ export default function WaitingRoom({
     await onSendMessage(text);
   };
 
-  const canJoinAsPatient = !isDoctor && (status === "in_progress" || status === "confirmed" || status === "pending");
-  const canStartAsDoctor = isDoctor && ["pending", "confirmed"].includes(status);
   const canRejoinAsDoctor = isDoctor && status === "in_progress";
 
   return (
@@ -325,7 +377,7 @@ export default function WaitingRoom({
                 <button
                   type="button"
                   onClick={handleStart}
-                  disabled={!canStartAsDoctor || meetBusy}
+                  disabled={meetBusy}
                   className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
                   style={{ background: Colors.teal }}
                 >
@@ -340,9 +392,8 @@ export default function WaitingRoom({
             ) : (
               <button
                 type="button"
-                onClick={() => setShowCall(true)}
-                disabled={!canJoinAsPatient}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                onClick={handlePatientJoin}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
                 style={{ background: Colors.teal }}
               >
                 <Video size={15} />
@@ -363,6 +414,13 @@ export default function WaitingRoom({
           onLeave={() => setShowCall(false)}
         />
       )}
+
+      <JoinCallModal
+        open={!!joinNotice}
+        title={joinNotice?.title}
+        message={joinNotice?.message}
+        onClose={() => setJoinNotice(null)}
+      />
     </>
   );
 }

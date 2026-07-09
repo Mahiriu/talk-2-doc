@@ -1,5 +1,114 @@
+from datetime import datetime, timedelta
 from ninja import Router
+from ninja.errors import HttpError
+from ninja_jwt.authentication import JWTAuth
+from django.utils import timezone
+from .models import Notification
+from .schemas import NotificationOutSchema, NotificationListOutSchema
+
+"""
+API Endpoints
+
+GET    /               - list my notifications (real rows + synthesized
+                          "starting soon" reminders) plus summary stats
+GET    /unread-count   - just the unread count, for the navbar bell badge
+PATCH  /{id}/read      - mark one notification as read
+"""
+
+router = Router(auth=JWTAuth())
+
+REMINDER_WINDOW_MINUTES = 60
 
 
+def _serialize(n):
+    return {
+        "id": str(n.id),
+        "notification_type": n.notification_type,
+        "title": n.title,
+        "body": n.body,
+        "link": n.link,
+        "is_urgent": n.is_urgent,
+        "is_read": n.is_read,
+        "created_at": n.created_at,
+    }
 
-router = Router()
+
+def _reminder_items(user):
+    # Synthesized, not persisted: there's no scheduler in this app to write a
+    # real row at the right moment, so "starting soon" reminders are computed
+    # fresh on every request instead. They always render as already-read
+    # (there's no row to mark read) — matches _is_meet_available's convention
+    # of comparing naive datetime.now() against the naive schedule_date/
+    # schedule_time fields (OS-local wall clock), not timezone.now().
+    if user.role == "doctor":
+        profile = getattr(user, "doctor_profile", None)
+    elif user.role == "patient":
+        profile = getattr(user, "patient_profile", None)
+    else:
+        profile = None
+    if profile is None:
+        return []
+
+    now = datetime.now()
+    soon = now + timedelta(minutes=REMINDER_WINDOW_MINUTES)
+    upcoming = profile.appointments.filter(
+        status__in=["pending", "confirmed"],
+        schedule_date=now.date(),
+        schedule_time__gte=now.time(),
+        schedule_time__lte=soon.time(),
+    ).select_related("patient__user", "doctor__user")
+
+    items = []
+    for a in upcoming:
+        start = datetime.combine(a.schedule_date, a.schedule_time)
+        minutes_until = max(1, round((start - now).total_seconds() / 60))
+        other_name = (
+            f"{a.patient.user.first_name} {a.patient.user.last_name}".strip()
+            if user.role == "doctor"
+            else f"Dr. {a.doctor.user.first_name} {a.doctor.user.last_name}".strip()
+        )
+        items.append({
+            "id": f"reminder-{a.id}",
+            "notification_type": "appointment_reminder",
+            "title": "Appointment Reminder",
+            "body": f"You have an appointment with {other_name} in {minutes_until} minutes.",
+            "link": "/appointments",
+            "is_urgent": False,
+            "is_read": True,
+            "created_at": now,
+        })
+    return items
+
+
+@router.get("/", response=NotificationListOutSchema)
+def list_notifications(request):
+    qs = Notification.objects.filter(recipient=request.user)
+    reminders = _reminder_items(request.user)
+
+    items = [_serialize(n) for n in qs[:100]] + reminders
+    items.sort(key=lambda x: x["created_at"], reverse=True)
+
+    today = timezone.localdate()
+    stats = {
+        "unread": qs.filter(is_read=False).count(),
+        "today": qs.filter(created_at__date=today).count() + len(reminders),
+        "urgent": qs.filter(is_urgent=True, is_read=False).count(),
+    }
+
+    return {"items": items, "stats": stats}
+
+
+@router.get("/unread-count")
+def unread_count(request):
+    return {"count": Notification.objects.filter(recipient=request.user, is_read=False).count()}
+
+
+@router.patch("/{id}/read", response=NotificationOutSchema)
+def mark_read(request, id: int):
+    n = Notification.objects.filter(id=id, recipient=request.user).first()
+    if n is None:
+        raise HttpError(404, "Notification not found")
+    if not n.is_read:
+        n.is_read = True
+        n.save(update_fields=["is_read"])
+    return _serialize(n)

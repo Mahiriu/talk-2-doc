@@ -26,6 +26,7 @@ import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
+import LogoutConfirmModal from "../components/LogoutConfirmModal";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -449,18 +450,11 @@ function DeviceRow({ Icon, label, location, activeLabel, activeColor, action }) 
   );
 }
 
-function DevicesPanel() {
-  const navigate = useNavigate();
+function DevicesPanel({ onSignOutAll }) {
   const currentLabel = useMemo(() => detectCurrentDeviceLabel(), []);
   const [others, setOthers] = useState(OTHER_DEVICES_SEED);
 
   const handleLogoutOne = (id) => setOthers((list) => list.filter((d) => d.id !== id));
-
-  const handleLogoutAll = () => {
-    if (!window.confirm("Sign out of all devices? You'll need to log in again.")) return;
-    logout();
-    navigate("/login");
-  };
 
   return (
     <div>
@@ -475,7 +469,7 @@ function DevicesPanel() {
         </div>
         <button
           type="button"
-          onClick={handleLogoutAll}
+          onClick={onSignOutAll}
           className="shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-red-50 sm:text-sm"
           style={{ borderColor: Colors.danger, color: Colors.danger }}
         >
@@ -977,6 +971,7 @@ export default function Settings() {
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
   const [section, setSection] = useState("account");
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -991,7 +986,7 @@ export default function Settings() {
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const sections = getSections(role);
 
-  const handleLogout = () => {
+  const confirmLogout = () => {
     logout();
     navigate("/login");
   };
@@ -1027,7 +1022,7 @@ export default function Settings() {
             <div className="my-2 hidden border-t md:block" style={{ borderColor: Colors.cardBorder }} />
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setShowLogoutConfirm(true)}
               className="shrink-0 rounded-lg px-3 py-2 text-left text-sm font-semibold transition hover:bg-red-50 md:w-full"
               style={{ color: Colors.danger }}
             >
@@ -1038,11 +1033,17 @@ export default function Settings() {
           <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
             {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
-            {section === "devices" && <DevicesPanel />}
+            {section === "devices" && <DevicesPanel onSignOutAll={() => setShowLogoutConfirm(true)} />}
             {section === "support" && <SupportPanel />}
           </div>
         </div>
       </main>
+
+      <LogoutConfirmModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={confirmLogout}
+      />
     </div>
   );
 }

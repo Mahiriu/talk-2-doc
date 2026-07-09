@@ -1,3 +1,30 @@
 from django.db import models
+from accounts.models import User
 
-# Create your models here.
+
+class Notification(models.Model):
+    class NotificationType(models.TextChoices):
+        APPOINTMENT_REQUEST = "appointment_request", "New Appointment Request"
+        APPOINTMENT_CONFIRMED = "appointment_confirmed", "Appointment Confirmed"
+        APPOINTMENT_CANCELLED = "appointment_cancelled", "Appointment Cancelled"
+        PAYMENT_RECEIVED = "payment_received", "Payment Received"
+        NEW_MESSAGE = "new_message", "New Message"
+        MEET_STARTED = "meet_started", "Consultation Started"
+        MEDICAL_RECORD_UPDATED = "medical_record_updated", "Medical Record Updated"
+        NEW_REVIEW = "new_review", "New Review"
+        VERIFICATION_REVIEWED = "verification_reviewed", "Account Verification"
+
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
+    notification_type = models.CharField(max_length=30, choices=NotificationType.choices)
+    title = models.CharField(max_length=255)
+    body = models.CharField(max_length=500, blank=True)
+    link = models.CharField(max_length=255, blank=True)
+    is_urgent = models.BooleanField(default=False)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.notification_type} -> {self.recipient_id}: {self.title}"

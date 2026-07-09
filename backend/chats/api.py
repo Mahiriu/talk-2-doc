@@ -6,6 +6,8 @@ from datetime import date, timedelta
 from accounts.models import User
 from appointments.models import Appointment
 from appointments.schemas import ROOM_POST_CONSULT_BUFFER_DAYS
+from notifications.models import Notification
+from notifications.services import notify
 from .models import ChatThread, ChatParticipant, ChatMessage
 from .schemas import OpenThreadSchema, SendMessageSchema, ThreadOutSchema, MessageOutSchema
 
@@ -131,4 +133,18 @@ def send_message(request, id: int, data: SendMessageSchema):
         sender=request.user,
         message_text=data.message_text,
     )
+
+    sender_label = (
+        f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+        if request.user.role == "doctor"
+        else f"{request.user.first_name} {request.user.last_name}".strip()
+    )
+    notify(
+        recipient=other.user,
+        notification_type=Notification.NotificationType.NEW_MESSAGE,
+        title="New message",
+        body=f"{sender_label} sent you a message.",
+        link="/appointments",
+    )
+
     return message

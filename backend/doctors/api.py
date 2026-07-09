@@ -7,6 +7,8 @@ from django.db.models import Avg, Count
 from django.utils import timezone
 from accounts.models import Doctor, User
 from appointments.models import Appointment
+from notifications.models import Notification
+from notifications.services import notify
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate
 from .schemas import (
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
@@ -137,10 +139,24 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         verification.face_match_score = data.face_match_score
     verification.save()
 
-    if data.status == DoctorIdentityVerification.Status.APPROVED:
+    approved = data.status == DoctorIdentityVerification.Status.APPROVED
+    if approved:
         doctor = verification.doctor
         doctor.verification_status = True
         doctor.save()
+
+    notify(
+        recipient=verification.doctor.user,
+        notification_type=Notification.NotificationType.VERIFICATION_REVIEWED,
+        title="Identity verification approved" if approved else "Identity verification rejected",
+        body=(
+            "Your identity verification was approved — you're now a verified doctor."
+            if approved
+            else f"Your identity verification was rejected.{' Reason: ' + data.review_notes if data.review_notes else ''}"
+        ),
+        link="/doctor-profile",
+        is_urgent=not approved,
+    )
 
     return verification
 

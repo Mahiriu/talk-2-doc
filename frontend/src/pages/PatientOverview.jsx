@@ -12,6 +12,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
@@ -114,6 +115,7 @@ function Availability({ slot }) {
 
 function CardButtons({ doctors }) {
   const navigate = useNavigate();
+  const isDoctor = getCurrentUser()?.role === "doctor";
 
   return (
     <div className="flex shrink-0 gap-3">
@@ -123,13 +125,15 @@ function CardButtons({ doctors }) {
       >
         View Info
       </button>
-      <button
-        onClick={() => navigate("/patient-booking", { state: { doctor: doctors } })}
-        className="rounded-md px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
-        style={{ backgroundColor: blue_book }}
-      >
-        Book Now
-      </button>
+      {!isDoctor && (
+        <button
+          onClick={() => navigate("/patient-booking", { state: { doctor: doctors } })}
+          className="rounded-md px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+          style={{ backgroundColor: blue_book }}
+        >
+          Book Now
+        </button>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { resolveMediaUrl } from "../api/axios";
+import { getCurrentUser } from "../api/authService";
 import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import Navbar from "../components/Navbar";
 
@@ -107,6 +108,7 @@ export default function DoctorInfo() {
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
   const doctorId = passedDoctor?.id;
+  const isDoctor = getCurrentUser()?.role === "doctor";
 
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
@@ -276,15 +278,17 @@ export default function DoctorInfo() {
                 </div>
               )}
 
-              <button
-                onClick={() => navigate("/patient-booking", { state: { doctor } })}
-                className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
-                style={{ backgroundColor: Colors.blue }}
-                onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
-                onMouseOut={(e) => (e.currentTarget.style.backgroundColor = Colors.blue)}
-              >
-                Book Now
-              </button>
+              {!isDoctor && (
+                <button
+                  onClick={() => navigate("/patient-booking", { state: { doctor } })}
+                  className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
+                  style={{ backgroundColor: Colors.blue }}
+                  onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
+                  onMouseOut={(e) => (e.currentTarget.style.backgroundColor = Colors.blue)}
+                >
+                  Book Now
+                </button>
+              )}
             </div>
           </div>
 

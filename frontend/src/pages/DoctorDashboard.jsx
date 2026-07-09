@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Calendar,
   Plus,
@@ -286,13 +287,14 @@ export default function DoctorDashboard() {
                       {formatFee(a.consultation_fee, a.currency)}
                     </span>
                     <StatusBadge status={a.status} />
-                    <button
+                    <Link
+                      to={`/room/${a.id}`}
                       className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
                       style={{ background: DocDash.blue }}
                     >
                       <Video size={13} />
                       Join
-                    </button>
+                    </Link>
                   </div>
                 </div>
               ))

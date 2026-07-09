@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { Clock, Radio } from "lucide-react";
-
-const MEET_EARLY_JOIN_MINUTES = 10; // keep in sync with backend appointments/schemas.py
+import { getMeetingWindow } from "../utils/meetingWindow";
 
 const Colors = {
   green: "#16a34a",
@@ -75,9 +74,7 @@ export default function MeetingTimer({ scheduleDate, scheduleTime, durationMinut
     );
   }
 
-  const start = new Date(`${scheduleDate}T${scheduleTime}`);
-  const early = new Date(start.getTime() - MEET_EARLY_JOIN_MINUTES * 60000);
-  const end = new Date(start.getTime() + durationMinutes * 60000);
+  const { start, early, end } = getMeetingWindow(scheduleDate, scheduleTime, durationMinutes);
 
   if (status === "in_progress") {
     const elapsed = meetingStartedAt ? now - new Date(meetingStartedAt).getTime() : now - start.getTime();

@@ -5,6 +5,8 @@ from ninja_jwt.authentication import JWTAuth
 from django.db.models import Count, OuterRef, Q, Subquery
 from appointments.models import Appointment
 from accounts.models import Patient
+from notifications.models import Notification
+from notifications.services import notify
 from .models import Emr, Prescription
 from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema,
@@ -68,6 +70,16 @@ def create_emr(request, data: EmrCreateSchema):
         treatment_plan=data.treatment_plan,
         notes=data.notes,
     )
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=appointment.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="Medical record updated",
+        body=f"{doctor_label} added a new medical record from your consultation on {appointment.schedule_date}.",
+        link="/patient-profile",
+    )
+
     return emr
 
 @router.get("/me/emr", response=list[EmrOutSchema])
@@ -95,6 +107,16 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
         emr.notes = data.notes
     emr.current_version += 1
     emr.save()
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="Medical record updated",
+        body=f"{doctor_label} updated your medical record.",
+        link="/patient-profile",
+    )
+
     return emr
 
 # Prescriptions

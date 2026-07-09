@@ -222,15 +222,14 @@ function DoctorRow({ doctor, info }) {
             {timeLabel}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={!info.joinable}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition disabled:cursor-not-allowed"
-          style={{ background: info.joinable ? Colors.blue : "#9ca3af" }}
+        <Link
+          to={`/room/${info.appointment.id}`}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition"
+          style={{ background: Colors.blue }}
         >
           <Video size={13} />
           Join Call
-        </button>
+        </Link>
       </div>
     </div>
   );
@@ -593,11 +592,7 @@ export default function PatientProfile() {
       }
     });
     return Array.from(byDoctor.entries())
-      .map(([doctorId, info]) => ({
-        doctorId,
-        ...info,
-        joinable: info.isUpcoming && Math.abs(info.date.getTime() - now.getTime()) <= 15 * 60 * 1000,
-      }))
+      .map(([doctorId, info]) => ({ doctorId, ...info }))
       .sort((x, y) => (x.isUpcoming === y.isUpcoming ? x.date - y.date : x.isUpcoming ? -1 : 1));
   }, [appointments]);
 
