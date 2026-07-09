@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Loader2,
 } from "lucide-react";
-import { getNotifications, markNotificationRead } from "../api/notificationHandler";
+import { getNotifications, markNotificationRead, markAllNotificationsRead } from "../api/notificationHandler";
 import Navbar from "../components/Navbar";
 
 const Colors = {
@@ -145,6 +145,7 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeFilter, setActiveFilter] = useState(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -169,6 +170,18 @@ export default function Notifications() {
     }
   };
 
+  const handleMarkAllRead = async () => {
+    setMarkingAllRead(true);
+    try {
+      await markAllNotificationsRead();
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
+
   const handleView = async (n) => {
     if (!n.is_read) {
       try {
@@ -188,8 +201,23 @@ export default function Notifications() {
       <Navbar active="alerts" />
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
-        <h1 className="text-xl font-bold sm:text-2xl">Notifications</h1>
-        <p className="mt-1 text-sm" style={{ color: Colors.textMute }}>Stay updated with important alerts</p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold sm:text-2xl">Notifications</h1>
+            <p className="mt-1 text-sm" style={{ color: Colors.textMute }}>Stay updated with important alerts</p>
+          </div>
+          {stats.unread > 0 && (
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              disabled={markingAllRead}
+              className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-slate-50 disabled:opacity-60"
+              style={{ borderColor: Colors.cardBorder, color: Colors.blue }}
+            >
+              {markingAllRead ? "Marking…" : "Mark all as read"}
+            </button>
+          )}
+        </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
           {FILTERS.map((f) => (

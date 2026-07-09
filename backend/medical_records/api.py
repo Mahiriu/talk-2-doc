@@ -77,16 +77,17 @@ def create_emr(request, data: EmrCreateSchema):
         notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
         title="Medical record updated",
         body=f"{doctor_label} added a new medical record from your consultation on {appointment.schedule_date}.",
-        link="/patient-profile",
+        link="/patient-profile?tab=notes",
     )
 
     return emr
 
 @router.get("/me/emr", response=list[EmrOutSchema])
 def list_my_emr(request):
+    qs = Emr.objects.select_related("doctor__user").order_by("-created_at")
     if request.user.role == "doctor":
-        return Emr.objects.filter(doctor__user=request.user).order_by("-created_at")
-    return Emr.objects.filter(patient__user=request.user).order_by("-created_at")
+        return qs.filter(doctor__user=request.user)
+    return qs.filter(patient__user=request.user)
 
 @router.get("/emr/{id}", response=EmrOutSchema)
 def get_emr(request, id: int):
@@ -114,7 +115,7 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
         notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
         title="Medical record updated",
         body=f"{doctor_label} updated your medical record.",
-        link="/patient-profile",
+        link="/patient-profile?tab=notes",
     )
 
     return emr
@@ -135,12 +136,22 @@ def add_prescription(request, emr_id: int, data: PrescriptionCreateSchema):
         duration=data.duration,
         instructions=data.instructions,
     )
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="New prescription added",
+        body=f"{doctor_label} prescribed {prescription.medication_name} for you.",
+        link="/patient-profile?tab=prescription",
+    )
+
     return prescription
 
 @router.get("/emr/{emr_id}/prescriptions", response=list[PrescriptionOutSchema])
 def list_prescriptions(request, emr_id: int):
     emr = _get_accessible_emr(request, emr_id)
-    return emr.prescriptions.order_by("-created_at")
+    return emr.prescriptions.select_related("emr__doctor__user").order_by("-created_at")
 
 @router.delete("/prescriptions/{id}")
 def delete_prescription(request, id: int):
@@ -199,7 +210,7 @@ def get_my_patient(request, id: int):
 
     latest_emr = (
         Emr.objects.filter(doctor=doctor, patient=patient)
-        .select_related("appointment")
+        .select_related("appointment", "doctor__user")
         .order_by("-created_at")
         .first()
     )
@@ -222,5 +233,5 @@ def get_my_patient(request, id: int):
         "last_consultation": last_appointment.schedule_date if last_appointment else None,
         "latest_emr": latest_emr,
         "encounters": list(encounters),
-        "prescriptions": list(latest_emr.prescriptions.all()) if latest_emr else [],
+        "prescriptions": list(latest_emr.prescriptions.select_related("emr__doctor__user")) if latest_emr else [],
     }

@@ -187,8 +187,9 @@ export default function PatientDashboard() {
         if (!active) return;
 
         const now = new Date();
-        setUpcoming(data.filter((a) => appointmentDateTime(a) >= now));
-        setRecent(data.filter((a) => appointmentDateTime(a) < now));
+        const visible = data.filter((a) => a.status !== "cancelled");
+        setUpcoming(visible.filter((a) => appointmentDateTime(a) >= now));
+        setRecent(visible.filter((a) => appointmentDateTime(a) < now));
 
         const doctorIds = [...new Set(data.map((a) => a.doctor_id))];
         const doctors = await Promise.all(doctorIds.map((id) => getDoctorById(id).catch(() => null)));

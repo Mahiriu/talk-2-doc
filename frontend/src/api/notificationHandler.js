@@ -35,3 +35,13 @@ export const markNotificationRead = async (id) => {
     throw new Error(extractError(error));
   }
 };
+
+// PATCH mark all of my notifications as read.
+export const markAllNotificationsRead = async () => {
+  try {
+    const { data } = await api.patch("/notifications/mark-all-read");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

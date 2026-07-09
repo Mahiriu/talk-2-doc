@@ -25,6 +25,7 @@ class EmrOutSchema(Schema):
     id: int
     appointment_id: int
     doctor_id: int
+    doctor_name: str
     patient_id: int
     diagnosis: str
     treatment_plan: str
@@ -32,6 +33,10 @@ class EmrOutSchema(Schema):
     current_version: int
     created_at: datetime
     updated_at: datetime
+
+    @staticmethod
+    def resolve_doctor_name(obj):
+        return f"Dr. {obj.doctor.user.first_name} {obj.doctor.user.last_name}".strip()
 
 # Prescription
 class PrescriptionCreateSchema(Schema):
@@ -44,12 +49,17 @@ class PrescriptionCreateSchema(Schema):
 class PrescriptionOutSchema(Schema):
     id: int
     emr_id: int
+    doctor_name: str
     medication_name: str
     dosage: str
     frequency: str
     duration: str
     instructions: str
     created_at: datetime
+
+    @staticmethod
+    def resolve_doctor_name(obj):
+        return f"Dr. {obj.emr.doctor.user.first_name} {obj.emr.doctor.user.last_name}".strip()
 
 
 # Patients (doctor's own patient list / detail)

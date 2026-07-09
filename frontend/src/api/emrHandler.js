@@ -86,6 +86,16 @@ export const createEmr = async (data) => {
   }
 };
 
+// POST a new prescription onto an EMR — doctor-only.
+export const addPrescription = async (emrId, data) => {
+  try {
+    const { data: prescription } = await api.post(`/medical-records/emr/${emrId}/prescriptions`, data);
+    return prescription;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET this doctor's appointments with one patient (used to pick which
 // appointment a new encounter should attach to).
 export const listPatientAppointments = async (patientId) => {

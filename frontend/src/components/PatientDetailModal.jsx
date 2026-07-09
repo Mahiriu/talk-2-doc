@@ -6,6 +6,7 @@ import {
   updateEmr,
   createEmr,
   listPrescriptions,
+  addPrescription,
   listPatientAppointments,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
@@ -70,6 +71,11 @@ export default function PatientDetailModal({ patientId, onClose }) {
   const [savingEncounter, setSavingEncounter] = useState(false);
   const [encounterError, setEncounterError] = useState("");
 
+  const [addingPrescription, setAddingPrescription] = useState(false);
+  const [newPrescription, setNewPrescription] = useState({ medication_name: "", dosage: "", frequency: "", duration: "", instructions: "" });
+  const [savingPrescription, setSavingPrescription] = useState(false);
+  const [prescriptionError, setPrescriptionError] = useState("");
+
   const loadPatient = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -99,6 +105,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
       setPrescriptions(meds);
       setNotesDraft(emr.notes ?? "");
       setNotesSaved(false);
+      setAddingPrescription(false);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -155,6 +162,28 @@ export default function PatientDetailModal({ patientId, onClose }) {
       setEncounterError(err.message);
     } finally {
       setSavingEncounter(false);
+    }
+  };
+
+  const openAddPrescription = () => {
+    setPrescriptionError("");
+    setNewPrescription({ medication_name: "", dosage: "", frequency: "", duration: "", instructions: "" });
+    setAddingPrescription(true);
+  };
+
+  const submitPrescription = async (e) => {
+    e.preventDefault();
+    if (!selectedEmr) return;
+    setSavingPrescription(true);
+    setPrescriptionError("");
+    try {
+      const created = await addPrescription(selectedEmr.id, newPrescription);
+      setPrescriptions((list) => [created, ...list]);
+      setAddingPrescription(false);
+    } catch (err) {
+      setPrescriptionError(err.message);
+    } finally {
+      setSavingPrescription(false);
     }
   };
 
@@ -408,7 +437,19 @@ export default function PatientDetailModal({ patientId, onClose }) {
               {/* Medication / Recent Vitals */}
               <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <SectionLabel>Medication</SectionLabel>
+                  <div className="flex items-center justify-between gap-2">
+                    <SectionLabel>Medication</SectionLabel>
+                    <button
+                      type="button"
+                      onClick={openAddPrescription}
+                      disabled={!selectedEmr}
+                      className="flex items-center gap-1 text-xs font-semibold disabled:opacity-40"
+                      style={{ color: Colors.green }}
+                    >
+                      <Plus size={13} />
+                      Add
+                    </button>
+                  </div>
                   {prescriptions.length ? (
                     <ul className="mt-2 space-y-2">
                       {prescriptions.map((rx) => (
@@ -424,6 +465,72 @@ export default function PatientDetailModal({ patientId, onClose }) {
                     </ul>
                   ) : (
                     <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>No medication recorded</p>
+                  )}
+
+                  {addingPrescription && (
+                    <form
+                      onSubmit={submitPrescription}
+                      className="mt-2 rounded-xl p-2.5 text-xs"
+                      style={{ border: `1px solid ${Colors.cardBorder}`, background: "#fafafa" }}
+                    >
+                      <input
+                        value={newPrescription.medication_name}
+                        onChange={(e) => setNewPrescription((s) => ({ ...s, medication_name: e.target.value }))}
+                        required
+                        placeholder="Medication name"
+                        className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                      />
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        <input
+                          value={newPrescription.dosage}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, dosage: e.target.value }))}
+                          required
+                          placeholder="Dosage"
+                          className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                        />
+                        <input
+                          value={newPrescription.frequency}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, frequency: e.target.value }))}
+                          required
+                          placeholder="Frequency"
+                          className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                        />
+                      </div>
+                      <input
+                        value={newPrescription.duration}
+                        onChange={(e) => setNewPrescription((s) => ({ ...s, duration: e.target.value }))}
+                        required
+                        placeholder="Duration (e.g. 7 days)"
+                        className="mt-1.5 w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                      />
+                      <textarea
+                        value={newPrescription.instructions}
+                        onChange={(e) => setNewPrescription((s) => ({ ...s, instructions: e.target.value }))}
+                        rows={2}
+                        placeholder="Instructions (optional)"
+                        className="mt-1.5 w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                      />
+
+                      {prescriptionError && <p className="mt-1.5" style={{ color: Colors.danger }}>{prescriptionError}</p>}
+
+                      <div className="mt-2 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAddingPrescription(false)}
+                          className="rounded-lg border border-gray-300 px-2.5 py-1 font-medium text-gray-600"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingPrescription}
+                          className="rounded-lg px-2.5 py-1 font-semibold text-white disabled:opacity-60"
+                          style={{ background: Colors.green }}
+                        >
+                          {savingPrescription ? "Saving…" : "Add Prescription"}
+                        </button>
+                      </div>
+                    </form>
                   )}
                 </div>
                 <div>

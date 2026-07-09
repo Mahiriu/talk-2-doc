@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   X,
   VenusAndMars,
@@ -257,6 +257,11 @@ function PrescriptionRow({ prescription }) {
           {prescription.instructions}
         </p>
       )}
+      {prescription.doctor_name && (
+        <p className="mt-1 text-xs font-medium" style={{ color: Colors.blue }}>
+          From: {prescription.doctor_name}
+        </p>
+      )}
     </div>
   );
 }
@@ -264,9 +269,16 @@ function PrescriptionRow({ prescription }) {
 function NoteRow({ note }) {
   return (
     <div className="flex flex-col gap-1 p-4 sm:p-5">
-      <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>
-        {new Date(note.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-      </p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>
+          {new Date(note.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+        </p>
+        {note.doctorName && (
+          <p className="shrink-0 text-xs font-medium" style={{ color: Colors.blue }}>
+            From: {note.doctorName}
+          </p>
+        )}
+      </div>
       <p className="text-sm" style={{ color: Colors.textDark }}>
         {note.text}
       </p>
@@ -457,7 +469,10 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 
 export default function PatientProfile() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState("account");
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = TABS.some((t) => t.key === requestedTab) ? requestedTab : "account";
+  const [tab, setTab] = useState(initialTab);
   const [inviteCode, setInviteCode] = useState("");
   const [search, setSearch] = useState("");
 
@@ -626,7 +641,7 @@ export default function PatientProfile() {
     () =>
       emrList
         .filter((e) => e.notes && e.notes.trim())
-        .map((e) => ({ id: e.id, text: e.notes, date: e.updated_at || e.created_at }))
+        .map((e) => ({ id: e.id, text: e.notes, date: e.updated_at || e.created_at, doctorName: e.doctor_name }))
         .sort((a, b) => new Date(b.date) - new Date(a.date)),
     [emrList]
   );
@@ -647,6 +662,12 @@ export default function PatientProfile() {
     setTab(key);
     setSearch("");
   };
+
+  useEffect(() => {
+    if (requestedTab && TABS.some((t) => t.key === requestedTab)) {
+      setTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>

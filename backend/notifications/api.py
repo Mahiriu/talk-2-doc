@@ -13,6 +13,7 @@ GET    /               - list my notifications (real rows + synthesized
                           "starting soon" reminders) plus summary stats
 GET    /unread-count   - just the unread count, for the navbar bell badge
 PATCH  /{id}/read      - mark one notification as read
+PATCH  /mark-all-read  - mark all of my notifications as read
 """
 
 router = Router(auth=JWTAuth())
@@ -112,3 +113,9 @@ def mark_read(request, id: int):
         n.is_read = True
         n.save(update_fields=["is_read"])
     return _serialize(n)
+
+
+@router.patch("/mark-all-read")
+def mark_all_read(request):
+    updated = Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
+    return {"updated": updated}
