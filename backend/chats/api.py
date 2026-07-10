@@ -31,10 +31,12 @@ def _resolve_patient_doctor(user_a, user_b):
     raise HttpError(400, "Chat is only available between a patient and a doctor")
 
 
-def _can_chat(patient_user, doctor_user):
+def _relevant_appointment(patient_user, doctor_user):
     # Mirror the appointment room-availability rule: the pair must share an
     # appointment that is paid, not cancelled, and still within the 3-day
-    # post-consultation window (schedule_date + buffer >= today).
+    # post-consultation window (schedule_date + buffer >= today). Returns the
+    # most recent such appointment — that's also the room a "new message"
+    # notification for this pair should deep-link into.
     cutoff = date.today() - timedelta(days=ROOM_POST_CONSULT_BUFFER_DAYS)
     return (
         Appointment.objects.filter(
@@ -44,8 +46,13 @@ def _can_chat(patient_user, doctor_user):
             schedule_date__gte=cutoff,
         )
         .exclude(status="cancelled")
-        .exists()
+        .order_by("-schedule_date", "-schedule_time")
+        .first()
     )
+
+
+def _can_chat(patient_user, doctor_user):
+    return _relevant_appointment(patient_user, doctor_user) is not None
 
 
 def _get_or_create_thread(user_a, user_b):
@@ -123,7 +130,8 @@ def send_message(request, id: int, data: SendMessageSchema):
     if other is None:
         raise HttpError(404, "Conversation not found")
     patient_user, doctor_user = _resolve_patient_doctor(request.user, other.user)
-    if not _can_chat(patient_user, doctor_user):
+    appointment = _relevant_appointment(patient_user, doctor_user)
+    if appointment is None:
         raise HttpError(403, "This conversation is closed")
 
     if not data.message_text.strip():
@@ -145,7 +153,9 @@ def send_message(request, id: int, data: SendMessageSchema):
         notification_type=Notification.NotificationType.NEW_MESSAGE,
         title="New message",
         body=f"{sender_label} sent you a message.",
-        link="/appointments",
+        # Deep-link straight into the room this conversation is happening in,
+        # instead of the general appointments list — one click to reply.
+        link=f"/room/{appointment.id}",
         related_thread=membership.thread,
     )
 

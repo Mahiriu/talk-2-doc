@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -25,6 +25,7 @@ import {
 } from "../api/authService";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
+import { getActivityLogs } from "../api/activityLogHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
@@ -285,12 +286,23 @@ function AccountPanel({ user, role, onSaved }) {
   );
 }
 
+// Same strong-password rule set enforced at registration (PatientRegister /
+// DoctorRegister) — kept here as the single definition Settings validates
+// against, both for the live checklist and to gate the Continue button.
+const PASSWORD_RULES = [
+  { label: "8 characters", test: (pw) => pw.length >= 8 },
+  { label: "1 number", test: (pw) => /[0-9]/.test(pw) },
+  { label: "1 special character", test: (pw) => /[^A-Za-z0-9]/.test(pw) },
+  { label: "1 uppercase alphabet", test: (pw) => /[A-Z]/.test(pw) },
+  { label: "1 lowercase alphabet", test: (pw) => /[a-z]/.test(pw) },
+];
+
 // --------------------------------------------------------------------------
-// Password — client-side validates the 8-15 character rule (and confirmation
-// match) before ever calling the API, so a rule violation never reaches the
-// backend. The backend re-checks the same rule plus the current password,
-// so a wrong current password or any other server-side rejection surfaces
-// as an error instead of a false "Password updated."
+// Password — client-side validates the full strong-password rule set (and
+// confirmation match) before ever calling the API, so a rule violation never
+// reaches the backend. The backend re-checks the same rules plus the current
+// password, so a wrong current password or any other server-side rejection
+// surfaces as an error instead of a false "Password updated."
 // --------------------------------------------------------------------------
 function PasswordPanel() {
   const empty = { current: "", next: "", confirm: "" };
@@ -299,6 +311,9 @@ function PasswordPanel() {
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [tfaEnabled, setTfaEnabled] = useState(false);
+
+  const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
+  const rulesMet = rules.every((r) => r.ok);
 
   const set = (key) => (e) => {
     setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -317,8 +332,8 @@ function PasswordPanel() {
       setError("Enter your current password.");
       return;
     }
-    if (form.next.length < 8 || form.next.length > 15) {
-      setError("Your new password should be 8-15 characters long.");
+    if (!rulesMet) {
+      setError("Your new password does not meet all requirements.");
       return;
     }
     if (form.next !== form.confirm) {
@@ -392,9 +407,17 @@ function PasswordPanel() {
           />
         </div>
       </div>
-      <p className="mt-1.5 text-xs" style={{ color: Colors.textMute }}>
-        Your new password should be 8-15 characters long
+
+      <p className="mt-3 text-xs font-semibold" style={{ color: Colors.textDark }}>
+        Set up a strong password with at least
       </p>
+      <ul className="mt-1 space-y-0.5 pl-5 text-xs">
+        {rules.map((r) => (
+          <li key={r.label} className="list-disc transition-colors" style={{ color: r.ok ? Colors.green : Colors.textMute }}>
+            {r.label}
+          </li>
+        ))}
+      </ul>
 
       {error && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.danger }}>
@@ -681,97 +704,43 @@ function SupportPanel() {
 // --------------------------------------------------------------------------
 // Audit Logs (doctor) / History Logs (patient) — its own full-width view
 // (matches the mock, which drops the settings sidebar entirely to give the
-// table room). Every row's "User" is the signed-in account itself — this is
-// a personal activity log, not a shared admin log, so a doctor never sees
-// another doctor's entries and a patient never sees another patient's (or a
-// doctor's) entries. The action/module vocabulary is also role-specific:
-// doctors get doctor-context actions (accepting appointments, updating
-// availability), patients get patient-context actions (booking a visit,
-// receiving a prescription). The dataset is generated deterministically
-// from the current user + role, so filtering/search/pagination are pure
-// in-memory array ops with zero fetch latency.
+// table room). Fetched from the real backend (GET /core/activity-logs) —
+// every row's "User" is the signed-in account itself, since this is a
+// personal activity log, not a shared admin log: a doctor never sees another
+// doctor's entries and a patient never sees another patient's (or a
+// doctor's). The action vocabulary is fixed to the product-specified set
+// (core.models.ActivityLog.Action on the backend) — a given role only ever
+// produces the subset of those actions it can actually trigger, e.g. a
+// doctor never books an appointment.
 // --------------------------------------------------------------------------
-const PATIENT_CONTEXT_NAMES = ["Aubrey Dimagiba", "Sarah Padilla", "Ma. Teresa Lopez", "John Cruz", "Divine Grace Santos"];
-const DOCTOR_CONTEXT_NAMES = ["Anthonete Kabigting", "Louis Cruz", "Mahiriu Santos", "Grace Villanueva"];
-
-const DOCTOR_LOG_ENTRIES = {
-  Appointment: [
-    { action: "Upload Prescription result", status: "Success", detail: (p) => `Upload prescription result to ${p}` },
-    { action: "Accept Appointment", status: "Success", detail: (p) => `Appointment with ${p}` },
-    { action: "Canceled Appointment", status: "Canceled", detail: (p) => `Canceled Appointment with ${p}` },
+const ACTIVITY_ACTIONS = {
+  doctor: [
+    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Records" },
+    { value: "viewed_prescription", label: "Viewed Prescription", module: "Prescription" },
+    { value: "uploaded_prescription_result", label: "Upload Prescription result", module: "Prescription" },
+    { value: "updated_profile", label: "Updated Profile", module: "Profile" },
+    { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
+    { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
   ],
-  Authentication: [
-    { action: "Failed Log In", status: "Failed", detail: () => "Invalid password attempt" },
-    { action: "Successful Log In", status: "Success", detail: () => "Logged in successfully" },
-  ],
-  Profile: [{ action: "Updated Profile", status: "Warning", detail: () => "Updated Information" }],
-  Availability: [{ action: "Update Availability", status: "Success", detail: (d) => `Change availability on ${d}` }],
-};
-
-const PATIENT_LOG_ENTRIES = {
-  Appointment: [
-    { action: "Booked Appointment", status: "Success", detail: (d) => `Appointment with Dr. ${d}` },
-    { action: "Canceled Appointment", status: "Canceled", detail: (d) => `Canceled appointment with Dr. ${d}` },
-    { action: "Rescheduled Appointment", status: "Warning", detail: (d) => `Rescheduled appointment with Dr. ${d}` },
-  ],
-  Prescription: [
-    { action: "Upload Prescription result", status: "Success", detail: (d) => `Prescription result from Dr. ${d}` },
-    { action: "Viewed Prescription", status: "Success", detail: () => "Opened prescription result" },
-  ],
-  Records: [{ action: "Viewed Medical Record", status: "Success", detail: () => "Opened lab result" }],
-  Profile: [{ action: "Updated Profile", status: "Warning", detail: () => "Updated Information" }],
-  Authentication: [
-    { action: "Failed Log In", status: "Failed", detail: () => "Invalid password attempt" },
-    { action: "Successful Log In", status: "Success", detail: () => "Logged in successfully" },
+  patient: [
+    { value: "booked_appointment", label: "Booked Appointment", module: "Appointment" },
+    { value: "rescheduled_appointment", label: "Rescheduled Appointment", module: "Appointment" },
+    { value: "viewed_prescription", label: "Viewed Prescription", module: "Prescription" },
+    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Records" },
+    { value: "updated_profile", label: "Updated Profile", module: "Profile" },
+    { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
+    { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
   ],
 };
-
-function getLogEntriesByModule(role) {
-  return role === "doctor" ? DOCTOR_LOG_ENTRIES : PATIENT_LOG_ENTRIES;
-}
-
-function buildPersonalLog(role, user) {
-  const entriesByModule = getLogEntriesByModule(role);
-  const modules = Object.keys(entriesByModule);
-  const contextNames = role === "doctor" ? PATIENT_CONTEXT_NAMES : DOCTOR_CONTEXT_NAMES;
-  const displayName = user
-    ? `${role === "doctor" ? "Dr. " : ""}${user.first_name} ${user.last_name}`.trim()
-    : role === "doctor"
-      ? "Doctor"
-      : "Patient";
-  const email = user?.email || "";
-
-  const rows = [];
-  let date = new Date("2026-06-02T17:00:00");
-  const total = 120;
-  for (let i = 0; i < total; i++) {
-    const moduleName = modules[i % modules.length];
-    const options = entriesByModule[moduleName];
-    const entry = options[i % options.length];
-    const context = contextNames[i % contextNames.length];
-    const dateLabel = date.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
-    rows.push({
-      id: i,
-      date: new Date(date),
-      user: { name: displayName, email },
-      action: entry.action,
-      module: moduleName,
-      details: entry.detail(moduleName === "Availability" ? dateLabel : context),
-      status: entry.status,
-    });
-    date = new Date(date.getTime() - 1000 * 60 * 60 * 7);
-  }
-  return rows;
-}
 
 const STATUS_STYLES = {
   Success: { background: "#dcfce7", color: "#16a34a" },
   Failed: { background: "#fee2e2", color: "#dc2626" },
   Warning: { background: "#fef3c7", color: "#b45309" },
-  Canceled: { background: "#ffedd5", color: "#c2410c" },
 };
 
-function formatLogDate(d) {
+function formatLogDate(iso) {
+  const d = new Date(iso);
   const datePart = d.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
   const timePart = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(" ", "").toLowerCase();
   return `${datePart}  ${timePart}`;
@@ -801,41 +770,61 @@ function AuditLogsPage({ user, role, onBack }) {
   const [draftTo, setDraftTo] = useState("");
   const [draftAction, setDraftAction] = useState("All Action");
   const [draftModule, setDraftModule] = useState("All Module");
-  const [applied, setApplied] = useState({ from: "", to: "", action: "All Action", module: "All Module" });
+  const [applied, setApplied] = useState({ from: "", to: "", action: "All Action", module: "All Module", search: "" });
+
+  const [rows, setRows] = useState([]);
+  const [count, setCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const requestIdRef = useRef(0);
 
   const title = role === "doctor" ? "Audit Logs" : "History Logs";
-  const log = useMemo(() => buildPersonalLog(role, user), [role, user]);
-  const modules = useMemo(() => Object.keys(getLogEntriesByModule(role)), [role]);
-  const actions = useMemo(() => Array.from(new Set(log.map((r) => r.action))), [log]);
+  const actionOptions = ACTIVITY_ACTIONS[role] ?? ACTIVITY_ACTIONS.patient;
+  const modules = useMemo(() => Array.from(new Set(actionOptions.map((a) => a.module))), [actionOptions]);
 
-  const filtered = useMemo(() => {
-    return log.filter((row) => {
-      if (applied.module !== "All Module" && row.module !== applied.module) return false;
-      if (applied.action !== "All Action" && row.action !== applied.action) return false;
-      if (applied.from && row.date < new Date(applied.from)) return false;
-      if (applied.to && row.date > new Date(`${applied.to}T23:59:59`)) return false;
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        const haystack = `${row.user.name} ${row.user.email} ${row.action} ${row.module} ${row.details}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [log, applied, search]);
+  const displayName = user
+    ? `${role === "doctor" ? "Dr. " : ""}${user.first_name} ${user.last_name}`.trim()
+    : role === "doctor"
+      ? "Doctor"
+      : "Patient";
+  const email = user?.email || "";
 
-  const filterKey = `${JSON.stringify(applied)}|${search}`;
-  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
-  if (filterKey !== prevFilterKey) {
-    setPrevFilterKey(filterKey);
+  useEffect(() => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError("");
+
+    const actionValue = actionOptions.find((a) => a.label === applied.action)?.value;
+
+    getActivityLogs({
+      page,
+      action: actionValue,
+      module: applied.module !== "All Module" ? applied.module : undefined,
+      search: applied.search,
+      dateFrom: applied.from,
+      dateTo: applied.to,
+    })
+      .then((data) => {
+        if (requestIdRef.current !== requestId) return;
+        setRows(data.items ?? []);
+        setCount(data.count ?? 0);
+      })
+      .catch((err) => {
+        if (requestIdRef.current === requestId) setError(err.message);
+      })
+      .finally(() => {
+        if (requestIdRef.current === requestId) setLoading(false);
+      });
+  }, [page, applied, actionOptions]);
+
+  const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const rangeStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const rangeEnd = Math.min(page * PAGE_SIZE, count);
+
+  const applyFilters = () => {
+    setApplied({ from: draftFrom, to: draftTo, action: draftAction, module: draftModule, search });
     setPage(1);
-  }
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const rangeStart = filtered.length ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const rangeEnd = Math.min(page * PAGE_SIZE, filtered.length);
-
-  const applyFilters = () => setApplied({ from: draftFrom, to: draftTo, action: draftAction, module: draftModule });
+  };
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
@@ -854,7 +843,8 @@ function AuditLogsPage({ user, role, onBack }) {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search for…"
+              onKeyDown={(e) => e.key === "Enter" && applyFilters()}
+              placeholder="Search details…"
               className={`${pillInput} pl-10`}
               style={{ borderColor: Colors.cardBorder, background: "white" }}
             />
@@ -875,8 +865,8 @@ function AuditLogsPage({ user, role, onBack }) {
               style={{ borderColor: Colors.cardBorder }}
             >
               <option>All Action</option>
-              {actions.map((a) => (
-                <option key={a}>{a}</option>
+              {actionOptions.map((a) => (
+                <option key={a.value}>{a.label}</option>
               ))}
             </select>
 
@@ -911,22 +901,37 @@ function AuditLogsPage({ user, role, onBack }) {
               </tr>
             </thead>
             <tbody>
-              {pageRows.length ? (
-                pageRows.map((row) => (
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                    Loading…
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
+                    {error}
+                  </td>
+                </tr>
+              ) : rows.length ? (
+                rows.map((row) => (
                   <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
                     <td className="whitespace-nowrap px-5 py-3.5" style={{ color: Colors.textDark }}>
-                      {formatLogDate(row.date)}
+                      {formatLogDate(row.created_at)}
                     </td>
                     <td className="px-5 py-3.5">
-                      <p className="font-semibold" style={{ color: Colors.textDark }}>{row.user.name}</p>
-                      <p className="text-xs" style={{ color: Colors.textMute }}>{row.user.email}</p>
+                      <p className="font-semibold" style={{ color: Colors.textDark }}>{displayName}</p>
+                      <p className="text-xs" style={{ color: Colors.textMute }}>{email}</p>
                     </td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.action}</td>
+                    <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.action_label}</td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.module}</td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.details}</td>
                     <td className="px-5 py-3.5">
-                      <span className="rounded-full px-2.5 py-1 text-xs font-semibold" style={STATUS_STYLES[row.status]}>
-                        {row.status}
+                      <span
+                        className="rounded-full px-2.5 py-1 text-xs font-semibold"
+                        style={STATUS_STYLES[row.status_label] || STATUS_STYLES.Success}
+                      >
+                        {row.status_label}
                       </span>
                     </td>
                   </tr>
@@ -944,7 +949,7 @@ function AuditLogsPage({ user, role, onBack }) {
 
         <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm sm:flex-row" style={{ color: Colors.textMute }}>
           <span>
-            Showing {rangeStart} to {rangeEnd} out of {filtered.length} entries
+            Showing {rangeStart} to {rangeEnd} out of {count} entries
           </span>
           <div className="flex items-center gap-1">
             <button

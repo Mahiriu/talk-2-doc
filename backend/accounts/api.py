@@ -1,3 +1,4 @@
+import re
 from ninja import Router, File
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
@@ -10,8 +11,25 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
 from django.db.models import Q
+from core.models import ActivityLog
+from core.services import log_activity
 
 router = Router()
+
+# Mirrors the strong-password checklist shown on Settings/PatientRegister/
+# DoctorRegister, so a request that bypasses the frontend (or a stale client)
+# can't set a password those pages wouldn't have allowed.
+PASSWORD_RULES = [
+    ("at least 8 characters", lambda pw: len(pw) >= 8),
+    ("1 number", lambda pw: bool(re.search(r"[0-9]", pw))),
+    ("1 special character", lambda pw: bool(re.search(r"[^A-Za-z0-9]", pw))),
+    ("1 uppercase letter", lambda pw: bool(re.search(r"[A-Z]", pw))),
+    ("1 lowercase letter", lambda pw: bool(re.search(r"[a-z]", pw))),
+]
+
+
+def _password_rule_errors(password):
+    return [label for label, test in PASSWORD_RULES if not test(password)]
 
 """
 API Endpoints
@@ -91,8 +109,13 @@ def register_doctor(request, data: DoctorRegisterSchema):
 def login(request, data: LoginSchema):
     user = User.objects.filter(email__iexact=data.email).first()
     if user is None or not user.check_password(data.password):
+        # Only log the attempt when it matched a real account — an unknown
+        # email has no account whose personal log could ever show it.
+        if user is not None:
+            log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
         raise HttpError(401, "Invalid Credentials")
-    
+
+    log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
@@ -107,8 +130,9 @@ def change_password(request, data: ChangePasswordSchema):
     user = request.user
     if not user.check_password(data.current_password):
         raise HttpError(400, "Current password is incorrect")
-    if len(data.new_password) < 8 or len(data.new_password) > 15:
-        raise HttpError(400, "Your new password should be 8-15 characters long")
+    missing = _password_rule_errors(data.new_password)
+    if missing:
+        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
 
     user.set_password(data.new_password)
     user.save()
@@ -173,6 +197,7 @@ def update_my_patient_profile(request, data: PatientProfileUpdateSchema):
         user.email = data.email
         user.username = data.email
     user.save()
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
 
     return patient
 
@@ -183,4 +208,5 @@ def upload_patient_profile_photo(request, file: UploadedFile = File(...)):
         raise HttpError(400, "File must be an image")
     patient.user.profile_picture = file
     patient.user.save()
+    log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile photo", ActivityLog.Status.WARNING)
     return patient

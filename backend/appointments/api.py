@@ -8,6 +8,8 @@ from django.utils import timezone
 from accounts.models import Doctor
 from notifications.models import Notification
 from notifications.services import notify
+from core.models import ActivityLog
+from core.services import log_activity
 from .models import Appointment, AppointmentStatusHistory, Review
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
@@ -146,6 +148,8 @@ def create_appointment(request, data: AppointmentCreateSchema):
         body=f"Payment of {fee_label} received from {patient_name} for consultation.",
         link="/appointments",
     )
+    doctor_label = f"Dr. {doctor.user.first_name} {doctor.user.last_name}".strip()
+    log_activity(request.user, ActivityLog.Action.BOOKED_APPOINTMENT, f"Appointment with {doctor_label}")
 
     return appointment
 

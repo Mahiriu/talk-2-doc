@@ -9,7 +9,6 @@ import {
   Phone,
   Mail,
   Stethoscope,
-  KeyRound,
   CalendarClock,
   Search,
   Clock,
@@ -51,7 +50,6 @@ const TABS = [
   { key: "account", label: "Account" },
   { key: "doctor", label: "My Doctor" },
   { key: "prescription", label: "Prescription" },
-  { key: "labtest", label: "Lab Test" },
   { key: "notes", label: "Other notes" },
 ];
 
@@ -473,7 +471,6 @@ export default function PatientProfile() {
   const requestedTab = searchParams.get("tab");
   const initialTab = TABS.some((t) => t.key === requestedTab) ? requestedTab : "account";
   const [tab, setTab] = useState(initialTab);
-  const [inviteCode, setInviteCode] = useState("");
   const [search, setSearch] = useState("");
 
   const [appointments, setAppointments] = useState([]);
@@ -776,10 +773,10 @@ export default function PatientProfile() {
             </div>
 
             {/* Sidebar cards */}
-            <div className="flex flex-wrap gap-3 lg:flex lg:flex-col lg:gap-4">
+            <div className="flex flex-col gap-3 lg:gap-4">
               <Link
                 to="/patient-overview"
-                className="order-3 flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-white shadow-sm transition hover:brightness-95 lg:order-1"
+                className="flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-white shadow-sm transition hover:brightness-95"
                 style={{ background: Colors.blue }}
               >
                 <div>
@@ -790,27 +787,7 @@ export default function PatientProfile() {
               </Link>
 
               <div
-                className="order-1 basis-[calc(50%-0.375rem)] rounded-2xl p-4 shadow-sm lg:order-2 lg:w-full lg:basis-auto"
-                style={{ background: Colors.greenCard, border: `1px solid ${Colors.greenCardBorder}` }}
-              >
-                <div className="mb-2 flex items-center gap-2">
-                  <KeyRound size={16} style={{ color: Colors.green }} />
-                  <p className="text-xs font-semibold" style={{ color: Colors.green }}>
-                    Invite Code
-                  </p>
-                </div>
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  placeholder="Input Code Manually"
-                  className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs outline-none"
-                  style={{ borderColor: Colors.greenCardBorder, color: Colors.textDark }}
-                />
-              </div>
-
-              <div
-                className="order-2 basis-[calc(50%-0.375rem)] rounded-2xl p-4 shadow-sm lg:order-3 lg:w-full lg:basis-auto"
+                className="rounded-2xl p-4 shadow-sm"
                 style={{ background: Colors.greenCard, border: `1px solid ${Colors.greenCardBorder}` }}
               >
                 <div className="mb-2 flex items-center gap-2">
@@ -870,12 +847,6 @@ export default function PatientProfile() {
                 ) : (
                   <EmptyPanelState message="You don't have any prescriptions yet. Consult a doctor first and they'll appear here." />
                 )}
-              </ListPanel>
-            )}
-
-            {tab === "labtest" && (
-              <ListPanel title="Lab Test" search={search} onSearch={(e) => setSearch(e.target.value)} isEmpty>
-                <EmptyPanelState message="You don't have any lab tests yet. Consult a doctor first and they'll appear here." />
               </ListPanel>
             )}
 

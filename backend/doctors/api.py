@@ -9,6 +9,8 @@ from accounts.models import Doctor, User
 from appointments.models import Appointment
 from notifications.models import Notification
 from notifications.services import notify
+from core.models import ActivityLog
+from core.services import log_activity
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate
 from .schemas import (
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
@@ -340,6 +342,7 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
                 issuing_authority="",
             )
 
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
     return doctor
 
 @router.post("/me/profile/photo", response=DoctorProfileOutSchema)
@@ -349,6 +352,7 @@ def upload_profile_photo(request, file: UploadedFile = File(...)):
         raise HttpError(400, "File must be an image")
     doctor.user.profile_picture = file
     doctor.user.save()
+    log_activity(doctor.user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile photo", ActivityLog.Status.WARNING)
     return doctor
 
 @router.get("/me/dashboard", response=DoctorDashboardOutSchema)
