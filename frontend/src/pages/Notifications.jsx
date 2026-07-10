@@ -14,8 +14,15 @@ import {
   ShieldCheck,
   Loader2,
 } from "lucide-react";
-import { getNotifications, markNotificationRead, markAllNotificationsRead } from "../api/notificationHandler";
+import {
+  getNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  NOTIFICATIONS_CHANGED_EVENT,
+} from "../api/notificationHandler";
 import Navbar from "../components/Navbar";
+
+const NOTIFICATIONS_POLL_MS = 30000;
 
 const Colors = {
   page: "#f7f9fb",
@@ -35,6 +42,7 @@ const TYPE_META = {
   appointment_request: { Icon: Calendar, bg: Colors.blueTint, color: Colors.blue },
   appointment_confirmed: { Icon: CalendarCheck, bg: "#dcfce7", color: Colors.green },
   appointment_cancelled: { Icon: AlertCircle, bg: Colors.dangerTint, color: Colors.danger },
+  appointment_completed: { Icon: CalendarCheck, bg: "#dcfce7", color: Colors.green },
   payment_received: { Icon: Banknote, bg: "#ede9fe", color: "#7c3aed" },
   new_message: { Icon: MessageCircle, bg: "#dcfce7", color: Colors.green },
   meet_started: { Icon: Video, bg: Colors.blueTint, color: Colors.blue },
@@ -147,8 +155,11 @@ export default function Notifications() {
   const [activeFilter, setActiveFilter] = useState(null);
   const [markingAllRead, setMarkingAllRead] = useState(false);
 
-  const load = () => {
-    setLoading(true);
+  // `silent` skips the loading spinner for background refreshes (polling,
+  // the cross-tab "something changed" event) so the list doesn't flicker
+  // every time — only the very first load and manual actions show it.
+  const load = (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     getNotifications()
       .then((data) => {
@@ -159,7 +170,16 @@ export default function Notifications() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    const poll = () => load(true);
+    const id = setInterval(poll, NOTIFICATIONS_POLL_MS);
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
+    };
+  }, []);
 
   const handleMarkRead = async (id) => {
     try {

@@ -3,7 +3,6 @@ import Logo from "../assets/logo.png";
 
 const siteMapLinks = [
   { label: "Find a Doctor", to: "/patient-overview" },
-  { label: "Sign Up/Log In", to: "/login" },
   { label: "Conditions", to: "#" },
   { label: "Services", to: "#" },
   { label: "Support Center", to: "/contact-us" },
@@ -32,7 +31,9 @@ function LinkColumn({ title, links }) {
       <ul className="space-y-1.5 text-[11px] text-teal-100/80 sm:space-y-2.5 sm:text-sm">
         {links.map((l) => (
           <li key={l.label}>
-            <Link to={l.to} className="hover:text-white transition-colors">
+            {/* Opens in a new tab so clicking a footer link never navigates
+                the visitor away from whatever page (e.g. a form) they're on. */}
+            <Link to={l.to} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
               {l.label}
             </Link>
           </li>

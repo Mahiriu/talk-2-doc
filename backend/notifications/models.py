@@ -7,6 +7,7 @@ class Notification(models.Model):
         APPOINTMENT_REQUEST = "appointment_request", "New Appointment Request"
         APPOINTMENT_CONFIRMED = "appointment_confirmed", "Appointment Confirmed"
         APPOINTMENT_CANCELLED = "appointment_cancelled", "Appointment Cancelled"
+        APPOINTMENT_COMPLETED = "appointment_completed", "Appointment Completed"
         PAYMENT_RECEIVED = "payment_received", "Payment Received"
         NEW_MESSAGE = "new_message", "New Message"
         MEET_STARTED = "meet_started", "Consultation Started"
@@ -22,6 +23,12 @@ class Notification(models.Model):
     is_urgent = models.BooleanField(default=False)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Set only for NEW_MESSAGE notifications, so opening that chat thread can
+    # mark the matching notification(s) read instead of leaving the bell
+    # badge stuck until the recipient visits the Notifications page.
+    related_thread = models.ForeignKey(
+        "chats.ChatThread", null=True, blank=True, on_delete=models.CASCADE, related_name="notifications"
+    )
 
     class Meta:
         ordering = ["-created_at"]

@@ -10,7 +10,7 @@ import {
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
-import { getUnreadNotificationCount } from "../api/notificationHandler";
+import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import ProfileMenu from "./ProfileMenu";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
@@ -153,13 +153,18 @@ export default function Navbar({ active }) {
 
   useEffect(() => {
     if (!authed) return;
-    let active = true;
-    const poll = () => getUnreadNotificationCount().then((n) => active && setUnreadCount(n)).catch(() => {});
+    let mounted = true;
+    const poll = () => getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)).catch(() => {});
     poll();
     const id = setInterval(poll, UNREAD_POLL_MS);
+    // Also re-poll immediately whenever something in this tab marks a
+    // notification read (Notifications page, or reading a chat thread),
+    // instead of leaving the badge stale for up to UNREAD_POLL_MS.
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
     return () => {
-      active = false;
+      mounted = false;
       clearInterval(id);
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
     };
   }, [authed]);
 

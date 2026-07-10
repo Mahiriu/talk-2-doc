@@ -1,4 +1,5 @@
 import api from "./axios";
+import { announceNotificationsChanged } from "./notificationHandler";
 
 const extractError = (error) =>
   error.response?.data?.detail ||
@@ -37,10 +38,12 @@ export const sendMessage = async (threadId, messageText) => {
   }
 };
 
-// POST mark a thread as read (for the logged-in user).
+// POST mark a thread's new-message notifications as read (for the logged-in
+// user) — call this once the thread's messages have actually been viewed.
 export const markThreadRead = async (threadId) => {
   try {
     await api.post(`/chats/threads/${threadId}/read`);
+    announceNotificationsChanged();
   } catch (error) {
     throw new Error(extractError(error));
   }

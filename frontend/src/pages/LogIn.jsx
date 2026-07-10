@@ -170,7 +170,7 @@ export default function LogIn() {
                     value={password}
                     onChange={handlePasswordChange}
                     onBlur={handlePasswordBlur}
-                    className={inputs + " pr-10"}
+                    className={inputs + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                     placeholder="Enter your password"
                 />
                 <button

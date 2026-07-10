@@ -3,7 +3,7 @@ import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
-import { openThread, listMessages, sendMessage } from "../api/chatHandler";
+import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import WaitingRoom from "../components/WaitingRoom";
@@ -19,7 +19,7 @@ const Colors = {
 
 // Short enough to feel like real-time chat/status updates without a
 // websocket, long enough not to hammer the API.
-const POLL_MS = 2500;
+const POLL_MS = 2000;
 
 function formatLongDate(dateStr) {
   if (!dateStr) return "—";
@@ -80,6 +80,7 @@ export default function Room() {
         setThread(t);
         const msgs = await listMessages(t.id);
         if (active) setMessages(msgs);
+        markThreadRead(t.id).catch(() => {}); // best-effort, doesn't block the chat
       } catch (err) {
         if (active) setError(err.message);
       }
@@ -98,6 +99,7 @@ export default function Room() {
       if (thread) {
         try {
           setMessages(await listMessages(thread.id));
+          markThreadRead(thread.id).catch(() => {}); // best-effort, doesn't block the chat
         } catch {
           // transient poll failure — next tick will retry
         }

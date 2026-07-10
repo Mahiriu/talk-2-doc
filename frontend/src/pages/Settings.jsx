@@ -21,6 +21,7 @@ import {
   saveUser,
   logout,
   extractError,
+  changePassword,
 } from "../api/authService";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
@@ -81,7 +82,7 @@ function SettingsRow({ label, children }) {
   );
 }
 
-function PanelHeader({ title, description, onCancel, onContinue }) {
+function PanelHeader({ title, description, onCancel, onContinue, continueLabel = "Continue", continueDisabled = false }) {
   return (
     <div className="mb-2 flex items-start justify-between gap-4">
       <div>
@@ -105,10 +106,11 @@ function PanelHeader({ title, description, onCancel, onContinue }) {
           <button
             type="button"
             onClick={onContinue}
-            className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-green-50 sm:text-sm"
+            disabled={continueDisabled}
+            className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent sm:text-sm"
             style={{ borderColor: Colors.green, color: Colors.green }}
           >
-            Continue
+            {continueLabel}
           </button>
         </div>
       )}
@@ -284,14 +286,18 @@ function AccountPanel({ user, role, onSaved }) {
 }
 
 // --------------------------------------------------------------------------
-// Password — real client-side validation, no backend endpoint exists yet
-// to actually change a password, so submitting only updates local UI state.
+// Password — client-side validates the 8-15 character rule (and confirmation
+// match) before ever calling the API, so a rule violation never reaches the
+// backend. The backend re-checks the same rule plus the current password,
+// so a wrong current password or any other server-side rejection surfaces
+// as an error instead of a false "Password updated."
 // --------------------------------------------------------------------------
 function PasswordPanel() {
   const empty = { current: "", next: "", confirm: "" };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [tfaEnabled, setTfaEnabled] = useState(false);
 
   const set = (key) => (e) => {
@@ -305,7 +311,7 @@ function PasswordPanel() {
     setSuccess(false);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setSuccess(false);
     if (!form.current) {
       setError("Enter your current password.");
@@ -319,14 +325,30 @@ function PasswordPanel() {
       setError("Passwords do not match.");
       return;
     }
+
     setError("");
-    setSuccess(true);
-    setForm(empty);
+    setSaving(true);
+    try {
+      await changePassword(form.current, form.next);
+      setSuccess(true);
+      setForm(empty);
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div>
-      <PanelHeader title="Update password" description="Update your password for enhanced security." onCancel={handleCancel} onContinue={handleSave} />
+      <PanelHeader
+        title="Update password"
+        description="Update your password for enhanced security."
+        onCancel={handleCancel}
+        onContinue={handleSave}
+        continueLabel={saving ? "Saving..." : "Continue"}
+        continueDisabled={saving}
+      />
 
       <div className="mt-4">
         <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>

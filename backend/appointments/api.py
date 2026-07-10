@@ -321,6 +321,15 @@ def end_meet(request, id: int):
         new_status=appointment.status,
         reason="Meeting ended",
     )
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=appointment.patient.user,
+        notification_type=Notification.NotificationType.APPOINTMENT_COMPLETED,
+        title="Consultation ended",
+        body=f"Your consultation with {doctor_label} has ended.",
+        link="/appointments",
+    )
     return appointment
 
 @router.get("/{id}/status-history", response=list[AppointmentStatusHistoryOutSchema])

@@ -13,7 +13,6 @@ import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { resolveMediaUrl } from "../api/axios";
 import { getCurrentUser } from "../api/authService";
-import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import Navbar from "../components/Navbar";
 
 const Colors = {
@@ -77,23 +76,6 @@ function summarizeAvailability(availability) {
   return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
 }
 
-// Mock availability/rates/profile for the example doctor on the overview
-// page, so this page can be demoed without a real doctor in the backend.
-const EXAMPLE_AVAILABILITY = [
-  { day_of_week: "monday", start_time: "09:00:00", end_time: "12:00:00", is_active: true },
-  { day_of_week: "wednesday", start_time: "13:00:00", end_time: "17:00:00", is_active: true },
-  { day_of_week: "friday", start_time: "09:00:00", end_time: "12:00:00", is_active: true },
-];
-const EXAMPLE_RATES = [
-  { id: "example-rate", rate_amount: 500, duration_minutes: 30 },
-];
-const EXAMPLE_DETAIL = {
-  credentials: "MD, FPCP",
-  bio: "Dr. Santos focuses on adult primary care, with a special interest in chronic disease management and preventive health.",
-  education: "University of the Philippines College of Medicine",
-  practice_location: "Quezon City, Metro Manila",
-};
-
 function CardsHeading({ icon: Icon, children }) {
   return (
     <div className="flex items-center gap-2 mb-5">
@@ -123,13 +105,6 @@ export default function DoctorInfo() {
 
   useEffect(() => {
     if (!doctorId) {
-      setLoading(false);
-      return;
-    }
-    if (doctorId === EXAMPLE_DOCTOR_ID) {
-      setDoctorDetail(EXAMPLE_DETAIL);
-      setAvailability(EXAMPLE_AVAILABILITY);
-      setRates(EXAMPLE_RATES);
       setLoading(false);
       return;
     }

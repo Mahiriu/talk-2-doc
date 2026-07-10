@@ -48,15 +48,7 @@ const usageReasons = [
 export default function CookiesPolicy() {
   const navigate = useNavigate();
 
-  const closeHandler = () => {
-    if (window.opener && !window.opener.closed) {
-      window.close();
-    } else if (window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/");
-    }
-  };
+  const closeHandler = () => navigate("/");
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">

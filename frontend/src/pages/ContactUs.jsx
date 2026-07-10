@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Mail, Phone, Clock } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Mail, Phone, Clock, X } from "lucide-react";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
@@ -144,11 +145,25 @@ function ContactInfo({ icon: Icon, children }) {
 }
 
 export default function ContactUs() {
+    const navigate = useNavigate();
+    const closeHandler = () => navigate("/");
+
     return (
         <div className="min-h-screen font-sans text-slate-800 bg-gradient-to-br from-white via-white to-teal-100">
             <Navbar />
 
             <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+                <div className="flex justify-start gap-3">
+                    <button
+                        type="button"
+                        onClick={closeHandler}
+                        aria-label="Close"
+                        className="grid mb-6 h-6 w-6 place-items-center rounded-lg bg-white cursor-pointer text-slate-600 transition-all duration-300 hover:bg-teal-400 hover:text-white"
+                    >
+                        <X className="h-5 w-5" />
+                    </button>
+                </div>
+
                 <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-x-16">
                     {/* Heading + intro — col 1, row 1 on desktop */}
                     <section className="lg:col-start-1 lg:row-start-1">

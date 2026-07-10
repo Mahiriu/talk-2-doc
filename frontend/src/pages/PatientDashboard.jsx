@@ -3,10 +3,33 @@ import { Link, useNavigate } from "react-router-dom";
 import { Calendar, Video, MapPin } from "lucide-react";
 
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
-import { getDoctorById } from "../api/doctorAppointmentHandler";
+import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
-import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import Navbar from "../components/Navbar";
+import JoinCallModal from "../components/JoinCallModal";
+
+// `meet_available` (from AppointmentOutSchema) is the backend's precise
+// "can this call be joined right now" signal — false once the appointment is
+// completed or cancelled, so it's what gates the button rather than
+// re-deriving status/time logic here.
+function explainMeetUnavailable(a) {
+  if (a.status === "cancelled") {
+    return {
+      title: "Appointment cancelled",
+      message: "This appointment was cancelled, so the call is no longer available.",
+    };
+  }
+  if (a.status === "completed") {
+    return {
+      title: "Session has ended",
+      message: "This consultation has already ended. You can no longer join this call.",
+    };
+  }
+  return {
+    title: "Call not available yet",
+    message: "You can join a few minutes before the scheduled time.",
+  };
+}
 
 // The API returns schedule_date + schedule_time as separate fields (no
 // combined timestamp), so this combines them into a real Date to sort/split by.
@@ -30,11 +53,19 @@ const Colors = {
   danger: "#dc2626",
 };
 
-const sample_otherDoctors = [
-  { id: 1, name: "Doc mcstuffin E Gininaw", field: "General Medicine", location: "Mabalacat City, Pampanga (Region III)" },
-  { id: 2, name: "Doc mcstuffin E Gininaw", field: "General Medicine", location: "San Fernado City, Pampanga (Region III)" },
-  { id: 3, name: "MT. DL Aubrey Dianne Asikaso", field: "General Medicine", location: "Angeles City, Pampanga (Region III)" },
-];
+// Preview count for the dashboard's compact "Other Doctors" panel — the full
+// list lives on PatientOverview, this is just a taste of who else is available.
+const OTHER_DOCTORS_LIMIT = 3;
+
+function mapOtherDoctor(doctor) {
+  return {
+    id: doctor.id,
+    name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
+    credentials: doctor.credentials || "MD",
+    field: doctor.specialization || "General Medicine",
+    location: doctor.practice_location || "Location not set",
+  };
+}
 
 function nicknames(name) {
   if (!name) return "";
@@ -67,7 +98,7 @@ function Avatar({ name, size = "h-10 w-10" }) {
   );
 }
 
-function CardView({ a, doctor }) {
+function CardView({ a, doctor, onBlockedJoin }) {
   const date = appointmentDateTime(a);
   const name = doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : "Doctor";
   return (
@@ -100,20 +131,33 @@ function CardView({ a, doctor }) {
         </div>
       </div>
       <div className="mt-2 flex justify-end">
-        <Link
-          to={`/room/${a.id}`}
-          className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-          style={{ background: Colors.blue }}
-        >
-          <Video size={13} />
-          Join Call
-        </Link>
+        {a.meet_available ? (
+          <Link
+            to={`/room/${a.id}`}
+            state={{ appointment: a }}
+            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
+            style={{ background: Colors.blue }}
+          >
+            <Video size={13} />
+            Join Call
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onBlockedJoin(a)}
+            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition"
+            style={{ background: "#f3f4f6", color: "#9ca3af", cursor: "not-allowed" }}
+          >
+            <Video size={13} />
+            Join Call
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsById }) {
+function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsById, onBlockedJoin }) {
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
       <h2 className="text-center text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -153,7 +197,9 @@ function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsByI
             {error}
           </p>
         ) : viewing.length ? (
-          viewing.map((a) => <CardView key={a.id} a={a} doctor={doctorsById[a.doctor_id]} />)
+          viewing.map((a) => (
+            <CardView key={a.id} a={a} doctor={doctorsById[a.doctor_id]} onBlockedJoin={onBlockedJoin} />
+          ))
         ) : (
           <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
             No appointments to show.
@@ -177,6 +223,12 @@ export default function PatientDashboard() {
   const [doctorsById, setDoctorsById] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [callNotice, setCallNotice] = useState(null);
+
+  const [otherDoctors, setOtherDoctors] = useState([]);
+  const [otherDoctorsLoading, setOtherDoctorsLoading] = useState(true);
+
+  const handleBlockedJoin = (a) => setCallNotice(explainMeetUnavailable(a));
 
   useEffect(() => {
     let active = true; // guard against setting state after unmount
@@ -186,10 +238,13 @@ export default function PatientDashboard() {
         const data = await getPatientAppointments();
         if (!active) return;
 
+        // Cancelled/completed appointments are no longer actionable, so they
+        // always land in "Recent" (history) regardless of their scheduled
+        // date — "Upcoming" is reserved for calls the patient can still join.
         const now = new Date();
-        const visible = data.filter((a) => a.status !== "cancelled");
-        setUpcoming(visible.filter((a) => appointmentDateTime(a) >= now));
-        setRecent(visible.filter((a) => appointmentDateTime(a) < now));
+        const isEnded = (a) => a.status === "cancelled" || a.status === "completed";
+        setUpcoming(data.filter((a) => !isEnded(a) && appointmentDateTime(a) >= now));
+        setRecent(data.filter((a) => isEnded(a) || appointmentDateTime(a) < now));
 
         const doctorIds = [...new Set(data.map((a) => a.doctor_id))];
         const doctors = await Promise.all(doctorIds.map((id) => getDoctorById(id).catch(() => null)));
@@ -199,6 +254,22 @@ export default function PatientDashboard() {
           if (doctors[i]) map[id] = doctors[i];
         });
         setDoctorsById(map);
+
+        // "Other Doctors" = real registered doctors the patient hasn't
+        // already booked, so the preview doesn't just repeat the panel above.
+        try {
+          const results = await searchDoctors({});
+          if (!active) return;
+          const alreadyBooked = new Set(doctorIds);
+          setOtherDoctors(
+            (results.items ?? [])
+              .filter((d) => !alreadyBooked.has(d.id))
+              .slice(0, OTHER_DOCTORS_LIMIT)
+              .map(mapOtherDoctor)
+          );
+        } finally {
+          if (active) setOtherDoctorsLoading(false);
+        }
       } catch (err) {
         if (active) setError(err.message);
       } finally {
@@ -242,7 +313,7 @@ export default function PatientDashboard() {
           <div className="space-y-6 lg:col-span-2">
 
             <div className="lg:hidden">
-              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} />
+              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} onBlockedJoin={handleBlockedJoin} />
             </div>
 
             <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
@@ -260,79 +331,92 @@ export default function PatientDashboard() {
               </div>
 
               <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
-                {sample_otherDoctors.map((d) => (
-                  <div
-                    key={d.id}
-                    className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Avatar name={d.name} />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-                          {d.name}
-                        </p>
-                        <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-                          {d.field}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1 truncate text-xs" style={{ color: Colors.textMute }}>
-                          <MapPin size={12} className="shrink-0" />
-                          {d.location}
-                        </p>
+                {otherDoctorsLoading ? (
+                  <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
+                    Loading doctors…
+                  </p>
+                ) : otherDoctors.length ? (
+                  otherDoctors.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar name={d.name} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                            {d.name}
+                          </p>
+                          <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+                            {d.field}
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-xs" style={{ color: Colors.textMute }}>
+                            <MapPin size={12} className="shrink-0" />
+                            {d.location}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 sm:shrink-0">
+                        <button
+                          onClick={() =>
+                            navigate("/doctor-info", {
+                              state: {
+                                doctor: {
+                                  id: d.id,
+                                  name: d.name,
+                                  credentials: d.credentials,
+                                  specialty: d.field,
+                                },
+                              },
+                            })
+                          }
+                          className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none bg-slate-200"
+                        >
+                          View Info
+                        </button>
+                        <button
+                          onClick={() =>
+                            navigate("/patient-booking", {
+                              state: {
+                                doctor: {
+                                  id: d.id,
+                                  name: d.name,
+                                  credentials: d.credentials,
+                                  specialty: d.field,
+                                },
+                              },
+                            })
+                          }
+                          className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-white transition active:scale-95 sm:flex-none"
+                          style={{ background: Colors.blue }}
+                        >
+                          Book Now
+                        </button>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2 sm:shrink-0">
-                      <button
-                        onClick={() =>
-                          navigate("/doctor-info", {
-                            // These sample doctors aren't real backend records, so route
-                            // them through the same demo sentinel id PatientOverview uses.
-                            state: {
-                              doctor: {
-                                id: EXAMPLE_DOCTOR_ID,
-                                name: d.name,
-                                credentials: "MD",
-                                specialty: d.field,
-                              },
-                            },
-                          })
-                        }
-                        className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none bg-slate-200"
-                      >
-                        View Info
-                      </button>
-                      <button
-                        onClick={() =>
-                          navigate("/patient-booking", {
-                            // These sample doctors aren't real backend records, so route
-                            // them through the same demo sentinel id PatientOverview uses.
-                            state: {
-                              doctor: {
-                                id: EXAMPLE_DOCTOR_ID,
-                                name: d.name,
-                                credentials: "MD",
-                                specialty: d.field,
-                              },
-                            },
-                          })
-                        }
-                        className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-white transition active:scale-95 sm:flex-none"
-                        style={{ background: Colors.blue }}
-                      >
-                        Book Now
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                ) : (
+                  <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
+                    No other doctors to show right now.
+                  </p>
+                )}
               </div>
             </div>
           </div>
 
           <aside className="hidden lg:col-span-1 lg:block">
-            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} />
+            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} onBlockedJoin={handleBlockedJoin} />
           </aside>
         </div>
       </main>
+
+      <JoinCallModal
+        open={!!callNotice}
+        title={callNotice?.title}
+        message={callNotice?.message}
+        onClose={() => setCallNotice(null)}
+      />
     </div>
   );
 }

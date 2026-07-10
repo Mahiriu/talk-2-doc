@@ -251,8 +251,8 @@ export default function PatientRegister() {
                         <div className="relative">
                             <input
                                 type={showPass ? "text" : "password"}
-                                className={inputBox + "pr-10"}
-                                placeholder="Enter your password" 
+                                className={inputBox + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
+                                placeholder="Enter your password"
                                 value={pass}
                                 onChange={(e)=> setPass(e.target.value)}/>
                                 <button
@@ -280,7 +280,7 @@ export default function PatientRegister() {
                         <div className="relative">
                             <input
                               type={showConfirm ? "text" : "password"}
-                              className={inputBox + "pr-10"}
+                              className={inputBox + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                               placeholder="Confirm your password"
                               value={confirm}
                               onChange={(e)=> setConfirm(e.target.value)}/>

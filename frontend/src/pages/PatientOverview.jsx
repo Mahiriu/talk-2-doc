@@ -7,6 +7,8 @@ import {
   Stethoscope,
   SlidersHorizontal,
   Banknote,
+  Check,
+  X,
 } from "lucide-react";
 
 import { useNavigate } from "react-router-dom";
@@ -19,29 +21,69 @@ import Navbar from "../components/Navbar";
 
 const blue_book = "#7c8ae0";
 
-// Sentinel id recognized by PatientBooking.jsx — lets you click "Book Now" and
-// walk through the full booking flow without a real doctor in the backend.
-export const EXAMPLE_DOCTOR_ID = "example-doctor";
+// Common medical specializations offered by doctors on the platform. Doctors
+// enter their own specialization as free text on their profile, so this list
+// is used as the filter's option set and matched against that text
+// (case-insensitive, backend-side) rather than as an enforced enum.
+const SPECIALIZATIONS = [
+  "General Medicine",
+  "Family Medicine",
+  "Internal Medicine",
+  "Pediatrics",
+  "Obstetrics & Gynecology",
+  "Cardiology",
+  "Dermatology",
+  "Psychiatry",
+  "Neurology",
+  "Orthopedics",
+  "Ophthalmology",
+  "ENT (Otorhinolaryngology)",
+  "Pulmonology",
+  "Endocrinology",
+  "Gastroenterology",
+  "Nephrology",
+  "Oncology",
+  "Urology",
+  "General Surgery",
+  "Infectious Disease",
+  "Allergy & Immunology",
+  "Rheumatology",
+];
 
-const exampleDoctor = {
-  id: EXAMPLE_DOCTOR_ID,
-  name: "Dr. Maria Santos",
-  credentials: "MD, FPCP",
-  location: "Quezon City, Metro Manila",
-  specialty: "Internal Medicine",
-  subspecialty: "Diabetes Management",
-  experience: 9,
-  bio: "Dr. Santos focuses on adult primary care, with a special interest in chronic disease management and preventive health.",
-  fee: 500,
-  photo: "",
-  slots: [
-    { date: "Mon", available: true },
-    { date: "Tue", available: true },
-    { date: "Wed", available: false },
-    { date: "Thu", available: true },
-  ],
-};
+// The Philippines' 17 official administrative regions. Practice location is
+// also free text (e.g. "Angeles City, Pampanga (Region III)"), so each
+// region carries a few alternate keywords that are matched against a
+// doctor's location on the client, word-bounded so "Region I" doesn't also
+// match "Region II"/"Region IX"/etc.
+const PH_REGIONS = [
+  { label: "National Capital Region (NCR)", keywords: ["ncr", "metro manila", "national capital region"] },
+  { label: "Cordillera Administrative Region (CAR)", keywords: ["car", "cordillera"] },
+  { label: "Region I – Ilocos Region", keywords: ["region i", "ilocos"] },
+  { label: "Region II – Cagayan Valley", keywords: ["region ii", "cagayan valley"] },
+  { label: "Region III – Central Luzon", keywords: ["region iii", "central luzon"] },
+  { label: "Region IV-A – CALABARZON", keywords: ["region iv-a", "calabarzon"] },
+  { label: "MIMAROPA Region", keywords: ["mimaropa", "region iv-b"] },
+  { label: "Region V – Bicol Region", keywords: ["region v", "bicol"] },
+  { label: "Region VI – Western Visayas", keywords: ["region vi", "western visayas"] },
+  { label: "Region VII – Central Visayas", keywords: ["region vii", "central visayas", "cebu"] },
+  { label: "Region VIII – Eastern Visayas", keywords: ["region viii", "eastern visayas"] },
+  { label: "Region IX – Zamboanga Peninsula", keywords: ["region ix", "zamboanga peninsula"] },
+  { label: "Region X – Northern Mindanao", keywords: ["region x", "northern mindanao"] },
+  { label: "Region XI – Davao Region", keywords: ["region xi", "davao"] },
+  { label: "Region XII – SOCCSKSARGEN", keywords: ["region xii", "soccsksargen"] },
+  { label: "Region XIII – Caraga", keywords: ["region xiii", "caraga"] },
+  { label: "Bangsamoro Autonomous Region (BARMM)", keywords: ["barmm", "bangsamoro"] },
+];
 
+function escapeRegExp(s) {
+  return s.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+}
+
+function locationMatchesRegion(location, region) {
+  if (!location) return false;
+  const text = location.toLowerCase();
+  return region.keywords.some((kw) => new RegExp(`\\b${escapeRegExp(kw)}\\b`, "i").test(text));
+}
 
 function Avatar({ doctors }) {
   const [errored, setErrored] = useState(false);
@@ -197,23 +239,41 @@ export default function PatientOverview() {
   // Search + results state (replaces the sampleDocs constant)
   const [query, setQuery] = useState("");
   const [docs, setDocs] = useState([]);
-  const [total, setTotal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Specialization is sent to the backend and re-fetches; region has no
+  // backend field to filter on (practice_location is free text), so it's
+  // applied client-side against the already-fetched list.
+  const [specialization, setSpecialization] = useState("");
+  const [region, setRegion] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const filtersRef = useRef(null);
+  const locationRef = useRef(null);
 
   // Guards against an older request's response overwriting a newer one.
   const requestIdRef = useRef(0);
 
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (filtersRef.current && !filtersRef.current.contains(e.target)) setFiltersOpen(false);
+      if (locationRef.current && !locationRef.current.contains(e.target)) setLocationOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
   // `location` is sent to the backend as its `search` param, which matches
   // doctor name, practice location, AND specialization — so this one box
   // covers "search doctors by name" as well as "search by specialty".
-  const runSearch = async (q) => {
+  const runSearch = async (q, spec) => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError("");
 
     try {
-      const data = await searchDoctors({ location: q });
+      const data = await searchDoctors({ location: q, specialization: spec });
       if (requestIdRef.current !== requestId) return;
       // Expected shape: { items: [...], count: <number> }.
       const items = data.items ?? [];
@@ -238,7 +298,6 @@ export default function PatientOverview() {
           return mapDoctor(doc, weekdays, cheapestFee);
         })
       );
-      setTotal(data.count ?? null);
     } catch (err) {
       if (requestIdRef.current === requestId) setError(err.message);
     } finally {
@@ -248,10 +307,10 @@ export default function PatientOverview() {
 
   // Load every registered doctor on first render.
   useEffect(() => {
-    runSearch("");
+    runSearch("", "");
   }, []);
 
-  const handleSearch = () => runSearch(query);
+  const handleSearch = () => runSearch(query, specialization);
 
   const handleSearchKeyDown = (e) => {
     if (e.key === "Enter") {
@@ -259,6 +318,30 @@ export default function PatientOverview() {
       handleSearch();
     }
   };
+
+  const handleSelectSpecialization = (value) => {
+    const next = value === specialization ? "" : value;
+    setSpecialization(next);
+    setFiltersOpen(false);
+    runSearch(query, next);
+  };
+
+  const handleSelectRegion = (value) => {
+    setRegion((prev) => (value === prev ? "" : value));
+    setLocationOpen(false);
+  };
+
+  const clearSpecialization = () => {
+    setSpecialization("");
+    runSearch(query, "");
+  };
+
+  const clearRegion = () => setRegion("");
+
+  // Region has no backend field, so it's applied on the already-fetched list.
+  const regionObj = PH_REGIONS.find((r) => r.label === region);
+  const visibleDocs = regionObj ? docs.filter((d) => locationMatchesRegion(d.location, regionObj)) : docs;
+  const activeFilterCount = (specialization ? 1 : 0) + (region ? 1 : 0);
 
   return (
     <div className="min-h-screen bg-white text-gray-800">
@@ -290,42 +373,140 @@ export default function PatientOverview() {
           </div>
 
           <div className="flex gap-3">
-            <button className="flex flex-1 items-center justify-center gap-2 rounded-full border border-gray-200 px-5 py-2.5 text-sm text-gray-600 hover:bg-teal-300 hover:text-white transition-all duration-300 cursor-pointer md:flex-none">
-              <MapPinned size={16}/>
-              Select Location
-            </button>
-            <button className="flex flex-1 items-center justify-center gap-2 rounded-full border border-teal-400 px-5 py-2.5 text-sm text-teal-600 hover:bg-teal-300 hover:text-white transition-all duration-300 cursor-pointer md:flex-none">
-              <SlidersHorizontal size={16} />
-              Filters
-            </button>
+            <div className="relative flex-1 md:flex-none" ref={locationRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocationOpen((v) => !v);
+                  setFiltersOpen(false);
+                }}
+                aria-expanded={locationOpen}
+                className={`flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
+                  region
+                    ? "border-teal-400 bg-teal-300 text-white"
+                    : "border-gray-200 text-gray-600 hover:bg-teal-300 hover:text-white"
+                }`}
+              >
+                <MapPinned size={16} />
+                <span className="max-w-[10rem] truncate">{region || "Select Location"}</span>
+              </button>
+
+              {locationOpen && (
+                <div className="absolute right-0 top-full z-20 mt-2 w-72 max-h-80 overflow-y-auto rounded-xl border border-gray-100 bg-white p-2 shadow-lg">
+                  <div className="flex items-center justify-between px-2 py-1">
+                    <span className="text-xs font-semibold text-gray-500">Region (Philippines)</span>
+                    {region && (
+                      <button
+                        type="button"
+                        onClick={clearRegion}
+                        className="text-xs font-medium text-teal-600 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {PH_REGIONS.map((r) => (
+                    <button
+                      key={r.label}
+                      type="button"
+                      onClick={() => handleSelectRegion(r.label)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
+                    >
+                      {r.label}
+                      {region === r.label && <Check size={14} className="shrink-0 text-teal-500" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="relative flex-1 md:flex-none" ref={filtersRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltersOpen((v) => !v);
+                  setLocationOpen(false);
+                }}
+                aria-expanded={filtersOpen}
+                className={`flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
+                  specialization
+                    ? "border-teal-400 bg-teal-300 text-white"
+                    : "border-teal-400 text-teal-600 hover:bg-teal-300 hover:text-white"
+                }`}
+              >
+                <SlidersHorizontal size={16} />
+                <span className="max-w-[10rem] truncate">{specialization || "Filters"}</span>
+              </button>
+
+              {filtersOpen && (
+                <div className="absolute right-0 top-full z-20 mt-2 w-72 max-h-80 overflow-y-auto rounded-xl border border-gray-100 bg-white p-2 shadow-lg">
+                  <div className="flex items-center justify-between px-2 py-1">
+                    <span className="text-xs font-semibold text-gray-500">Specialization</span>
+                    {specialization && (
+                      <button
+                        type="button"
+                        onClick={clearSpecialization}
+                        className="text-xs font-medium text-teal-600 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {SPECIALIZATIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => handleSelectSpecialization(s)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
+                    >
+                      {s}
+                      {specialization === s && <Check size={14} className="shrink-0 text-teal-500" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="mt-3">
-          <span className="inline-block rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
-            Filters (5)
-          </span>
-        </div>
+        {activeFilterCount > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {specialization && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
+                {specialization}
+                <button type="button" onClick={clearSpecialization} aria-label="Remove specialization filter">
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {region && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
+                {region}
+                <button type="button" onClick={clearRegion} aria-label="Remove region filter">
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+          </div>
+        )}
 
         <p className="mt-6 text-center text-sm text-gray-500">
           We've found{" "}
           <span className="font-semibold text-gray-700">
-            {total != null ? total.toLocaleString() : "—"}
+            {loading ? "—" : visibleDocs.length.toLocaleString()}
           </span>{" "}
           physicians available for online consultation.
         </p>
 
         <div className="mt-6 flex flex-col gap-5">
-          <DoctorCards doctors={exampleDoctor} />
-
           {loading ? (
             <p className="py-10 text-center text-sm text-gray-500">Loading doctors…</p>
           ) : error ? (
             <p className="py-10 text-center text-sm" style={{ color: "#dc2626" }}>
               {error}
             </p>
-          ) : docs.length ? (
-            docs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} />)
+          ) : visibleDocs.length ? (
+            visibleDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} />)
           ) : (
             <p className="py-10 text-center text-sm text-gray-500">
               No doctors found. Try a different search.

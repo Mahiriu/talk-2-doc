@@ -17,20 +17,8 @@ import {
 import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { bookAppointment } from "../api/patientAppointmentHandler";
-import { EXAMPLE_DOCTOR_ID } from "./PatientOverview";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
-
-// Mock availability/rates for the example doctor on the overview page, so the
-// full booking flow can be demoed without a real doctor in the backend.
-const EXAMPLE_AVAILABILITY = [
-  { day_of_week: "monday", start_time: "09:00:00", end_time: "12:00:00", session_length_minutes: 30, is_active: true },
-  { day_of_week: "wednesday", start_time: "13:00:00", end_time: "17:00:00", session_length_minutes: 30, is_active: true },
-  { day_of_week: "friday", start_time: "09:00:00", end_time: "12:00:00", session_length_minutes: 30, is_active: true },
-];
-const EXAMPLE_RATES = [
-  { id: "example-rate", rate_amount: 500, duration_minutes: 30 },
-];
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -252,13 +240,6 @@ export default function PatientBooking() {
       setLoadingDoctor(false);
       return;
     }
-    if (doctorId === EXAMPLE_DOCTOR_ID) {
-      setDoctorDetail(null);
-      setAvailability(EXAMPLE_AVAILABILITY);
-      setRates(EXAMPLE_RATES);
-      setLoadingDoctor(false);
-      return;
-    }
     let active = true;
     setLoadingDoctor(true);
     setLoadError("");
@@ -362,18 +343,6 @@ export default function PatientBooking() {
     setBookError("");
     setSelectedPaymentMethod(paymentMethod);
     try {
-      if (doctorId === EXAMPLE_DOCTOR_ID) {
-        setConfirmedAppointment({
-          schedule_date: scheduleDate,
-          schedule_time: selectedSlot.start,
-          currency: "PHP",
-          consultation_fee: cheapestRate.rate_amount,
-          status: "confirmed",
-        });
-        setStep(5);
-        setShowDoneModal(true);
-        return;
-      }
       const appt = await bookAppointment({
         doctor_id: doctorId,
         consultation_rate_id: cheapestRate.id,

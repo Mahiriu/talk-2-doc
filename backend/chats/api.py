@@ -17,6 +17,7 @@ API Endpoints
 POST   /threads                - open/get-or-create a conversation with a user
 GET    /threads/{id}/messages  - list messages in a conversation (paginated, newest first)
 POST   /threads/{id}/messages  - send a message
+POST   /threads/{id}/read      - mark this thread's new-message notifications as read
 """
 
 router = Router(auth=JWTAuth())
@@ -145,6 +146,19 @@ def send_message(request, id: int, data: SendMessageSchema):
         title="New message",
         body=f"{sender_label} sent you a message.",
         link="/appointments",
+        related_thread=membership.thread,
     )
 
     return message
+
+
+@router.post("/threads/{id}/read")
+def mark_thread_read(request, id: int):
+    # Opening/polling a thread means its messages have been seen, so clear
+    # the matching NEW_MESSAGE notifications instead of leaving the bell
+    # badge stuck until the recipient separately visits the Notifications page.
+    _my_membership(request, id)
+    updated = Notification.objects.filter(
+        recipient=request.user, related_thread_id=id, is_read=False
+    ).update(is_read=True)
+    return {"updated": updated}

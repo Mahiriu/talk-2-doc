@@ -97,6 +97,17 @@ export async function registerDoctor(form) {
   return res.data;
 }
 
+// Change the logged-in user's password. Backend re-checks the current
+// password and the 8-15 character rule itself, so a failure here (wrong
+// current password, rule violation) throws and the component surfaces it.
+export async function changePassword(currentPassword, newPassword) {
+  const res = await api.post("/accounts/me/change-password", {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+  return res.data;
+}
+
 // Register a patient. Note the patient form uses DoB (capital) for the date.
 export async function registerPatient(form) {
   const res = await api.post("/accounts/register/patient", {
