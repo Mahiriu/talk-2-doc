@@ -22,6 +22,59 @@ class LoginSchema(Schema):
     email: str
     password: str
 
+class StaffRegisterSchema(Schema):
+    email: EmailStr
+    password: str
+    first_name: str
+    last_name: str
+    date_of_birth: date
+    phone: str
+
+class StaffLoginSchema(Schema):
+    email: str
+    password: str
+
+# Staff/admin dashboard
+class AdminStatSchema(Schema):
+    value: str
+    sub: str
+
+class AdminStatsSchema(Schema):
+    total_patients: AdminStatSchema
+    total_doctors: AdminStatSchema
+    total_appointments: AdminStatSchema
+    deleted_accounts: AdminStatSchema
+
+class AppointmentTrendPointSchema(Schema):
+    label: str
+    count: int
+
+class SpecializationCountSchema(Schema):
+    label: str
+    count: int
+
+class UserOverviewSchema(Schema):
+    total: int
+    patients: int
+    doctors: int
+    staff: int
+
+class SystemStatusItemSchema(Schema):
+    label: str
+    status: str
+
+class ConsultationOverviewSchema(Schema):
+    value: str
+    sub: str
+
+class AdminDashboardOutSchema(Schema):
+    stats: AdminStatsSchema
+    appointment_trend: list[AppointmentTrendPointSchema]
+    specializations: list[SpecializationCountSchema]
+    user_overview: UserOverviewSchema
+    system_status: list[SystemStatusItemSchema]
+    consultations: ConsultationOverviewSchema
+
 class UserOutSchema(Schema):
     id: int
     email: str

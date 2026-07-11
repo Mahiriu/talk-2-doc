@@ -43,3 +43,13 @@ class Patient(models.Model):
 class Staff(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="staff_profile")
 
+
+class AccountDeletionLog(models.Model):
+    # Snapshot fields rather than a FK to User: by the time a deletion is
+    # logged, the User row it refers to is already gone.
+    email = models.EmailField()
+    role = models.CharField(max_length=10, choices=User.Role.choices)
+    deleted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="account_deletions_performed")
+    deleted_at = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=255, blank=True)
+

@@ -108,6 +108,32 @@ export async function changePassword(currentPassword, newPassword) {
   return res.data;
 }
 
+// Register a staff/admin account. Separate endpoint from patient/doctor
+// registration so a staff account never ends up with a Patient/Doctor row.
+export async function registerStaff(form) {
+  const res = await api.post("/accounts/staff/register", {
+    email: form.email,
+    password: form.pass,
+    first_name: form.fName,
+    last_name: form.lName,
+    date_of_birth: form.DoB,
+    phone: form.phone,
+  });
+  saveTokens(res.data);
+  saveUser(res.data.user);
+  return res.data;
+}
+
+// Log in a staff/admin account. Separate endpoint from login() — the backend
+// rejects patient/doctor credentials here, and rejects staff credentials
+// on the regular login() endpoint, so the two portals never cross over.
+export async function loginStaff(email, password) {
+  const res = await api.post("/accounts/staff/login", { email, password });
+  saveTokens(res.data);
+  saveUser(res.data.user);
+  return res.data;
+}
+
 // Register a patient. Note the patient form uses DoB (capital) for the date.
 export async function registerPatient(form) {
   const res = await api.post("/accounts/register/patient", {

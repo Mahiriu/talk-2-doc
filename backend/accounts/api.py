@@ -1,16 +1,20 @@
 import re
+from datetime import timedelta
 from ninja import Router, File
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
+    StaffRegisterSchema, StaffLoginSchema, AdminDashboardOutSchema,
 )
-from .models import User, Doctor, Patient
+from .models import User, Doctor, Patient, Staff, AccountDeletionLog
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
-from django.db.models import Q
+from django.db.models import Q, Count
+from django.utils import timezone
+from appointments.models import Appointment
 from core.models import ActivityLog
 from core.services import log_activity
 
@@ -41,6 +45,10 @@ POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
 POST /login             - doctor and patient login
 
+POST /staff/register    - staff/admin registration
+POST /staff/login       - staff/admin login (separate portal, never patients/doctors)
+GET  /staff/dashboard   - staff/admin dashboard stats
+
 GET   /patients/me/profile        - patient views own profile
 PATCH /patients/me/profile        - patient updates own editable fields
 POST  /patients/me/profile/photo  - patient uploads/replaces profile picture
@@ -53,6 +61,11 @@ def _require_patient(request):
     if request.user.role != "patient":
         raise HttpError(403, "Only patients can perform this action")
     return request.user.patient_profile
+
+
+def _require_staff(request):
+    if request.user.role != "staff":
+        raise HttpError(403, "Only staff can perform this action")
 
 
 # patient registration
@@ -115,12 +128,139 @@ def login(request, data: LoginSchema):
             log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
         raise HttpError(401, "Invalid Credentials")
 
+    # Keeps the staff portal fully separate: a staff account with a correct
+    # password still can't land on the patient/doctor dashboard from here.
+    if user.role == User.Role.STAFF:
+        raise HttpError(403, "Staff accounts must log in from the staff portal")
+
     log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
         "refresh": str(refresh),
         "user": user,
+    }
+
+
+# staff/admin registration — always creates a Staff profile, never a
+# Doctor/Patient row, so staff accounts can't surface in doctor/patient data.
+@router.post("/staff/register", response=TokenOutSchema)
+def register_staff(request, data: StaffRegisterSchema):
+    if User.objects.filter(email__iexact=data.email).exists():
+        raise HttpError(409, "Email already registered")
+
+    user = User.objects.create_user(
+        username=data.email,
+        email=data.email,
+        password=data.password,
+        first_name=data.first_name,
+        last_name=data.last_name,
+        date_of_birth=data.date_of_birth,
+        phone=data.phone,
+        role=User.Role.STAFF,
+    )
+    Staff.objects.create(user=user)
+    refresh = RefreshToken.for_user(user)
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "user": user,
+    }
+
+
+# staff/admin login — the mirror image of the guard in login(): a correct
+# password for a patient/doctor account is rejected here too.
+@router.post("/staff/login", response=TokenOutSchema)
+def login_staff(request, data: StaffLoginSchema):
+    user = User.objects.filter(email__iexact=data.email).first()
+    if user is None or not user.check_password(data.password):
+        if user is not None:
+            log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
+        raise HttpError(401, "Invalid Credentials")
+
+    if user.role != User.Role.STAFF:
+        raise HttpError(403, "This portal is for staff accounts only")
+
+    log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
+    refresh = RefreshToken.for_user(user)
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "user": user,
+    }
+
+
+# staff/admin dashboard — every figure here is a real query; anything the
+# app has no real data for (deletion history, infra monitoring, per-channel
+# consultation breakdown) is either genuinely empty/honest or left out
+# entirely rather than fabricated.
+@router.get("/staff/dashboard", response=AdminDashboardOutSchema, auth=JWTAuth())
+def get_staff_dashboard(request):
+    _require_staff(request)
+
+    total_patients = Patient.objects.count()
+    total_doctors = Doctor.objects.count()
+    total_appointments = Appointment.objects.count()
+    deleted_accounts = AccountDeletionLog.objects.count()
+
+    today = timezone.localdate()
+    start = today - timedelta(days=13)
+    rows = (
+        Appointment.objects.filter(schedule_date__gte=start, schedule_date__lte=today)
+        .values("schedule_date")
+        .annotate(n=Count("id"))
+    )
+    counts_by_date = {row["schedule_date"]: row["n"] for row in rows}
+    appointment_trend = []
+    for i in range(14):
+        d = start + timedelta(days=i)
+        # strftime's "%-d" (no leading zero) is a glibc extension and isn't
+        # supported on Windows, so the day number is appended manually.
+        appointment_trend.append({"label": f"{d.strftime('%b')} {d.day}", "count": counts_by_date.get(d, 0)})
+
+    specialization_rows = (
+        Doctor.objects.exclude(specialization="")
+        .values("specialization")
+        .annotate(count=Count("id"))
+        .order_by("-count")[:8]
+    )
+    specializations = [{"label": row["specialization"], "count": row["count"]} for row in specialization_rows]
+
+    role_counts = {row["role"]: row["n"] for row in User.objects.values("role").annotate(n=Count("id"))}
+    user_overview = {
+        "total": sum(role_counts.values()),
+        "patients": role_counts.get(User.Role.PATIENT, 0),
+        "doctors": role_counts.get(User.Role.DOCTOR, 0),
+        "staff": role_counts.get(User.Role.STAFF, 0),
+    }
+
+    try:
+        User.objects.exists()
+        db_status = "operational"
+    except Exception:
+        db_status = "unavailable"
+
+    system_status = [
+        {"label": "Server", "status": "operational"},
+        {"label": "Database", "status": db_status},
+        {"label": "Video Service", "status": "not_configured"},
+        {"label": "Backup Service", "status": "not_configured"},
+    ]
+
+    completed_consultations = Appointment.objects.filter(status=Appointment.Status.COMPLETED).count()
+
+    return {
+        "stats": {
+            "total_patients": {"value": str(total_patients), "sub": "All registered patients"},
+            "total_doctors": {"value": str(total_doctors), "sub": "All registered doctors"},
+            "total_appointments": {"value": str(total_appointments), "sub": "All time"},
+            "deleted_accounts": {"value": str(deleted_accounts), "sub": "Logged deletions"},
+        },
+        "appointment_trend": appointment_trend,
+        "specializations": specializations,
+        "user_overview": user_overview,
+        "system_status": system_status,
+        "consultations": {"value": str(completed_consultations), "sub": "Completed sessions"},
     }
 
 
