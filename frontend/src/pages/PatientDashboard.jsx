@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Calendar, Video, MapPin } from "lucide-react";
+import { Calendar, DoorOpen, MapPin } from "lucide-react";
 
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
@@ -138,8 +138,8 @@ function CardView({ a, doctor, onBlockedJoin }) {
             className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
             style={{ background: Colors.blue }}
           >
-            <Video size={13} />
-            Join Call
+            <DoorOpen size={13} />
+            Go to Room
           </Link>
         ) : (
           <button
@@ -148,8 +148,8 @@ function CardView({ a, doctor, onBlockedJoin }) {
             className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition"
             style={{ background: "#f3f4f6", color: "#9ca3af", cursor: "not-allowed" }}
           >
-            <Video size={13} />
-            Join Call
+            <DoorOpen size={13} />
+            Go to Room
           </button>
         )}
       </div>

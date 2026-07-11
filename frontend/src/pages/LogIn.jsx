@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { login, extractError } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
+import ForgotPasswordModal from "../components/ForgotPasswordModal";
 
 const SESSION_KEY = "t2d_login";
 
@@ -50,6 +51,7 @@ export default function LogIn() {
     const [loading, setLoading] = useState(false);
     const [showPass, setShowPass] = useState(false);
     const [statusModal, setStatusModal] = useState(null);
+    const [forgotOpen, setForgotOpen] = useState(false);
 
     const navigate = useNavigate();
 
@@ -188,9 +190,9 @@ export default function LogIn() {
         </div>
 
         <div className="mt-2 text-right">
-             <a href="#" className="text-xs font-semibold hover:underline" style={{ color: link }}>
+             <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-semibold hover:underline" style={{ color: link }}>
             Forgot Password?
-          </a>
+          </button>
         </div>
 
         {error && (
@@ -231,6 +233,8 @@ export default function LogIn() {
         message={statusModal?.message}
         accent={blue_button}
       />
+
+      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
         </div>
     )
 }

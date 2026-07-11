@@ -4,7 +4,7 @@ import {
   Calendar,
   Plus,
   Clock,
-  Video,
+  DoorOpen,
   TrendingUp,
 } from "lucide-react";
 import {
@@ -292,8 +292,8 @@ export default function DoctorDashboard() {
                       className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
                       style={{ background: DocDash.blue }}
                     >
-                      <Video size={13} />
-                      Join
+                      <DoorOpen size={13} />
+                      Go to Room
                     </Link>
                   </div>
                 </div>

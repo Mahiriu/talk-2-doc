@@ -12,7 +12,7 @@ import {
   CalendarClock,
   Search,
   Clock,
-  Video,
+  DoorOpen,
   FilePlus2,
   Pencil,
   Camera,
@@ -225,8 +225,8 @@ function DoctorRow({ doctor, info }) {
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition"
           style={{ background: Colors.blue }}
         >
-          <Video size={13} />
-          Join Call
+          <DoorOpen size={13} />
+          Go to Room
         </Link>
       </div>
     </div>
