@@ -1,0 +1,59 @@
+import base64
+import hashlib
+import hmac
+import requests
+from django.conf import settings
+
+PAYMONGO_API_BASE = "https://api.paymongo.com/v1"
+
+def _auth_header():
+    token = base64.b64encode(f"{settings.PAYMONGO_SECRET_KEY}:".encode()).decode()
+    return {"Authorization": f"Basic {token}", "Content-Type": "application/json"}
+
+def create_checkout_session(*, amount, currency, name, description, reference_number, success_url, cancel_url):
+    payload = {
+        "data":{
+            "attributes":{
+                "line_items":[
+                    {"currency": currency, "amount": amount, "name": name, "quantity": 1}
+                    ],
+                "payment_method_types": ["card", "gcash", "grab_pay", "paymaya"],
+                "description": description,
+                "reference_number": reference_number,
+                "success_url": success_url,
+                "cancel_url": cancel_url,
+            }
+        }
+    }
+    response = requests.post(
+        f"{PAYMONGO_API_BASE}/checkout_sessions",
+        json=payload,
+        headers=_auth_header(),
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["data"]
+
+def verify_webhook_signature(raw_body, signature_header):
+    if not signature_header or not settings.PAYMONGO_WEBHOOK_SECRET:
+        return False
+
+    parts = {}
+    for piece in signature_header.split(","):
+        key, _, value = piece.partition("=")
+        parts[key.strip()] = value.strip()
+
+    timestamp = parts.get("t")
+    if timestamp is None:
+        return False
+
+    signed = f"{timestamp}.{raw_body.decode()}"
+    expected = hmac.new(
+        settings.PAYMONGO_WEBHOOK_SECRET.encode(),
+        signed.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+    provided = parts.get("te") or parts.get("li") or ""
+    return hmac.compare_digest(expected, provided)
+

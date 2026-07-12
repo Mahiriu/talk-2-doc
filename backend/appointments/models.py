@@ -6,6 +6,7 @@ from doctors.models import ConsultationRate
 # Create your models here.
 class Appointment(models.Model):
     class Status(models.TextChoices):
+        PENDING_PAYMENT = "pending_payment", "Pending Payment"
         PENDING = "pending", "Pending"
         CONFIRMED = "confirmed", "Confirmed"
         IN_PROGRESS = "in_progress", "In Progress"

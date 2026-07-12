@@ -35,6 +35,7 @@ router = Router(auth=JWTAuth())
 
 # Which statuses an appointment can legally move to, from its current status.
 ALLOWED_TRANSITIONS = {
+    Appointment.Status.PENDING_PAYMENT: {Appointment.Status.CANCELLED},
     Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.IN_PROGRESS, Appointment.Status.CANCELLED},
     Appointment.Status.CONFIRMED: {Appointment.Status.IN_PROGRESS, Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
     Appointment.Status.IN_PROGRESS: {Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
@@ -85,7 +86,7 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
     candidates = Appointment.objects.filter(
         doctor=doctor,
         schedule_date__in=nearby_dates,
-        status__in=[Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
+        status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
     )
 
     for appt in candidates:
@@ -126,28 +127,13 @@ def create_appointment(request, data: AppointmentCreateSchema):
         duration_minutes=rate.duration_minutes,
         consultation_fee=rate.rate_amount,
         currency=rate.currency,
-        # Booking only reaches this point after the patient has gone through
-        # the payment-method step in the wizard, so treat it as paid.
-        is_paid=True,
-        paid_at=timezone.now(),
+        # Booking creates an UNPAID appointment; the patient pays next, and the
+        # PayMongo webhook is what flips it to confirmed + is_paid=True.
+        status=Appointment.Status.PENDING_PAYMENT,
     )
 
     patient_name = f"{request.user.first_name} {request.user.last_name}".strip()
-    notify(
-        recipient=doctor.user,
-        notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
-        title="New appointment request",
-        body=f"{patient_name} booked a consultation with you on {data.schedule_date}.",
-        link="/appointments",
-    )
-    fee_label = f"₱{rate.rate_amount}" if rate.currency == "PHP" else f"{rate.currency} {rate.rate_amount}"
-    notify(
-        recipient=doctor.user,
-        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
-        title="Payment received",
-        body=f"Payment of {fee_label} received from {patient_name} for consultation.",
-        link="/appointments",
-    )
+    
     doctor_label = f"Dr. {doctor.user.first_name} {doctor.user.last_name}".strip()
     log_activity(request.user, ActivityLog.Action.BOOKED_APPOINTMENT, f"Appointment with {doctor_label}")
 
