@@ -13,6 +13,7 @@ from medical_records.api import router as medical_records_router
 from notifications.api import router as notifications_router
 from core.api import router as core_router
 from chats.api import router as chat_router
+from payments.api import router as payments_router
 
 api = NinjaExtraAPI()
 api.register_controllers(NinjaJWTDefaultController)
@@ -24,6 +25,7 @@ api.add_router("/medical-records/", medical_records_router)
 api.add_router("/notifications/", notifications_router)
 api.add_router("/core/", core_router)
 api.add_router("/chats/", chat_router)
+api.add_router("/payments/", payments_router)
 
 urlpatterns = [
     path('admin/', admin.site.urls),

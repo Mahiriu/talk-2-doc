@@ -11,7 +11,9 @@ django-ninja-jwt = "*"
 django-ninja-extra = "*"
 email-validator = "*"
 pillow = "*"
+
 requests = "*"
+python-dotenv = "*"
 
 [dev-packages]
 
