@@ -132,8 +132,6 @@ def create_appointment(request, data: AppointmentCreateSchema):
         status=Appointment.Status.PENDING_PAYMENT,
     )
 
-    patient_name = f"{request.user.first_name} {request.user.last_name}".strip()
-    
     doctor_label = f"Dr. {doctor.user.first_name} {doctor.user.last_name}".strip()
     log_activity(request.user, ActivityLog.Action.BOOKED_APPOINTMENT, f"Appointment with {doctor_label}")
 
