@@ -40,12 +40,12 @@ def start_checkout(request, appointment_id: int):
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
     
-    payment = appointment.paymets.filter(status=Payment.Status.PENDING).order_by("-created_at").first()
-    if payment and payment.checout_url:
+    payment = appointment.payments.filter(status=Payment.Status.PENDING).order_by("-created_at").first()
+    if payment and payment.checkout_url:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
     
     amount_centavos = appointment.consultation_fee * 100
-    doctor_label = f"Dr. {appointment.doctor.user.first_name}{appointment.doctor.user.last_name}".strip()
+    doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
 
     payment = Payment.objects.create(
         appointment=appointment,
@@ -65,7 +65,7 @@ def start_checkout(request, appointment_id: int):
             cancel_url=f"{settings.FRONTEND_URL}/payment/cancel?appointment={appointment_id}",
         )
     except Exception:
-        payment.status = Payment.status.FAILED
+        payment.status = Payment.Status.FAILED
         payment.save(update_fields=["status", "updated_at"])
         raise HttpError(502, "Could not reach the payment provider. Please try again.")
     
@@ -73,7 +73,7 @@ def start_checkout(request, appointment_id: int):
     payment.checkout_session_id = session.get("id", "")
     payment.checkout_url = attrs.get("checkout_url", "")
     intent = attrs.get("payment_intent") or {}
-    payment_intent_id = intent.get("id","") if isinstance(intent, dict) else ""
+    payment.payment_intent_id = intent.get("id","") if isinstance(intent, dict) else ""
     payment.save(update_fields=["checkout_session_id", "checkout_url", "payment_intent_id", "updated_at"])
 
     return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
@@ -125,7 +125,7 @@ def _mark_paid(payment):
     old_status = appointment.status
     appointment.is_paid = True
     appointment.paid_at = timezone.now()
-    if appointment.satus == Appointment.Status.PENDING_PAYMENT:
+    if appointment.status == Appointment.Status.PENDING_PAYMENT:
         appointment.status = Appointment.Status.CONFIRMED
     appointment.save()
 
@@ -147,10 +147,10 @@ def _mark_paid(payment):
     )
     # For doctor (when appointment is auto-confirmed)
     notify(
-        recipeint=appointment.doctor.user,
+        recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
         title="New Appointment",
-        body=f"{patient_name} booked and paid for a consultation on {appointment.scheduled_date}.",
+        body=f"{patient_name} booked and paid for a consultation on {appointment.schedule_date}.",
         link="/appointments",
     )
     notify(
