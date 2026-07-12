@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { listMyPatients } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import PatientDetailModal from "../components/PatientDetailModal";
 import Navbar from "../components/Navbar";
 
@@ -70,6 +71,11 @@ function formatDate(dateStr) {
 }
 
 export default function PatientRecords() {
+  // Despite the filename, this is a doctor's view of their own patients'
+  // records — the backend's list_my_patients already requires role="doctor"
+  // (_require_doctor); this guard just keeps the page shell from rendering
+  // at all for anyone else, matching the same fix applied elsewhere.
+  useRoleGuard(["doctor"]);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [search, setSearch] = useState("");

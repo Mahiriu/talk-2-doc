@@ -22,17 +22,15 @@ class LoginSchema(Schema):
     email: str
     password: str
 
-class StaffRegisterSchema(Schema):
-    email: EmailStr
-    password: str
-    first_name: str
-    last_name: str
-    date_of_birth: date
-    phone: str
-
 class StaffLoginSchema(Schema):
     email: str
     password: str
+
+class StaffProfileUpdateSchema(Schema):
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
 
 # Staff/admin dashboard
 class AdminStatSchema(Schema):
@@ -59,10 +57,6 @@ class UserOverviewSchema(Schema):
     doctors: int
     staff: int
 
-class SystemStatusItemSchema(Schema):
-    label: str
-    status: str
-
 class ConsultationOverviewSchema(Schema):
     value: str
     sub: str
@@ -72,7 +66,6 @@ class AdminDashboardOutSchema(Schema):
     appointment_trend: list[AppointmentTrendPointSchema]
     specializations: list[SpecializationCountSchema]
     user_overview: UserOverviewSchema
-    system_status: list[SystemStatusItemSchema]
     consultations: ConsultationOverviewSchema
 
 class UserOutSchema(Schema):

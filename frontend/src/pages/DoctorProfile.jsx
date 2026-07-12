@@ -12,7 +12,8 @@ import {
   CalendarClock,
 } from "lucide-react";
 
-import { getCurrentUser, isAuthenticated, saveUser } from "../api/authService";
+import { getCurrentUser, saveUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import {
   getMyDoctorProfile,
@@ -388,19 +389,13 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 }
 
 export default function DoctorProfile() {
+  useRoleGuard(["doctor"]);
   const navigate = useNavigate();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [scheduleSummary, setScheduleSummary] = useState(null);
-
-  useEffect(() => {
-    const user = getCurrentUser();
-    if (!isAuthenticated() || user?.role !== "doctor") {
-      navigate("/login", { state: { from: "/doctor-profile" } });
-    }
-  }, [navigate]);
 
   useEffect(() => {
     let active = true;

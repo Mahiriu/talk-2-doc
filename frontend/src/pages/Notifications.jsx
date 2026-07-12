@@ -20,6 +20,7 @@ import {
   markAllNotificationsRead,
   NOTIFICATIONS_CHANGED_EVENT,
 } from "../api/notificationHandler";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 
 const NOTIFICATIONS_POLL_MS = 30000;
@@ -147,6 +148,7 @@ function NotificationRow({ n, onMarkRead, onView }) {
 }
 
 export default function Notifications() {
+  useRoleGuard(["patient", "doctor"]);
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState({ unread: 0, today: 0, urgent: 0 });

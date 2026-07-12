@@ -1,13 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import {
-  LayoutDashboard,
-  FileText,
-  Users,
-  Lock,
-  Bell,
-  Stethoscope,
-} from "lucide-react";
+import { Stethoscope } from "lucide-react";
 import {
   ResponsiveContainer,
   LineChart,
@@ -19,9 +11,10 @@ import {
   PieChart,
   Pie,
 } from "recharts";
-import Logo from "../assets/logo.png";
-import { getCurrentUser, isAuthenticated, logout } from "../api/authService";
+import { getCurrentUser, isAuthenticated } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getStaffDashboard } from "../api/staffHandler";
+import StaffHeader from "../components/StaffHeader";
 
 // Dataviz-skill palette: categorical hues assigned in fixed order (blue,
 // green, amber) and validated for CVD-safe adjacent separation via
@@ -30,17 +23,13 @@ import { getStaffDashboard } from "../api/staffHandler";
 // rather than relying on hue alone (the skill's "relief rule").
 const Colors = {
   page: "#f7f9fb",
-  headerBg: "#d9ebef",
   cardBorder: "#eef0f2",
   textDark: "#1f2731",
   textMute: "#5c6166",
-  blue: "#2563eb",
   trend: "#14b8a6",
   patients: "#2563eb",
   doctors: "#16a34a",
   staff: "#eda100",
-  good: "#0ca30c",
-  goodBg: "#dcfce7",
   critical: "#d03b3b",
   criticalBg: "#fee2e2",
   muted: "#898781",
@@ -223,88 +212,13 @@ function UserOverviewDonut({ overview }) {
   );
 }
 
-const STATUS_LABEL = {
-  operational: "Operational",
-  unavailable: "Unavailable",
-  not_configured: "Not configured",
-};
-
-function StatusPill({ status }) {
-  const styles =
-    status === "operational"
-      ? { background: Colors.goodBg, color: Colors.good }
-      : status === "unavailable"
-      ? { background: Colors.criticalBg, color: Colors.critical }
-      : { background: Colors.mutedBg, color: Colors.muted };
-  return (
-    <span className="rounded-full px-2.5 py-1 text-xs font-medium" style={styles}>
-      {STATUS_LABEL[status] || status}
-    </span>
-  );
-}
-
-function SystemStatusList({ items }) {
-  return (
-    <ul className="mt-3 space-y-2">
-      {items.map((item) => (
-        <li
-          key={item.label}
-          className="flex items-center justify-between gap-3 rounded-xl p-3"
-          style={{ border: `1px solid ${Colors.cardBorder}` }}
-        >
-          <span className="text-sm font-medium" style={{ color: Colors.textDark }}>{item.label}</span>
-          <StatusPill status={item.status} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// Small header nav row. Deliberately not the shared Navbar component — it
-// hardcodes patient/doctor nav items and would show staff users the wrong
-// menu. Only Dashboard is a real destination today; the rest render
-// disabled ("coming soon") rather than as dead links, same as Navbar's own
-// NavIcon convention for unbuilt features.
-const NAV_ITEMS = [
-  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, active: true },
-  { key: "records", label: "Records (coming soon)", Icon: FileText, active: false },
-  { key: "users", label: "Users (coming soon)", Icon: Users, active: false },
-  { key: "security", label: "Security (coming soon)", Icon: Lock, active: false },
-  { key: "alerts", label: "Notifications (coming soon)", Icon: Bell, active: false },
-];
-
-function HeaderNav() {
-  return (
-    <nav className="hidden items-center gap-1 sm:flex">
-      {NAV_ITEMS.map(({ key, label, Icon, active }) => (
-        <span
-          key={key}
-          title={label}
-          className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
-            active ? "bg-white shadow-sm" : "cursor-not-allowed text-slate-400"
-          }`}
-          style={active ? { color: Colors.blue } : undefined}
-        >
-          <Icon size={17} />
-        </span>
-      ))}
-    </nav>
-  );
-}
-
 export default function StaffDashboard() {
-  const navigate = useNavigate();
+  useRoleGuard(["staff"], "/staff-login");
   const user = isAuthenticated() ? getCurrentUser() : null;
 
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!user || user.role !== "staff") {
-      navigate("/staff-login");
-    }
-  }, [user, navigate]);
 
   useEffect(() => {
     if (!user || user.role !== "staff") return;
@@ -320,42 +234,15 @@ export default function StaffDashboard() {
 
   if (!user || user.role !== "staff") return null;
 
-  const handleLogout = () => {
-    logout();
-    navigate("/staff-login");
-  };
-
   const stats = dashboard?.stats;
   const trend = dashboard?.appointment_trend ?? [];
   const specializations = dashboard?.specializations ?? [];
   const userOverview = dashboard?.user_overview ?? { total: 0, patients: 0, doctors: 0, staff: 0 };
-  const systemStatus = dashboard?.system_status ?? [];
   const consultations = dashboard?.consultations;
 
   return (
     <div className="min-h-screen" style={{ background: Colors.page }}>
-      <header className="border-b" style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <Link to="/" className="flex shrink-0 items-center gap-2">
-            <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
-            <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
-            <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: Colors.blue }}>
-              Staff Portal
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <HeaderNav />
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="rounded-full border border-gray-200 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-gray-50"
-            >
-              Log out
-            </button>
-          </div>
-        </div>
-      </header>
+      <StaffHeader active="dashboard" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5">
@@ -399,21 +286,13 @@ export default function StaffDashboard() {
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <Panel title="User Overview">
+          <Panel title="User Overview" className="lg:col-span-2">
             {loading ? (
               <p className="mt-4 text-xs" style={{ color: Colors.textMute }}>Loading…</p>
             ) : (
               <div className="mt-3">
                 <UserOverviewDonut overview={userOverview} />
               </div>
-            )}
-          </Panel>
-
-          <Panel title="System Status">
-            {loading ? (
-              <p className="mt-4 text-xs" style={{ color: Colors.textMute }}>Loading…</p>
-            ) : (
-              <SystemStatusList items={systemStatus} />
             )}
           </Panel>
 

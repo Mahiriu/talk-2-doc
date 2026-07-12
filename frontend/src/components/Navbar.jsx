@@ -137,8 +137,14 @@ export default function Navbar({ active }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const rootRef = useRef(null);
 
-  const authed = isAuthenticated();
-  const user = authed ? getCurrentUser() : null;
+  const rawUser = isAuthenticated() ? getCurrentUser() : null;
+  // Only patient/doctor sessions get the authed nav. A staff (or any other
+  // unexpected) role falls back to the guest header instead of being
+  // silently treated as a patient — page-level useRoleGuard checks are what
+  // actually keep staff off these pages; this is just a second line of
+  // defense in case a page is ever missing one.
+  const authed = rawUser?.role === "doctor" || rawUser?.role === "patient";
+  const user = authed ? rawUser : null;
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const navItems = role === "doctor" ? DOCTOR_NAV_ITEMS : PATIENT_NAV_ITEMS;
   const photoUrl = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined;

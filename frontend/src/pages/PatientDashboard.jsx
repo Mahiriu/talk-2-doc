@@ -5,6 +5,7 @@ import { Calendar, DoorOpen, MapPin } from "lucide-react";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 import JoinCallModal from "../components/JoinCallModal";
 
@@ -211,6 +212,7 @@ function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsByI
 }
 
 export default function PatientDashboard() {
+  useRoleGuard(["patient"]);
   const navigate = useNavigate();
   const [tab, setTab] = useState("upcoming");
 

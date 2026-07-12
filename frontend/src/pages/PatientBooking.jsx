@@ -14,7 +14,8 @@ import {
   PartyPopper,
 } from "lucide-react";
 
-import { isAuthenticated, getCurrentUser } from "../api/authService";
+import { getCurrentUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { bookAppointment } from "../api/patientAppointmentHandler";
 import StatusModal from "../components/StatusModal";
@@ -186,6 +187,7 @@ function useFilePreview(file) {
 }
 
 export default function PatientBooking() {
+  useRoleGuard(["patient"]);
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
@@ -228,12 +230,6 @@ export default function PatientBooking() {
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [showDoneModal, setShowDoneModal] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      navigate("/login", { state: { from: location.pathname } });
-    }
-  }, [navigate, location.pathname]);
 
   useEffect(() => {
     if (!doctorId) {

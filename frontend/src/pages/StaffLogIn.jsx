@@ -183,13 +183,6 @@ export default function StaffLogIn() {
             </button>
         </div>
 
-        <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have a staff account?{" "}
-            <Link to="/staff-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
-        </p>
-
       </div>
 
       <StatusModal

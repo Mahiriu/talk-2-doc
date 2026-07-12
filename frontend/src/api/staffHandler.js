@@ -16,3 +16,12 @@ export const getStaffDashboard = async () => {
     throw new Error(extractError(error));
   }
 };
+
+// PATCH editable fields on the logged-in staff account's own profile.
+// Deliberately lets the raw axios error propagate (no wrap-and-rethrow,
+// unlike getStaffDashboard above) so authService.js's extractError(err) —
+// which reads err.response.data — works correctly in the caller's catch block.
+export async function updateMyStaffProfile(payload) {
+  const res = await api.patch("/accounts/staff/me/profile", payload);
+  return res.data;
+}

@@ -17,6 +17,7 @@ import {
 } from "recharts";
 import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 
 const DocDash = {
@@ -151,6 +152,7 @@ function ChartMessage({ children }) {
 
 // Main component
 export default function DoctorDashboard() {
+  useRoleGuard(["doctor"]);
   const user = getCurrentUser();
   const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
   const displayName = user ? `Dr. ${fullName}` : "Doctor";

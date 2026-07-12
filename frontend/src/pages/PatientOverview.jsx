@@ -15,6 +15,7 @@ import { useNavigate } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
@@ -236,6 +237,10 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
 }
 
 export default function PatientOverview() {
+  // Also reachable by logged-out visitors (Landing page's "Find a Doctor"),
+  // so a guest is left alone; only a wrong-role logged-in user (e.g. staff)
+  // gets redirected away.
+  useRoleGuard(["patient", "doctor"], "/login", { allowGuest: true });
   // Search + results state (replaces the sampleDocs constant)
   const [query, setQuery] = useState("");
   const [docs, setDocs] = useState([]);

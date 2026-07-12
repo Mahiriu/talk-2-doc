@@ -97,7 +97,7 @@ def _my_membership(request, thread_id):
 
 @router.post("/threads", response=ThreadOutSchema)
 def open_thread(request, data: OpenThreadSchema):
-    recipient = User.objects.filter(id=data.recipient_id).first()
+    recipient = User.objects.filter(id=data.recipient_id, role__in=["patient", "doctor"]).first()
     if recipient is None:
         raise HttpError(404, "User not found")
     if recipient.id == request.user.id:

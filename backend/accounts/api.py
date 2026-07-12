@@ -6,9 +6,9 @@ from ninja.pagination import paginate, PageNumberPagination
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
-    StaffRegisterSchema, StaffLoginSchema, AdminDashboardOutSchema,
+    StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
 )
-from .models import User, Doctor, Patient, Staff, AccountDeletionLog
+from .models import User, Doctor, Patient, AccountDeletionLog
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -45,9 +45,9 @@ POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
 POST /login             - doctor and patient login
 
-POST /staff/register    - staff/admin registration
-POST /staff/login       - staff/admin login (separate portal, never patients/doctors)
-GET  /staff/dashboard   - staff/admin dashboard stats
+POST  /staff/login       - staff/admin login (separate portal, never patients/doctors)
+GET   /staff/dashboard   - staff/admin dashboard stats
+PATCH /staff/me/profile  - staff updates own editable fields
 
 GET   /patients/me/profile        - patient views own profile
 PATCH /patients/me/profile        - patient updates own editable fields
@@ -142,32 +142,6 @@ def login(request, data: LoginSchema):
     }
 
 
-# staff/admin registration — always creates a Staff profile, never a
-# Doctor/Patient row, so staff accounts can't surface in doctor/patient data.
-@router.post("/staff/register", response=TokenOutSchema)
-def register_staff(request, data: StaffRegisterSchema):
-    if User.objects.filter(email__iexact=data.email).exists():
-        raise HttpError(409, "Email already registered")
-
-    user = User.objects.create_user(
-        username=data.email,
-        email=data.email,
-        password=data.password,
-        first_name=data.first_name,
-        last_name=data.last_name,
-        date_of_birth=data.date_of_birth,
-        phone=data.phone,
-        role=User.Role.STAFF,
-    )
-    Staff.objects.create(user=user)
-    refresh = RefreshToken.for_user(user)
-    return {
-        "access": str(refresh.access_token),
-        "refresh": str(refresh),
-        "user": user,
-    }
-
-
 # staff/admin login — the mirror image of the guard in login(): a correct
 # password for a patient/doctor account is rejected here too.
 @router.post("/staff/login", response=TokenOutSchema)
@@ -234,19 +208,6 @@ def get_staff_dashboard(request):
         "staff": role_counts.get(User.Role.STAFF, 0),
     }
 
-    try:
-        User.objects.exists()
-        db_status = "operational"
-    except Exception:
-        db_status = "unavailable"
-
-    system_status = [
-        {"label": "Server", "status": "operational"},
-        {"label": "Database", "status": db_status},
-        {"label": "Video Service", "status": "not_configured"},
-        {"label": "Backup Service", "status": "not_configured"},
-    ]
-
     completed_consultations = Appointment.objects.filter(status=Appointment.Status.COMPLETED).count()
 
     return {
@@ -259,9 +220,33 @@ def get_staff_dashboard(request):
         "appointment_trend": appointment_trend,
         "specializations": specializations,
         "user_overview": user_overview,
-        "system_status": system_status,
         "consultations": {"value": str(completed_consultations), "sub": "Completed sessions"},
     }
+
+
+# staff profile (self-service) — mirrors update_my_patient_profile below,
+# minus the patient-only fields (gender/address/dob), since Staff has no
+# extra profile model beyond User itself.
+@router.patch("/staff/me/profile", response=UserOutSchema, auth=JWTAuth())
+def update_my_staff_profile(request, data: StaffProfileUpdateSchema):
+    _require_staff(request)
+    user = request.user
+
+    if data.first_name is not None:
+        user.first_name = data.first_name
+    if data.last_name is not None:
+        user.last_name = data.last_name
+    if data.phone is not None:
+        user.phone = data.phone
+    if data.email is not None and data.email.lower() != user.email.lower():
+        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
+            raise HttpError(409, "Email already in use")
+        user.email = data.email
+        user.username = data.email
+    user.save()
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
+
+    return user
 
 
 # change password (doctor or patient)

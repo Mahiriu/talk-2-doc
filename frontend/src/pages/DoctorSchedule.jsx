@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, CalendarClock, Wand2, Banknote } from "lucide-react";
 
-import { getCurrentUser, isAuthenticated } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
   getMyAvailability,
   createAvailability,
@@ -168,6 +168,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
 }
 
 export default function DoctorSchedule() {
+  useRoleGuard(["doctor"]);
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -183,12 +184,6 @@ export default function DoctorSchedule() {
   const feeRateIdRef = useRef(null);
   const originalFeeRef = useRef("");
 
-  useEffect(() => {
-    const user = getCurrentUser();
-    if (!isAuthenticated() || user?.role !== "doctor") {
-      navigate("/login", { state: { from: "/doctor-schedule" } });
-    }
-  }, [navigate]);
 
   const load = () => {
     setLoading(true);

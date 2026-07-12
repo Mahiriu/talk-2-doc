@@ -14,6 +14,7 @@ import {
 import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
@@ -129,6 +130,7 @@ function StatusBadge({ status }) {
 }
 
 export default function Appointments() {
+  useRoleGuard(["patient", "doctor"]);
   const user = getCurrentUser();
   const isDoctor = user?.role === "doctor";
 

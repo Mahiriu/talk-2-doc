@@ -18,7 +18,8 @@ import {
   Camera,
 } from "lucide-react";
 
-import { getCurrentUser, isAuthenticated, saveUser } from "../api/authService";
+import { getCurrentUser, saveUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
@@ -466,6 +467,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 }
 
 export default function PatientProfile() {
+  useRoleGuard(["patient"]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
@@ -487,12 +489,6 @@ export default function PatientProfile() {
 
   const [profile, setProfile] = useState(null);
   const [editing, setEditing] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      navigate("/login", { state: { from: "/patient-profile" } });
-    }
-  }, [navigate]);
 
   useEffect(() => {
     let active = true;

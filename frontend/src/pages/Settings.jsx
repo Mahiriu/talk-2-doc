@@ -17,12 +17,12 @@ import {
 
 import {
   getCurrentUser,
-  isAuthenticated,
   saveUser,
   logout,
   extractError,
   changePassword,
 } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
@@ -995,21 +995,18 @@ function AuditLogsPage({ user, role, onBack }) {
 // --------------------------------------------------------------------------
 
 export default function Settings() {
+  useRoleGuard(["patient", "doctor"]);
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
   const [section, setSection] = useState("account");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      navigate("/login", { state: { from: "/settings" } });
-    }
-  }, [navigate]);
-
   // Single source of truth for the role gate: every role-specific label,
   // dataset, and action below reads from this, not from `user.role`
   // directly, so there's no risk of two checks drifting out of sync.
-  // Defaults to the least-privileged role ("patient") if it's ever missing.
+  // Defaults to "patient" only for the doctor/patient split — a staff
+  // session never reaches this line at all, since useRoleGuard above
+  // redirects it away before render.
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const sections = getSections(role);
 

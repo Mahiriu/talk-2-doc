@@ -5,6 +5,7 @@ import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
+import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import WaitingRoom from "../components/WaitingRoom";
 
@@ -34,6 +35,7 @@ function formatLongDate(dateStr) {
 // appointment object, so we render immediately from that and revalidate in
 // the background instead of showing a spinner for data we already have.
 export default function Room() {
+  useRoleGuard(["patient", "doctor"]);
   const { appointmentId } = useParams();
   const location = useLocation();
   const user = getCurrentUser();

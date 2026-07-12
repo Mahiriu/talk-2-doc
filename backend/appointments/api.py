@@ -173,6 +173,8 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
         if statuses:
             qs = qs.filter(status__in=statuses)
         return qs.order_by("-schedule_date", "-schedule_time")
+    elif request.user.role != "patient":
+        raise HttpError(403, "Only doctors and patients can access appointments")
 
     qs = Appointment.objects.select_related("patient__user").filter(patient__user=request.user)
     if statuses:
@@ -184,9 +186,11 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 def get_appointment(request, id: int):
     if request.user.role == "doctor":
         appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
-    else:
+    elif request.user.role == "patient":
         appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
-    
+    else:
+        raise HttpError(403, "Only doctors and patients can access appointments")
+
     if appointment is None:
         raise HttpError(404, "Appointment not found")
     return appointment
