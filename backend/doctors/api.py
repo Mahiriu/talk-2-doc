@@ -3,7 +3,7 @@ from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
-from django.db.models import Avg, Count
+from django.db.models import Avg, Count, OuterRef, Subquery
 from django.utils import timezone
 from accounts.models import Doctor, User
 from appointments.models import Appointment
@@ -147,39 +147,50 @@ def list_my_verification_documents(request):
 @paginate(PageNumberPagination, page_size=10)
 def list_verifications_for_review(request, search: str = None, status: str = None):
     _require_staff(request)
-    qs = DoctorIdentityVerification.objects.select_related("doctor__user", "license").order_by("-created_at")
+    # Sourced from Doctor (not DoctorIdentityVerification) so a doctor who
+    # just registered — and hasn't submitted a license/verification yet —
+    # still shows up for staff to see, instead of being invisible until they
+    # submit something.
+    latest_verification = DoctorIdentityVerification.objects.filter(doctor=OuterRef("pk")).order_by("-created_at")
+    qs = (
+        Doctor.objects.select_related("user")
+        .annotate(latest_status=Subquery(latest_verification.values("status")[:1]))
+        .order_by("-user__created_at")
+    )
     if status:
-        qs = qs.filter(status=status)
+        if status == DoctorIdentityVerification.Status.PENDING:
+            qs = qs.filter(Q(latest_status=status) | Q(latest_status__isnull=True))
+        else:
+            qs = qs.filter(latest_status=status)
     if search:
         qs = qs.filter(
-            Q(doctor__user__first_name__icontains=search)
-            | Q(doctor__user__last_name__icontains=search)
-            | Q(license__license_number__icontains=search)
-        )
+            Q(user__first_name__icontains=search)
+            | Q(user__last_name__icontains=search)
+            | Q(licenses__license_number__icontains=search)
+        ).distinct()
     return qs
+
+def _attach_latest_license_and_verification(doctor):
+    # Stashed as plain attributes so the schema's several resolvers (license
+    # fields + checklist) share one query each instead of re-querying per field.
+    doctor._latest_license = doctor.licenses.order_by("-created_at").first()
+    doctor._latest_verification = doctor.identity_verifications.order_by("-created_at").first()
+    return doctor
 
 @router.get("/verifications/{id}", response=VerificationDetailOutSchema)
 def get_verification(request, id: int):
     _require_staff(request)
-    verification = (
-        DoctorIdentityVerification.objects.select_related("doctor__user", "license")
-        .filter(id=id)
-        .first()
-    )
-    if verification is None:
-        raise HttpError(404, "Verification not found")
-    return verification
+    doctor = Doctor.objects.select_related("user").filter(id=id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    return _attach_latest_license_and_verification(doctor)
 
 @router.patch("/verifications/{id}/review", response=VerificationDetailOutSchema)
 def review_verification(request, id: int, data: IdentityVerificationReviewSchema):
     _require_staff(request)
-    verification = (
-        DoctorIdentityVerification.objects.select_related("doctor__user", "license")
-        .filter(id=id)
-        .first()
-    )
-    if verification is None:
-        raise HttpError(404, "Verification not found")
+    doctor = Doctor.objects.select_related("user").filter(id=id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
 
     valid_statuses = (
         DoctorIdentityVerification.Status.APPROVED,
@@ -190,6 +201,24 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         raise HttpError(400, "status must be 'approved', 'rejected', or 'needs_more_info'")
     if data.status != DoctorIdentityVerification.Status.APPROVED and not data.review_notes:
         raise HttpError(400, "review_notes is required when rejecting or requesting more information")
+
+    license = doctor.licenses.order_by("-created_at").first()
+    if license is None:
+        # Staff can act on a doctor before they've submitted anything (e.g.
+        # to reject/request info telling them to submit a license first) — a
+        # placeholder license gives the review record something to attach to.
+        today = date.today()
+        license = DoctorLicense.objects.create(
+            doctor=doctor, license_number="", license_image="",
+            registration_date=today, valid_from=today, expiry_date=today,
+            issuing_authority="",
+        )
+
+    verification = doctor.identity_verifications.order_by("-created_at").first()
+    if verification is None:
+        verification = DoctorIdentityVerification.objects.create(
+            doctor=doctor, license=license, submitted_selfie_url="", submitted_id_image_url="",
+        )
 
     verification.status = data.status
     verification.review_notes = data.review_notes
@@ -202,7 +231,6 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
     # Live-synced both ways: only APPROVED grants verified status — a doctor
     # rejected or sent back for more info loses access immediately, not just
     # never gains it (previously this only ever flipped True, never back).
-    doctor = verification.doctor
     doctor.verification_status = data.status == DoctorIdentityVerification.Status.APPROVED
     doctor.save()
 
@@ -225,7 +253,7 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
     }
     title, body, is_urgent = notification_copy[data.status]
     notify(
-        recipient=verification.doctor.user,
+        recipient=doctor.user,
         notification_type=Notification.NotificationType.VERIFICATION_REVIEWED,
         title=title,
         body=body,
@@ -233,7 +261,7 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         is_urgent=is_urgent,
     )
 
-    return verification
+    return _attach_latest_license_and_verification(doctor)
 
 # Availability
 # NOTE: "/me/availability" must be registered before "/{doctor_id}/availability" —

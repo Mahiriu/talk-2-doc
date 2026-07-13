@@ -69,9 +69,12 @@ class DoctorVerificationDocumentOutSchema(Schema):
     def resolve_file_url(obj):
         return obj.file.url if obj.file else None
 
-# Staff verification review (list + detail) — resolves everything a reviewer
-# needs to see straight from the doctor/license/document records, so the
-# frontend never has to stitch raw FK ids together itself.
+# Staff verification review (list + detail) — `obj` is a `Doctor`, not a
+# `DoctorIdentityVerification`. This is deliberate: the list must show EVERY
+# doctor staff needs to act on, including ones who registered but haven't
+# submitted a license/verification yet (there'd be no DoctorIdentityVerification
+# row to key off at all otherwise, and they'd never appear). Status/review_notes
+# fall back to sensible defaults when no submission exists yet.
 class VerificationListItemSchema(Schema):
     id: int
     doctor_id: int
@@ -83,24 +86,38 @@ class VerificationListItemSchema(Schema):
     applied_on: date
 
     @staticmethod
+    def resolve_doctor_id(obj):
+        return obj.id
+
+    @staticmethod
     def resolve_doctor_name(obj):
-        return f"{obj.doctor.user.first_name} {obj.doctor.user.last_name}".strip()
+        return f"{obj.user.first_name} {obj.user.last_name}".strip()
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.doctor.user.profile_picture.url if obj.doctor.user.profile_picture else None
+        return obj.user.profile_picture.url if obj.user.profile_picture else None
 
     @staticmethod
     def resolve_license_number(obj):
-        return obj.license.license_number
+        license = obj.licenses.order_by("-created_at").first()
+        return license.license_number if license and license.license_number else None
 
     @staticmethod
-    def resolve_specialization(obj):
-        return obj.doctor.specialization
+    def resolve_status(obj):
+        # Prefer the annotated `latest_status` from the list queryset (avoids
+        # an extra query per row); fall back to a direct lookup if unset.
+        latest_status = getattr(obj, "latest_status", None)
+        if latest_status is None:
+            latest = obj.identity_verifications.order_by("-created_at").first()
+            latest_status = latest.status if latest else None
+        return latest_status or "pending"
 
     @staticmethod
     def resolve_applied_on(obj):
-        return obj.created_at.date()
+        # "Registered On" in the UI — the doctor's account creation date, not
+        # a verification-submission date, so it's populated even with zero
+        # submissions.
+        return obj.user.created_at.date()
 
 class VerificationChecklistItemSchema(Schema):
     label: str
@@ -129,76 +146,83 @@ class VerificationDetailOutSchema(Schema):
     applied_on: date
 
     @staticmethod
+    def resolve_doctor_id(obj):
+        return obj.id
+
+    @staticmethod
     def resolve_doctor_name(obj):
-        return f"{obj.doctor.user.first_name} {obj.doctor.user.last_name}".strip()
+        return f"{obj.user.first_name} {obj.user.last_name}".strip()
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.doctor.user.profile_picture.url if obj.doctor.user.profile_picture else None
+        return obj.user.profile_picture.url if obj.user.profile_picture else None
 
     @staticmethod
     def resolve_gender(obj):
-        return obj.doctor.user.gender
+        return obj.user.gender
 
     @staticmethod
     def resolve_address(obj):
-        return obj.doctor.user.address
-
-    @staticmethod
-    def resolve_work_experience_years(obj):
-        return obj.doctor.work_experience_years
-
-    @staticmethod
-    def resolve_education(obj):
-        return obj.doctor.education
-
-    @staticmethod
-    def resolve_specialization(obj):
-        return obj.doctor.specialization
+        return obj.user.address
 
     @staticmethod
     def resolve_email(obj):
-        return obj.doctor.user.email
+        return obj.user.email
 
     @staticmethod
     def resolve_license_number(obj):
-        return obj.license.license_number
+        license = obj._latest_license
+        return license.license_number if license and license.license_number else None
 
     @staticmethod
     def resolve_issuing_authority(obj):
-        return obj.license.issuing_authority
+        license = obj._latest_license
+        return license.issuing_authority if license else None
 
     @staticmethod
     def resolve_registration_date(obj):
-        return obj.license.registration_date
+        license = obj._latest_license
+        return license.registration_date if license else None
 
     @staticmethod
     def resolve_expiry_date(obj):
-        return obj.license.expiry_date
+        license = obj._latest_license
+        return license.expiry_date if license else None
 
     @staticmethod
     def resolve_license_status(obj):
-        return obj.license.verification_status
+        license = obj._latest_license
+        return license.verification_status if license else None
 
     @staticmethod
     def resolve_documents(obj):
-        return obj.doctor.verification_documents.order_by("document_type")
+        return obj.verification_documents.order_by("document_type")
 
     @staticmethod
     def resolve_checklist(obj):
-        license = obj.license
-        uploaded_types = set(obj.doctor.verification_documents.values_list("document_type", flat=True))
+        license = obj._latest_license
+        uploaded_types = set(obj.verification_documents.values_list("document_type", flat=True))
         return [
-            {"label": "License Number Provided", "checked": bool(license.license_number)},
+            {"label": "License Number Provided", "checked": bool(license and license.license_number)},
             {"label": "License Document Uploaded", "checked": "license_certificate" in uploaded_types},
-            {"label": "License is Valid", "checked": license.expiry_date >= date.today()},
-            {"label": "Issuing Authority Verified", "checked": bool(license.issuing_authority)},
+            {"label": "License is Valid", "checked": bool(license and license.expiry_date and license.expiry_date >= date.today())},
+            {"label": "Issuing Authority Verified", "checked": bool(license and license.issuing_authority)},
             {"label": "Other Document Verified", "checked": bool({"license_id", "national_id"} & uploaded_types)},
         ]
 
     @staticmethod
+    def resolve_status(obj):
+        latest = obj._latest_verification
+        return latest.status if latest else "pending"
+
+    @staticmethod
+    def resolve_review_notes(obj):
+        latest = obj._latest_verification
+        return latest.review_notes if latest else ""
+
+    @staticmethod
     def resolve_applied_on(obj):
-        return obj.created_at.date()
+        return obj.user.created_at.date()
 
 # Doctor Availability
 class AvailabilityCreateSchema(Schema):
