@@ -4,6 +4,7 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
 from django.utils import timezone
+from django.db import transaction
 
 from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
@@ -40,9 +41,16 @@ def start_checkout(request, appointment_id: int):
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
     
-    payment = appointment.payments.filter(status=Payment.Status.PENDING).order_by("-created_at").first()
-    if payment and payment.checkout_url:
+    recent_cutoff = timezone.now() - timedelta(minutes=CHECKOUT_REUSE_WINDOW_MINUTES)
+    payment = (
+        appointment.payments.filter(status=Payment.Status.PENDING, created_at__gte=recent_cutoff)
+        .exclude(checkout_url="")
+        .order_by("-created_at")
+        .first()
+    )
+    if payment:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
+
     
     amount_centavos = appointment.consultation_fee * 100
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
@@ -114,13 +122,15 @@ def paymongo_webhook(request):
     return {"received": True}
 
 def _mark_paid(payment):
-    if payment.status == Payment.Status.PAID:
-        return
-
+    with transaction.atomic():
+        # lock this row so two duplicate webhook deliveries can't both confirm.
+        payment = Payment.objects.select_for_update().get(pk=payment.pk)
+        if payment.status == Payment.Status.PAID:
+            return
     payment.status = Payment.Status.PAID
     payment.paid_at = timezone.now()
     payment.save(update_fields=["status", "paid_at", "updated_at"])
-
+    
     appointment = payment.appointment
     old_status = appointment.status
     appointment.is_paid = True
@@ -131,7 +141,7 @@ def _mark_paid(payment):
 
     if old_status != appointment.status:
         AppointmentStatusHistory.objects.create(
-            appointment=appointment, 
+            appointment=appointment,
             changed_by=None,
             old_status=old_status,
             new_status=appointment.status,
