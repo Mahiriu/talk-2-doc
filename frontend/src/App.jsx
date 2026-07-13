@@ -8,6 +8,8 @@ import PatientRegister from "./pages/PatientRegister";
 import StaffLogIn from "./pages/StaffLogIn";
 import StaffDashboard from "./pages/StaffDashboard";
 import StaffSettings from "./pages/StaffSettings";
+import StaffVerificationList from "./pages/StaffVerificationList";
+import StaffVerificationDetail from "./pages/StaffVerificationDetail";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
@@ -38,6 +40,8 @@ function App  () {
             <Route path="/staff-login" element={<StaffLogIn/>}/>
             <Route path="/staff-dashboard" element={<StaffDashboard/>}/>
             <Route path="/staff-settings" element={<StaffSettings/>}/>
+            <Route path="/staff-verifications" element={<StaffVerificationList/>}/>
+            <Route path="/staff-verifications/:id" element={<StaffVerificationDetail/>}/>
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
             <Route path="/doctor-profile" element={<DoctorProfile/>}/>
             <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>

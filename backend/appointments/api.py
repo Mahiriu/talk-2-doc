@@ -104,7 +104,13 @@ def create_appointment(request, data: AppointmentCreateSchema):
     doctor = Doctor.objects.filter(id=data.doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
-    
+
+    if not doctor.verification_status:
+        # Belt-and-suspenders: the patient listing already excludes unverified
+        # doctors, but a stale/shared link could still point at a doctor_id
+        # directly.
+        raise HttpError(400, "This doctor is not yet available for booking")
+
     rate = doctor.consultation_rates.filter(id=data.consultation_rate_id).first()
     if rate is None:
         raise HttpError(404, "Consultation rate not found for this doctor")
@@ -202,6 +208,13 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     if request.user.role == "patient" and new_status not in PATIENT_ALLOWED_NEW_STATUSES:
         raise HttpError(403, "Patients can only cancel appointments")
 
+    if (
+        request.user.role == "doctor"
+        and new_status == Appointment.Status.CONFIRMED
+        and not appointment.doctor.verification_status
+    ):
+        raise HttpError(403, "Only verified doctors can accept appointments")
+
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")
     
@@ -259,6 +272,9 @@ def start_meet(request, id: int):
     appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
     if appointment is None:
         raise HttpError(404, "Appointment not found")
+
+    if not appointment.doctor.verification_status:
+        raise HttpError(403, "Only verified doctors can join a meet")
 
     if not appointment.is_paid:
         raise HttpError(400, "This appointment has not been paid for")

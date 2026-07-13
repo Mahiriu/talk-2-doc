@@ -10,13 +10,13 @@ const Colors = {
 };
 
 // Deliberately not the shared Navbar component — it hardcodes patient/doctor
-// nav items and would show staff users the wrong menu. Only Dashboard and
+// nav items and would show staff users the wrong menu. Dashboard, Users, and
 // Settings are real destinations today; the rest render disabled ("coming
 // soon") rather than as dead links.
 const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/staff-dashboard" },
   { key: "records", label: "Records (coming soon)", Icon: FileText, to: null },
-  { key: "users", label: "Users (coming soon)", Icon: Users, to: null },
+  { key: "users", label: "Users", Icon: Users, to: "/staff-verifications" },
   { key: "security", label: "Security (coming soon)", Icon: Lock, to: null },
   { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
   { key: "alerts", label: "Notifications (coming soon)", Icon: Bell, to: null },

@@ -30,6 +30,7 @@ class DoctorIdentityVerification(models.Model):
         PENDING = "pending", "Pending"
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
+        NEEDS_MORE_INFO = "needs_more_info", "Needs More Info"
 
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="identity_verifications")
     license = models.ForeignKey(DoctorLicense, on_delete=models.CASCADE, related_name="identity_verifications")
@@ -46,6 +47,27 @@ class DoctorIdentityVerification(models.Model):
     def __str__(self):
         return f"Verification #{self.id} - {self.doctor.user.get_full_name()} ({self.status})"
     
+class DoctorVerificationDocument(models.Model):
+    class DocumentType(models.TextChoices):
+        LICENSE_CERTIFICATE = "license_certificate", "Medical License Certificate"
+        LICENSE_ID = "license_id", "Medical License ID"
+        NATIONAL_ID = "national_id", "National ID"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="verification_documents")
+    document_type = models.CharField(max_length=30, choices=DocumentType.choices)
+    file = models.FileField(upload_to="doctor_verification_docs/")
+    original_filename = models.CharField(max_length=255, blank=True)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        # Re-uploading the same document type replaces it (update_or_create in
+        # the view) rather than accumulating duplicate rows.
+        unique_together = [("doctor", "document_type")]
+
+    def __str__(self):
+        return f"{self.document_type} ({self.doctor.user.get_full_name()})"
+
+
 class DoctorAvailability(models.Model):
     class DayOfWeek(models.TextChoices):
         MONDAY = "monday", "Monday"

@@ -111,3 +111,52 @@ export const updateRate = async (id, payload) => {
     throw new Error(extractError(error));
   }
 };
+
+// GET the logged-in doctor's own uploaded verification documents.
+export const getMyVerificationDocuments = async () => {
+  try {
+    const { data } = await api.get("/doctors/me/verification-documents");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST (upload/replace) one verification document by type, e.g.
+// "license_certificate" | "license_id" | "national_id".
+export const uploadVerificationDocument = async (documentType, file) => {
+  try {
+    const form = new FormData();
+    form.append("document_type", documentType);
+    form.append("file", file);
+    const { data } = await api.post("/doctors/me/verification-documents", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST a request for staff to review the doctor's verification — picks up
+// their most recent license automatically; the real evidence is whatever
+// they've uploaded via uploadVerificationDocument above.
+export const submitForVerification = async () => {
+  try {
+    const { data } = await api.post("/doctors/me/verification", {});
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET the logged-in doctor's own identity-verification review history
+// (status, review notes) — most recent first.
+export const getMyVerificationHistory = async () => {
+  try {
+    const { data } = await api.get("/doctors/me/verification");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

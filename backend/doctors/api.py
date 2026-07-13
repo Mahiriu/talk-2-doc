@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from ninja import Router, File
+from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
@@ -11,7 +11,9 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
-from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate
+from ninja.pagination import paginate, PageNumberPagination
+from django.db.models import Q
+from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
 from .schemas import (
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
     IdentityVerificationCreateSchema, IdentityVerificationOutSchema, IdentityVerificationReviewSchema,
@@ -19,6 +21,7 @@ from .schemas import (
     ConsultationRateCreateSchema, ConsultationRateOutSchema,
     DoctorProfileOutSchema, DoctorProfileUpdateSchema,
     DoctorDashboardOutSchema,
+    DoctorVerificationDocumentOutSchema, VerificationListItemSchema, VerificationDetailOutSchema,
 )
 
 """
@@ -29,9 +32,13 @@ GET    /me/license                  - doctor views own license history
 
 POST   /me/verification             - doctor submits identity verification (selfie + ID)
 GET    /me/verification             - doctor views own verification history
-GET    /verifications               - staff lists verifications for review (filter by ?status=)
-GET    /verifications/{id}          - staff views a single verification
-PATCH  /verifications/{id}/review   - staff approves/rejects a verification
+
+POST   /me/verification-documents   - doctor uploads/replaces a verification document
+GET    /me/verification-documents   - doctor lists own uploaded verification documents
+
+GET    /verifications               - staff lists verifications for review (paginated, ?search=, ?status=)
+GET    /verifications/{id}          - staff views a single verification (full doctor/license/document detail)
+PATCH  /verifications/{id}/review   - staff approves/rejects/requests more info on a verification
 
 GET    /{doctor_id}/availability    - public: list a doctor's active availability slots
 GET    /me/availability             - doctor views own full weekly schedule (including inactive)
@@ -59,6 +66,12 @@ def _require_doctor(request):
     if request.user.role != "doctor":
         raise HttpError(403, "Only doctors can perform this action")
     return request.user.doctor_profile
+
+def _require_verified_doctor(request):
+    doctor = _require_doctor(request)
+    if not doctor.verification_status:
+        raise HttpError(403, "Only verified doctors can manage their schedule")
+    return doctor
 
 def _require_staff(request):
     if request.user.role != "staff":
@@ -89,9 +102,12 @@ def list_my_licenses(request):
 @router.post("/me/verification", response=IdentityVerificationOutSchema)
 def submit_verification(request, data:IdentityVerificationCreateSchema):
     doctor = _require_doctor(request)
-    license = doctor.licenses.filter(id=data.license_id).first()
+    if data.license_id is not None:
+        license = doctor.licenses.filter(id=data.license_id).first()
+    else:
+        license = doctor.licenses.order_by("-created_at").first()
     if license is None:
-        raise HttpError(404, "License not found")
+        raise HttpError(404, "Submit your license number before requesting verification")
 
     verification = DoctorIdentityVerification.objects.create(
         doctor=doctor,
@@ -106,32 +122,74 @@ def list_my_verifications(request):
     doctor = _require_doctor(request)
     return doctor.identity_verifications.order_by("-created_at")
 
+# Verification documents (doctor self-service). One row per document type —
+# re-uploading the same type replaces it rather than accumulating duplicates.
+@router.post("/me/verification-documents", response=DoctorVerificationDocumentOutSchema)
+def upload_verification_document(request, document_type: str = Form(...), file: UploadedFile = File(...)):
+    doctor = _require_doctor(request)
+    if document_type not in DoctorVerificationDocument.DocumentType.values:
+        raise HttpError(400, "Invalid document type")
 
-@router.get("/verifications", response=list[IdentityVerificationOutSchema])
-def list_verifications_for_review(request, status: str = None):
+    document, _created = DoctorVerificationDocument.objects.update_or_create(
+        doctor=doctor,
+        document_type=document_type,
+        defaults={"file": file, "original_filename": file.name},
+    )
+    return document
+
+@router.get("/me/verification-documents", response=list[DoctorVerificationDocumentOutSchema])
+def list_my_verification_documents(request):
+    doctor = _require_doctor(request)
+    return doctor.verification_documents.order_by("document_type")
+
+
+@router.get("/verifications", response=list[VerificationListItemSchema])
+@paginate(PageNumberPagination, page_size=10)
+def list_verifications_for_review(request, search: str = None, status: str = None):
     _require_staff(request)
-    qs = DoctorIdentityVerification.objects.order_by("-created_at")
+    qs = DoctorIdentityVerification.objects.select_related("doctor__user", "license").order_by("-created_at")
     if status:
         qs = qs.filter(status=status)
+    if search:
+        qs = qs.filter(
+            Q(doctor__user__first_name__icontains=search)
+            | Q(doctor__user__last_name__icontains=search)
+            | Q(license__license_number__icontains=search)
+        )
     return qs
 
-@router.get("/verifications/{id}", response=IdentityVerificationOutSchema)
+@router.get("/verifications/{id}", response=VerificationDetailOutSchema)
 def get_verification(request, id: int):
     _require_staff(request)
-    verification = DoctorIdentityVerification.objects.filter(id=id).first()
+    verification = (
+        DoctorIdentityVerification.objects.select_related("doctor__user", "license")
+        .filter(id=id)
+        .first()
+    )
     if verification is None:
         raise HttpError(404, "Verification not found")
     return verification
 
-@router.patch("/verifications/{id}/review", response=IdentityVerificationOutSchema)
+@router.patch("/verifications/{id}/review", response=VerificationDetailOutSchema)
 def review_verification(request, id: int, data: IdentityVerificationReviewSchema):
     _require_staff(request)
-    verification = DoctorIdentityVerification.objects.filter(id=id).first()
+    verification = (
+        DoctorIdentityVerification.objects.select_related("doctor__user", "license")
+        .filter(id=id)
+        .first()
+    )
     if verification is None:
         raise HttpError(404, "Verification not found")
 
-    if data.status not in (DoctorIdentityVerification.Status.APPROVED, DoctorIdentityVerification.Status.REJECTED):
-        raise HttpError(400, "status must be 'approved' or 'rejected'")
+    valid_statuses = (
+        DoctorIdentityVerification.Status.APPROVED,
+        DoctorIdentityVerification.Status.REJECTED,
+        DoctorIdentityVerification.Status.NEEDS_MORE_INFO,
+    )
+    if data.status not in valid_statuses:
+        raise HttpError(400, "status must be 'approved', 'rejected', or 'needs_more_info'")
+    if data.status != DoctorIdentityVerification.Status.APPROVED and not data.review_notes:
+        raise HttpError(400, "review_notes is required when rejecting or requesting more information")
 
     verification.status = data.status
     verification.review_notes = data.review_notes
@@ -141,23 +199,38 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         verification.face_match_score = data.face_match_score
     verification.save()
 
-    approved = data.status == DoctorIdentityVerification.Status.APPROVED
-    if approved:
-        doctor = verification.doctor
-        doctor.verification_status = True
-        doctor.save()
+    # Live-synced both ways: only APPROVED grants verified status — a doctor
+    # rejected or sent back for more info loses access immediately, not just
+    # never gains it (previously this only ever flipped True, never back).
+    doctor = verification.doctor
+    doctor.verification_status = data.status == DoctorIdentityVerification.Status.APPROVED
+    doctor.save()
 
+    notification_copy = {
+        DoctorIdentityVerification.Status.APPROVED: (
+            "Identity verification approved",
+            "Your identity verification was approved — you're now a verified doctor.",
+            False,
+        ),
+        DoctorIdentityVerification.Status.REJECTED: (
+            "Identity verification rejected",
+            f"Your identity verification was rejected. Reason: {data.review_notes}",
+            True,
+        ),
+        DoctorIdentityVerification.Status.NEEDS_MORE_INFO: (
+            "More information needed",
+            f"Staff needs more information before approving your verification: {data.review_notes}",
+            True,
+        ),
+    }
+    title, body, is_urgent = notification_copy[data.status]
     notify(
         recipient=verification.doctor.user,
         notification_type=Notification.NotificationType.VERIFICATION_REVIEWED,
-        title="Identity verification approved" if approved else "Identity verification rejected",
-        body=(
-            "Your identity verification was approved — you're now a verified doctor."
-            if approved
-            else f"Your identity verification was rejected.{' Reason: ' + data.review_notes if data.review_notes else ''}"
-        ),
+        title=title,
+        body=body,
         link="/doctor-profile",
-        is_urgent=not approved,
+        is_urgent=is_urgent,
     )
 
     return verification
@@ -194,7 +267,7 @@ def _validate_availability_times(data):
 
 @router.post("/me/availability", response=AvailabilityOutSchema)
 def create_availability(request, data: AvailabilityCreateSchema):
-    doctor = _require_doctor(request)
+    doctor = _require_verified_doctor(request)
     _validate_availability_times(data)
 
     overlap = doctor.availability_slots.filter(
@@ -217,7 +290,7 @@ def create_availability(request, data: AvailabilityCreateSchema):
 
 @router.patch("/me/availability/{id}", response=AvailabilityOutSchema)
 def update_availability(request, id: int, data: AvailabilityCreateSchema):
-    doctor = _require_doctor(request)
+    doctor = _require_verified_doctor(request)
     slot = doctor.availability_slots.filter(id=id).first()
     if slot is None:
         raise HttpError(404, "Availability slot not found")
@@ -233,7 +306,7 @@ def update_availability(request, id: int, data: AvailabilityCreateSchema):
 
 @router.delete("/me/availability/{id}")
 def delete_availability(request, id: int):
-    doctor = _require_doctor(request)
+    doctor = _require_verified_doctor(request)
     slot = doctor.availability_slots.filter(id=id).first()
     if slot is None:
         raise HttpError(404, "Availability slot not found")

@@ -11,6 +11,7 @@ import {
   getMyRates,
   createRate,
   updateRate,
+  getMyDoctorProfile,
 } from "../api/doctorProfileHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
@@ -180,6 +181,7 @@ export default function DoctorSchedule() {
   const [saveMessage, setSaveMessage] = useState("");
   const [fee, setFee] = useState("");
   const [feeError, setFeeError] = useState("");
+  const [verified, setVerified] = useState(true);
   const originalRef = useRef({});
   const feeRateIdRef = useRef(null);
   const originalFeeRef = useRef("");
@@ -188,8 +190,8 @@ export default function DoctorSchedule() {
   const load = () => {
     setLoading(true);
     setLoadError("");
-    return Promise.all([getMyAvailability(), getMyRates()])
-      .then(([slots, rates]) => {
+    return Promise.all([getMyAvailability(), getMyRates(), getMyDoctorProfile()])
+      .then(([slots, rates, profile]) => {
         const built = buildScheduleFromSlots(slots);
         setSchedule(built);
         originalRef.current = snapshotOriginal(built);
@@ -199,6 +201,8 @@ export default function DoctorSchedule() {
         const feeValue = rate ? String(rate.rate_amount) : "";
         setFee(feeValue);
         originalFeeRef.current = feeValue;
+
+        setVerified(Boolean(profile?.verification_status));
       })
       .catch((err) => setLoadError(err.message))
       .finally(() => setLoading(false));
@@ -346,6 +350,13 @@ export default function DoctorSchedule() {
           </div>
         )}
 
+        {!loading && !verified && (
+          <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fffbeb", border: "1px solid #fde68a", color: "#b45309" }}>
+            You need to be verified before setting your schedule. You can still fill this in, but saving is disabled
+            until staff verifies your account.
+          </div>
+        )}
+
         {loading || !schedule ? (
           <p className="py-10 text-center text-sm" style={{ color: DocDash.textMute }}>
             Loading your schedule…
@@ -465,7 +476,8 @@ export default function DoctorSchedule() {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || !verified}
+                title={!verified ? "You need to be verified before saving your schedule" : undefined}
                 className="rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-50"
                 style={{ background: DocDash.blue }}
               >

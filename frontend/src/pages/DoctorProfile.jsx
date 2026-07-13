@@ -20,6 +20,10 @@ import {
   updateMyDoctorProfile,
   uploadMyDoctorPhoto,
   getMyAvailability,
+  getMyVerificationDocuments,
+  uploadVerificationDocument,
+  submitForVerification,
+  getMyVerificationHistory,
 } from "../api/doctorProfileHandler";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
@@ -388,6 +392,140 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   );
 }
 
+// --------------------------------------------------------------------------
+// Verification documents — the doctor's side of staff's Verification Account
+// List/Detail pages. One row per document type; re-uploading the same type
+// replaces it (matches the backend's update_or_create on (doctor, document_type)).
+// --------------------------------------------------------------------------
+const VERIFICATION_DOCUMENT_TYPES = [
+  { key: "license_certificate", label: "Medical License Certificate" },
+  { key: "license_id", label: "Medical License ID" },
+  { key: "national_id", label: "National ID" },
+];
+
+function VerificationDocumentsCard({ hasLicense, verified, latestStatus, onSubmitted }) {
+  const [docs, setDocs] = useState([]);
+  const [error, setError] = useState("");
+  const [uploadingType, setUploadingType] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const fileInputs = useRef({});
+
+  const load = () => {
+    getMyVerificationDocuments()
+      .then(setDocs)
+      .catch((err) => setError(err.message));
+  };
+
+  useEffect(load, []);
+
+  const docsByType = Object.fromEntries(docs.map((d) => [d.document_type, d]));
+  const allUploaded = VERIFICATION_DOCUMENT_TYPES.every(({ key }) => docsByType[key]);
+  const canSubmit = hasLicense && allUploaded && !verified && latestStatus !== "pending";
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setError("");
+    try {
+      await submitForVerification();
+      onSubmitted();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleFileChange = async (type, e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingType(type);
+    setError("");
+    try {
+      await uploadVerificationDocument(type, file);
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploadingType(null);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
+      <h3 className="text-sm font-semibold" style={{ color: DocDash.textDark }}>
+        Verification Documents
+      </h3>
+      <p className="mt-0.5 text-xs" style={{ color: DocDash.textMute }}>
+        Upload these so staff can review and verify your account.
+      </p>
+      {error && (
+        <p className="mt-2 text-xs" style={{ color: DocDash.danger }}>{error}</p>
+      )}
+      <div className="mt-4 space-y-3">
+        {VERIFICATION_DOCUMENT_TYPES.map(({ key, label }) => {
+          const doc = docsByType[key];
+          return (
+            <div
+              key={key}
+              className="flex items-center justify-between gap-3 rounded-xl border p-3"
+              style={{ borderColor: DocDash.cardBorder }}
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>{label}</p>
+                <p className="text-xs" style={{ color: doc ? DocDash.green : DocDash.textMute }}>
+                  {doc ? `Uploaded ${new Date(doc.uploaded_at).toLocaleDateString()}` : "Not uploaded"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => fileInputs.current[key]?.click()}
+                disabled={uploadingType === key}
+                className="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-50 disabled:opacity-50"
+                style={{ borderColor: DocDash.blue, color: DocDash.blue }}
+              >
+                {uploadingType === key ? "Uploading…" : doc ? "Replace" : "Upload"}
+              </button>
+              <input
+                ref={(el) => (fileInputs.current[key] = el)}
+                type="file"
+                accept="image/*,.pdf"
+                className="hidden"
+                onChange={(e) => handleFileChange(key, e)}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {!hasLicense && (
+        <p className="mt-4 text-xs" style={{ color: DocDash.textMute }}>
+          Add your license number in "Edit Profile" before requesting verification.
+        </p>
+      )}
+      {verified ? (
+        <p className="mt-4 text-xs font-semibold" style={{ color: DocDash.green }}>
+          Your account is verified.
+        </p>
+      ) : latestStatus === "pending" ? (
+        <p className="mt-4 text-xs font-semibold" style={{ color: "#b45309" }}>
+          Your verification request is pending staff review.
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={!canSubmit || submitting}
+          className="mt-4 w-full rounded-full px-4 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ background: DocDash.blue }}
+        >
+          {submitting ? "Submitting…" : "Submit for Verification"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function DoctorProfile() {
   useRoleGuard(["doctor"]);
   const navigate = useNavigate();
@@ -396,6 +534,15 @@ export default function DoctorProfile() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [scheduleSummary, setScheduleSummary] = useState(null);
+  const [latestVerification, setLatestVerification] = useState(null);
+
+  const refreshVerificationHistory = () => {
+    getMyVerificationHistory()
+      .then((history) => setLatestVerification(history?.[0] || null))
+      .catch(() => {
+        // Non-critical: the profile page still renders fine without this banner.
+      });
+  };
 
   useEffect(() => {
     let active = true;
@@ -416,6 +563,7 @@ export default function DoctorProfile() {
       .catch(() => {
         // Non-critical: the profile page still renders fine without this summary.
       });
+    refreshVerificationHistory();
     return () => {
       active = false;
     };
@@ -437,6 +585,20 @@ export default function DoctorProfile() {
           <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>
             {error}
           </div>
+        )}
+
+        {profile && !profile.verification_status && (
+          latestVerification?.status === "needs_more_info" ? (
+            <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: DocDash.blue }}>
+              <span className="font-semibold">Staff needs more information before approving your verification: </span>
+              {latestVerification.review_notes}
+            </div>
+          ) : (
+            <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fffbeb", border: "1px solid #fde68a", color: "#b45309" }}>
+              Your account is pending verification. Until then, you can set up your profile, but you can't accept
+              appointments, create booking schedules, or join meets.
+            </div>
+          )
         )}
 
         {loading || !profile ? (
@@ -523,6 +685,13 @@ export default function DoctorProfile() {
                   <FieldRow label="Schedule" value={scheduleSummary} />
                 </div>
               </div>
+
+              <VerificationDocumentsCard
+                hasLicense={Boolean(profile.license_number)}
+                verified={profile.verification_status}
+                latestStatus={latestVerification?.status}
+                onSubmitted={refreshVerificationHistory}
+              />
             </div>
 
             {/* Right column: stats + chart */}
