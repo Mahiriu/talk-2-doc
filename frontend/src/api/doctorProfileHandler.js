@@ -112,6 +112,18 @@ export const updateRate = async (id, payload) => {
   }
 };
 
+// GET the logged-in doctor's own license history (most recent first) —
+// used to show the license photos/dates submitted at registration and to
+// compute Active/Expiring/Expired status before allowing verification.
+export const getMyLicenses = async () => {
+  try {
+    const { data } = await api.get("/doctors/me/license");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET the logged-in doctor's own uploaded verification documents.
 export const getMyVerificationDocuments = async () => {
   try {

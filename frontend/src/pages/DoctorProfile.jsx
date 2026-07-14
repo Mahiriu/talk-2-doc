@@ -5,7 +5,6 @@ import {
   Star,
   Hourglass,
   BadgeCheck,
-  Check,
   Camera,
   Pencil,
   X,
@@ -15,11 +14,13 @@ import {
 import { getCurrentUser, saveUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
+import { getLicenseStatus } from "../utils/validators";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
   uploadMyDoctorPhoto,
   getMyAvailability,
+  getMyLicenses,
   getMyVerificationDocuments,
   uploadVerificationDocument,
   submitForVerification,
@@ -394,23 +395,32 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 
 // --------------------------------------------------------------------------
 // Verification documents — the doctor's side of staff's Verification Account
-// List/Detail pages. One row per document type; re-uploading the same type
+// List/Detail pages. The license photos/number/dates come from registration
+// (DoctorRegister.jsx) and are shown read-only here; the doctor only needs to
+// pick and upload one valid government ID. Re-uploading the same type
 // replaces it (matches the backend's update_or_create on (doctor, document_type)).
 // --------------------------------------------------------------------------
-const VERIFICATION_DOCUMENT_TYPES = [
-  { key: "license_certificate", label: "Medical License Certificate" },
-  { key: "license_id", label: "Medical License ID" },
-  { key: "national_id", label: "National ID" },
+const ID_DOCUMENT_TYPES = [
+  { key: "national_id", label: "National ID (PhilSys)" },
+  { key: "passport", label: "Passport" },
+  { key: "drivers_license", label: "Driver's License" },
+  { key: "prc_id", label: "PRC ID" },
+  { key: "voters_id", label: "Voter's ID" },
 ];
 
-function VerificationDocumentsCard({ hasLicense, verified, latestStatus, onSubmitted }) {
+function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
+  const [license, setLicense] = useState(null);
   const [docs, setDocs] = useState([]);
+  const [idType, setIdType] = useState(ID_DOCUMENT_TYPES[0].key);
   const [error, setError] = useState("");
-  const [uploadingType, setUploadingType] = useState(null);
+  const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const fileInputs = useRef({});
+  const fileInputRef = useRef(null);
 
   const load = () => {
+    getMyLicenses()
+      .then((rows) => setLicense(rows?.[0] || null))
+      .catch((err) => setError(err.message));
     getMyVerificationDocuments()
       .then(setDocs)
       .catch((err) => setError(err.message));
@@ -418,9 +428,10 @@ function VerificationDocumentsCard({ hasLicense, verified, latestStatus, onSubmi
 
   useEffect(load, []);
 
-  const docsByType = Object.fromEntries(docs.map((d) => [d.document_type, d]));
-  const allUploaded = VERIFICATION_DOCUMENT_TYPES.every(({ key }) => docsByType[key]);
-  const canSubmit = hasLicense && allUploaded && !verified && latestStatus !== "pending";
+  const licenseStatus = license ? getLicenseStatus(license.registration_date, license.expiry_date) : null;
+  const licenseOk = licenseStatus === "Active";
+  const idDoc = docs.find((d) => ID_DOCUMENT_TYPES.some(({ key }) => key === d.document_type));
+  const canSubmit = Boolean(license) && licenseOk && Boolean(idDoc) && !verified && latestStatus !== "pending";
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -435,19 +446,19 @@ function VerificationDocumentsCard({ hasLicense, verified, latestStatus, onSubmi
     }
   };
 
-  const handleFileChange = async (type, e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploadingType(type);
+    setUploading(true);
     setError("");
     try {
-      await uploadVerificationDocument(type, file);
+      await uploadVerificationDocument(idType, file);
       load();
     } catch (err) {
       setError(err.message);
     } finally {
-      setUploadingType(null);
+      setUploading(false);
     }
   };
 
@@ -457,52 +468,77 @@ function VerificationDocumentsCard({ hasLicense, verified, latestStatus, onSubmi
         Verification Documents
       </h3>
       <p className="mt-0.5 text-xs" style={{ color: DocDash.textMute }}>
-        Upload these so staff can review and verify your account.
+        Upload a valid ID so staff can review and verify your account.
       </p>
       {error && (
         <p className="mt-2 text-xs" style={{ color: DocDash.danger }}>{error}</p>
       )}
-      <div className="mt-4 space-y-3">
-        {VERIFICATION_DOCUMENT_TYPES.map(({ key, label }) => {
-          const doc = docsByType[key];
-          return (
-            <div
-              key={key}
-              className="flex items-center justify-between gap-3 rounded-xl border p-3"
-              style={{ borderColor: DocDash.cardBorder }}
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>{label}</p>
-                <p className="text-xs" style={{ color: doc ? DocDash.green : DocDash.textMute }}>
-                  {doc ? `Uploaded ${new Date(doc.uploaded_at).toLocaleDateString()}` : "Not uploaded"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => fileInputs.current[key]?.click()}
-                disabled={uploadingType === key}
-                className="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-50 disabled:opacity-50"
-                style={{ borderColor: DocDash.blue, color: DocDash.blue }}
-              >
-                {uploadingType === key ? "Uploading…" : doc ? "Replace" : "Upload"}
-              </button>
-              <input
-                ref={(el) => (fileInputs.current[key] = el)}
-                type="file"
-                accept="image/*,.pdf"
-                className="hidden"
-                onChange={(e) => handleFileChange(key, e)}
-              />
+
+      <div className="mt-4 rounded-xl border p-3" style={{ borderColor: DocDash.cardBorder }}>
+        <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>Medical License</p>
+        {license ? (
+          <>
+            <div className="mt-2 flex gap-3">
+              {license.license_image_url && (
+                <img src={resolveMediaUrl(license.license_image_url)} alt="License front" className="h-16 w-24 rounded-lg object-cover" />
+              )}
+              {license.license_image_back_url && (
+                <img src={resolveMediaUrl(license.license_image_back_url)} alt="License back" className="h-16 w-24 rounded-lg object-cover" />
+              )}
             </div>
-          );
-        })}
+            <p className="mt-1.5 text-xs" style={{ color: DocDash.green }}>
+              Submitted at registration — no need to re-upload.
+            </p>
+          </>
+        ) : (
+          <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>No license on file.</p>
+        )}
       </div>
 
-      {!hasLicense && (
-        <p className="mt-4 text-xs" style={{ color: DocDash.textMute }}>
-          Add your license number in "Edit Profile" before requesting verification.
-        </p>
+      {licenseStatus && !licenseOk && (
+        <div className="mt-3 rounded-xl px-3 py-2.5 text-xs font-medium" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>
+          Your medical license is {licenseStatus.toLowerCase()}. Please renew your medical license before proceeding with verification.
+        </div>
       )}
+
+      <div className="mt-4">
+        <p className="mb-1.5 text-xs font-semibold" style={{ color: DocDash.textDark }}>Valid ID</p>
+        <div className="flex items-center gap-2">
+          <select
+            value={idType}
+            onChange={(e) => setIdType(e.target.value)}
+            disabled={!licenseOk}
+            className="flex-1 rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none disabled:opacity-50"
+            style={{ borderColor: DocDash.cardBorder }}
+          >
+            {ID_DOCUMENT_TYPES.map(({ key, label }) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading || !licenseOk}
+            className="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-50 disabled:opacity-50"
+            style={{ borderColor: DocDash.blue, color: DocDash.blue }}
+          >
+            {uploading ? "Uploading…" : docs.some((d) => d.document_type === idType) ? "Replace" : "Upload"}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,.pdf"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+        </div>
+        {idDoc && (
+          <p className="mt-1.5 text-xs" style={{ color: DocDash.green }}>
+            {idDoc.document_type_label} uploaded {new Date(idDoc.uploaded_at).toLocaleDateString()}
+          </p>
+        )}
+      </div>
+
       {verified ? (
         <p className="mt-4 text-xs font-semibold" style={{ color: DocDash.green }}>
           Your account is verified.
@@ -593,6 +629,11 @@ export default function DoctorProfile() {
               <span className="font-semibold">Staff needs more information before approving your verification: </span>
               {latestVerification.review_notes}
             </div>
+          ) : latestVerification?.status === "rejected" ? (
+            <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>
+              <span className="font-semibold">Your verification was rejected: </span>
+              {latestVerification.review_notes} Please fix the issue above and submit again.
+            </div>
           ) : (
             <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fffbeb", border: "1px solid #fde68a", color: "#b45309" }}>
               Your account is pending verification. Until then, you can set up your profile, but you can't accept
@@ -636,11 +677,6 @@ export default function DoctorProfile() {
                     ) : (
                       <span className="flex h-24 w-24 items-center justify-center rounded-full text-2xl font-semibold" style={{ background: avatarColor(displayName), color: "#374151" }}>
                         {nicknNames(displayName)}
-                      </span>
-                    )}
-                    {profile.verification_status && (
-                      <span className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white" style={{ background: DocDash.green }}>
-                        <Check size={13} color="white" strokeWidth={3} />
                       </span>
                     )}
                   </div>
@@ -687,7 +723,6 @@ export default function DoctorProfile() {
               </div>
 
               <VerificationDocumentsCard
-                hasLicense={Boolean(profile.license_number)}
                 verified={profile.verification_status}
                 latestStatus={latestVerification?.status}
                 onSubmitted={refreshVerificationHistory}

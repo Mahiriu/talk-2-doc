@@ -76,16 +76,38 @@ def _require_verified_doctor(request):
 def _require_staff(request):
     if request.user.role != "staff":
         raise HttpError(403, "Only staff can perform this action")
-    
+
+# A license counts as "expiring" once it's within the last 10% of its
+# registration-to-expiry window. Mirrors getLicenseStatus() in
+# frontend/src/utils/validators.js so the frontend and backend agree.
+EXPIRING_WINDOW_RATIO = 0.1
+
+def _license_status(license):
+    today = date.today()
+    if today > license.expiry_date:
+        return "Expired"
+    total_span = (license.expiry_date - license.registration_date).days
+    remaining = (license.expiry_date - today).days
+    if total_span > 0 and remaining <= total_span * EXPIRING_WINDOW_RATIO:
+        return "Expiring"
+    return "Active"
+
 # License
 
 @router.post("/me/license", response=DoctorLicenseOutSchema)
-def submit_license(request, data:DoctorLicenseCreateSchema):
+def submit_license(
+    request,
+    data: DoctorLicenseCreateSchema = Form(...),
+    license_front: UploadedFile = File(...),
+    license_back: UploadedFile = File(...),
+):
     doctor = _require_doctor(request)
     license = DoctorLicense.objects.create(
         doctor=doctor,
         license_number=data.license_number,
-        license_image=data.license_image,
+        registration_number=data.registration_number,
+        license_image=license_front,
+        license_image_back=license_back,
         registration_date=data.registration_date,
         valid_from=data.valid_from,
         expiry_date=data.expiry_date,
@@ -108,6 +130,14 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
         license = doctor.licenses.order_by("-created_at").first()
     if license is None:
         raise HttpError(404, "Submit your license number before requesting verification")
+
+    status = _license_status(license)
+    if status != "Active":
+        raise HttpError(403, f"Your medical license is {status.lower()}. Please renew it before requesting verification.")
+
+    uploaded_types = set(doctor.verification_documents.values_list("document_type", flat=True))
+    if not (uploaded_types & set(DoctorVerificationDocument.VALID_ID_TYPES)):
+        raise HttpError(403, "Upload a valid ID before requesting verification")
 
     verification = DoctorIdentityVerification.objects.create(
         doctor=doctor,

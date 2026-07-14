@@ -3,8 +3,21 @@ from accounts.models import User
 
 
 class ChatThread(models.Model):
-    # Conversation between two users (patient/doctor).
+    # Conversation between two users (patient/doctor). user_low/user_high are
+    # the same two users also tracked via ChatParticipant, but stored here
+    # (in a fixed, ID-sorted order) too so a DB-level unique constraint can
+    # prevent two threads from ever being created for the same pair when
+    # both sides open the room at once — see _get_or_create_thread.
+    user_low = models.ForeignKey(
+        "accounts.User", null=True, on_delete=models.CASCADE, related_name="+"
+    )
+    user_high = models.ForeignKey(
+        "accounts.User", null=True, on_delete=models.CASCADE, related_name="+"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user_low", "user_high")
 
     def __str__(self):
         return f"Thread #{self.id}"

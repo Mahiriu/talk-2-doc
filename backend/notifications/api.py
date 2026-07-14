@@ -52,16 +52,16 @@ def _reminder_items(user):
 
     now = datetime.now()
     soon = now + timedelta(minutes=REMINDER_WINDOW_MINUTES)
-    upcoming = profile.appointments.filter(
+    candidates = profile.appointments.filter(
         status__in=["pending", "confirmed"],
-        schedule_date=now.date(),
-        schedule_time__gte=now.time(),
-        schedule_time__lte=soon.time(),
+        schedule_date__in=[now.date(), soon.date()],
     ).select_related("patient__user", "doctor__user")
 
     items = []
-    for a in upcoming:
+    for a in candidates:
         start = datetime.combine(a.schedule_date, a.schedule_time)
+        if not (now <= start <= soon):
+            continue
         minutes_until = max(1, round((start - now).total_seconds() / 60))
         other_name = (
             f"{a.patient.user.first_name} {a.patient.user.last_name}".strip()

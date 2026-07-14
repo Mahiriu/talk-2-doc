@@ -1,6 +1,6 @@
 import re
 from datetime import timedelta
-from ninja import Router, File
+from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
 from .schemas import (
@@ -12,9 +12,11 @@ from .models import User, Doctor, Patient, AccountDeletionLog
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
+from django.db import transaction
 from django.db.models import Q, Count
 from django.utils import timezone
 from appointments.models import Appointment
+from doctors.models import DoctorLicense
 from core.models import ActivityLog
 from core.services import log_activity
 
@@ -95,21 +97,38 @@ def register_patient(request, data: PatientRegisterSchema):
 
 # doctor registration
 @router.post("/register/doctor", response=TokenOutSchema)
-def register_doctor(request, data: DoctorRegisterSchema):
+def register_doctor(
+    request,
+    data: DoctorRegisterSchema = Form(...),
+    license_front: UploadedFile = File(...),
+    license_back: UploadedFile = File(...),
+):
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
-    
-    user = User.objects.create_user(
-        username=data.email,
-        email=data.email,
-        password=data.password,
-        first_name=data.first_name,
-        last_name=data.last_name,
-        date_of_birth=data.date_of_birth,
-        phone=data.phone,
-        role=User.Role.DOCTOR,
-    )
-    Doctor.objects.create(user=user)
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=data.email,
+            email=data.email,
+            password=data.password,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            date_of_birth=data.date_of_birth,
+            phone=data.phone,
+            role=User.Role.DOCTOR,
+        )
+        doctor = Doctor.objects.create(user=user)
+        DoctorLicense.objects.create(
+            doctor=doctor,
+            license_number=data.license_number,
+            registration_number=data.registration_number,
+            license_image=license_front,
+            license_image_back=license_back,
+            registration_date=data.registration_date,
+            valid_from=data.registration_date,
+            expiry_date=data.expiry_date,
+            issuing_authority="",
+        )
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),

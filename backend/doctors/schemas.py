@@ -3,20 +3,23 @@ from datetime import date, time, datetime
 from decimal import Decimal
 from django.db.models import Avg, Count
 from django.db.models.functions import Lower, Trim
+from .models import DoctorVerificationDocument
 
 #Doctor License
 class DoctorLicenseCreateSchema(Schema):
     license_number: str
-    license_image: str
+    registration_number: str = ""
     registration_date: date
     valid_from: date
     expiry_date: date
-    issuing_authority: str
+    issuing_authority: str = ""
 
 class DoctorLicenseOutSchema(Schema):
     id: int
     license_number: str
-    license_image: str
+    registration_number: str
+    license_image_url: str | None
+    license_image_back_url: str | None
     registration_date: date
     valid_from: date
     expiry_date: date
@@ -25,6 +28,14 @@ class DoctorLicenseOutSchema(Schema):
     verification_data: str
     created_at: datetime
     updated_at: datetime
+
+    @staticmethod
+    def resolve_license_image_url(obj):
+        return obj.license_image.url if obj.license_image else None
+
+    @staticmethod
+    def resolve_license_image_back_url(obj):
+        return obj.license_image_back.url if obj.license_image_back else None
 
 # Doctor Identity Verification
 class IdentityVerificationCreateSchema(Schema):
@@ -139,6 +150,8 @@ class VerificationDetailOutSchema(Schema):
     registration_date: date | None
     expiry_date: date | None
     license_status: str | None
+    license_image_url: str | None
+    license_image_back_url: str | None
     documents: list[DoctorVerificationDocumentOutSchema]
     checklist: list[VerificationChecklistItemSchema]
     status: str
@@ -195,6 +208,16 @@ class VerificationDetailOutSchema(Schema):
         return license.verification_status if license else None
 
     @staticmethod
+    def resolve_license_image_url(obj):
+        license = obj._latest_license
+        return license.license_image.url if license and license.license_image else None
+
+    @staticmethod
+    def resolve_license_image_back_url(obj):
+        license = obj._latest_license
+        return license.license_image_back.url if license and license.license_image_back else None
+
+    @staticmethod
     def resolve_documents(obj):
         return obj.verification_documents.order_by("document_type")
 
@@ -204,10 +227,10 @@ class VerificationDetailOutSchema(Schema):
         uploaded_types = set(obj.verification_documents.values_list("document_type", flat=True))
         return [
             {"label": "License Number Provided", "checked": bool(license and license.license_number)},
-            {"label": "License Document Uploaded", "checked": "license_certificate" in uploaded_types},
+            {"label": "License Document Uploaded", "checked": bool(license and license.license_image)},
             {"label": "License is Valid", "checked": bool(license and license.expiry_date and license.expiry_date >= date.today())},
             {"label": "Issuing Authority Verified", "checked": bool(license and license.issuing_authority)},
-            {"label": "Other Document Verified", "checked": bool({"license_id", "national_id"} & uploaded_types)},
+            {"label": "Valid ID Verified", "checked": bool(set(DoctorVerificationDocument.VALID_ID_TYPES) & uploaded_types)},
         ]
 
     @staticmethod

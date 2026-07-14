@@ -505,7 +505,7 @@ export default function DoctorRegister() {
     setLoading(true);
     setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
     try {
-      await registerDoctor(form);   // <-- one clean call, mapping done inside
+      await registerDoctor(form, frontFile, backFile);   // <-- one clean call, mapping done inside
       logout();                     // registration auto-issues tokens; drop them so the doctor has to log in
       clearSession(SESSION_KEY);
       setStatusModal({ status: "success", title: "Account registered!", message: "Please log in to continue." });

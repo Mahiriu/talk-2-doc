@@ -34,6 +34,15 @@ def create_checkout_session(*, amount, currency, name, description, reference_nu
     response.raise_for_status()
     return response.json()["data"]
 
+def retrieve_checkout_session(session_id):
+    response = requests.get(
+        f"{PAYMONGO_API_BASE}/checkout_sessions/{session_id}",
+        headers=_auth_header(),
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["data"]
+
 def verify_webhook_signature(raw_body, signature_header):
     if not signature_header or not settings.PAYMONGO_WEBHOOK_SECRET:
         return False

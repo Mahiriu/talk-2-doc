@@ -81,13 +81,6 @@ function InfoRow({ Icon, label, value }) {
   );
 }
 
-const DOCUMENT_TYPES = ["license_certificate", "license_id", "national_id"];
-const DOCUMENT_LABELS = {
-  license_certificate: "Medical License Cert.",
-  license_id: "Medical License ID",
-  national_id: "National ID",
-};
-
 export default function StaffVerificationDetail() {
   useRoleGuard(["staff"], "/staff-login");
   const { id } = useParams();
@@ -100,6 +93,9 @@ export default function StaffVerificationDetail() {
   const [activeAction, setActiveAction] = useState(null); // null | "rejected" | "needs_more_info"
   const [reviewNotes, setReviewNotes] = useState("");
   const [modal, setModal] = useState({ open: false });
+  // Once a review is submitted, the Actions card locks to a single status
+  // line; "Edit Actions" flips this back open so staff can change the outcome.
+  const [unlocked, setUnlocked] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -118,6 +114,7 @@ export default function StaffVerificationDetail() {
       await reviewVerification(id, { status, review_notes: notes });
       setActiveAction(null);
       setReviewNotes("");
+      setUnlocked(false);
       setModal({
         open: true,
         status: "success",
@@ -154,7 +151,6 @@ export default function StaffVerificationDetail() {
   }
 
   const v = verification;
-  const documentsByType = Object.fromEntries(v.documents.map((d) => [d.document_type, d]));
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
@@ -223,11 +219,21 @@ export default function StaffVerificationDetail() {
                   <p className="text-sm font-medium capitalize" style={{ color: Colors.textDark }}>{v.license_status || "—"}</p>
                 </div>
               </div>
+              {(v.license_image_url || v.license_image_back_url) && (
+                <div className="mt-4 flex gap-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
+                  {v.license_image_url && (
+                    <img src={v.license_image_url} alt="License front" className="h-20 w-32 rounded-lg object-cover" />
+                  )}
+                  {v.license_image_back_url && (
+                    <img src={v.license_image_back_url} alt="License back" className="h-20 w-32 rounded-lg object-cover" />
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Upload documents */}
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-              <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Upload Documents</h3>
+              <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Uploaded ID Documents</h3>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] text-left text-sm">
                   <thead>
@@ -239,32 +245,33 @@ export default function StaffVerificationDetail() {
                     </tr>
                   </thead>
                   <tbody>
-                    {DOCUMENT_TYPES.map((type) => {
-                      const doc = documentsByType[type];
-                      return (
-                        <tr key={type} style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                    {v.documents.length ? (
+                      v.documents.map((doc) => (
+                        <tr key={doc.id} style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                           <td className="py-2.5 pr-4 flex items-center gap-2" style={{ color: Colors.textDark }}>
                             <FileText size={14} style={{ color: Colors.textMute }} />
-                            {DOCUMENT_LABELS[type]}
+                            {doc.document_type_label}
                           </td>
                           <td className="py-2.5 pr-4 truncate max-w-[160px]" style={{ color: Colors.textMute }}>
-                            {doc?.original_filename || "—"}
+                            {doc.original_filename || "—"}
                           </td>
                           <td className="py-2.5 pr-4" style={{ color: Colors.textMute }}>
-                            {doc ? formatDateTime(doc.uploaded_at) : "—"}
+                            {formatDateTime(doc.uploaded_at)}
                           </td>
                           <td className="py-2.5">
-                            {doc ? (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: Colors.green }}>
-                                <Check size={13} /> Uploaded
-                              </span>
-                            ) : (
-                              <span className="text-xs font-medium" style={{ color: Colors.textMute }}>Not uploaded</span>
-                            )}
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: Colors.green }}>
+                              <Check size={13} /> Uploaded
+                            </span>
                           </td>
                         </tr>
-                      );
-                    })}
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} className="py-4 text-center text-xs" style={{ color: Colors.textMute }}>
+                          No documents uploaded yet.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -319,7 +326,37 @@ export default function StaffVerificationDetail() {
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Verification</h3>
 
-              {activeAction ? (
+              {v.status !== "pending" && !unlocked ? (
+                <div>
+                  <button
+                    type="button"
+                    disabled
+                    className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-white opacity-80"
+                    style={{
+                      background:
+                        v.status === "approved" ? Colors.green : v.status === "rejected" ? Colors.danger : Colors.blue,
+                    }}
+                  >
+                    {v.status === "approved" && (<><Check size={16} /> Approved</>)}
+                    {v.status === "rejected" && (<><X size={16} /> Rejected</>)}
+                    {v.status === "needs_more_info" && (<><ShieldAlert size={16} /> Needs More Info</>)}
+                  </button>
+                  {v.review_notes && (
+                    <p className="mt-2.5 text-xs" style={{ color: Colors.textMute }}>
+                      {v.status === "rejected" ? "Rejection reason: " : "Notes: "}
+                      {v.review_notes}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setUnlocked(true)}
+                    className="mt-3 w-full rounded-full border px-4 py-2 text-sm font-semibold transition hover:bg-slate-50"
+                    style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                  >
+                    Edit Actions
+                  </button>
+                </div>
+              ) : activeAction ? (
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold" style={{ color: Colors.textMute }}>
                     {activeAction === "rejected" ? "Reason for rejection" : "What's missing?"}
@@ -378,6 +415,16 @@ export default function StaffVerificationDetail() {
                   >
                     <ShieldAlert size={16} /> Request more information
                   </button>
+                  {unlocked && (
+                    <button
+                      type="button"
+                      onClick={() => setUnlocked(false)}
+                      className="w-full rounded-full border px-4 py-2 text-sm font-semibold transition hover:bg-slate-50"
+                      style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                    >
+                      Cancel
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -17,6 +17,10 @@ class DoctorRegisterSchema(Schema):
     last_name: str
     date_of_birth: date
     phone: str
+    license_number: str
+    registration_number: str
+    registration_date: date
+    expiry_date: date
 
 class LoginSchema(Schema):
     email: str

@@ -1,0 +1,137 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { getPaymentStatus } from "../api/paymentHandler";
+import { useRoleGuard } from "../hooks/useRoleGuard";
+import Navbar from "../components/Navbar";
+
+const Colors = {
+  green: "#2bb673",
+  muted: "#6b7280",
+  red: "#e23d3d",
+};
+
+// PayMongo settles a payment asynchronously (its webhook call to our backend
+// can lag a second or two behind the browser redirect back here), so this
+// page polls briefly instead of trusting the very first check.
+const POLL_INTERVAL_MS = 2000;
+const MAX_POLLS = 8;
+
+export default function PaymentSuccess() {
+  useRoleGuard(["patient"]);
+  const [searchParams] = useSearchParams();
+  const appointmentId = searchParams.get("appointment");
+
+  const [state, setState] = useState("checking"); // checking | paid | pending | error
+  const [error, setError] = useState("");
+  const pollCount = useRef(0);
+
+  useEffect(() => {
+    if (!appointmentId) {
+      setState("error");
+      setError("Missing appointment reference.");
+      return;
+    }
+
+    let active = true;
+    let timer = null;
+
+    const check = async () => {
+      try {
+        const data = await getPaymentStatus(appointmentId);
+        if (!active) return;
+        if (data.is_paid) {
+          setState("paid");
+          return;
+        }
+        pollCount.current += 1;
+        if (pollCount.current >= MAX_POLLS) {
+          setState("pending");
+          return;
+        }
+        timer = setTimeout(check, POLL_INTERVAL_MS);
+      } catch (err) {
+        if (!active) return;
+        setState("error");
+        setError(err.message);
+      }
+    };
+
+    check();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [appointmentId]);
+
+  return (
+    <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
+      <Navbar active="dashboard" />
+      <main className="flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8 text-center">
+          {state === "checking" && (
+            <>
+              <Loader2 size={40} className="mx-auto mb-4 animate-spin" style={{ color: Colors.green }} />
+              <h2 className="text-lg font-bold mb-1">Confirming your payment…</h2>
+              <p className="text-sm" style={{ color: Colors.muted }}>
+                This only takes a moment.
+              </p>
+            </>
+          )}
+
+          {state === "paid" && (
+            <>
+              <CheckCircle2 size={48} className="mx-auto mb-4" style={{ color: Colors.green }} />
+              <h2 className="text-lg font-bold mb-1">Appointment confirmed</h2>
+              <p className="text-sm mb-6" style={{ color: Colors.muted }}>
+                Your payment went through and the doctor has been notified.
+              </p>
+              <Link
+                to="/appointments"
+                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90"
+                style={{ backgroundColor: Colors.green }}
+              >
+                View my appointments
+              </Link>
+            </>
+          )}
+
+          {state === "pending" && (
+            <>
+              <Loader2 size={40} className="mx-auto mb-4" style={{ color: Colors.green }} />
+              <h2 className="text-lg font-bold mb-1">Still processing</h2>
+              <p className="text-sm mb-6" style={{ color: Colors.muted }}>
+                Your payment is still being confirmed. This can take a little longer — check your
+                appointments in a bit, it'll update automatically once confirmed.
+              </p>
+              <Link
+                to="/appointments"
+                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90"
+                style={{ backgroundColor: Colors.green }}
+              >
+                View my appointments
+              </Link>
+            </>
+          )}
+
+          {state === "error" && (
+            <>
+              <XCircle size={48} className="mx-auto mb-4" style={{ color: Colors.red }} />
+              <h2 className="text-lg font-bold mb-1">Something went wrong</h2>
+              <p className="text-sm mb-6" style={{ color: Colors.muted }}>
+                {error || "We couldn't confirm your payment status."}
+              </p>
+              <Link
+                to="/appointments"
+                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90"
+                style={{ backgroundColor: Colors.green }}
+              >
+                View my appointments
+              </Link>
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

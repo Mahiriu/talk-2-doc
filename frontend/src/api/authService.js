@@ -80,16 +80,28 @@ export function logout() {
 
 // Register a doctor. Takes the component's form object and maps its field
 // names onto what the API expects. The component stays unaware of API naming.
-export async function registerDoctor(form) {
-  const res = await api.post("/accounts/register/doctor", {
-    email: form.email,
-    password: form.pass,
-    first_name: form.fName,
-    last_name: form.lName,
-    date_of_birth: form.dob, // <input type="date"> already gives YYYY-MM-DD
-    phone: form.phone,
+// Sent as multipart (flat fields, not a JSON blob) since django-ninja's
+// Form(...) parses a Schema straight off request.POST, plus the license
+// front/back photos ride along as files in the same request.
+export async function registerDoctor(form, frontFile, backFile) {
+  const body = new FormData();
+  body.append("email", form.email);
+  body.append("password", form.pass);
+  body.append("first_name", form.fName);
+  body.append("last_name", form.lName);
+  body.append("date_of_birth", form.dob); // <input type="date"> already gives YYYY-MM-DD
+  body.append("phone", form.phone);
+  body.append("license_number", form.licenseNumber);
+  body.append("registration_number", form.regNumber);
+  body.append("registration_date", form.regDate);
+  body.append("expiry_date", form.expiryDate);
+  body.append("license_front", frontFile);
+  body.append("license_back", backFile);
+
+  const res = await api.post("/accounts/register/doctor", body, {
+    headers: { "Content-Type": "multipart/form-data" },
   });
-  
+
   // Registration also returns fresh tokens + the new user, so the doctor
   // lands on their dashboard already logged in (no separate login step).
   saveTokens(res.data);

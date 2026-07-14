@@ -6,18 +6,17 @@ import {
   ChevronLeft,
   ChevronRight,
   UploadCloud,
-  CheckCircle2,
   Loader2,
   CreditCard,
   Wallet,
   Banknote,
-  PartyPopper,
 } from "lucide-react";
 
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { bookAppointment } from "../api/patientAppointmentHandler";
+import { startCheckout } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
 
@@ -150,28 +149,6 @@ function DoctorCard({ doctor }) {
   );
 }
 
-function DoneModal({ onClose }) {
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-8 text-center shadow-xl">
-        <PartyPopper size={40} style={{ color: Colors.green }} className="mx-auto mb-4" />
-        <h2 className="text-xl font-bold mb-1">Done!</h2>
-        <p className="text-sm mb-6" style={{ color: Colors.muted }}>
-          Wait for further announcements.
-        </p>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg px-6 py-2 text-sm font-semibold text-white transition active:brightness-90"
-          style={{ backgroundColor: Colors.green }}
-        >
-          OK
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function useFilePreview(file) {
   const [preview, setPreview] = useState(null);
   useEffect(() => {
@@ -229,7 +206,6 @@ export default function PatientBooking() {
   const [bookError, setBookError] = useState("");
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
-  const [showDoneModal, setShowDoneModal] = useState(false);
 
   useEffect(() => {
     if (!doctorId) {
@@ -339,16 +315,22 @@ export default function PatientBooking() {
     setBookError("");
     setSelectedPaymentMethod(paymentMethod);
     try {
-      const appt = await bookAppointment({
-        doctor_id: doctorId,
-        consultation_rate_id: cheapestRate.id,
-        consultation_type: concern.trim().slice(0, 100),
-        schedule_date: scheduleDate,
-        schedule_time: selectedSlot.start,
-      });
-      setConfirmedAppointment(appt);
-      setStep(5);
-      setShowDoneModal(true);
+      // Reuse the appointment from a previous attempt (e.g. the patient
+      // picked a different payment method after checkout failed) instead of
+      // creating a duplicate booking every time this runs.
+      let appt = confirmedAppointment;
+      if (!appt) {
+        appt = await bookAppointment({
+          doctor_id: doctorId,
+          consultation_rate_id: cheapestRate.id,
+          consultation_type: concern.trim().slice(0, 100),
+          schedule_date: scheduleDate,
+          schedule_time: selectedSlot.start,
+        });
+        setConfirmedAppointment(appt);
+      }
+      const { checkout_url } = await startCheckout(appt.id);
+      window.location.href = checkout_url;
     } catch (err) {
       setBookError(err.message);
       if (/booked|conflict|available/i.test(err.message)) {
@@ -842,38 +824,18 @@ export default function PatientBooking() {
             </div>
           )}
 
-          {step === 5 && confirmedAppointment && (
-            <div className="mx-auto max-w-lg bg-white rounded-2xl shadow-sm p-8 text-center">
-              <CheckCircle2 size={48} style={{ color: Colors.green }} className="mx-auto mb-4" />
-              <h2 className="text-lg font-bold mb-1">Appointment Booked</h2>
-              <p className="text-sm mb-6" style={{ color: Colors.muted }}>
-                Your appointment with {doctor.name} has been scheduled.
-              </p>
-              <div className="text-left text-sm space-y-1 rounded-lg p-4 mb-6" style={{ backgroundColor: "#f8fafc" }}>
-                <p><span className="font-medium">Date:</span> {confirmedAppointment.schedule_date}</p>
-                <p><span className="font-medium">Time:</span> {formatTime(confirmedAppointment.schedule_time)}</p>
-                <p><span className="font-medium">Fee:</span> {confirmedAppointment.currency} {confirmedAppointment.consultation_fee}</p>
-                <p><span className="font-medium">Status:</span> {capitalize(confirmedAppointment.status)}</p>
-              </div>
-              <Link
-                to="/patient-dashboard"
-                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90"
-                style={{ backgroundColor: Colors.green }}
-              >
-                Go to Dashboard
-              </Link>
-            </div>
-          )}
         </div>
       </main>
-
-      {showDoneModal && <DoneModal onClose={() => setShowDoneModal(false)} />}
 
       <StatusModal
         open={booking}
         status="loading"
-        title="Booking your appointment..."
-        message="Please wait while we confirm your slot."
+        title={confirmedAppointment ? "Redirecting to payment..." : "Booking your appointment..."}
+        message={
+          confirmedAppointment
+            ? "Please wait while we take you to the secure payment page."
+            : "Please wait while we confirm your slot."
+        }
         accent={Colors.green}
       />
     </div>

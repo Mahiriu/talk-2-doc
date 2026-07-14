@@ -56,15 +56,18 @@ def _can_chat(patient_user, doctor_user):
 
 
 def _get_or_create_thread(user_a, user_b):
-    thread = (
-        ChatThread.objects.filter(participants__user=user_a)
-        .filter(participants__user=user_b)
-        .first()
-    )
-    if thread is None:
-        thread = ChatThread.objects.create()
-        ChatParticipant.objects.create(thread=thread, user=user_a)
-        ChatParticipant.objects.create(thread=thread, user=user_b)
+    # user_low/user_high carry a DB-level unique constraint (ID-sorted, so it
+    # doesn't matter which side calls this first), so when both parties open
+    # the room at once, only one of the two concurrent requests actually
+    # inserts a row — Django's get_or_create catches the loser's
+    # IntegrityError and re-fetches the winner's row instead. Without this,
+    # two ChatThread rows could be created for the same pair, silently
+    # splitting the conversation between two different threads.
+    lo, hi = sorted([user_a, user_b], key=lambda u: u.id)
+    thread, created = ChatThread.objects.get_or_create(user_low=lo, user_high=hi)
+    if created:
+        ChatParticipant.objects.create(thread=thread, user=lo)
+        ChatParticipant.objects.create(thread=thread, user=hi)
     return thread
 
 

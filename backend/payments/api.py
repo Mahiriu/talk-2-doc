@@ -9,7 +9,7 @@ from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
 from notifications.services import notify
 from .models import Payment
-from .paymongo import create_checkout_session, verify_webhook_signature
+from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
 from .schemas import CheckoutOutSchema, PaymentStatusOutSchema
 
 """
@@ -85,11 +85,34 @@ def payment_status(request, appointment_id: int):
     ).first()
     if appointment is None:
         raise HttpError(404, "Appointment not found")
+
+    if not appointment.is_paid:
+        _sync_from_paymongo(appointment)
+
     return {
         "appointment_id": appointment_id,
         "is_paid": appointment.is_paid,
         "status": appointment.status,
     }
+
+
+def _sync_from_paymongo(appointment):
+    """Best-effort fallback for when PayMongo's webhook can't reach us (e.g.
+    a local dev server with no public URL registered as the webhook
+    endpoint): ask PayMongo directly whether the pending checkout session
+    was paid, and mark it paid here if so. The webhook remains the primary,
+    faster path when it is reachable."""
+    payment = appointment.payments.filter(status=Payment.Status.PENDING).order_by("-created_at").first()
+    if payment is None or not payment.checkout_session_id:
+        return
+    try:
+        session = retrieve_checkout_session(payment.checkout_session_id)
+    except Exception:
+        return
+    session_payments = session.get("attributes", {}).get("payments") or []
+    if any(p.get("attributes", {}).get("status") == "paid" for p in session_payments):
+        _mark_paid(payment)
+        appointment.refresh_from_db()
 
 @router.post("/webhook", auth=None)
 def paymongo_webhook(request):

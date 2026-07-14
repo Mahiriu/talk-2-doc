@@ -12,7 +12,9 @@ class DoctorLicense(models.Model):
 
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="licenses")
     license_number = models.CharField(max_length=100)
-    license_image = models.CharField(max_length=255)
+    registration_number = models.CharField(max_length=100, blank=True, default="")
+    license_image = models.FileField(upload_to="doctor_licenses/", blank=True)
+    license_image_back = models.FileField(upload_to="doctor_licenses/", blank=True)
     registration_date = models.DateField()
     valid_from = models.DateField()
     expiry_date = models.DateField()
@@ -49,9 +51,26 @@ class DoctorIdentityVerification(models.Model):
     
 class DoctorVerificationDocument(models.Model):
     class DocumentType(models.TextChoices):
+        # LICENSE_CERTIFICATE / LICENSE_ID kept for backward compatibility with
+        # existing rows; no longer offered as upload choices (the license
+        # photos now come from registration, and PRC_ID supersedes LICENSE_ID).
         LICENSE_CERTIFICATE = "license_certificate", "Medical License Certificate"
         LICENSE_ID = "license_id", "Medical License ID"
-        NATIONAL_ID = "national_id", "National ID"
+        NATIONAL_ID = "national_id", "National ID (PhilSys)"
+        PASSPORT = "passport", "Passport"
+        DRIVERS_LICENSE = "drivers_license", "Driver's License"
+        PRC_ID = "prc_id", "PRC ID"
+        VOTERS_ID = "voters_id", "Voter's ID"
+
+    # The set of document types a doctor can pick from the "valid ID" dropdown
+    # when submitting for verification.
+    VALID_ID_TYPES = (
+        DocumentType.NATIONAL_ID,
+        DocumentType.PASSPORT,
+        DocumentType.DRIVERS_LICENSE,
+        DocumentType.PRC_ID,
+        DocumentType.VOTERS_ID,
+    )
 
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="verification_documents")
     document_type = models.CharField(max_length=30, choices=DocumentType.choices)
