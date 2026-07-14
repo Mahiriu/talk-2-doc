@@ -5,6 +5,7 @@ from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
 from django.utils import timezone
 from django.db import transaction
+from datetime import timedelta
 
 from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
@@ -21,6 +22,7 @@ GET   /appointments/{id}/status    - patient polls whether the appointment is pa
 POST  /webhook                     - PayMongo calls this when a payment settles (no auth; signature-verified)
 """
 
+CHECKOUT_REUSE_WINDOW_MINUTES = 55   # PayMongo sessions are short-lived
 router = Router(auth=JWTAuth())
 
 @router.post("/appointments/{appointment_id}/checkout", response=CheckoutOutSchema)
@@ -123,30 +125,30 @@ def paymongo_webhook(request):
 
 def _mark_paid(payment):
     with transaction.atomic():
-        # lock this row so two duplicate webhook deliveries can't both confirm.
         payment = Payment.objects.select_for_update().get(pk=payment.pk)
         if payment.status == Payment.Status.PAID:
             return
-    payment.status = Payment.Status.PAID
-    payment.paid_at = timezone.now()
-    payment.save(update_fields=["status", "paid_at", "updated_at"])
-    
-    appointment = payment.appointment
-    old_status = appointment.status
-    appointment.is_paid = True
-    appointment.paid_at = timezone.now()
-    if appointment.status == Appointment.Status.PENDING_PAYMENT:
-        appointment.status = Appointment.Status.CONFIRMED
-    appointment.save()
 
-    if old_status != appointment.status:
-        AppointmentStatusHistory.objects.create(
-            appointment=appointment,
-            changed_by=None,
-            old_status=old_status,
-            new_status=appointment.status,
-            reason="Payment Confirmed",
-        )
+        payment.status = Payment.Status.PAID
+        payment.paid_at = timezone.now()
+        payment.save(update_fields=["status", "paid_at", "updated_at"])
+
+        appointment = payment.appointment
+        old_status = appointment.status
+        appointment.is_paid = True
+        appointment.paid_at = timezone.now()
+        if appointment.status == Appointment.Status.PENDING_PAYMENT:
+            appointment.status = Appointment.Status.CONFIRMED
+        appointment.save()
+
+        if old_status != appointment.status:
+            AppointmentStatusHistory.objects.create(
+                appointment=appointment,
+                changed_by=None,
+                old_status=old_status,
+                new_status=appointment.status,
+                reason="Payment Confirmed",
+            )
     
     patient = appointment.patient.user
     patient_name = f"{patient.first_name} {patient.last_name}".strip()
