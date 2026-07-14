@@ -42,6 +42,10 @@ class DoctorIdentityVerification(models.Model):
     face_match_score = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     review_notes = models.TextField(blank=True)
+    # Codes from doctors.requirements.REQUIREMENT_CHOICES that staff flagged
+    # when status == needs_more_info, so the doctor's UI can show targeted
+    # "what you can do" actions instead of just a free-text note.
+    requested_requirements = models.JSONField(default=list, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -29,6 +29,8 @@ import {
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import RenewLicenseModal from "../components/RenewLicenseModal";
+import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
+import { ID_DOCUMENT_TYPES } from "../constants/verification";
 
 const DocDash = {
   headerBg: "#d9ebef",
@@ -401,13 +403,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 // pick and upload one valid government ID. Re-uploading the same type
 // replaces it (matches the backend's update_or_create on (doctor, document_type)).
 // --------------------------------------------------------------------------
-const ID_DOCUMENT_TYPES = [
-  { key: "national_id", label: "National ID (PhilSys)" },
-  { key: "passport", label: "Passport" },
-  { key: "drivers_license", label: "Driver's License" },
-  { key: "prc_id", label: "PRC ID" },
-  { key: "voters_id", label: "Voter's ID" },
-];
 
 function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
   const [license, setLicense] = useState(null);
@@ -649,9 +644,8 @@ export default function DoctorProfile() {
 
         {profile && !profile.verification_status && (
           latestVerification?.status === "needs_more_info" ? (
-            <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: DocDash.blue }}>
-              <span className="font-semibold">Staff needs more information before approving your verification: </span>
-              {latestVerification.review_notes}
+            <div className="mb-6">
+              <WhatYouCanDoCard key={latestVerification.id} verification={latestVerification} onUpdated={refreshVerificationHistory} />
             </div>
           ) : latestVerification?.status === "rejected" ? (
             <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>

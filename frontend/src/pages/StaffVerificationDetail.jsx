@@ -13,10 +13,11 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getVerificationDetail, reviewVerification } from "../api/verificationHandler";
+import { getVerificationDetail, reviewVerification, getVerificationRequirements } from "../api/verificationHandler";
 import { extractError } from "../api/authService";
 import StaffHeader from "../components/StaffHeader";
 import StatusModal from "../components/StatusModal";
+import RequirementsDropdown from "../components/RequirementsDropdown";
 
 const Colors = {
   page: "#f7f9fb",
@@ -71,6 +72,23 @@ function formatDateTime(value) {
   return `${datePart} ${timePart}`;
 }
 
+function RequirementBadges({ codes, labelFor }) {
+  if (!codes?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {codes.map((code) => (
+        <span
+          key={code}
+          className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
+          style={{ background: Colors.blueTint, color: Colors.blue }}
+        >
+          {labelFor(code)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function InfoRow({ Icon, label, value }) {
   return (
     <div className="flex items-center gap-2.5 py-1.5 text-sm">
@@ -92,6 +110,8 @@ export default function StaffVerificationDetail() {
 
   const [activeAction, setActiveAction] = useState(null); // null | "rejected" | "needs_more_info"
   const [reviewNotes, setReviewNotes] = useState("");
+  const [selectedRequirements, setSelectedRequirements] = useState([]);
+  const [requirementOptions, setRequirementOptions] = useState([]);
   const [modal, setModal] = useState({ open: false });
   // Once a review is submitted, the Actions card locks to a single status
   // line; "Edit Actions" flips this back open so staff can change the outcome.
@@ -107,13 +127,19 @@ export default function StaffVerificationDetail() {
   };
 
   useEffect(load, [id]);
+  useEffect(() => {
+    getVerificationRequirements().then(setRequirementOptions).catch(() => {});
+  }, []);
 
-  const submitReview = async (status, notes) => {
+  const requirementLabel = (code) => requirementOptions.find((o) => o.code === code)?.label || code;
+
+  const submitReview = async (status, notes, requirements = []) => {
     setModal({ open: true, status: "loading", title: "Submitting review…" });
     try {
-      await reviewVerification(id, { status, review_notes: notes });
+      await reviewVerification(id, { status, review_notes: notes, requested_requirements: requirements });
       setActiveAction(null);
       setReviewNotes("");
+      setSelectedRequirements([]);
       setUnlocked(false);
       setModal({
         open: true,
@@ -291,6 +317,12 @@ export default function StaffVerificationDetail() {
                   <p className="text-xs" style={{ color: Colors.textMute }}>Applied On</p>
                   <p className="text-sm font-medium" style={{ color: Colors.textDark }}>{formatDateTime(v.applied_on)}</p>
                 </div>
+                {v.requested_requirements?.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-xs" style={{ color: Colors.textMute }}>Requested From Doctor</p>
+                    <RequirementBadges codes={v.requested_requirements} labelFor={requirementLabel} />
+                  </div>
+                )}
                 {v.review_notes && (
                   <div>
                     <p className="text-xs" style={{ color: Colors.textMute }}>Latest Review Notes</p>
@@ -341,9 +373,14 @@ export default function StaffVerificationDetail() {
                     {v.status === "rejected" && (<><X size={16} /> Rejected</>)}
                     {v.status === "needs_more_info" && (<><ShieldAlert size={16} /> Needs More Info</>)}
                   </button>
+                  {v.requested_requirements?.length > 0 && (
+                    <div className="mt-2.5">
+                      <RequirementBadges codes={v.requested_requirements} labelFor={requirementLabel} />
+                    </div>
+                  )}
                   {v.review_notes && (
                     <p className="mt-2.5 text-xs" style={{ color: Colors.textMute }}>
-                      {v.status === "rejected" ? "Rejection reason: " : "Notes: "}
+                      {v.status === "rejected" ? "Rejection reason: " : "Message: "}
                       {v.review_notes}
                     </p>
                   )}
@@ -356,10 +393,48 @@ export default function StaffVerificationDetail() {
                     Edit Actions
                   </button>
                 </div>
+              ) : activeAction === "needs_more_info" ? (
+                (() => {
+                  const needsOtherText = selectedRequirements.includes("other") && !reviewNotes.trim();
+                  const canSubmit = selectedRequirements.length > 0 && !needsOtherText;
+                  return (
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold" style={{ color: Colors.textMute }}>
+                        What does the doctor need to fix?
+                      </label>
+                      <RequirementsDropdown
+                        value={selectedRequirements}
+                        onChange={setSelectedRequirements}
+                        otherText={reviewNotes}
+                        onOtherTextChange={setReviewNotes}
+                        options={requirementOptions.length ? requirementOptions : undefined}
+                      />
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setActiveAction(null); setReviewNotes(""); setSelectedRequirements([]); }}
+                          className="flex-1 rounded-full border px-4 py-2 text-sm font-semibold transition hover:bg-slate-50"
+                          style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canSubmit}
+                          onClick={() => submitReview("needs_more_info", reviewNotes.trim(), selectedRequirements)}
+                          className="flex-1 rounded-full px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50"
+                          style={{ background: Colors.blue }}
+                        >
+                          Submit
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
               ) : activeAction ? (
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold" style={{ color: Colors.textMute }}>
-                    {activeAction === "rejected" ? "Reason for rejection" : "What's missing?"}
+                    Reason for rejection
                   </label>
                   <textarea
                     value={reviewNotes}
@@ -383,7 +458,7 @@ export default function StaffVerificationDetail() {
                       disabled={!reviewNotes.trim()}
                       onClick={() => submitReview(activeAction, reviewNotes.trim())}
                       className="flex-1 rounded-full px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50"
-                      style={{ background: activeAction === "rejected" ? Colors.danger : Colors.blue }}
+                      style={{ background: Colors.danger }}
                     >
                       Submit
                     </button>
@@ -409,7 +484,11 @@ export default function StaffVerificationDetail() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveAction("needs_more_info")}
+                    onClick={() => {
+                      setSelectedRequirements(v.status === "needs_more_info" ? v.requested_requirements : []);
+                      setReviewNotes(v.status === "needs_more_info" ? v.review_notes : "");
+                      setActiveAction("needs_more_info");
+                    }}
                     className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
                     style={{ background: Colors.blue }}
                   >

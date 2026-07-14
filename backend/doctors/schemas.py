@@ -55,13 +55,22 @@ class IdentityVerificationOutSchema(Schema):
     face_match_score: Decimal | None
     status: str
     review_notes: str
+    requested_requirements: list[str]
     verified_at: datetime | None
     created_at: datetime
 
 class IdentityVerificationReviewSchema(Schema):
     status: str
     review_notes: str = ""
+    requested_requirements: list[str] = []
     face_match_score: Decimal | None = None
+
+# Catalog of requirement codes staff can pick from when requesting more info
+# (see doctors.requirements) — fetched by both the staff dropdown and the
+# doctor's "what you can do" card so labels stay in sync.
+class RequirementOptionSchema(Schema):
+    code: str
+    label: str
 
 # Doctor Verification Documents
 class DoctorVerificationDocumentOutSchema(Schema):
@@ -156,6 +165,7 @@ class VerificationDetailOutSchema(Schema):
     checklist: list[VerificationChecklistItemSchema]
     status: str
     review_notes: str
+    requested_requirements: list[str]
     applied_on: date
 
     @staticmethod
@@ -242,6 +252,11 @@ class VerificationDetailOutSchema(Schema):
     def resolve_review_notes(obj):
         latest = obj._latest_verification
         return latest.review_notes if latest else ""
+
+    @staticmethod
+    def resolve_requested_requirements(obj):
+        latest = obj._latest_verification
+        return latest.requested_requirements if latest else []
 
     @staticmethod
     def resolve_applied_on(obj):

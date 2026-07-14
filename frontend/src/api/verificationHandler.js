@@ -26,7 +26,21 @@ export async function getVerificationDetail(id) {
 }
 
 // PATCH the review outcome: status is "approved" | "rejected" | "needs_more_info".
-export async function reviewVerification(id, { status, review_notes }) {
-  const res = await api.patch(`/doctors/verifications/${id}/review`, { status, review_notes });
+// requested_requirements is only meaningful for "needs_more_info" — a list of
+// requirement codes from getVerificationRequirements() below.
+export async function reviewVerification(id, { status, review_notes, requested_requirements }) {
+  const res = await api.patch(`/doctors/verifications/${id}/review`, {
+    status,
+    review_notes,
+    requested_requirements: requested_requirements || [],
+  });
+  return res.data;
+}
+
+// GET the shared catalog of requirement codes/labels staff can pick from
+// when requesting more info — also used by the doctor-facing "what you can
+// do" card so both sides render the same wording.
+export async function getVerificationRequirements() {
+  const res = await api.get("/doctors/verification-requirements");
   return res.data;
 }

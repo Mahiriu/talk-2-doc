@@ -14,6 +14,7 @@ from core.services import log_activity
 from ninja.pagination import paginate, PageNumberPagination
 from django.db.models import Q
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
+from .requirements import REQUIREMENT_CHOICES, REQUIREMENT_LABELS, VALID_REQUIREMENT_CODES
 from .schemas import (
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
     IdentityVerificationCreateSchema, IdentityVerificationOutSchema, IdentityVerificationReviewSchema,
@@ -22,6 +23,7 @@ from .schemas import (
     DoctorProfileOutSchema, DoctorProfileUpdateSchema,
     DoctorDashboardOutSchema,
     DoctorVerificationDocumentOutSchema, VerificationListItemSchema, VerificationDetailOutSchema,
+    RequirementOptionSchema,
 )
 
 """
@@ -39,6 +41,7 @@ GET    /me/verification-documents   - doctor lists own uploaded verification doc
 GET    /verifications               - staff lists verifications for review (paginated, ?search=, ?status=)
 GET    /verifications/{id}          - staff views a single verification (full doctor/license/document detail)
 PATCH  /verifications/{id}/review   - staff approves/rejects/requests more info on a verification
+GET    /verification-requirements   - shared catalog of requirement codes/labels for the "request more info" dropdown
 
 GET    /{doctor_id}/availability    - public: list a doctor's active availability slots
 GET    /me/availability             - doctor views own full weekly schedule (including inactive)
@@ -215,6 +218,10 @@ def get_verification(request, id: int):
         raise HttpError(404, "Doctor not found")
     return _attach_latest_license_and_verification(doctor)
 
+@router.get("/verification-requirements", response=list[RequirementOptionSchema])
+def list_verification_requirements(request):
+    return [{"code": code, "label": label} for code, label in REQUIREMENT_CHOICES]
+
 @router.patch("/verifications/{id}/review", response=VerificationDetailOutSchema)
 def review_verification(request, id: int, data: IdentityVerificationReviewSchema):
     _require_staff(request)
@@ -229,8 +236,18 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
     )
     if data.status not in valid_statuses:
         raise HttpError(400, "status must be 'approved', 'rejected', or 'needs_more_info'")
-    if data.status != DoctorIdentityVerification.Status.APPROVED and not data.review_notes:
-        raise HttpError(400, "review_notes is required when rejecting or requesting more information")
+
+    # Requirement checkboxes only apply to needs_more_info; dedupe + drop
+    # anything that isn't a known code (stale frontend, tampered request).
+    requirements = []
+    if data.status == DoctorIdentityVerification.Status.NEEDS_MORE_INFO:
+        requirements = [c for c in dict.fromkeys(data.requested_requirements) if c in VALID_REQUIREMENT_CODES]
+        if not requirements:
+            raise HttpError(400, "Select at least one requirement to request from the doctor")
+        if "other" in requirements and not data.review_notes.strip():
+            raise HttpError(400, "Add a message describing the 'Other' requirement")
+    elif data.status == DoctorIdentityVerification.Status.REJECTED and not data.review_notes:
+        raise HttpError(400, "review_notes is required when rejecting")
 
     license = doctor.licenses.order_by("-created_at").first()
     if license is None:
@@ -252,6 +269,7 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
 
     verification.status = data.status
     verification.review_notes = data.review_notes
+    verification.requested_requirements = requirements
     verification.reviewed_by = request.user
     verification.verified_at = timezone.now()
     if data.face_match_score is not None:
@@ -264,31 +282,27 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
     doctor.verification_status = data.status == DoctorIdentityVerification.Status.APPROVED
     doctor.save()
 
-    notification_copy = {
-        DoctorIdentityVerification.Status.APPROVED: (
-            "Identity verification approved",
-            "Your identity verification was approved — you're now a verified doctor.",
-            False,
-        ),
-        DoctorIdentityVerification.Status.REJECTED: (
-            "Identity verification rejected",
-            f"Your identity verification was rejected. Reason: {data.review_notes}",
-            True,
-        ),
-        DoctorIdentityVerification.Status.NEEDS_MORE_INFO: (
-            "More information needed",
-            f"Staff needs more information before approving your verification: {data.review_notes}",
-            True,
-        ),
-    }
-    title, body, is_urgent = notification_copy[data.status]
+    if data.status == DoctorIdentityVerification.Status.APPROVED:
+        title = "Identity verification approved"
+        body = "Your identity verification was approved — you're now a verified doctor."
+    elif data.status == DoctorIdentityVerification.Status.REJECTED:
+        title = "Identity verification rejected"
+        body = f"Your identity verification was rejected. Reason: {data.review_notes}"
+    else:
+        title = "More information needed"
+        labels = [REQUIREMENT_LABELS[c] for c in requirements if c != "other"]
+        summary = ", ".join(labels)
+        if data.review_notes.strip():
+            summary = f"{summary} — {data.review_notes.strip()}" if summary else data.review_notes.strip()
+        body = f"Staff requested: {summary}"[:500]
+
     notify(
         recipient=doctor.user,
         notification_type=Notification.NotificationType.VERIFICATION_REVIEWED,
         title=title,
         body=body,
         link="/doctor-profile",
-        is_urgent=is_urgent,
+        is_urgent=data.status != DoctorIdentityVerification.Status.APPROVED,
     )
 
     return _attach_latest_license_and_verification(doctor)
