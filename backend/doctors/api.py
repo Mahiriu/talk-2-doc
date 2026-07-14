@@ -24,6 +24,7 @@ from .schemas import (
     DoctorDashboardOutSchema,
     DoctorVerificationDocumentOutSchema, VerificationListItemSchema, VerificationDetailOutSchema,
     RequirementOptionSchema,
+    compute_license_status,
 )
 
 """
@@ -93,21 +94,6 @@ def _notify_staff(notification_type, title, body, link, is_urgent=False):
             is_urgent=is_urgent,
         )
 
-# A license counts as "expiring" once it's within the last 10% of its
-# registration-to-expiry window. Mirrors getLicenseStatus() in
-# frontend/src/utils/validators.js so the frontend and backend agree.
-EXPIRING_WINDOW_RATIO = 0.1
-
-def _license_status(license):
-    today = date.today()
-    if today > license.expiry_date:
-        return "Expired"
-    total_span = (license.expiry_date - license.registration_date).days
-    remaining = (license.expiry_date - today).days
-    if total_span > 0 and remaining <= total_span * EXPIRING_WINDOW_RATIO:
-        return "Expiring"
-    return "Active"
-
 # License
 
 @router.post("/me/license", response=DoctorLicenseOutSchema)
@@ -153,7 +139,7 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
     if license is None:
         raise HttpError(404, "Submit your license number before requesting verification")
 
-    status = _license_status(license)
+    status = compute_license_status(license)
     if status != "Active":
         raise HttpError(403, f"Your medical license is {status.lower()}. Please renew it before requesting verification.")
 

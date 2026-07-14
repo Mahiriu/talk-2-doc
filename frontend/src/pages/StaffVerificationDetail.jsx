@@ -11,13 +11,19 @@ import {
   X,
   FileText,
   ShieldAlert,
+  Eye,
 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerificationDetail, reviewVerification, getVerificationRequirements } from "../api/verificationHandler";
 import { extractError } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 import StaffHeader from "../components/StaffHeader";
 import StatusModal from "../components/StatusModal";
+import ImageLightboxModal from "../components/ImageLightboxModal";
 import RequirementsDropdown from "../components/RequirementsDropdown";
+
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+const isImageFile = (name) => Boolean(name && IMAGE_EXTENSIONS.test(name));
 
 const Colors = {
   page: "#f7f9fb",
@@ -33,6 +39,32 @@ const Colors = {
   danger: "#dc2626",
   dangerBg: "#fee2e2",
 };
+
+function licenseStatusMeta(status) {
+  switch (status) {
+    case "Active":
+      return { bg: Colors.greenTint, color: Colors.green };
+    case "Expiring":
+      return { bg: Colors.amberBg, color: Colors.amberText };
+    case "Expired":
+      return { bg: Colors.dangerBg, color: Colors.danger };
+    default:
+      return null;
+  }
+}
+
+function LicenseStatusBadge({ status }) {
+  const meta = licenseStatusMeta(status);
+  if (!meta) return <span className="text-sm font-medium" style={{ color: Colors.textDark }}>—</span>;
+  return (
+    <span
+      className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold"
+      style={{ background: meta.bg, color: meta.color }}
+    >
+      {status}
+    </span>
+  );
+}
 
 function statusMeta(status) {
   switch (status) {
@@ -116,6 +148,8 @@ export default function StaffVerificationDetail() {
   // Once a review is submitted, the Actions card locks to a single status
   // line; "Edit Actions" flips this back open so staff can change the outcome.
   const [unlocked, setUnlocked] = useState(false);
+  const [lightbox, setLightbox] = useState({ open: false, src: null, title: "" });
+  const openLightbox = (src, title) => src && setLightbox({ open: true, src, title });
 
   const load = () => {
     setLoading(true);
@@ -198,7 +232,12 @@ export default function StaffVerificationDetail() {
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <div className="flex items-start gap-4">
                 {v.profile_picture ? (
-                  <img src={v.profile_picture} alt={v.doctor_name} className="h-20 w-20 shrink-0 rounded-xl object-cover" />
+                  <img
+                    src={resolveMediaUrl(v.profile_picture)}
+                    alt={v.doctor_name}
+                    className="h-20 w-20 shrink-0 cursor-pointer rounded-xl object-cover transition hover:opacity-80"
+                    onClick={() => openLightbox(resolveMediaUrl(v.profile_picture), `Dr. ${v.doctor_name}`)}
+                  />
                 ) : (
                   <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-2xl font-semibold text-slate-500">
                     {v.doctor_name?.[0] || "?"}
@@ -242,16 +281,26 @@ export default function StaffVerificationDetail() {
                 </div>
                 <div>
                   <p className="text-xs" style={{ color: Colors.textMute }}>License Status</p>
-                  <p className="text-sm font-medium capitalize" style={{ color: Colors.textDark }}>{v.license_status || "—"}</p>
+                  <div className="mt-1"><LicenseStatusBadge status={v.license_status} /></div>
                 </div>
               </div>
               {(v.license_image_url || v.license_image_back_url) && (
-                <div className="mt-4 flex gap-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
+                <div className="mt-4 flex flex-wrap gap-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
                   {v.license_image_url && (
-                    <img src={v.license_image_url} alt="License front" className="h-20 w-32 rounded-lg object-cover" />
+                    <img
+                      src={resolveMediaUrl(v.license_image_url)}
+                      alt="License front"
+                      className="h-20 w-32 cursor-pointer rounded-lg object-cover transition hover:opacity-80"
+                      onClick={() => openLightbox(resolveMediaUrl(v.license_image_url), "License front")}
+                    />
                   )}
                   {v.license_image_back_url && (
-                    <img src={v.license_image_back_url} alt="License back" className="h-20 w-32 rounded-lg object-cover" />
+                    <img
+                      src={resolveMediaUrl(v.license_image_back_url)}
+                      alt="License back"
+                      className="h-20 w-32 cursor-pointer rounded-lg object-cover transition hover:opacity-80"
+                      onClick={() => openLightbox(resolveMediaUrl(v.license_image_back_url), "License back")}
+                    />
                   )}
                 </div>
               )}
@@ -261,39 +310,72 @@ export default function StaffVerificationDetail() {
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Uploaded ID Documents</h3>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-sm">
+                <table className="w-full min-w-[560px] text-left text-sm">
                   <thead>
                     <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                       <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>Document Type</th>
                       <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>File Name</th>
                       <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>Upload On</th>
-                      <th className="py-2 font-medium" style={{ color: Colors.textMute }}>Status</th>
+                      <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>Status</th>
+                      <th className="py-2 font-medium" style={{ color: Colors.textMute }}>File</th>
                     </tr>
                   </thead>
                   <tbody>
                     {v.documents.length ? (
-                      v.documents.map((doc) => (
-                        <tr key={doc.id} style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                          <td className="py-2.5 pr-4 flex items-center gap-2" style={{ color: Colors.textDark }}>
-                            <FileText size={14} style={{ color: Colors.textMute }} />
-                            {doc.document_type_label}
-                          </td>
-                          <td className="py-2.5 pr-4 truncate max-w-[160px]" style={{ color: Colors.textMute }}>
-                            {doc.original_filename || "—"}
-                          </td>
-                          <td className="py-2.5 pr-4" style={{ color: Colors.textMute }}>
-                            {formatDateTime(doc.uploaded_at)}
-                          </td>
-                          <td className="py-2.5">
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: Colors.green }}>
-                              <Check size={13} /> Uploaded
-                            </span>
-                          </td>
-                        </tr>
-                      ))
+                      v.documents.map((doc) => {
+                        const fileUrl = resolveMediaUrl(doc.file_url);
+                        const viewableAsImage = fileUrl && isImageFile(doc.original_filename);
+                        return (
+                          <tr key={doc.id} style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                            <td className="py-2.5 pr-4" style={{ color: Colors.textDark }}>
+                              <span className="flex items-center gap-2">
+                                <FileText size={14} style={{ color: Colors.textMute }} />
+                                {doc.document_type_label}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-4 truncate max-w-[160px]" style={{ color: Colors.textMute }}>
+                              {doc.original_filename || "—"}
+                            </td>
+                            <td className="py-2.5 pr-4" style={{ color: Colors.textMute }}>
+                              {formatDateTime(doc.uploaded_at)}
+                            </td>
+                            <td className="py-2.5 pr-4">
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: Colors.green }}>
+                                <Check size={13} /> Uploaded
+                              </span>
+                            </td>
+                            <td className="py-2.5">
+                              {fileUrl ? (
+                                viewableAsImage ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openLightbox(fileUrl, doc.document_type_label)}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold transition hover:opacity-80"
+                                    style={{ color: Colors.blue }}
+                                  >
+                                    <Eye size={13} /> View
+                                  </button>
+                                ) : (
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold transition hover:opacity-80"
+                                    style={{ color: Colors.blue }}
+                                  >
+                                    <Eye size={13} /> Open
+                                  </a>
+                                )
+                              ) : (
+                                <span className="text-xs" style={{ color: Colors.textMute }}>—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
                     ) : (
                       <tr>
-                        <td colSpan={4} className="py-4 text-center text-xs" style={{ color: Colors.textMute }}>
+                        <td colSpan={5} className="py-4 text-center text-xs" style={{ color: Colors.textMute }}>
                           No documents uploaded yet.
                         </td>
                       </tr>
@@ -518,6 +600,13 @@ export default function StaffVerificationDetail() {
         message={modal.message}
         accent={Colors.blue}
         onClose={() => setModal({ open: false })}
+      />
+
+      <ImageLightboxModal
+        open={lightbox.open}
+        src={lightbox.src}
+        title={lightbox.title}
+        onClose={() => setLightbox({ open: false, src: null, title: "" })}
       />
     </div>
   );

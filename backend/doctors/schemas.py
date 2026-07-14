@@ -5,6 +5,27 @@ from django.db.models import Avg, Count
 from django.db.models.functions import Lower, Trim
 from .models import DoctorVerificationDocument
 
+# A license counts as "Expiring" once it's within the last 10% of its
+# registration-to-expiry window (rather than a flat day count), so a
+# 10-year license and a 1-year license each get a proportional warning period.
+# Mirrors getLicenseStatus() in frontend/src/utils/validators.js so the
+# frontend and backend agree. Shared here (rather than living only in api.py)
+# so both the review-eligibility check and the staff verification page read
+# the same live-computed value instead of a stale DB field.
+EXPIRING_WINDOW_RATIO = 0.1
+
+def compute_license_status(license):
+    if license is None or not license.registration_date or not license.expiry_date:
+        return None
+    today = date.today()
+    if today > license.expiry_date:
+        return "Expired"
+    total_span = (license.expiry_date - license.registration_date).days
+    remaining = (license.expiry_date - today).days
+    if total_span > 0 and remaining <= total_span * EXPIRING_WINDOW_RATIO:
+        return "Expiring"
+    return "Active"
+
 #Doctor License
 class DoctorLicenseCreateSchema(Schema):
     license_number: str
@@ -214,8 +235,12 @@ class VerificationDetailOutSchema(Schema):
 
     @staticmethod
     def resolve_license_status(obj):
-        license = obj._latest_license
-        return license.verification_status if license else None
+        # Live-computed from registration/expiry dates (Active/Expiring/Expired),
+        # matching what the doctor sees on their own profile — NOT
+        # license.verification_status, which is a DB field that's only ever
+        # set once at creation (defaults to "pending") and is never updated
+        # by the review workflow, so it would show "Pending" forever.
+        return compute_license_status(obj._latest_license)
 
     @staticmethod
     def resolve_license_image_url(obj):
