@@ -4,6 +4,8 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
 from django.utils import timezone
+from django.db import transaction
+from datetime import timedelta
 
 from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
@@ -20,6 +22,7 @@ GET   /appointments/{id}/status    - patient polls whether the appointment is pa
 POST  /webhook                     - PayMongo calls this when a payment settles (no auth; signature-verified)
 """
 
+CHECKOUT_REUSE_WINDOW_MINUTES = 55   # PayMongo sessions are short-lived
 router = Router(auth=JWTAuth())
 
 @router.post("/appointments/{appointment_id}/checkout", response=CheckoutOutSchema)
@@ -40,9 +43,16 @@ def start_checkout(request, appointment_id: int):
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
     
-    payment = appointment.payments.filter(status=Payment.Status.PENDING).order_by("-created_at").first()
-    if payment and payment.checkout_url:
+    recent_cutoff = timezone.now() - timedelta(minutes=CHECKOUT_REUSE_WINDOW_MINUTES)
+    payment = (
+        appointment.payments.filter(status=Payment.Status.PENDING, created_at__gte=recent_cutoff)
+        .exclude(checkout_url="")
+        .order_by("-created_at")
+        .first()
+    )
+    if payment:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
+
     
     amount_centavos = appointment.consultation_fee * 100
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
@@ -137,29 +147,31 @@ def paymongo_webhook(request):
     return {"received": True}
 
 def _mark_paid(payment):
-    if payment.status == Payment.Status.PAID:
-        return
+    with transaction.atomic():
+        payment = Payment.objects.select_for_update().get(pk=payment.pk)
+        if payment.status == Payment.Status.PAID:
+            return
 
-    payment.status = Payment.Status.PAID
-    payment.paid_at = timezone.now()
-    payment.save(update_fields=["status", "paid_at", "updated_at"])
+        payment.status = Payment.Status.PAID
+        payment.paid_at = timezone.now()
+        payment.save(update_fields=["status", "paid_at", "updated_at"])
 
-    appointment = payment.appointment
-    old_status = appointment.status
-    appointment.is_paid = True
-    appointment.paid_at = timezone.now()
-    if appointment.status == Appointment.Status.PENDING_PAYMENT:
-        appointment.status = Appointment.Status.CONFIRMED
-    appointment.save()
+        appointment = payment.appointment
+        old_status = appointment.status
+        appointment.is_paid = True
+        appointment.paid_at = timezone.now()
+        if appointment.status == Appointment.Status.PENDING_PAYMENT:
+            appointment.status = Appointment.Status.CONFIRMED
+        appointment.save()
 
-    if old_status != appointment.status:
-        AppointmentStatusHistory.objects.create(
-            appointment=appointment, 
-            changed_by=None,
-            old_status=old_status,
-            new_status=appointment.status,
-            reason="Payment Confirmed",
-        )
+        if old_status != appointment.status:
+            AppointmentStatusHistory.objects.create(
+                appointment=appointment,
+                changed_by=None,
+                old_status=old_status,
+                new_status=appointment.status,
+                reason="Payment Confirmed",
+            )
     
     patient = appointment.patient.user
     patient_name = f"{patient.first_name} {patient.last_name}".strip()
