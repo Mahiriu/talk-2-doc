@@ -28,6 +28,7 @@ import {
 } from "../api/doctorProfileHandler";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
+import RenewLicenseModal from "../components/RenewLicenseModal";
 
 const DocDash = {
   headerBg: "#d9ebef",
@@ -415,6 +416,7 @@ function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const fileInputRef = useRef(null);
 
   const load = () => {
@@ -497,8 +499,30 @@ function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
 
       {licenseStatus && !licenseOk && (
         <div className="mt-3 rounded-xl px-3 py-2.5 text-xs font-medium" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>
-          Your medical license is {licenseStatus.toLowerCase()}. Please renew your medical license before proceeding with verification.
+          <p>
+            Your medical license is {licenseStatus.toLowerCase()}. Please renew your medical license before proceeding with verification.
+          </p>
+          <button
+            type="button"
+            onClick={() => setRenewing(true)}
+            className="mt-2 w-full rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 sm:w-auto"
+            style={{ background: DocDash.danger }}
+          >
+            Renew License
+          </button>
         </div>
+      )}
+
+      {renewing && (
+        <RenewLicenseModal
+          open={renewing}
+          currentLicense={license}
+          onClose={() => setRenewing(false)}
+          onRenewed={() => {
+            setRenewing(false);
+            load();
+          }}
+        />
       )}
 
       <div className="mt-4">

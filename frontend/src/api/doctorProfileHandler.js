@@ -124,6 +124,29 @@ export const getMyLicenses = async () => {
   }
 };
 
+// POST a renewed license (multipart) for the logged-in doctor — always
+// creates a new DoctorLicense row (pending re-verification), matching how
+// the backend already treats every license submission.
+export const renewMyLicense = async (payload, frontFile, backFile) => {
+  try {
+    const form = new FormData();
+    form.append("license_number", payload.license_number);
+    form.append("registration_number", payload.registration_number);
+    form.append("registration_date", payload.registration_date);
+    form.append("valid_from", payload.registration_date);
+    form.append("expiry_date", payload.expiry_date);
+    form.append("issuing_authority", payload.issuing_authority);
+    form.append("license_front", frontFile);
+    form.append("license_back", backFile);
+    const { data } = await api.post("/doctors/me/license", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET the logged-in doctor's own uploaded verification documents.
 export const getMyVerificationDocuments = async () => {
   try {
