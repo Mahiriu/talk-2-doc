@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LayoutDashboard, FileText, Users, Lock, Bell, Settings as SettingsIcon } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { logout } from "../api/authService";
+import { logout, isAuthenticated } from "../api/authService";
+import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -9,20 +11,34 @@ const Colors = {
   blue: "#2563eb",
 };
 
+const UNREAD_POLL_MS = 30000;
+
 // Deliberately not the shared Navbar component — it hardcodes patient/doctor
-// nav items and would show staff users the wrong menu. Dashboard, Users, and
-// Settings are real destinations today; the rest render disabled ("coming
-// soon") rather than as dead links.
+// nav items and would show staff users the wrong menu. Dashboard, Users,
+// Settings, and Notifications are real destinations today; the rest render
+// disabled ("coming soon") rather than as dead links.
 const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/staff-dashboard" },
   { key: "records", label: "Records (coming soon)", Icon: FileText, to: null },
   { key: "users", label: "Users", Icon: Users, to: "/staff-verifications" },
   { key: "security", label: "Security (coming soon)", Icon: Lock, to: null },
   { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
-  { key: "alerts", label: "Notifications (coming soon)", Icon: Bell, to: null },
+  { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
 
-function HeaderNav({ active }) {
+function HeaderBadge({ count }) {
+  if (!count) return null;
+  return (
+    <span
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+      style={{ background: "#dc2626" }}
+    >
+      {count > 9 ? "9+" : count}
+    </span>
+  );
+}
+
+function HeaderNav({ active, unreadCount }) {
   return (
     <nav className="hidden items-center gap-1 sm:flex">
       {NAV_ITEMS.map(({ key, label, Icon, to }) => {
@@ -30,7 +46,7 @@ function HeaderNav({ active }) {
         const content = (
           <span
             title={label}
-            className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
+            className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
               isActive
                 ? "bg-white shadow-sm"
                 : to
@@ -40,6 +56,7 @@ function HeaderNav({ active }) {
             style={isActive ? { color: Colors.blue } : undefined}
           >
             <Icon size={17} />
+            {key === "alerts" && <HeaderBadge count={unreadCount} />}
           </span>
         );
         return to ? (
@@ -61,6 +78,21 @@ function HeaderNav({ active }) {
 // page, mirroring how the patient/doctor Navbar takes an `active` prop.
 export default function StaffHeader({ active }) {
   const navigate = useNavigate();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated()) return;
+    let mounted = true;
+    const poll = () => getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)).catch(() => {});
+    poll();
+    const id = setInterval(poll, UNREAD_POLL_MS);
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
+    return () => {
+      mounted = false;
+      clearInterval(id);
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
+    };
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -79,7 +111,7 @@ export default function StaffHeader({ active }) {
         </Link>
 
         <div className="flex items-center gap-3">
-          <HeaderNav active={active} />
+          <HeaderNav active={active} unreadCount={unreadCount} />
           <button
             type="button"
             onClick={handleLogout}

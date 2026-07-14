@@ -12,6 +12,8 @@ import {
   FileText,
   Star,
   ShieldCheck,
+  ShieldQuestion,
+  UploadCloud,
   Loader2,
 } from "lucide-react";
 import {
@@ -21,7 +23,9 @@ import {
   NOTIFICATIONS_CHANGED_EVENT,
 } from "../api/notificationHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { getCurrentUser } from "../api/authService";
 import Navbar from "../components/Navbar";
+import StaffHeader from "../components/StaffHeader";
 
 const NOTIFICATIONS_POLL_MS = 30000;
 
@@ -51,6 +55,8 @@ const TYPE_META = {
   medical_record_updated: { Icon: FileText, bg: "#ede9fe", color: "#7c3aed" },
   new_review: { Icon: Star, bg: Colors.amberBg, color: Colors.amberText },
   verification_reviewed: { Icon: ShieldCheck, bg: "#ccfbf1", color: "#0d9488" },
+  verification_submitted: { Icon: ShieldQuestion, bg: Colors.blueTint, color: Colors.blue },
+  verification_document_updated: { Icon: UploadCloud, bg: "#ede9fe", color: "#7c3aed" },
 };
 const DEFAULT_META = { Icon: Bell, bg: "#f3f4f6", color: Colors.textMute };
 
@@ -148,8 +154,10 @@ function NotificationRow({ n, onMarkRead, onView }) {
 }
 
 export default function Notifications() {
-  useRoleGuard(["patient", "doctor"]);
+  useRoleGuard(["patient", "doctor", "staff"]);
   const navigate = useNavigate();
+  const role = getCurrentUser()?.role;
+  const isStaff = role === "staff";
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState({ unread: 0, today: 0, urgent: 0 });
   const [loading, setLoading] = useState(true);
@@ -212,7 +220,7 @@ export default function Notifications() {
         // non-fatal — still navigate even if marking read failed
       }
     }
-    navigate(n.link || "/appointments");
+    navigate(n.link || (isStaff ? "/staff-verifications" : "/appointments"));
   };
 
   const filter = FILTERS.find((f) => f.key === activeFilter);
@@ -220,7 +228,7 @@ export default function Notifications() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="alerts" />
+      {isStaff ? <StaffHeader active="alerts" /> : <Navbar active="alerts" />}
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex items-start justify-between gap-3">

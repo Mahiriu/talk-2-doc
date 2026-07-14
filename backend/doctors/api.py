@@ -80,6 +80,19 @@ def _require_staff(request):
     if request.user.role != "staff":
         raise HttpError(403, "Only staff can perform this action")
 
+# Every staff account shares one review queue (no per-doctor assignment), so
+# a doctor-side action staff need to act on notifies all of them, not just one.
+def _notify_staff(notification_type, title, body, link, is_urgent=False):
+    for staff_user in User.objects.filter(role=User.Role.STAFF):
+        notify(
+            recipient=staff_user,
+            notification_type=notification_type,
+            title=title,
+            body=body,
+            link=link,
+            is_urgent=is_urgent,
+        )
+
 # A license counts as "expiring" once it's within the last 10% of its
 # registration-to-expiry window. Mirrors getLicenseStatus() in
 # frontend/src/utils/validators.js so the frontend and backend agree.
@@ -116,6 +129,12 @@ def submit_license(
         expiry_date=data.expiry_date,
         issuing_authority=data.issuing_authority,
     )
+    _notify_staff(
+        notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
+        title="License details updated",
+        body=f"Dr. {doctor.user.get_full_name()} updated their license details.",
+        link=f"/staff-verifications/{doctor.id}",
+    )
     return license
 
 @router.get("/me/license", response=list[DoctorLicenseOutSchema])
@@ -142,11 +161,24 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
     if not (uploaded_types & set(DoctorVerificationDocument.VALID_ID_TYPES)):
         raise HttpError(403, "Upload a valid ID before requesting verification")
 
+    is_resubmission = doctor.identity_verifications.exists()
     verification = DoctorIdentityVerification.objects.create(
         doctor=doctor,
         license=license,
         submitted_selfie_url=data.submitted_selfie_url,
         submitted_id_image_url=data.submitted_id_image_url,
+    )
+    doctor_name = doctor.user.get_full_name()
+    _notify_staff(
+        notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+        title="Verification requested" if not is_resubmission else "Verification resubmitted",
+        body=(
+            f"Dr. {doctor_name} resubmitted their verification for review."
+            if is_resubmission
+            else f"Dr. {doctor_name} submitted their verification for review."
+        ),
+        link=f"/staff-verifications/{doctor.id}",
+        is_urgent=True,
     )
     return verification
 
@@ -167,6 +199,12 @@ def upload_verification_document(request, document_type: str = Form(...), file: 
         doctor=doctor,
         document_type=document_type,
         defaults={"file": file, "original_filename": file.name},
+    )
+    _notify_staff(
+        notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
+        title="Verification document updated",
+        body=f"Dr. {doctor.user.get_full_name()} updated their {document.get_document_type_display()}.",
+        link=f"/staff-verifications/{doctor.id}",
     )
     return document
 

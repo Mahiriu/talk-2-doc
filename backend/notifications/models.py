@@ -14,6 +14,8 @@ class Notification(models.Model):
         MEDICAL_RECORD_UPDATED = "medical_record_updated", "Medical Record Updated"
         NEW_REVIEW = "new_review", "New Review"
         VERIFICATION_REVIEWED = "verification_reviewed", "Account Verification"
+        VERIFICATION_SUBMITTED = "verification_submitted", "Verification Requested"
+        VERIFICATION_DOCUMENT_UPDATED = "verification_document_updated", "Verification Document Updated"
 
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
     notification_type = models.CharField(max_length=30, choices=NotificationType.choices)
