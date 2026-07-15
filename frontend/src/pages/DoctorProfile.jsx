@@ -9,6 +9,7 @@ import {
   Pencil,
   X,
   CalendarClock,
+  FileText,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -30,7 +31,11 @@ import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import RenewLicenseModal from "../components/RenewLicenseModal";
 import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
+import ImageLightboxModal from "../components/ImageLightboxModal";
 import { ID_DOCUMENT_TYPES } from "../constants/verification";
+
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const isImageFile = (name) => Boolean(name && IMAGE_EXTENSIONS.test(name));
 
 const DocDash = {
   headerBg: "#d9ebef",
@@ -414,11 +419,16 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [renewing, setRenewing] = useState(false);
+  const [lightbox, setLightbox] = useState({ open: false, src: null, title: "" });
   const fileInputRef = useRef(null);
+
+  const openLightbox = (src, title) => src && setLightbox({ open: true, src, title });
 
   const licenseStatus = license ? getLicenseStatus(license.registration_date, license.expiry_date) : null;
   const licenseOk = licenseStatus === "Active";
   const idDoc = docs.find((d) => ID_DOCUMENT_TYPES.some(({ key }) => key === d.document_type));
+  const idFileUrl = idDoc ? resolveMediaUrl(idDoc.file_url) : null;
+  const idIsImage = idFileUrl && isImageFile(idDoc.original_filename);
   const canSubmit = Boolean(license) && licenseOk && Boolean(idDoc) && !verified && latestStatus !== "pending";
 
   const handleSubmit = async () => {
@@ -466,12 +476,22 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
         <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>Medical License</p>
         {license ? (
           <>
-            <div className="mt-2 flex gap-3">
+            <div className="mt-2 flex flex-wrap gap-3">
               {license.license_image_url && (
-                <img src={resolveMediaUrl(license.license_image_url)} alt="License front" className="h-16 w-24 rounded-lg object-cover" />
+                <img
+                  src={resolveMediaUrl(license.license_image_url)}
+                  alt="License front"
+                  className="h-16 w-24 cursor-pointer rounded-lg object-cover transition hover:opacity-80"
+                  onClick={() => openLightbox(resolveMediaUrl(license.license_image_url), "License front")}
+                />
               )}
               {license.license_image_back_url && (
-                <img src={resolveMediaUrl(license.license_image_back_url)} alt="License back" className="h-16 w-24 rounded-lg object-cover" />
+                <img
+                  src={resolveMediaUrl(license.license_image_back_url)}
+                  alt="License back"
+                  className="h-16 w-24 cursor-pointer rounded-lg object-cover transition hover:opacity-80"
+                  onClick={() => openLightbox(resolveMediaUrl(license.license_image_back_url), "License back")}
+                />
               )}
             </div>
             <p className="mt-1.5 text-xs" style={{ color: DocDash.green }}>
@@ -513,7 +533,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
 
       <div className="mt-4">
         <p className="mb-1.5 text-xs font-semibold" style={{ color: DocDash.textDark }}>Valid ID</p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <select
             value={idType}
             onChange={(e) => setIdType(e.target.value)}
@@ -543,11 +563,43 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
           />
         </div>
         {idDoc && (
-          <p className="mt-1.5 text-xs" style={{ color: DocDash.green }}>
-            {idDoc.document_type_label} uploaded {new Date(idDoc.uploaded_at).toLocaleDateString()}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-2.5" style={{ borderColor: DocDash.cardBorder }}>
+            {idIsImage ? (
+              <img
+                src={idFileUrl}
+                alt={idDoc.document_type_label}
+                className="h-16 w-24 shrink-0 cursor-pointer rounded-lg object-cover transition hover:opacity-80"
+                onClick={() => openLightbox(idFileUrl, idDoc.document_type_label)}
+              />
+            ) : (
+              <a
+                href={idFileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-16 w-24 shrink-0 items-center justify-center rounded-lg border border-dashed transition hover:bg-slate-50"
+                style={{ borderColor: DocDash.cardBorder, color: DocDash.textMute }}
+              >
+                <FileText size={22} />
+              </a>
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium" style={{ color: DocDash.textDark }}>
+                {idDoc.original_filename || idDoc.document_type_label}
+              </p>
+              <p className="mt-0.5 text-xs" style={{ color: DocDash.green }}>
+                {idDoc.document_type_label} uploaded {new Date(idDoc.uploaded_at).toLocaleDateString()}
+              </p>
+            </div>
+          </div>
         )}
       </div>
+
+      <ImageLightboxModal
+        open={lightbox.open}
+        src={lightbox.src}
+        title={lightbox.title}
+        onClose={() => setLightbox({ open: false, src: null, title: "" })}
+      />
 
       {verified ? (
         <p className="mt-4 text-xs font-semibold" style={{ color: DocDash.green }}>

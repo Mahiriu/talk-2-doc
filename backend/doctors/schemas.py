@@ -124,7 +124,7 @@ class VerificationListItemSchema(Schema):
     license_number: str | None
     specialization: str
     status: str
-    applied_on: date
+    applied_on: datetime
 
     @staticmethod
     def resolve_doctor_id(obj):
@@ -155,10 +155,12 @@ class VerificationListItemSchema(Schema):
 
     @staticmethod
     def resolve_applied_on(obj):
-        # "Registered On" in the UI — the doctor's account creation date, not
-        # a verification-submission date, so it's populated even with zero
-        # submissions.
-        return obj.user.created_at.date()
+        # "Registered On" in the UI — the doctor's account creation timestamp,
+        # not a verification-submission date, so it's populated even with zero
+        # submissions. Kept as a full datetime (not `.date()`) so the actual
+        # registration time displays accurately instead of the frontend
+        # fabricating a fake time-of-day for a date-only value.
+        return obj.user.created_at
 
 class VerificationChecklistItemSchema(Schema):
     label: str
@@ -187,7 +189,7 @@ class VerificationDetailOutSchema(Schema):
     status: str
     review_notes: str
     requested_requirements: list[str]
-    applied_on: date
+    applied_on: datetime
 
     @staticmethod
     def resolve_doctor_id(obj):
@@ -285,7 +287,13 @@ class VerificationDetailOutSchema(Schema):
 
     @staticmethod
     def resolve_applied_on(obj):
-        return obj.user.created_at.date()
+        # "Applied On" here means when THIS specific verification request was
+        # submitted, not when the doctor's account was created — previously
+        # this always returned the account's signup date, so a re-submission
+        # after a license renewal or a requested fix still showed the
+        # original registration date instead of the actual re-submission time.
+        latest = obj._latest_verification
+        return latest.created_at if latest else obj.user.created_at
 
 # Doctor Availability
 class AvailabilityCreateSchema(Schema):

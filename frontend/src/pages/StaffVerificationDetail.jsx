@@ -310,9 +310,10 @@ export default function StaffVerificationDetail() {
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Uploaded ID Documents</h3>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
+                <table className="w-full min-w-[680px] text-left text-sm">
                   <thead>
                     <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                      <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>Preview</th>
                       <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>Document Type</th>
                       <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>File Name</th>
                       <th className="py-2 pr-4 font-medium" style={{ color: Colors.textMute }}>Upload On</th>
@@ -327,6 +328,35 @@ export default function StaffVerificationDetail() {
                         const viewableAsImage = fileUrl && isImageFile(doc.original_filename);
                         return (
                           <tr key={doc.id} style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                            <td className="py-2.5 pr-4">
+                              {fileUrl ? (
+                                viewableAsImage ? (
+                                  <img
+                                    src={fileUrl}
+                                    alt={doc.document_type_label}
+                                    className="h-12 w-16 cursor-pointer rounded-md object-cover transition hover:opacity-80"
+                                    onClick={() => openLightbox(fileUrl, doc.document_type_label)}
+                                  />
+                                ) : (
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex h-12 w-16 items-center justify-center rounded-md border border-dashed transition hover:bg-slate-50"
+                                    style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                                  >
+                                    <FileText size={18} />
+                                  </a>
+                                )
+                              ) : (
+                                <span
+                                  className="flex h-12 w-16 items-center justify-center rounded-md"
+                                  style={{ background: "#f1f5f9", color: Colors.textMute }}
+                                >
+                                  <FileText size={18} />
+                                </span>
+                              )}
+                            </td>
                             <td className="py-2.5 pr-4" style={{ color: Colors.textDark }}>
                               <span className="flex items-center gap-2">
                                 <FileText size={14} style={{ color: Colors.textMute }} />
@@ -375,7 +405,7 @@ export default function StaffVerificationDetail() {
                       })
                     ) : (
                       <tr>
-                        <td colSpan={5} className="py-4 text-center text-xs" style={{ color: Colors.textMute }}>
+                        <td colSpan={6} className="py-4 text-center text-xs" style={{ color: Colors.textMute }}>
                           No documents uploaded yet.
                         </td>
                       </tr>
