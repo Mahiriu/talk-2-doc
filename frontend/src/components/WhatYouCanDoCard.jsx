@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { ListChecks, IdCard, MessageSquareWarning, UploadCloud, FileEdit, FileText } from "lucide-react";
 import { getVerificationRequirements } from "../api/verificationHandler";
 import {
-  getMyLicenses,
-  getMyVerificationDocuments,
   uploadVerificationDocument,
   submitForVerification,
 } from "../api/doctorProfileHandler";
@@ -58,12 +56,15 @@ function RequirementBadge({ children }) {
 // verification status is shown (currently DoctorProfile.jsx). Render with
 // `key={verification.id}` so a new request remounts it fresh instead of
 // carrying over the previous request's upload feedback.
-export default function WhatYouCanDoCard({ verification, onUpdated }) {
+//
+// `license` and `existingDocs` are owned by the parent (DoctorProfile) and
+// shared with VerificationDocumentsCard, so a renewal/upload made here shows
+// up there too without a page reload — call `onUpdated` after any change.
+export default function WhatYouCanDoCard({ verification, license = null, existingDocs = [], onUpdated }) {
   const [options, setOptions] = useState([]);
-  const [license, setLicense] = useState(null);
   const [renewing, setRenewing] = useState(false);
+  const [licenseUpdated, setLicenseUpdated] = useState(false);
   const [idType, setIdType] = useState(ID_DOCUMENT_TYPES[0].key);
-  const [existingDocs, setExistingDocs] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -80,10 +81,6 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
   useEffect(() => {
     if (!show) return;
     getVerificationRequirements().then(setOptions).catch(() => {});
-    getMyLicenses()
-      .then((rows) => setLicense(rows?.[0] || null))
-      .catch(() => {});
-    getMyVerificationDocuments().then(setExistingDocs).catch(() => {});
   }, [show]);
 
   // Revoke the previous local preview URL whenever it's replaced/unmounted,
@@ -168,11 +165,12 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
             </div>
             <button
               type="button"
-              onClick={() => setRenewing(true)}
-              className="mt-3 w-full rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 sm:w-auto"
-              style={{ background: Colors.blue }}
+              onClick={() => !licenseUpdated && setRenewing(true)}
+              disabled={licenseUpdated}
+              className="mt-3 w-full rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              style={{ background: licenseUpdated ? "#9ca3af" : Colors.blue }}
             >
-              Update License Details
+              {licenseUpdated ? "This has been displayed for verification" : "Update License Details"}
             </button>
           </div>
         )}
@@ -279,6 +277,7 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
           onClose={() => setRenewing(false)}
           onRenewed={() => {
             setRenewing(false);
+            setLicenseUpdated(true);
             onUpdated?.();
           }}
         />
