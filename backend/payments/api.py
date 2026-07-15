@@ -10,6 +10,7 @@ from datetime import timedelta
 from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
 from notifications.services import notify
+from .constants import UNPAID_TTL_MINUTES
 from .models import Payment
 from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
 from .schemas import CheckoutOutSchema, PaymentStatusOutSchema
@@ -22,7 +23,6 @@ GET   /appointments/{id}/status    - patient polls whether the appointment is pa
 POST  /webhook                     - PayMongo calls this when a payment settles (no auth; signature-verified)
 """
 
-CHECKOUT_REUSE_WINDOW_MINUTES = 55   # PayMongo sessions are short-lived
 router = Router(auth=JWTAuth())
 
 @router.post("/appointments/{appointment_id}/checkout", response=CheckoutOutSchema)
@@ -43,7 +43,7 @@ def start_checkout(request, appointment_id: int):
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
     
-    recent_cutoff = timezone.now() - timedelta(minutes=CHECKOUT_REUSE_WINDOW_MINUTES)
+    recent_cutoff = timezone.now() - timedelta(minutes=UNPAID_TTL_MINUTES)
     payment = (
         appointment.payments.filter(status=Payment.Status.PENDING, created_at__gte=recent_cutoff)
         .exclude(checkout_url="")
@@ -149,38 +149,56 @@ def paymongo_webhook(request):
 def _mark_paid(payment):
     with transaction.atomic():
         payment = Payment.objects.select_for_update().get(pk=payment.pk)
-        if payment.status == Payment.Status.PAID:
-            return
+        if payment.status in (
+            Payment.Status.PAID,
+            Payment.Status.REFUND_PENDING,
+            Payment.Status.REFUNDED,
+        ):
+            return payment.status == Payment.Status.PAID
 
-        payment.status = Payment.Status.PAID
+        appointment = payment.appointment
+        is_late = appointment.status == Appointment.Status.CANCELLED
+
+        payment.status = Payment.Status.REFUND_PENDING if is_late else Payment.Status.PAID
         payment.paid_at = timezone.now()
         payment.save(update_fields=["status", "paid_at", "updated_at"])
 
-        appointment = payment.appointment
-        old_status = appointment.status
-        appointment.is_paid = True
-        appointment.paid_at = timezone.now()
-        if appointment.status == Appointment.Status.PENDING_PAYMENT:
-            appointment.status = Appointment.Status.CONFIRMED
-        appointment.save()
+        if not is_late:
+            old_status = appointment.status
+            appointment.is_paid = True
+            appointment.paid_at = timezone.now()
+            if appointment.status == Appointment.Status.PENDING_PAYMENT:
+                appointment.status = Appointment.Status.CONFIRMED
+            appointment.save()
 
-        if old_status != appointment.status:
-            AppointmentStatusHistory.objects.create(
-                appointment=appointment,
-                changed_by=None,
-                old_status=old_status,
-                new_status=appointment.status,
-                reason="Payment Confirmed",
-            )
-    
+            if old_status != appointment.status:
+                AppointmentStatusHistory.objects.create(
+                    appointment=appointment,
+                    changed_by=None,
+                    old_status=old_status,
+                    new_status=appointment.status,
+                    reason="Payment Confirmed",
+                )
+
+    if is_late:
+        _notify_late_payment(appointment)
+        return False
+
+    _notify_payment_confirmed(appointment)
+    return True
+
+
+def _fee_label(appointment):
+    if appointment.currency == "PHP":
+        return f"₱{appointment.consultation_fee}"
+    return f"{appointment.currency} {appointment.consultation_fee}"
+
+
+def _notify_payment_confirmed(appointment):
     patient = appointment.patient.user
     patient_name = f"{patient.first_name} {patient.last_name}".strip()
-    fee_label = (
-        f"₱{appointment.consultation_fee}"
-        if appointment.currency == "PHP"
-        else f"{appointment.currency} {appointment.consultation_fee}"
-    )
-    # For doctor (when appointment is auto-confirmed)
+    fee_label = _fee_label(appointment)
+
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
@@ -195,11 +213,25 @@ def _mark_paid(payment):
         body=f"Payment of {fee_label} received from {patient_name} for consultation.",
         link="/appointments",
     )
-    # for Patient, reassure them the payment landed and the booking is confirmed.
     notify(
         recipient=patient,
         notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
         title="Appointment confirmed",
         body=f"Your payment was received and your appointment on {appointment.schedule_date} is confirmed.",
         link="/appointments",
+    )
+
+
+def _notify_late_payment(appointment):
+    notify(
+        recipient=appointment.patient.user,
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Payment arrived late — refund on the way",
+        body=(
+            f"Your booking on {appointment.schedule_date} was already cancelled when your "
+            f"payment of {_fee_label(appointment)} arrived, so the slot was released. "
+            f"We'll refund you in full."
+        ),
+        link="/appointments",
+        is_urgent=True,
     )

@@ -27,9 +27,11 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = 'django-insecure-e^2fz4c5o=hj6cas7vd)w9+cf7p%&y79#8(9xkw$3@_3tuuj2='
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.getenv("DEBUG", "True") == "True"
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()]
+if not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ["*"] if DEBUG else []
 
 
 # Application definition

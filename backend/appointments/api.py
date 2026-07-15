@@ -10,6 +10,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
+from payments.models import Payment
 from .models import Appointment, AppointmentStatusHistory, Review
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
@@ -220,6 +221,9 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     if new_status == Appointment.Status.CANCELLED:
         appointment.cancellation_reason = data.reason
     appointment.save()
+
+    if new_status == Appointment.Status.CANCELLED:
+        appointment.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
