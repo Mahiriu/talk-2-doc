@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { ListChecks, IdCard, MessageSquareWarning, UploadCloud, FileEdit } from "lucide-react";
+import { ListChecks, IdCard, MessageSquareWarning, UploadCloud, FileEdit, FileText } from "lucide-react";
 import { getVerificationRequirements } from "../api/verificationHandler";
-import { getMyLicenses, uploadVerificationDocument } from "../api/doctorProfileHandler";
+import {
+  getMyLicenses,
+  getMyVerificationDocuments,
+  uploadVerificationDocument,
+  submitForVerification,
+} from "../api/doctorProfileHandler";
+import { resolveMediaUrl } from "../api/axios";
 import RenewLicenseModal from "./RenewLicenseModal";
 import { ID_DOCUMENT_TYPES } from "../constants/verification";
+
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const isImageFile = (name) => Boolean(name && IMAGE_EXTENSIONS.test(name));
 
 const Colors = {
   cardBorder: "#eef0f2",
@@ -54,9 +63,12 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
   const [license, setLicense] = useState(null);
   const [renewing, setRenewing] = useState(false);
   const [idType, setIdType] = useState(ID_DOCUMENT_TYPES[0].key);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState("");
-  const [idUploaded, setIdUploaded] = useState(false);
+  const [existingDocs, setExistingDocs] = useState([]);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
   const fileInputRef = useRef(null);
 
   const codes = verification?.requested_requirements || [];
@@ -71,26 +83,57 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
     getMyLicenses()
       .then((rows) => setLicense(rows?.[0] || null))
       .catch(() => {});
+    getMyVerificationDocuments().then(setExistingDocs).catch(() => {});
   }, [show]);
+
+  // Revoke the previous local preview URL whenever it's replaced/unmounted,
+  // so picking several files in a row doesn't leak object URLs.
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   if (!show) return null;
 
   const labelFor = (code) => options.find((o) => o.code === code)?.label || code;
 
-  const handleIdUpload = async (e) => {
+  const existingDocForType = existingDocs.find((d) => d.document_type === idType);
+  const previewSrc =
+    previewUrl || (existingDocForType && isImageFile(existingDocForType.original_filename)
+      ? resolveMediaUrl(existingDocForType.file_url)
+      : null);
+  const previewFileName = selectedFile?.name || (!previewSrc ? existingDocForType?.original_filename : null);
+
+  const handleFileChosen = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploading(true);
-    setUploadError("");
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
+    setPreviewUrl(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
+    setSubmitError("");
+  };
+
+  // Merges "upload the new ID" and "resubmit for review" into one action so
+  // fixing the flagged ID doesn't require scrolling down to the separate
+  // Submit for Verification button further down the page.
+  const handleUploadAndSubmit = async () => {
+    if (!selectedFile) return;
+    setSubmitting(true);
+    setSubmitError("");
     try {
-      await uploadVerificationDocument(idType, file);
-      setIdUploaded(true);
-      onUpdated?.();
+      await uploadVerificationDocument(idType, selectedFile);
+      await submitForVerification();
+      setSubmitted(true);
+      // Give the doctor a moment to actually see the grayed-out confirmation
+      // before onUpdated's refetch flips the parent's status away from
+      // needs_more_info and unmounts this whole card out from under them.
+      setTimeout(() => onUpdated?.(), 1500);
     } catch (err) {
-      setUploadError(err.message);
+      setSubmitError(err.message);
     } finally {
-      setUploading(false);
+      setSubmitting(false);
     }
   };
 
@@ -140,38 +183,72 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
               <IdCard size={15} style={{ color: Colors.textMute }} />
               <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>{labelFor(ID_CODE)}</p>
             </div>
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-              <select
-                value={idType}
-                onChange={(e) => setIdType(e.target.value)}
-                className="flex-1 rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none"
-                style={{ borderColor: Colors.cardBorder }}
-              >
-                {ID_DOCUMENT_TYPES.map(({ key, label }) => (
-                  <option key={key} value={key}>{label}</option>
-                ))}
-              </select>
+
+            <div className="mt-2.5 flex flex-col gap-3 sm:flex-row">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
-                className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 disabled:opacity-50"
-                style={{ background: Colors.blue }}
+                onClick={() => !submitted && fileInputRef.current?.click()}
+                disabled={submitted}
+                aria-label="Choose an ID photo"
+                className="flex h-24 w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed transition disabled:cursor-not-allowed disabled:opacity-60"
+                style={{ borderColor: Colors.cardBorder, background: "#f9fafb" }}
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <UploadCloud size={14} />
-                  {uploading ? "Uploading…" : "Upload"}
-                </span>
+                {previewSrc ? (
+                  <img src={previewSrc} alt="Selected ID" className="h-full w-full object-cover" />
+                ) : previewFileName ? (
+                  <span className="flex flex-col items-center gap-1 px-1.5 text-center text-[10px]" style={{ color: Colors.textDark }}>
+                    <FileText size={18} style={{ color: Colors.textMute }} />
+                    <span className="line-clamp-2 break-all">{previewFileName}</span>
+                  </span>
+                ) : (
+                  <span className="flex flex-col items-center gap-1 px-1.5 text-center text-[11px]" style={{ color: Colors.textMute }}>
+                    <UploadCloud size={18} />
+                    Click to choose a file
+                  </span>
+                )}
               </button>
-              <input ref={fileInputRef} type="file" accept="image/*,.pdf" className="hidden" onChange={handleIdUpload} />
+
+              <div className="min-w-0 flex-1">
+                <select
+                  value={idType}
+                  onChange={(e) => setIdType(e.target.value)}
+                  disabled={submitted}
+                  className="w-full rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none disabled:opacity-50"
+                  style={{ borderColor: Colors.cardBorder }}
+                >
+                  {ID_DOCUMENT_TYPES.map(({ key, label }) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleUploadAndSubmit}
+                  disabled={submitted || submitting || !selectedFile}
+                  className="mt-2 w-full rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 disabled:cursor-not-allowed disabled:opacity-60"
+                  style={{ background: submitted ? "#9ca3af" : Colors.blue }}
+                >
+                  <span className="inline-flex items-center justify-center gap-1.5">
+                    {!submitted && <UploadCloud size={14} />}
+                    {submitted
+                      ? "Information has been displayed for review"
+                      : submitting
+                      ? "Uploading…"
+                      : "Upload"}
+                  </span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,.pdf"
+                  className="hidden"
+                  onChange={handleFileChosen}
+                  disabled={submitted}
+                />
+              </div>
             </div>
-            {idUploaded && (
-              <p className="mt-1.5 text-xs font-medium" style={{ color: Colors.green }}>
-                Uploaded — ready to resubmit for verification.
-              </p>
-            )}
-            {uploadError && (
-              <p className="mt-1.5 text-xs" style={{ color: Colors.danger }}>{uploadError}</p>
+
+            {submitError && (
+              <p className="mt-1.5 text-xs" style={{ color: Colors.danger }}>{submitError}</p>
             )}
           </div>
         )}
@@ -187,9 +264,13 @@ export default function WhatYouCanDoCard({ verification, onUpdated }) {
         )}
       </div>
 
-      <p className="mt-4 text-xs" style={{ color: Colors.textMute }}>
-        Once you've made these updates, use "Submit for Verification" below to notify staff again.
-      </p>
+      {(licenseCodes.length > 0 || wantsOther) && (
+        <p className="mt-4 text-xs" style={{ color: Colors.textMute }}>
+          {licenseCodes.length > 0
+            ? "Once you've updated your license details, use \"Submit for Verification\" below to notify staff again."
+            : "Once you've addressed the message above, use \"Submit for Verification\" below to notify staff again."}
+        </p>
+      )}
 
       {renewing && (
         <RenewLicenseModal

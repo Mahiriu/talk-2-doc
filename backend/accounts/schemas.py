@@ -151,6 +151,19 @@ class ChangePasswordSchema(Schema):
     current_password: str
     new_password: str
 
+# Forgot Password (unauthenticated: request code -> verify code -> set new password)
+class ForgotPasswordRequestSchema(Schema):
+    identifier: str  # email or phone
+
+class VerifyResetOtpSchema(Schema):
+    identifier: str
+    otp: str
+
+class ForgotPasswordConfirmSchema(Schema):
+    identifier: str
+    otp: str
+    new_password: str
+
 class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None

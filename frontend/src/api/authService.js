@@ -130,6 +130,34 @@ export async function loginStaff(email, password) {
   return res.data;
 }
 
+// --- Forgot password (unauthenticated) --------------------------------------
+// Three-step flow: request a code -> verify it -> confirm with a new
+// password. Each step is a real round trip so a wrong/expired code is
+// actually rejected, and the final step really does save the new password
+// (via the backend's user.set_password(), same as changePassword() above).
+
+// `identifier` is whatever the user typed (email or phone) — the backend
+// looks it up either way. Response may include `debug_otp` in dev, since no
+// email/SMS provider is configured yet.
+export async function requestPasswordReset(identifier) {
+  const res = await api.post("/accounts/forgot-password/request", { identifier });
+  return res.data;
+}
+
+export async function verifyPasswordResetOtp(identifier, otp) {
+  const res = await api.post("/accounts/forgot-password/verify-otp", { identifier, otp });
+  return res.data;
+}
+
+export async function confirmPasswordReset(identifier, otp, newPassword) {
+  const res = await api.post("/accounts/forgot-password/confirm", {
+    identifier,
+    otp,
+    new_password: newPassword,
+  });
+  return res.data;
+}
+
 // Register a patient. Note the patient form uses DoB (capital) for the date.
 export async function registerPatient(form) {
   const res = await api.post("/accounts/register/patient", {

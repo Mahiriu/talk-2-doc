@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import AbstractUser
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -42,6 +43,20 @@ class Patient(models.Model):
 
 class Staff(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="staff_profile")
+
+
+class PasswordResetOTP(models.Model):
+    # Backs the "Forgot Password" flow (request code -> verify code -> set
+    # new password). code_hash uses Django's password hasher rather than
+    # storing the 6-digit code in plaintext, even though it's short-lived.
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="password_reset_otps")
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def is_valid(self):
+        return self.consumed_at is None and self.expires_at > timezone.now()
 
 
 class AccountDeletionLog(models.Model):

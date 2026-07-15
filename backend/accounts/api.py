@@ -1,3 +1,4 @@
+import random
 import re
 from datetime import timedelta
 from ninja import Router, File, Form
@@ -7,11 +8,14 @@ from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
+    ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
+from django.conf import settings
+from django.contrib.auth.hashers import make_password, check_password as verify_hashed_value
 from django.db import transaction
 from django.db.models import Q, Count
 from django.utils import timezone
@@ -37,6 +41,25 @@ PASSWORD_RULES = [
 def _password_rule_errors(password):
     return [label for label, test in PASSWORD_RULES if not test(password)]
 
+OTP_LENGTH = 6
+OTP_TTL_MINUTES = 10
+
+def _generate_otp():
+    return f"{random.randint(0, 10 ** OTP_LENGTH - 1):0{OTP_LENGTH}d}"
+
+def _find_user_by_identifier(identifier):
+    identifier = identifier.strip()
+    return User.objects.filter(email__iexact=identifier).first() or User.objects.filter(phone=identifier).first()
+
+def _active_otp_for(user):
+    if user is None:
+        return None
+    return (
+        PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True, expires_at__gt=timezone.now())
+        .order_by("-created_at")
+        .first()
+    )
+
 """
 API Endpoints
 
@@ -46,6 +69,10 @@ GET /doctors            - list all doctors in row of 10 (paginated)
 POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
 POST /login             - doctor and patient login
+
+POST /forgot-password/request     - request a password-reset code (email or phone)
+POST /forgot-password/verify-otp  - check a reset code without consuming it
+POST /forgot-password/confirm     - verify the reset code and set a new password
 
 POST  /staff/login       - staff/admin login (separate portal, never patients/doctors)
 GET   /staff/dashboard   - staff/admin dashboard stats
@@ -181,6 +208,62 @@ def login_staff(request, data: StaffLoginSchema):
         "refresh": str(refresh),
         "user": user,
     }
+
+
+# Forgot Password (unauthenticated) — request a code, verify it, then set a
+# new password. Mirrors change_password()'s set_password()/save() pattern
+# (accounts/api.py) so a completed reset actually takes effect, unlike the
+# previous frontend-only mock that discarded the new password entirely.
+@router.post("/forgot-password/request")
+def request_password_reset(request, data: ForgotPasswordRequestSchema):
+    user = _find_user_by_identifier(data.identifier)
+    if user is None:
+        raise HttpError(404, "No account found with that email or phone number.")
+
+    # Only the most recently requested code should ever work.
+    PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
+    code = _generate_otp()
+    PasswordResetOTP.objects.create(
+        user=user,
+        code_hash=make_password(code),
+        expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
+    )
+
+    response = {"detail": "Verification code sent."}
+    # No email/SMS provider is wired up yet, so the only way to deliver the
+    # code in this environment is to surface it directly — same "demo mode"
+    # tradeoff the frontend previously made, but the code itself is now real
+    # and actually verified server-side.
+    if settings.DEBUG:
+        response["debug_otp"] = code
+    return response
+
+
+@router.post("/forgot-password/verify-otp")
+def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
+    user = _find_user_by_identifier(data.identifier)
+    otp = _active_otp_for(user)
+    if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
+        raise HttpError(400, "Invalid or expired code.")
+    return {"detail": "Code verified."}
+
+
+@router.post("/forgot-password/confirm")
+def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
+    user = _find_user_by_identifier(data.identifier)
+    otp = _active_otp_for(user)
+    if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
+        raise HttpError(400, "Invalid or expired code.")
+
+    missing = _password_rule_errors(data.new_password)
+    if missing:
+        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
+
+    user.set_password(data.new_password)
+    user.save()
+    otp.consumed_at = timezone.now()
+    otp.save()
+    return {"detail": "Password updated successfully"}
 
 
 # staff/admin dashboard — every figure here is a real query; anything the

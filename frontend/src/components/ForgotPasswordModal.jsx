@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import StatusModal from "./StatusModal";
+import { requestPasswordReset, verifyPasswordResetOtp, confirmPasswordReset, extractError } from "../api/authService";
 
 // Matches the Login card's palette exactly, so this modal reads as part of
 // the same screen rather than a bolted-on popup.
@@ -23,10 +24,6 @@ const PASSWORD_RULES = [
   { label: "1 lowercase alphabet", test: (pw) => /[a-z]/.test(pw) },
 ];
 
-function generateOtp() {
-  return String(Math.floor(100000 + Math.random() * 900000));
-}
-
 const OTP_LENGTH = 6;
 const RESEND_COOLDOWN = 30;
 
@@ -40,10 +37,6 @@ export default function ForgotPasswordModal({ open, onClose }) {
   const [otpError, setOtpError] = useState("");
   const otpRefs = useRef([]);
 
-  // No email/SMS provider is wired up on the backend yet, so the code is
-  // generated and held client-side. Swap this for a real "request OTP" API
-  // call once a backend password-reset endpoint exists.
-  const [sentCode, setSentCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [newPassword, setNewPassword] = useState("");
@@ -63,7 +56,6 @@ export default function ForgotPasswordModal({ open, onClose }) {
     setIdentifierError("");
     setOtp(Array(OTP_LENGTH).fill(""));
     setOtpError("");
-    setSentCode("");
     setResendCooldown(0);
     setNewPassword("");
     setConfirmPassword("");
@@ -81,30 +73,37 @@ export default function ForgotPasswordModal({ open, onClose }) {
 
   const isValidIdentifier = channel === "email" ? EMAIL_REGEX.test(identifier) : PHONE_REGEX.test(identifier);
 
-  // Stands in for a real "send OTP" network call: a short delay so the UI
-  // still feels like it's talking to a server, then the generated code is
-  // stored for later verification and surfaced in the success message
-  // (since there's nowhere else to actually deliver it yet).
+  // Real "send OTP" network call: the backend generates and stores a hashed
+  // code server-side, so verification later is a real check, not a local
+  // string compare. Returns true on success so callers know whether to
+  // advance the step.
   const sendCode = async () => {
     setStatusModal({
       status: "loading",
       title: "Sending code...",
       message: channel === "email" ? "Sending to your email address." : "Sending to your phone number.",
     });
-    await new Promise((r) => setTimeout(r, 700));
-    const code = generateOtp();
-    setSentCode(code);
-    setResendCooldown(RESEND_COOLDOWN);
-    setStatusModal({
-      status: "success",
-      title: "Code sent!",
-      message: `Demo mode (no email/SMS provider configured yet) — your code is ${code}.`,
-    });
-    // Give the user a moment to read/copy the demo code, then dismiss —
-    // otherwise this modal sits on top of the OTP screen forever since it
-    // has no close button.
-    await new Promise((r) => setTimeout(r, 2500));
-    setStatusModal(null);
+    try {
+      const data = await requestPasswordReset(identifier);
+      setResendCooldown(RESEND_COOLDOWN);
+      setStatusModal({
+        status: "success",
+        title: "Code sent!",
+        message: data.debug_otp
+          ? `Demo mode (no email/SMS provider configured yet) — your code is ${data.debug_otp}.`
+          : "Check your email/phone for the verification code.",
+      });
+      // Give the user a moment to read/copy the demo code, then dismiss —
+      // otherwise this modal sits on top of the OTP screen forever since it
+      // has no close button.
+      await new Promise((r) => setTimeout(r, 2500));
+      setStatusModal(null);
+      return true;
+    } catch (err) {
+      setStatusModal(null);
+      setIdentifierError(extractError(err));
+      return false;
+    }
   };
 
   const handleIdentifierSubmit = async () => {
@@ -115,8 +114,7 @@ export default function ForgotPasswordModal({ open, onClose }) {
       return;
     }
     setIdentifierError("");
-    await sendCode();
-    setStep(2);
+    if (await sendCode()) setStep(2);
   };
 
   const handleResend = async () => {
@@ -157,18 +155,19 @@ export default function ForgotPasswordModal({ open, onClose }) {
     otpRefs.current[Math.min(pasted.length, OTP_LENGTH - 1)]?.focus();
   };
 
-  const handleOtpVerify = () => {
+  const handleOtpVerify = async () => {
     const entered = otp.join("");
     if (entered.length < OTP_LENGTH) {
       setOtpError("Please enter the full 6-digit code.");
       return;
     }
-    if (entered !== sentCode) {
-      setOtpError("Incorrect code. Please try again.");
-      return;
+    try {
+      await verifyPasswordResetOtp(identifier, entered);
+      setOtpError("");
+      setStep(3);
+    } catch (err) {
+      setOtpError(extractError(err));
     }
-    setOtpError("");
-    setStep(3);
   };
 
   const passwordRules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(newPassword) }));
@@ -185,14 +184,25 @@ export default function ForgotPasswordModal({ open, onClose }) {
     }
     setPasswordError("");
     setStatusModal({ status: "loading", title: "Updating password...", message: "Please wait a moment." });
-    // TODO: replace with a real call once a backend password-reset endpoint
-    // exists, e.g. confirmPasswordReset(identifier, channel, otp.join(""), newPassword).
-    await new Promise((r) => setTimeout(r, 700));
-    setStatusModal({ status: "success", title: "Password updated!", message: "You can now log in with your new password." });
-    setTimeout(() => {
+    try {
+      await confirmPasswordReset(identifier, otp.join(""), newPassword);
+      setStatusModal({ status: "success", title: "Password updated!", message: "You can now log in with your new password." });
+      setTimeout(() => {
+        setStatusModal(null);
+        onClose();
+      }, 1400);
+    } catch (err) {
       setStatusModal(null);
-      onClose();
-    }, 1400);
+      const message = extractError(err);
+      if (/code/i.test(message)) {
+        // The code expired or was invalidated between steps (e.g. a resend
+        // elsewhere) — send them back to re-verify instead of dead-ending here.
+        setOtpError(message);
+        setStep(2);
+      } else {
+        setPasswordError(message);
+      }
+    }
   };
 
   const stepTitle = step === 1 ? "Forgot Password?" : step === 2 ? "Enter Verification Code" : "Set New Password";
