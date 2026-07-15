@@ -404,26 +404,17 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 // replaces it (matches the backend's update_or_create on (doctor, document_type)).
 // --------------------------------------------------------------------------
 
-function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
-  const [license, setLicense] = useState(null);
-  const [docs, setDocs] = useState([]);
+// `license` and `docs` are fetched once by the parent (DoctorProfile) and
+// shared with WhatYouCanDoCard, so a renewal/upload made in either card is
+// reflected in both — call `onUpdated` after any change instead of refetching
+// locally.
+function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUpdated }) {
   const [idType, setIdType] = useState(ID_DOCUMENT_TYPES[0].key);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [renewing, setRenewing] = useState(false);
   const fileInputRef = useRef(null);
-
-  const load = () => {
-    getMyLicenses()
-      .then((rows) => setLicense(rows?.[0] || null))
-      .catch((err) => setError(err.message));
-    getMyVerificationDocuments()
-      .then(setDocs)
-      .catch((err) => setError(err.message));
-  };
-
-  useEffect(load, []);
 
   const licenseStatus = license ? getLicenseStatus(license.registration_date, license.expiry_date) : null;
   const licenseOk = licenseStatus === "Active";
@@ -435,7 +426,7 @@ function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
     setError("");
     try {
       await submitForVerification();
-      onSubmitted();
+      onUpdated();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -451,7 +442,7 @@ function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
     setError("");
     try {
       await uploadVerificationDocument(idType, file);
-      load();
+      onUpdated();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -515,7 +506,7 @@ function VerificationDocumentsCard({ verified, latestStatus, onSubmitted }) {
           onClose={() => setRenewing(false)}
           onRenewed={() => {
             setRenewing(false);
-            load();
+            onUpdated();
           }}
         />
       )}
@@ -590,8 +581,20 @@ export default function DoctorProfile() {
   const [editing, setEditing] = useState(false);
   const [scheduleSummary, setScheduleSummary] = useState(null);
   const [latestVerification, setLatestVerification] = useState(null);
+  const [license, setLicense] = useState(null);
+  const [verificationDocs, setVerificationDocs] = useState([]);
 
-  const refreshVerificationHistory = () => {
+  // Single source of truth for license/verification-document/status data,
+  // shared by WhatYouCanDoCard and VerificationDocumentsCard so an action in
+  // either one (renew license, upload ID, submit for verification) is
+  // reflected in both instead of only the card that triggered it.
+  const refreshVerificationData = () => {
+    getMyLicenses()
+      .then((rows) => setLicense(rows?.[0] || null))
+      .catch(() => {});
+    getMyVerificationDocuments()
+      .then(setVerificationDocs)
+      .catch(() => {});
     getMyVerificationHistory()
       .then((history) => setLatestVerification(history?.[0] || null))
       .catch(() => {
@@ -618,7 +621,7 @@ export default function DoctorProfile() {
       .catch(() => {
         // Non-critical: the profile page still renders fine without this summary.
       });
-    refreshVerificationHistory();
+    refreshVerificationData();
     return () => {
       active = false;
     };
@@ -645,7 +648,13 @@ export default function DoctorProfile() {
         {profile && !profile.verification_status && (
           latestVerification?.status === "needs_more_info" ? (
             <div className="mb-6">
-              <WhatYouCanDoCard key={latestVerification.id} verification={latestVerification} onUpdated={refreshVerificationHistory} />
+              <WhatYouCanDoCard
+                key={latestVerification.id}
+                verification={latestVerification}
+                license={license}
+                existingDocs={verificationDocs}
+                onUpdated={refreshVerificationData}
+              />
             </div>
           ) : latestVerification?.status === "rejected" ? (
             <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>
@@ -741,9 +750,11 @@ export default function DoctorProfile() {
               </div>
 
               <VerificationDocumentsCard
+                license={license}
+                docs={verificationDocs}
                 verified={profile.verification_status}
                 latestStatus={latestVerification?.status}
-                onSubmitted={refreshVerificationHistory}
+                onUpdated={refreshVerificationData}
               />
             </div>
 
