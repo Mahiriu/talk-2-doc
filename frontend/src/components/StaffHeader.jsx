@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LayoutDashboard, FileText, Users, Lock, Bell, Settings as SettingsIcon } from "lucide-react";
+import { LayoutDashboard, Users, Bell, Settings as SettingsIcon } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { logout, isAuthenticated } from "../api/authService";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
@@ -8,20 +8,19 @@ import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/
 const Colors = {
   headerBg: "#d9ebef",
   cardBorder: "#eef0f2",
+  textDark: "#1f2731",
   blue: "#2563eb",
 };
 
 const UNREAD_POLL_MS = 30000;
 
 // Deliberately not the shared Navbar component — it hardcodes patient/doctor
-// nav items and would show staff users the wrong menu. Dashboard, Users,
-// Settings, and Notifications are real destinations today; the rest render
-// disabled ("coming soon") rather than as dead links.
+// nav items and would show staff users the wrong menu. Every item here is a
+// real destination (no "coming soon" placeholders), each with a hover
+// tooltip since the icon alone doesn't label itself.
 const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/staff-dashboard" },
-  { key: "records", label: "Records (coming soon)", Icon: FileText, to: null },
-  { key: "users", label: "Users", Icon: Users, to: "/staff-verifications" },
-  { key: "security", label: "Security (coming soon)", Icon: Lock, to: null },
+  { key: "users", label: "Doctors", Icon: Users, to: "/staff-verifications" },
   { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
@@ -43,30 +42,25 @@ function HeaderNav({ active, unreadCount }) {
     <nav className="hidden items-center gap-1 sm:flex">
       {NAV_ITEMS.map(({ key, label, Icon, to }) => {
         const isActive = key === active;
-        const content = (
-          <span
-            title={label}
-            className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
-              isActive
-                ? "bg-white shadow-sm"
-                : to
-                ? "text-slate-500 hover:bg-white/70 hover:text-blue-600"
-                : "cursor-not-allowed text-slate-400"
-            }`}
-            style={isActive ? { color: Colors.blue } : undefined}
-          >
-            <Icon size={17} />
-            {key === "alerts" && <HeaderBadge count={unreadCount} />}
-          </span>
-        );
-        return to ? (
-          <Link key={key} to={to} aria-label={label}>
-            {content}
+        return (
+          <Link key={key} to={to} aria-label={label} className="group relative flex h-9 w-9 items-center justify-center">
+            <span
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
+                isActive ? "bg-white shadow-sm" : "text-slate-500 hover:bg-white/70 hover:text-blue-600"
+              }`}
+              style={isActive ? { color: Colors.blue } : undefined}
+            >
+              <Icon size={17} />
+              {key === "alerts" && <HeaderBadge count={unreadCount} />}
+            </span>
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+              style={{ background: Colors.textDark }}
+            >
+              {label}
+            </span>
           </Link>
-        ) : (
-          <span key={key} aria-disabled="true">
-            {content}
-          </span>
         );
       })}
     </nav>

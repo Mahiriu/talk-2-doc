@@ -4,8 +4,6 @@ import {
   Mail,
   Phone,
   Search,
-  Monitor,
-  Smartphone,
   Ticket,
   Globe,
   Calendar,
@@ -57,7 +55,6 @@ function GoogleIcon() {
 const SECTIONS = [
   { key: "account", label: "Account information" },
   { key: "password", label: "Password" },
-  { key: "devices", label: "Devices" },
   { key: "support", label: "Support Center" },
   { key: "activity", label: "Activity Log" },
 ];
@@ -422,122 +419,6 @@ function PasswordPanel() {
           {tfaEnabled ? "Disable 2FA" : "Enable 2FA"}
         </button>
       </div>
-    </div>
-  );
-}
-
-// --------------------------------------------------------------------------
-// Devices — identical to Settings.jsx's DevicesPanel. "Sign out of all
-// devices" is wired to the real logout flow; the session list has no
-// backend (no session tracking exists in this app for any role).
-// --------------------------------------------------------------------------
-function detectCurrentDeviceLabel() {
-  if (typeof navigator === "undefined") return "This device";
-  const ua = navigator.userAgent || "";
-  if (/Windows/i.test(ua)) return "Windows";
-  if (/Mac OS/i.test(ua)) return "macOS";
-  if (/Android/i.test(ua)) return "Android";
-  if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
-  if (/Linux/i.test(ua)) return "Linux";
-  return "This device";
-}
-
-const OTHER_DEVICES_SEED = [
-  { id: 1, type: "mobile", label: "Chrome", location: "San Jose Del Monte, North Luzon, Province of Bulacan, Philippines", lastActive: "10 hours ago" },
-  { id: 2, type: "desktop", label: "Windows", location: "Angeles City, North Luzon, Province of Pampanga, Philippines", lastActive: "2 days ago" },
-];
-
-function DeviceRow({ Icon, label, location, activeLabel, activeColor, action }) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl border p-3.5 sm:p-4" style={{ borderColor: Colors.cardBorder }}>
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-        <Icon size={18} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          {label}
-        </p>
-        <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-          {location}
-        </p>
-        <p className="text-xs font-medium" style={{ color: activeColor }}>
-          {activeLabel}
-        </p>
-      </div>
-      {action}
-    </div>
-  );
-}
-
-function DevicesPanel({ onSignOutAll }) {
-  const currentLabel = useMemo(() => detectCurrentDeviceLabel(), []);
-  const [others, setOthers] = useState(OTHER_DEVICES_SEED);
-
-  const handleLogoutOne = (id) => setOthers((list) => list.filter((d) => d.id !== id));
-
-  return (
-    <div>
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
-            Devices
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-            These are all the devices currently logged into your account. You can log out from each device individually or sign out of all devices at once.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onSignOutAll}
-          className="shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-red-50 sm:text-sm"
-          style={{ borderColor: Colors.danger, color: Colors.danger }}
-        >
-          Sign out all
-        </button>
-      </div>
-
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
-        Current Device
-      </p>
-      <DeviceRow
-        Icon={Monitor}
-        label={currentLabel}
-        location="San Jose Del Monte, North Luzon, Province of Bulacan, Philippines"
-        activeLabel="Just now"
-        activeColor={Colors.blue}
-      />
-
-      <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
-        Other Devices
-      </p>
-      {others.length ? (
-        <div className="space-y-3">
-          {others.map((d) => (
-            <DeviceRow
-              key={d.id}
-              Icon={d.type === "mobile" ? Smartphone : Monitor}
-              label={d.label}
-              location={d.location}
-              activeLabel={d.lastActive}
-              activeColor={Colors.textMute}
-              action={
-                <button
-                  type="button"
-                  onClick={() => handleLogoutOne(d.id)}
-                  className="shrink-0 text-xs font-semibold transition hover:underline"
-                  style={{ color: Colors.danger }}
-                >
-                  Log out
-                </button>
-              }
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm" style={{ color: Colors.textMute }}>
-          No other devices are signed in.
-        </p>
-      )}
     </div>
   );
 }
@@ -996,7 +877,6 @@ export default function StaffSettings() {
           <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
             {section === "account" && <AccountPanel user={user} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
-            {section === "devices" && <DevicesPanel onSignOutAll={() => setShowLogoutConfirm(true)} />}
             {section === "support" && <SupportPanel />}
           </div>
         </div>

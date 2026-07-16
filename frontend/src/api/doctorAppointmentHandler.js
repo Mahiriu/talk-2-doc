@@ -16,9 +16,13 @@ export const getDoctorDashboard = async () => {
   }
 };
 
-// GET a filtered, paginated list of doctors for the patient-facing search.
-// Returns the API's response as-is — expected shape: { results: [...], count: <number> }.
-export const searchDoctors = async ({ specialization, location, page = 1 } = {}) => {
+// GET a filtered list of doctors for the patient-facing search. Neither
+// caller (PatientOverview's "Find a Doctor" grid, PatientDashboard's "Other
+// Doctors" panel) implements pagination UI, so this requests the backend's
+// max page size (100) up front rather than silently capping the results at
+// its default of 10.
+// Returns the API's response as-is — expected shape: { items: [...], count: <number> }.
+export const searchDoctors = async ({ specialization, location, page = 1, pageSize = 100 } = {}) => {
   try {
     const { data } = await api.get("/accounts/doctors", {
       // Empty strings are omitted so we don't send blank filters.
@@ -26,6 +30,7 @@ export const searchDoctors = async ({ specialization, location, page = 1 } = {})
         specialization: specialization || undefined,
         search: location || undefined,
         page,
+        page_size: pageSize,
       },
     });
     return data;

@@ -76,7 +76,14 @@ def _reminder_items(user):
             "link": "/appointments",
             "is_urgent": False,
             "is_read": True,
-            "created_at": now,
+            # Real Notification rows are timezone-aware (USE_TZ=True), but `now`
+            # above is a naive wall-clock value used only for the window check
+            # against schedule_date/schedule_time. Sorting the combined list by
+            # created_at needs both to be aware, or Python raises TypeError:
+            # can't compare offset-naive and offset-aware datetimes — which was
+            # taking down GET /notifications/ (and hiding payment_received rows)
+            # any time a reminder and a real notification landed together.
+            "created_at": timezone.now(),
         })
     return items
 
