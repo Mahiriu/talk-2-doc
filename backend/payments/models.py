@@ -6,6 +6,7 @@ class Payment(models.Model):
         PENDING = "pending", "Pending"
         PAID = "paid", "Paid"
         FAILED = "failed", "Failed"
+        REFUND_PENDING = "refund_pending", "Refund Pending"
         REFUNDED = "refunded", "Refunded"
 
     appointment = models.ForeignKey(Appointment, on_delete=models.CASCADE, related_name="payments")

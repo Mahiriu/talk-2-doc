@@ -4,9 +4,9 @@ from django.utils import timezone
 from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
 from notifications.services import notify
+from payments.constants import UNPAID_TTL_MINUTES
 from payments.models import Payment
 
-UNPAID_TTL_MINUTES = 15 # how long an unpaid booking may hold its slot
 
 class Command(BaseCommand):
     help = "Cancel pending_payment appointments older than the unpaid TTL, freeing their slot."
