@@ -180,6 +180,11 @@ class AppointmentStatusHistoryOutSchema(Schema):
     reason: str
     changed_at: datetime
 
+class SlotOutSchema(Schema):
+    start_time: time
+    end_time: time
+    available: bool
+
 class ReviewCreateSchema(Schema):
     rating: int
     comment: str = ""
