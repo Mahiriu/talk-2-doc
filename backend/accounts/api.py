@@ -327,7 +327,11 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
         raise HttpError(400, "Invalid or expired code.")
 
     if user.check_password(data.new_password):
+<<<<<<< HEAD
         raise HttpError(400, "That's your current password. Please choose a new one.")
+=======
+        raise HttpError(400, "Your new password must be different from your current password.")
+>>>>>>> 464b0ae3068785a696c0be322daecfa4de0507c2
 
     missing = _password_rule_errors(data.new_password)
     if missing:
@@ -439,7 +443,11 @@ def change_password(request, data: ChangePasswordSchema):
     if not user.check_password(data.current_password):
         raise HttpError(400, "Current password is incorrect")
     if user.check_password(data.new_password):
+<<<<<<< HEAD
         raise HttpError(400, "That's your current password. Please choose a new one.")
+=======
+        raise HttpError(400, "Your new password must be different from your current password.")
+>>>>>>> 464b0ae3068785a696c0be322daecfa4de0507c2
     missing = _password_rule_errors(data.new_password)
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
