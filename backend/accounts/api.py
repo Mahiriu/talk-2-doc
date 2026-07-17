@@ -255,6 +255,9 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
 
+    if user.check_password(data.new_password):
+        raise HttpError(400, "Your new password must be different from your current password.")
+
     missing = _password_rule_errors(data.new_password)
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
@@ -357,6 +360,8 @@ def change_password(request, data: ChangePasswordSchema):
     user = request.user
     if not user.check_password(data.current_password):
         raise HttpError(400, "Current password is incorrect")
+    if user.check_password(data.new_password):
+        raise HttpError(400, "Your new password must be different from your current password.")
     missing = _password_rule_errors(data.new_password)
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
