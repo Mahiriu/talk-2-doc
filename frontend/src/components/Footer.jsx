@@ -3,8 +3,8 @@ import Logo from "../assets/logo.png";
 
 const siteMapLinks = [
   { label: "Find a Doctor", to: "/patient-overview" },
-  { label: "Conditions", to: "#" },
-  { label: "Services", to: "#" },
+  { label: "Conditions", to: "/#conditions" },
+  { label: "Services", to: "/#services" },
   { label: "Support Center", to: "/contact-us" },
   { label: "FAQ", to: "/#faq" },
 ];

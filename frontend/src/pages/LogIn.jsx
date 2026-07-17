@@ -2,10 +2,11 @@ import React, {useState, useEffect} from 'react';
 import { Eye, EyeOff } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { Link, useNavigate } from "react-router-dom";
-import { login, extractError } from "../api/authService"; // <-- service layer
+import { login, googleAuth, extractError } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
+import GoogleAuthButton from "../components/GoogleAuthButton";
 
 const SESSION_KEY = "t2d_login";
 
@@ -20,17 +21,6 @@ function LogoDisplay() {
       <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
       <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
-    );
-}
-
-function GoogleIcon() {
-    return (
-        <svg className="h-4 w-4" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
-      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
-      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
-    </svg>
     );
 }
 
@@ -116,6 +106,25 @@ export default function LogIn() {
         }
     };
 
+    // Login only signs in to an account that already exists (role is omitted,
+    // unlike the Register pages) — a Google email with no account gets a
+    // clear "sign up first" message instead of silently creating one.
+    const handleGoogleSuccess = async (credentialResponse) => {
+        setError("");
+        setStatusModal({ status: "loading", title: "Logging you in...", message: "Please wait a moment." });
+        try {
+            const data = await googleAuth(credentialResponse.credential, null);
+            clearSession(SESSION_KEY);
+            setStatusModal({ status: "success", title: "You are successfully logged in!" });
+            setTimeout(() => {
+                navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
+            }, 900);
+        } catch (err) {
+            setStatusModal(null);
+            setError(extractError(err));
+        }
+    };
+
     return (
         <div className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
         style={{ background: page_color }}>
@@ -135,14 +144,14 @@ export default function LogIn() {
           </p>
         </div>
 
-        <button
-        type="button"
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium transition hover:bg-gray-50"
-        style={{color: link}}>
-            <GoogleIcon/>
-            Continue with Google
-        </button>
-        
+        <div className="mt-6">
+            <GoogleAuthButton
+                text="continue_with"
+                onSuccess={handleGoogleSuccess}
+                onError={() => setError("Google sign-in failed. Please try again.")}
+            />
+        </div>
+
         <div className="my-5 flex items-center gap-3">
             <span className="h-px flex-1 bg-gray-200" />
           <span className="text-xs text-gray-400">Or continue with email</span>

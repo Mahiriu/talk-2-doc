@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, time
+from datetime import date, datetime, timedelta, time
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
@@ -12,15 +12,17 @@ from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment
 from .models import Appointment, AppointmentStatusHistory, Review
+from .services import expire_stale_pending_payment
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, ReviewCreateSchema, ReviewOutSchema, _is_meet_available,
+    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, ReviewCreateSchema, ReviewOutSchema, _is_meet_available,
 )
 
 """
 API Endpoints
 
 POST   /                          - patient books an appointment
+GET    /slots/                     - booked time slots for a doctor on a date (for the booking calendar)
 GET    /                          - list my appointments (doctor or patient)
 GET    /{id}                      - view one appointment
 PATCH  /{id}/status                - confirm/cancel/complete an appointment
@@ -79,6 +81,11 @@ def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_tim
 
 def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
     """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative."""
+    # Self-healing: an abandoned/unpaid booking shouldn't keep blocking this
+    # doctor's slot forever, so stale pending_payment appointments are expired
+    # before conflicts are checked.
+    expire_stale_pending_payment(doctor)
+
     new_start = datetime.combine(schedule_date, schedule_time)
     new_end = datetime.combine(end_date, end_time)
 
@@ -143,6 +150,21 @@ def create_appointment(request, data: AppointmentCreateSchema):
     log_activity(request.user, ActivityLog.Action.BOOKED_APPOINTMENT, f"Appointment with {doctor_label}")
 
     return appointment
+
+
+@router.get("/slots/", response=list[BookedSlotOutSchema])
+def list_booked_slots(request, doctor: int, date: date):
+    doctor_obj = Doctor.objects.filter(id=doctor).first()
+    if doctor_obj is None:
+        raise HttpError(404, "Doctor not found")
+
+    expire_stale_pending_payment(doctor_obj)
+
+    return Appointment.objects.filter(
+        doctor=doctor_obj,
+        schedule_date=date,
+        status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
+    )
 
 
 @router.get("/", response=list[AppointmentOutSchema])

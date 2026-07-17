@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Stethoscope } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Stethoscope, ChevronDown, BadgeCheck, BadgeAlert } from "lucide-react";
 import {
   ResponsiveContainer,
   LineChart,
@@ -53,6 +53,87 @@ function StatCard({ label, value, sub }) {
       <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
         {sub}
       </div>
+    </div>
+  );
+}
+
+// Total Doctors card with a verified/unverified breakdown dropdown. The
+// dropdown is absolutely positioned so opening it never stretches the grid
+// row it shares with the other stat cards (position:absolute is excluded
+// from normal-flow height, so grid track sizing ignores it).
+function DoctorStatCard({ label, value, sub, verified, unverified }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const hasBreakdown = typeof verified === "number" && typeof unverified === "number";
+
+  useEffect(() => {
+    if (!open) return;
+    const onClickOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKeyDown = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onClickOutside);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative flex flex-col justify-between rounded-2xl bg-white p-4 sm:p-5 shadow-sm"
+      style={{ border: `1px solid ${Colors.cardBorder}` }}
+    >
+      <button
+        type="button"
+        onClick={() => hasBreakdown && setOpen((v) => !v)}
+        disabled={!hasBreakdown}
+        aria-expanded={open}
+        className="flex items-center justify-between gap-1 text-left disabled:cursor-default"
+      >
+        <span className="text-xs sm:text-sm font-medium leading-snug" style={{ color: Colors.textDark }}>
+          {label}
+        </span>
+        {hasBreakdown && (
+          <ChevronDown
+            size={16}
+            className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+            style={{ color: Colors.textMute }}
+          />
+        )}
+      </button>
+      <div className="mt-3 text-2xl lg:text-3xl font-bold" style={{ color: Colors.textDark }}>
+        {value}
+      </div>
+      <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
+        {sub}
+      </div>
+
+      {open && hasBreakdown && (
+        <div
+          className="absolute left-0 right-0 top-full z-20 mt-2 rounded-xl bg-white p-3 shadow-lg sm:left-auto sm:w-56"
+          style={{ border: `1px solid ${Colors.cardBorder}` }}
+        >
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2" style={{ color: Colors.textDark }}>
+                <BadgeCheck size={15} style={{ color: Colors.doctors }} />
+                Verified
+              </span>
+              <span className="font-semibold" style={{ color: Colors.textMute }}>{verified.toLocaleString()}</span>
+            </li>
+            <li className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2" style={{ color: Colors.textDark }}>
+                <BadgeAlert size={15} style={{ color: Colors.staff }} />
+                Unverified
+              </span>
+              <span className="font-semibold" style={{ color: Colors.textMute }}>{unverified.toLocaleString()}</span>
+            </li>
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -258,7 +339,13 @@ export default function StaffDashboard() {
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard label="Total Patients" value={loading ? "—" : stats.total_patients.value} sub={loading ? "" : stats.total_patients.sub} />
-          <StatCard label="Total Doctors" value={loading ? "—" : stats.total_doctors.value} sub={loading ? "" : stats.total_doctors.sub} />
+          <DoctorStatCard
+            label="Total Doctors"
+            value={loading ? "—" : stats.total_doctors.value}
+            sub={loading ? "" : stats.total_doctors.sub}
+            verified={loading ? undefined : stats.total_doctors.verified}
+            unverified={loading ? undefined : stats.total_doctors.unverified}
+          />
           <StatCard label="Total Appointments" value={loading ? "—" : stats.total_appointments.value} sub={loading ? "" : stats.total_appointments.sub} />
           <StatCard label="Deleted Accounts" value={loading ? "—" : stats.deleted_accounts.value} sub={loading ? "" : stats.deleted_accounts.sub} />
         </div>

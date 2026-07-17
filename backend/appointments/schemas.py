@@ -43,6 +43,11 @@ def _is_room_available(obj):
     return date.today() <= _room_expires_at(obj)
 
 
+class BookedSlotOutSchema(Schema):
+    schedule_time: time
+    duration_minutes: int
+
+
 class AppointmentCreateSchema(Schema):
     doctor_id: int
     consultation_rate_id: int

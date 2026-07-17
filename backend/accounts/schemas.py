@@ -40,6 +40,8 @@ class StaffProfileUpdateSchema(Schema):
 class AdminStatSchema(Schema):
     value: str
     sub: str
+    verified: int | None = None
+    unverified: int | None = None
 
 class AdminStatsSchema(Schema):
     total_patients: AdminStatSchema
@@ -93,6 +95,15 @@ class TokenOutSchema(Schema):
     access: str
     refresh: str
     user: UserOutSchema
+
+class GoogleAuthSchema(Schema):
+    credential: str  # Google ID token (JWT) from the frontend's Google Sign-In popup
+    role: str | None = None  # "patient" or "doctor" — set by Register pages; omitted on Login
+
+class GoogleAuthOutSchema(TokenOutSchema):
+    # True when a brand-new doctor account was just created via Google, so the
+    # frontend knows to route them to submit their medical license next.
+    needs_license: bool = False
 
 class PatientProfileOutSchema(Schema):
     id: int

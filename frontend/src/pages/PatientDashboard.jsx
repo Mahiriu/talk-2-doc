@@ -257,17 +257,14 @@ export default function PatientDashboard() {
         });
         setDoctorsById(map);
 
-        // "Other Doctors" = real registered doctors the patient hasn't
-        // already booked, so the preview doesn't just repeat the panel above.
+        // "Other Doctors" = real registered doctors, shown regardless of
+        // booking history so a doctor never disappears from the list just
+        // because the patient has booked them before.
         try {
           const results = await searchDoctors({});
           if (!active) return;
-          const alreadyBooked = new Set(doctorIds);
           setOtherDoctors(
-            (results.items ?? [])
-              .filter((d) => !alreadyBooked.has(d.id))
-              .slice(0, OTHER_DOCTORS_LIMIT)
-              .map(mapOtherDoctor)
+            (results.items ?? []).slice(0, OTHER_DOCTORS_LIMIT).map(mapOtherDoctor)
           );
         } finally {
           if (active) setOtherDoctorsLoading(false);

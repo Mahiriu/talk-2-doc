@@ -15,7 +15,7 @@ import {
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { bookAppointment } from "../api/patientAppointmentHandler";
+import { bookAppointment, getAvailableSlots } from "../api/patientAppointmentHandler";
 import { startCheckout } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
@@ -51,6 +51,11 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 const WEEKDAY_ORDER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+
+// Keys takenSlots by date+time (not time alone) so a slot taken on one date
+// doesn't get mistaken for a taken slot on a different date that happens to
+// share the same time-of-day.
+const slotKey = (date, time) => `${date}|${time}`;
 
 const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -298,6 +303,27 @@ export default function PatientBooking() {
 
   const scheduleDate = selectedDay ? `${viewYear}-${pad(viewMonth + 1)}-${pad(selectedDay)}` : null;
 
+  // Proactively marks slots already taken for this doctor on this date, so
+  // they show as "Already booked" before the patient ever tries to book one
+  // (the 409-catch path below still adds to this set as a fallback).
+  useEffect(() => {
+    if (!doctorId || !scheduleDate) return;
+    let active = true;
+    getAvailableSlots(doctorId, scheduleDate)
+      .then((booked) => {
+        if (!active) return;
+        setTakenSlots((prev) => {
+          const next = new Set(prev);
+          (booked ?? []).forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [doctorId, scheduleDate]);
+
   const bookingFee = cheapestRate?.rate_amount ?? 0;
   const totalFee = bookingFee + SERVICE_FEE;
 
@@ -334,7 +360,7 @@ export default function PatientBooking() {
     } catch (err) {
       setBookError(err.message);
       if (/booked|conflict|available/i.test(err.message)) {
-        setTakenSlots((prev) => new Set(prev).add(selectedSlot.start));
+        setTakenSlots((prev) => new Set(prev).add(slotKey(scheduleDate, selectedSlot.start)));
         setSelectedSlot(null);
         setStep(1);
       }
@@ -498,7 +524,7 @@ export default function PatientBooking() {
                         </p>
                       ) : (
                         slotsForSelectedDay.map((slot) => {
-                          const isTaken = takenSlots.has(slot.start);
+                          const isTaken = takenSlots.has(slotKey(scheduleDate, slot.start));
                           const isChecked = selectedSlot?.start === slot.start;
                           return (
                             <label

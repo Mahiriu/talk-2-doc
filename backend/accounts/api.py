@@ -4,11 +4,14 @@ from datetime import timedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
+from google.oauth2 import id_token as google_id_token
+from google.auth.transport import requests as google_requests
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
+    GoogleAuthSchema, GoogleAuthOutSchema,
 )
 from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP
 from ninja.errors import HttpError
@@ -69,6 +72,7 @@ GET /doctors            - list all doctors in row of 10 (paginated)
 POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
 POST /login             - doctor and patient login
+POST /google-auth       - Google sign-in/sign-up for patients and doctors
 
 POST /forgot-password/request     - request a password-reset code (email or phone)
 POST /forgot-password/verify-otp  - check a reset code without consuming it
@@ -188,6 +192,73 @@ def login(request, data: LoginSchema):
     }
 
 
+# Google sign-in/sign-up. `data.role` ("patient"/"doctor") is only sent by the
+# Register pages — the Login page omits it, since it only signs in to an
+# account that already exists. Staff accounts never go through Google.
+@router.post("/google-auth", response=GoogleAuthOutSchema)
+def google_auth(request, data: GoogleAuthSchema):
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HttpError(500, "Google sign-in isn't configured yet.")
+
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            data.credential, google_requests.Request(), settings.GOOGLE_CLIENT_ID
+        )
+    except ValueError:
+        raise HttpError(400, "Invalid Google credential")
+
+    email = idinfo.get("email")
+    if not email:
+        raise HttpError(400, "Invalid Google credential")
+    google_id = idinfo.get("sub")
+
+    user = User.objects.filter(email__iexact=email).first()
+
+    if user is not None:
+        if user.role == User.Role.STAFF:
+            raise HttpError(403, "Staff accounts must log in from the staff portal")
+        if not user.google_id:
+            user.google_id = google_id
+            user.auth_provider = "google"
+            user.save(update_fields=["google_id", "auth_provider"])
+        log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in with Google")
+        refresh = RefreshToken.for_user(user)
+        return {
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+            "user": user,
+            "needs_license": False,
+        }
+
+    if data.role not in (User.Role.PATIENT, User.Role.DOCTOR):
+        raise HttpError(404, "No account found for that Google email. Please sign up first.")
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            first_name=idinfo.get("given_name", ""),
+            last_name=idinfo.get("family_name", ""),
+            role=data.role,
+            google_id=google_id,
+            auth_provider="google",
+            is_verified=True,
+        )
+        needs_license = data.role == User.Role.DOCTOR
+        if data.role == User.Role.PATIENT:
+            Patient.objects.create(user=user)
+        else:
+            Doctor.objects.create(user=user)
+
+    refresh = RefreshToken.for_user(user)
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "user": user,
+        "needs_license": needs_license,
+    }
+
+
 # staff/admin login — the mirror image of the guard in login(): a correct
 # password for a patient/doctor account is rejected here too.
 @router.post("/staff/login", response=TokenOutSchema)
@@ -255,6 +326,9 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
 
+    if user.check_password(data.new_password):
+        raise HttpError(400, "That's your current password. Please choose a new one.")
+
     missing = _password_rule_errors(data.new_password)
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
@@ -276,6 +350,8 @@ def get_staff_dashboard(request):
 
     total_patients = Patient.objects.count()
     total_doctors = Doctor.objects.count()
+    verified_doctors = Doctor.objects.filter(verification_status=True).count()
+    unverified_doctors = total_doctors - verified_doctors
     total_appointments = Appointment.objects.count()
     deleted_accounts = AccountDeletionLog.objects.count()
 
@@ -315,7 +391,12 @@ def get_staff_dashboard(request):
     return {
         "stats": {
             "total_patients": {"value": str(total_patients), "sub": "All registered patients"},
-            "total_doctors": {"value": str(total_doctors), "sub": "All registered doctors"},
+            "total_doctors": {
+                "value": str(total_doctors),
+                "sub": "All registered doctors",
+                "verified": verified_doctors,
+                "unverified": unverified_doctors,
+            },
             "total_appointments": {"value": str(total_appointments), "sub": "All time"},
             "deleted_accounts": {"value": str(deleted_accounts), "sub": "Logged deletions"},
         },
@@ -357,6 +438,8 @@ def change_password(request, data: ChangePasswordSchema):
     user = request.user
     if not user.check_password(data.current_password):
         raise HttpError(400, "Current password is incorrect")
+    if user.check_password(data.new_password):
+        raise HttpError(400, "That's your current password. Please choose a new one.")
     missing = _password_rule_errors(data.new_password)
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
