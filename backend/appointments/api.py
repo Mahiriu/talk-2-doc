@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, date
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
@@ -7,7 +7,7 @@ from accounts.models import Doctor
 from .models import Appointment, AppointmentStatusHistory, Review
 from .schemas import( 
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, ReviewCreateSchema, ReviewOutSchema
+    AppointmentStatusHistoryOutSchema, ReviewCreateSchema, ReviewOutSchema, SlotOutSchema,
 )
 
 """
