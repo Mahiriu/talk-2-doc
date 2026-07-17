@@ -73,6 +73,18 @@ export async function login(email, password) {
   return res.data;
 }
 
+// Sign in/up with Google. `role` is "patient" or "doctor" for the Register
+// pages (creates the account if the Google email is new); omit it on the
+// Login page, which only signs in to an account that already exists.
+// Response also carries `needs_license` — true for a brand-new doctor
+// account, so the caller can route them to submit their license next.
+export async function googleAuth(credential, role) {
+  const res = await api.post("/accounts/google-auth", { credential, role });
+  saveTokens(res.data);
+  saveUser(res.data.user);
+  return res.data;
+}
+
 // Log out: there's no server call needed for JWT, just drop the tokens.
 export function logout() {
   clearTokens();

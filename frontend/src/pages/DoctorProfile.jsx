@@ -499,7 +499,17 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
             </p>
           </>
         ) : (
-          <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>No license on file.</p>
+          <>
+            <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>No license on file.</p>
+            <button
+              type="button"
+              onClick={() => setRenewing(true)}
+              className="mt-2 w-full rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 sm:w-auto"
+              style={{ background: DocDash.blue }}
+            >
+              Submit License
+            </button>
+          </>
         )}
       </div>
 
@@ -698,7 +708,12 @@ export default function DoctorProfile() {
         )}
 
         {profile && !profile.verification_status && (
-          latestVerification?.status === "needs_more_info" ? (
+          !license ? (
+            <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: DocDash.blue }}>
+              Finish setting up your account — submit your medical license below to get verified. Until then, you
+              can set up your profile, but you can't accept appointments, create booking schedules, or join meets.
+            </div>
+          ) : latestVerification?.status === "needs_more_info" ? (
             <div className="mb-6">
               <WhatYouCanDoCard
                 key={latestVerification.id}

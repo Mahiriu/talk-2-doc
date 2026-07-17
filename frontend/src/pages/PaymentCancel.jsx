@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { XCircle, Loader2 } from "lucide-react";
 import { startCheckout } from "../api/paymentHandler";
+import { updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 
@@ -14,9 +15,11 @@ const Colors = {
 export default function PaymentCancel() {
   useRoleGuard(["patient"]);
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const appointmentId = searchParams.get("appointment");
 
   const [retrying, setRetrying] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
 
   const retryPayment = async () => {
@@ -30,6 +33,22 @@ export default function PaymentCancel() {
       setError(err.message);
       setRetrying(false);
     }
+  };
+
+  // Leaving without paying — free up the slot instead of leaving an unpaid
+  // booking sitting around. Best-effort: still navigate away even if the
+  // appointment was already cancelled/expired server-side.
+  const goToAppointments = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    if (appointmentId) {
+      try {
+        await updateAppointmentStatus(appointmentId, { status: "cancelled", reason: "Payment cancelled by patient" });
+      } catch {
+        // Already cancelled/expired or otherwise not cancellable — fine, just move on.
+      }
+    }
+    navigate("/appointments");
   };
 
   return (
@@ -60,13 +79,16 @@ export default function PaymentCancel() {
               {retrying && <Loader2 size={16} className="animate-spin" />}
               Try payment again
             </button>
-            <Link
-              to="/appointments"
-              className="inline-block rounded-lg px-5 py-2 text-sm font-semibold transition active:brightness-90"
+            <button
+              type="button"
+              disabled={leaving}
+              onClick={goToAppointments}
+              className="inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold transition active:brightness-90 disabled:opacity-50"
               style={{ color: Colors.muted }}
             >
+              {leaving && <Loader2 size={16} className="animate-spin" />}
               Go to my appointments
-            </Link>
+            </button>
           </div>
         </div>
       </main>

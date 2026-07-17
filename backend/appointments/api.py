@@ -12,15 +12,17 @@ from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment
 from .models import Appointment, AppointmentStatusHistory, Review
+from .services import expire_stale_pending_payment
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, ReviewCreateSchema, ReviewOutSchema, SlotOutSchema, _is_meet_available,
+    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, ReviewCreateSchema, ReviewOutSchema, _is_meet_available,
 )
 
 """
 API Endpoints
 
 POST   /                          - patient books an appointment
+GET    /slots/                     - booked time slots for a doctor on a date (for the booking calendar)
 GET    /                          - list my appointments (doctor or patient)
 GET    /{id}                      - view one appointment
 PATCH  /{id}/status                - confirm/cancel/complete an appointment
@@ -79,6 +81,11 @@ def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_tim
 
 def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
     """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative."""
+    # Self-healing: an abandoned/unpaid booking shouldn't keep blocking this
+    # doctor's slot forever, so stale pending_payment appointments are expired
+    # before conflicts are checked.
+    expire_stale_pending_payment(doctor)
+
     new_start = datetime.combine(schedule_date, schedule_time)
     new_end = datetime.combine(end_date, end_time)
 
@@ -145,6 +152,21 @@ def create_appointment(request, data: AppointmentCreateSchema):
     return appointment
 
 
+@router.get("/slots/", response=list[BookedSlotOutSchema])
+def list_booked_slots(request, doctor: int, date: date):
+    doctor_obj = Doctor.objects.filter(id=doctor).first()
+    if doctor_obj is None:
+        raise HttpError(404, "Doctor not found")
+
+    expire_stale_pending_payment(doctor_obj)
+
+    return Appointment.objects.filter(
+        doctor=doctor_obj,
+        schedule_date=date,
+        status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
+    )
+
+
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_appointments(request, patient_id: int = None, search: str = None, status: str = None):
@@ -177,67 +199,6 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
         # still request them (e.g. a payment-status view).
         qs = qs.exclude(status=Appointment.Status.PENDING_PAYMENT)
     return qs.order_by("-schedule_date", "-schedule_time")
-
-
-@router.get("/slots/", response=list[SlotOutSchema], auth=None)
-def list_available_slots(request, doctor: int, date: date):
-    doctor_obj = Doctor.objects.filter(id=doctor).first()
-    if doctor_obj is None:
-        raise HttpError(404, "Doctor not found")
-
-    # Generate candidate slots from each active availability window for this
-    # weekday, chunked by that window's own session length — mirrors the
-    # booking page's slot builder, but done authoritatively server-side.
-    day_name = date.strftime("%A").lower()
-    availability = doctor_obj.availability_slots.filter(day_of_week=day_name, is_active=True)
-
-    candidates = []
-    seen = set()
-    for slot in availability:
-        duration = slot.session_length_minutes or 30
-        cur = slot.start_time.hour * 60 + slot.start_time.minute
-        end = slot.end_time.hour * 60 + slot.end_time.minute
-        while cur + duration <= end:
-            if cur not in seen:
-                seen.add(cur)
-                candidates.append((cur, cur + duration))
-            cur += duration
-    candidates.sort()
-
-    # Occupied windows for this doctor around this date — a booking on the day
-    # before/after could still spill in. Same statuses that block a new booking
-    # in _has_conflict (pending_payment holds the slot too).
-    nearby = [date - timedelta(days=1), date, date + timedelta(days=1)]
-    booked = Appointment.objects.filter(
-        doctor=doctor_obj,
-        schedule_date__in=nearby,
-        status__in=[
-            Appointment.Status.PENDING_PAYMENT,
-            Appointment.Status.PENDING,
-            Appointment.Status.CONFIRMED,
-        ],
-    )
-    occupied = [
-        (
-            datetime.combine(a.schedule_date, a.schedule_time),
-            datetime.combine(a.schedule_date, a.schedule_time) + timedelta(minutes=a.duration_minutes),
-        )
-        for a in booked
-    ]
-
-    now = datetime.now()
-    out = []
-    for start_min, end_min in candidates:
-        s_dt = datetime.combine(date, time(start_min // 60, start_min % 60))
-        e_dt = datetime.combine(date, time(end_min // 60, end_min % 60))
-        # Taken if it overlaps any occupied window; also unavailable if in the past.
-        taken = any(s_dt < o_end and o_start < e_dt for o_start, o_end in occupied)
-        out.append({
-            "start_time": s_dt.time(),
-            "end_time": e_dt.time(),
-            "available": (not taken) and s_dt >= now,
-        })
-    return out
 
 
 @router.get("/{id}", response=AppointmentDetailOutSchema)

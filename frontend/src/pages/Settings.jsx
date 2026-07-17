@@ -333,6 +333,10 @@ function PasswordPanel() {
       setError("Your new password does not meet all requirements.");
       return;
     }
+    if (form.next === form.current) {
+      setError("That's your current password. Please choose a new one.");
+      return;
+    }
     if (form.next !== form.confirm) {
       setError("Passwords do not match.");
       return;

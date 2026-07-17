@@ -150,8 +150,8 @@ return (
 </div>
 </section>
 
-<section className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
-  <h3 className="text-2xl sm:text-3xl font-bold"> Top 
+<section id="services" className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
+  <h3 className="text-2xl sm:text-3xl font-bold"> Top
   <span className="text-emerald-400"> Specialties</span>
   </h3>
   <p className="text-sm text-slate-500 mt-2 mb-8">
@@ -178,8 +178,8 @@ return (
 </div>
 </section>
 
-<section className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
-<h3 className="text-2xl sm:text-3xl font-bold">Common 
+<section id="conditions" className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
+<h3 className="text-2xl sm:text-3xl font-bold">Common
   <span className="text-emerald-400"> Concerns</span>
 </h3>
  <p className="text-sm text-slate-500 mt-2 mb-8">

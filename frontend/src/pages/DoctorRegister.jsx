@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Camera, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { registerDoctor, extractError, logout } from "../api/authService"; // <-- service
+import { registerDoctor, googleAuth, extractError, logout } from "../api/authService"; // <-- service
 import {
   isValidName,
   isValidSuffix,
@@ -16,6 +16,7 @@ import {
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
+import GoogleAuthButton from "../components/GoogleAuthButton";
 
 const SESSION_KEY = "t2d_doctor_register";
 
@@ -82,11 +83,22 @@ function CardHeader() {
   );
 }
 
-function Step1({ form, set, error, onNext }) {
+function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
   return (
     <>
       <CardHeader />
-      <div className="mt-8 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+
+      <div className="mt-6">
+        <GoogleAuthButton text="signup_with" onSuccess={onGoogleSuccess} onError={onGoogleError} />
+      </div>
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-gray-200" />
+        <span className="text-[11px] text-gray-400">Or Sign Up with email</span>
+        <span className="h-px flex-1 bg-gray-200" />
+      </div>
+
+      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
         <Field label="First Name" required>
           <input className={pill} placeholder="Enter you first name" value={form.fName} onChange={set("fName")} />
         </Field>
@@ -497,6 +509,23 @@ export default function DoctorRegister() {
     setStep(target);
   };
 
+  // Google sign-up skips the license/document steps entirely — the account
+  // is created unverified and the doctor finishes verification later from
+  // their profile page (RenewLicenseModal / POST /doctors/me/license), so
+  // they stay signed in and go straight there instead of back to Log In.
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setError("");
+    setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
+    try {
+      await googleAuth(credentialResponse.credential, "doctor");
+      clearSession(SESSION_KEY);
+      navigate("/doctor-profile");
+    } catch (err) {
+      setStatusModal(null);
+      setError(extractError(err));
+    }
+  };
+
   // The component handles validation + UI state. The network call and field
   // mapping live in registerDoctor() inside the service.
   const handleRegister = async () => {
@@ -535,6 +564,8 @@ export default function DoctorRegister() {
             set={set}
             error={error}
             onNext={() => { if (validateStep1()) goTo(2); }}
+            onGoogleSuccess={handleGoogleSuccess}
+            onGoogleError={() => setError("Google sign-in failed. Please try again.")}
           />
         )}
         {step === 2 && (
