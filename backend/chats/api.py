@@ -33,10 +33,12 @@ def _resolve_patient_doctor(user_a, user_b):
 
 def _relevant_appointment(patient_user, doctor_user):
     # Mirror the appointment room-availability rule: the pair must share an
-    # appointment that is paid, not cancelled, and still within the 3-day
-    # post-consultation window (schedule_date + buffer >= today). Returns the
-    # most recent such appointment — that's also the room a "new message"
-    # notification for this pair should deep-link into.
+    # appointment that is paid, not cancelled or completed (a completed
+    # appointment is archived — its room is viewable but chat-closed), and
+    # still within the 3-day post-consultation window (schedule_date +
+    # buffer >= today). Returns the most recent such appointment — that's
+    # also the room a "new message" notification for this pair should
+    # deep-link into.
     cutoff = date.today() - timedelta(days=ROOM_POST_CONSULT_BUFFER_DAYS)
     return (
         Appointment.objects.filter(
@@ -45,7 +47,7 @@ def _relevant_appointment(patient_user, doctor_user):
             is_paid=True,
             schedule_date__gte=cutoff,
         )
-        .exclude(status="cancelled")
+        .exclude(status__in=["cancelled", "completed"])
         .order_by("-schedule_date", "-schedule_time")
         .first()
     )
@@ -107,10 +109,17 @@ def open_thread(request, data: OpenThreadSchema):
         raise HttpError(400, "You cannot message yourself")
 
     patient_user, doctor_user = _resolve_patient_doctor(request.user, recipient)
-    if not _can_chat(patient_user, doctor_user):
+
+    # Eligibility only gates *starting* a new conversation — re-opening one
+    # that already exists (e.g. to read an archived/completed appointment's
+    # history) must keep working even once the pair no longer shares an
+    # active appointment.
+    lo, hi = sorted([request.user, recipient], key=lambda u: u.id)
+    existing = ChatThread.objects.filter(user_low=lo, user_high=hi).first()
+    if existing is None and not _can_chat(patient_user, doctor_user):
         raise HttpError(403, "You can only message within an active appointment room")
 
-    thread = _get_or_create_thread(request.user, recipient)
+    thread = existing or _get_or_create_thread(request.user, recipient)
     return {
         "id": thread.id,
         "other_participant": _participant_out(recipient),

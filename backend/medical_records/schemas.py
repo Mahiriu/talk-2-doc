@@ -9,14 +9,71 @@ def _age_from_dob(dob):
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
+# Family/Social history — nested shapes stored as JSON on Emr.
+class FamilyHistorySchema(Schema):
+    mother: str = ""
+    father: str = ""
+    sibling_1: str = ""
+    sibling_2: str = ""
+    other_1: str = ""
+    other_2: str = ""
+
+class SocialHistorySchema(Schema):
+    tobacco_packs_per_day: str = ""
+    tobacco_years: str = ""
+    alcohol_drinks_per: str = ""
+    alcohol_period: str = ""  # "day" or "month"
+    drugs: str = ""
+
+
 # EMR
 class EmrCreateSchema(Schema):
     appointment_id: int
+    patient_type: str = ""
+    facility: str = ""
+    room: str = ""
+    pharmacy: str = ""
+    is_pregnant: bool | None = None
+    is_breastfeeding: bool | None = None
+    lmp: date | None = None
+    chief_complaint: str = ""
+    hpi_onset: str = ""
+    hpi_description: str = ""
+    hpi_severity: int | None = None
+    hpi_worse_when: str = ""
+    hpi_better_when: str = ""
+    allergies: str = ""
+    nkda: bool = False
+    current_medications: str = ""
+    past_medical_surgical: str = ""
+    review_of_systems: str = ""
+    family_history: FamilyHistorySchema = FamilyHistorySchema()
+    social_history: SocialHistorySchema = SocialHistorySchema()
     diagnosis: str = ""
     treatment_plan: str = ""
     notes: str = ""
 
 class EmrUpdateSchema(Schema):
+    patient_type: str | None = None
+    facility: str | None = None
+    room: str | None = None
+    pharmacy: str | None = None
+    is_pregnant: bool | None = None
+    is_breastfeeding: bool | None = None
+    lmp: date | None = None
+    chief_complaint: str | None = None
+    hpi_onset: str | None = None
+    hpi_description: str | None = None
+    hpi_severity: int | None = None
+    hpi_worse_when: str | None = None
+    hpi_better_when: str | None = None
+    allergies: str | None = None
+    nkda: bool | None = None
+    current_medications: str | None = None
+    past_medical_surgical: str | None = None
+    review_of_systems: str | None = None
+    family_history: FamilyHistorySchema | None = None
+    social_history: SocialHistorySchema | None = None
     diagnosis: str | None = None
     treatment_plan: str | None = None
     notes: str | None = None
@@ -26,10 +83,39 @@ class EmrOutSchema(Schema):
     appointment_id: int
     doctor_id: int
     doctor_name: str
+    doctor_license_number: str
     patient_id: int
+    patient_name: str
+    patient_birthdate: date | None
+    patient_age: int | None
+    patient_gender: str
+    patient_type: str
+    facility: str
+    room: str
+    pharmacy: str
+    is_pregnant: bool | None
+    is_breastfeeding: bool | None
+    lmp: date | None
+    chief_complaint: str
+    hpi_onset: str
+    hpi_description: str
+    hpi_severity: int | None
+    hpi_worse_when: str
+    hpi_better_when: str
+    allergies: str
+    nkda: bool
+    current_medications: str
+    past_medical_surgical: str
+    review_of_systems: str
+    family_history: FamilyHistorySchema
+    social_history: SocialHistorySchema
     diagnosis: str
     treatment_plan: str
     notes: str
+    signature_url: str | None
+    signed_at: datetime | None
+    signed_by_name: str
+    signed_by_license: str
     current_version: int
     created_at: datetime
     updated_at: datetime
@@ -37,6 +123,31 @@ class EmrOutSchema(Schema):
     @staticmethod
     def resolve_doctor_name(obj):
         return f"Dr. {obj.doctor.user.first_name} {obj.doctor.user.last_name}".strip()
+
+    @staticmethod
+    def resolve_doctor_license_number(obj):
+        license = obj.doctor.licenses.order_by("-created_at").first()
+        return license.license_number if license else ""
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        return f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip()
+
+    @staticmethod
+    def resolve_patient_birthdate(obj):
+        return obj.patient.user.date_of_birth
+
+    @staticmethod
+    def resolve_patient_age(obj):
+        return _age_from_dob(obj.patient.user.date_of_birth)
+
+    @staticmethod
+    def resolve_patient_gender(obj):
+        return obj.patient.user.gender
+
+    @staticmethod
+    def resolve_signature_url(obj):
+        return obj.signature_image.url if obj.signature_image else None
 
 # Prescription
 class PrescriptionCreateSchema(Schema):
@@ -106,6 +217,7 @@ class EncounterOutSchema(Schema):
     schedule_date: date
     diagnosis: str
     current_version: int
+    signed_at: datetime | None
 
     @staticmethod
     def resolve_consultation_type(obj):

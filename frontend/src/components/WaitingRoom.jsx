@@ -137,6 +137,11 @@ export default function WaitingRoom({
   const [joinNotice, setJoinNotice] = useState(null);
   const scrollRef = useRef(null);
 
+  // A completed appointment is archived: its history stays viewable, but
+  // sending messages / starting a call is over — the backend already
+  // rejects new messages once status is "completed" (see chats/api.py).
+  const isArchived = status === "completed";
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages]);
@@ -281,6 +286,14 @@ export default function WaitingRoom({
                 </p>
               </div>
             </div>
+            {isArchived && (
+              <span
+                className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium"
+                style={{ background: "#f3f4f6", color: Colors.textMute }}
+              >
+                Archived
+              </span>
+            )}
             {formatFee(consultationFee, currency) && (
               <span
                 className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
@@ -315,22 +328,31 @@ export default function WaitingRoom({
             )}
           </div>
 
-          <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
-            <input
-              value={messageInput}
-              onChange={(e) => setMessageInput(e.target.value)}
-              placeholder="Type a message…"
-              className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={sending || !messageInput.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
-              style={{ background: Colors.teal }}
+          {isArchived ? (
+            <p
+              className="border-t px-4 py-3 text-center text-xs"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
             >
-              <Send size={16} />
-            </button>
-          </form>
+              This conversation is archived — read only.
+            </p>
+          ) : (
+            <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
+              <input
+                value={messageInput}
+                onChange={(e) => setMessageInput(e.target.value)}
+                placeholder="Type a message…"
+                className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sending || !messageInput.trim()}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
+                style={{ background: Colors.teal }}
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          )}
 
           <div className="border-t px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="mb-2.5">

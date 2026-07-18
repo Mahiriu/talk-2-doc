@@ -86,6 +86,23 @@ export const createEmr = async (data) => {
   }
 };
 
+// POST the doctor's signature (a File — either a drawn-canvas blob or an
+// uploaded image) to finalize an EMR. Same signature is displayed for both
+// the "Clinical Staff Signature" and "Provider Signature" lines.
+export const signEmr = async (emrId, file) => {
+  try {
+    const body = new FormData();
+    body.append("signature", file);
+    // Don't set a Content-Type header here — the browser must generate one
+    // itself (with the multipart boundary) from the FormData body. Setting
+    // it manually strips the boundary and the backend can't parse the body.
+    const { data } = await api.post(`/medical-records/emr/${emrId}/sign`, body);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // POST a new prescription onto an EMR — doctor-only.
 export const addPrescription = async (emrId, data) => {
   try {

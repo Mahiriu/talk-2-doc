@@ -10,6 +10,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Banknote,
+  Archive,
+  FileText,
+  FilePlus2,
 } from "lucide-react";
 import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
@@ -37,14 +40,13 @@ const Colors = {
 };
 
 // The backend still tracks "pending" vs "confirmed" separately, but this
-// list groups them into one "Pending" bucket for display/filtering, per the
-// four statuses that matter to a doctor scanning the list: pending, started,
-// completed, cancelled.
+// list groups them into one "Pending" bucket for display/filtering. Finished
+// (completed) appointments live under the separate Archive view instead of
+// this filter, since they're no longer active.
 const STATUS_OPTIONS = [
   { value: "", label: "All Status" },
   { value: "pending,confirmed", label: "Pending" },
   { value: "in_progress", label: "Started" },
-  { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
 
@@ -135,10 +137,15 @@ export default function Appointments() {
   const isDoctor = user?.role === "doctor";
 
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [view, setView] = useState("active"); // "active" | "archive"
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
+
+  // Archive always shows finished (completed) consultations, regardless of
+  // whatever the status dropdown happens to hold from the active view.
+  const effectiveStatus = view === "archive" ? "completed" : status;
 
   const [appointments, setAppointments] = useState([]);
   const [count, setCount] = useState(0);
@@ -172,7 +179,7 @@ export default function Appointments() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, status]);
+  }, [search, status, view]);
 
   // Doctors get a server-searched, server-paginated list. The backend only
   // supports a status filter for a patient's own appointments (no search),
@@ -187,12 +194,12 @@ export default function Appointments() {
     const timer = setTimeout(async () => {
       try {
         if (isDoctor) {
-          const data = await getDoctorAppointments({ search, status, page });
+          const data = await getDoctorAppointments({ search, status: effectiveStatus, page });
           if (!active) return;
           setAppointments(data.items ?? []);
           setCount(data.count ?? 0);
         } else {
-          const items = await getPatientAppointments({ status });
+          const items = await getPatientAppointments({ status: effectiveStatus });
           if (!active) return;
           setCount(items.length);
           setAppointments(items.slice((page - 1) * pageSize, page * pageSize));
@@ -222,7 +229,7 @@ export default function Appointments() {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDoctor, search, status, page]);
+  }, [isDoctor, search, effectiveStatus, page]);
 
   const statusLabel = useMemo(
     () => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Status",
@@ -271,8 +278,34 @@ export default function Appointments() {
         <div>
           <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
           <p className="text-sm" style={{ color: Colors.textMute }}>
-            {isDoctor ? "Manage your patients appointment" : "View and join your upcoming appointments"}
+            {view === "archive"
+              ? "Finished consultations — view past conversations, read-only."
+              : isDoctor
+              ? "Manage your patients appointment"
+              : "View and join your upcoming appointments"}
           </p>
+        </div>
+
+        <div className="mt-4 inline-flex w-full max-w-xs rounded-full p-1 sm:w-auto" style={{ background: "#eef2f4" }}>
+          {[
+            { key: "active", label: "Appointments", Icon: Calendar },
+            { key: "archive", label: "Archive", Icon: Archive },
+          ].map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setView(key)}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition sm:flex-initial"
+              style={
+                view === key
+                  ? { background: "#fff", color: Colors.textDark, boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }
+                  : { color: Colors.textMute }
+              }
+            >
+              <Icon size={14} />
+              {label}
+            </button>
+          ))}
         </div>
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -289,7 +322,7 @@ export default function Appointments() {
             </div>
           )}
 
-          <div className="relative shrink-0">
+          <div className="relative shrink-0" style={{ display: view === "archive" ? "none" : undefined }}>
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}
@@ -414,11 +447,15 @@ export default function Appointments() {
                       <Link
                         to={`/room/${a.id}`}
                         state={{ appointment: a }}
-                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-                        style={{ background: Colors.blue }}
+                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition active:scale-95"
+                        style={
+                          view === "archive"
+                            ? { background: "#f3f4f6", color: Colors.textMute }
+                            : { background: Colors.blue, color: "#fff" }
+                        }
                       >
                         <DoorOpen size={13} />
-                        Go to Room
+                        {view === "archive" ? "View Conversation" : "Go to Room"}
                       </Link>
                     ) : (
                       <button
@@ -430,6 +467,16 @@ export default function Appointments() {
                         <DoorOpen size={13} />
                         Go to Room
                       </button>
+                    )}
+                    {view === "archive" && isDoctor && (
+                      <Link
+                        to={`/emr/${a.id}`}
+                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
+                        style={{ background: Colors.green }}
+                      >
+                        {a.has_emr ? <FileText size={13} /> : <FilePlus2 size={13} />}
+                        {a.has_emr ? "View/Edit EMR" : "Create EMR"}
+                      </Link>
                     )}
                   </div>
 

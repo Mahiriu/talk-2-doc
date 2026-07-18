@@ -87,10 +87,15 @@ class UserOutSchema(Schema):
     address: str
     profile_picture: str | None
     auth_provider: str
+    has_password: bool
 
     @staticmethod
     def resolve_profile_picture(obj):
         return obj.profile_picture.url if obj.profile_picture else None
+
+    @staticmethod
+    def resolve_has_password(obj):
+        return obj.has_usable_password()
 
 class TokenOutSchema(Schema):
     access: str
@@ -164,6 +169,11 @@ class PatientProfileOutSchema(Schema):
 
 class ChangePasswordSchema(Schema):
     current_password: str
+    new_password: str
+
+# Set a first password for an account that has none yet (Google-only signup).
+# No current_password field on purpose — there's nothing to verify it against.
+class SetPasswordSchema(Schema):
     new_password: str
 
 # Forgot Password (unauthenticated: request code -> verify code -> set new password)

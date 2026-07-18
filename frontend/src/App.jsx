@@ -19,6 +19,7 @@ import PatientProfile from "./pages/PatientProfile";
 import PatientBooking from "./pages/PatientBooking";
 import DoctorInfo from "./pages/DoctorInfo";
 import PatientRecords from "./pages/PatientRecords";
+import EmrForm from "./pages/EmrForm";
 import Appointments from "./pages/Appointments";
 import Room from "./pages/Room";
 import PaymentSuccess from "./pages/PaymentSuccess";
@@ -52,6 +53,7 @@ function App  () {
             <Route path="/patient-booking" element={<PatientBooking/>}/>
             <Route path="/doctor-info" element={<DoctorInfo/>}/>
             <Route path="/patient-records" element={<PatientRecords/>}/>
+            <Route path="/emr/:appointmentId" element={<EmrForm/>}/>
             <Route path="/appointments" element={<Appointments/>}/>
             <Route path="/room/:appointmentId" element={<Room/>}/>
             <Route path="/payment/success" element={<PaymentSuccess/>}/>

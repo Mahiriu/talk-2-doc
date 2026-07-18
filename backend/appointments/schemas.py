@@ -40,6 +40,10 @@ def _room_expires_at(obj):
 def _is_room_available(obj):
     if not obj.is_paid or obj.status == "cancelled":
         return False
+    if obj.status == "completed":
+        # Archived rooms stay viewable indefinitely (read-only) instead of
+        # expiring 3 days after the appointment like an active room does.
+        return True
     return date.today() <= _room_expires_at(obj)
 
 
@@ -72,9 +76,12 @@ class AppointmentOutSchema(Schema):
     cancellation_reason: str
     created_at: datetime
     has_emr: bool
+    emr_id: int | None
     patient_first_name: str
     patient_last_name: str
     patient_age: int | None
+    patient_date_of_birth: date | None
+    patient_gender: str
     patient_email: str
     patient_phone: str
     patient_profile_picture: str | None
@@ -109,6 +116,18 @@ class AppointmentOutSchema(Schema):
     @staticmethod
     def resolve_has_emr(obj):
         return hasattr(obj, "emr")
+
+    @staticmethod
+    def resolve_emr_id(obj):
+        return obj.emr.id if hasattr(obj, "emr") else None
+
+    @staticmethod
+    def resolve_patient_date_of_birth(obj):
+        return obj.patient.user.date_of_birth
+
+    @staticmethod
+    def resolve_patient_gender(obj):
+        return obj.patient.user.gender
 
     @staticmethod
     def resolve_end_date(obj):

@@ -1,0 +1,726 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import SignatureCanvas from "react-signature-canvas";
+import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw } from "lucide-react";
+
+import { useRoleGuard } from "../hooks/useRoleGuard";
+import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
+import { getMyDoctorProfile } from "../api/doctorProfileHandler";
+import { getEmr, createEmr, updateEmr, signEmr } from "../api/emrHandler";
+import { resolveMediaUrl } from "../api/axios";
+import Navbar from "../components/Navbar";
+
+const Colors = {
+  headerBg: "#d9ebef",
+  green: "#16a34a",
+  greenTint: "#dcfce7",
+  teal: "#14b8a6",
+  page: "#f7f9fb",
+  cardBorder: "#eef0f2",
+  textDark: "#1f2731",
+  textMute: "#5c6166",
+  blue: "#2563eb",
+  danger: "#dc2626",
+};
+
+const softInput =
+  "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+const softTextarea = `${softInput} resize-y`;
+
+const EMPTY_FAMILY = { mother: "", father: "", sibling_1: "", sibling_2: "", other_1: "", other_2: "" };
+const EMPTY_SOCIAL = { tobacco_packs_per_day: "", tobacco_years: "", alcohol_drinks_per: "", alcohol_period: "", drugs: "" };
+
+const EMPTY_FORM = {
+  patient_type: "",
+  facility: "",
+  room: "",
+  pharmacy: "",
+  is_pregnant: null,
+  is_breastfeeding: null,
+  lmp: "",
+  chief_complaint: "",
+  hpi_onset: "",
+  hpi_description: "",
+  hpi_severity: "",
+  hpi_worse_when: "",
+  hpi_better_when: "",
+  allergies: "",
+  nkda: false,
+  current_medications: "",
+  past_medical_surgical: "",
+  review_of_systems: "",
+  family_history: { ...EMPTY_FAMILY },
+  social_history: { ...EMPTY_SOCIAL },
+  diagnosis: "",
+  treatment_plan: "",
+  notes: "",
+};
+
+function formatDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
+function Card({ title, children }) {
+  return (
+    <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+      {title && (
+        <h2 className="mb-4 text-sm font-bold uppercase tracking-wide" style={{ color: Colors.textDark }}>
+          {title}
+        </h2>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, children, className = "" }) {
+  return (
+    <div className={className}>
+      <label className="mb-1.5 block text-xs font-semibold" style={{ color: Colors.textMute }}>
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function YesNoPills({ value, onChange }) {
+  return (
+    <div className="flex gap-2">
+      {[
+        { v: true, label: "Yes" },
+        { v: false, label: "No" },
+      ].map((opt) => (
+        <button
+          key={String(opt.v)}
+          type="button"
+          onClick={() => onChange(value === opt.v ? null : opt.v)}
+          className="rounded-full border px-4 py-1.5 text-xs font-semibold transition"
+          style={
+            value === opt.v
+              ? { background: Colors.greenTint, borderColor: Colors.green, color: Colors.green }
+              : { borderColor: Colors.cardBorder, color: Colors.textMute }
+          }
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Signature capture — draw on a pad or upload an existing image; either path
+// hands back a single File that gets POSTed to /emr/{id}/sign. The doctor
+// signs once and that same image renders under both signature lines on the
+// finished record (this app has no separate clinical-staff role).
+function SignatureModal({ onClose, onSign, signing, signError }) {
+  const [tab, setTab] = useState("draw");
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploadPreview, setUploadPreview] = useState(null);
+  const [drawFile, setDrawFile] = useState(null);
+  const [drawPreview, setDrawPreview] = useState(null);
+  const padRef = useRef(null);
+
+  const handleUploadChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    setUploadFile(file);
+    setUploadPreview(file ? URL.createObjectURL(file) : null);
+  };
+
+  // Capture what's on the pad into a preview image so the doctor can see
+  // exactly what will be saved before it's actually sent to the server.
+  const capturePreview = () => {
+    if (!padRef.current || padRef.current.isEmpty()) return;
+    const canvas = padRef.current.getTrimmedCanvas();
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      setDrawFile(new File([blob], "signature.png", { type: "image/png" }));
+      setDrawPreview(URL.createObjectURL(blob));
+    }, "image/png");
+  };
+
+  const redraw = () => {
+    setDrawFile(null);
+    setDrawPreview(null);
+    padRef.current?.clear();
+  };
+
+  const handleSubmit = () => {
+    if (tab === "draw") {
+      if (drawFile) onSign(drawFile);
+    } else if (uploadFile) {
+      onSign(uploadFile);
+    }
+  };
+
+  const canSubmit = tab === "draw" ? !!drawFile : !!uploadFile;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-sm font-bold" style={{ color: Colors.textDark }}>
+            Sign &amp; Finalize
+          </h3>
+          <button type="button" onClick={onClose} aria-label="Close">
+            <X size={18} style={{ color: Colors.textMute }} />
+          </button>
+        </div>
+
+        <div className="mb-3 inline-flex w-full rounded-full p-1" style={{ background: "#eef2f4" }}>
+          {[
+            { key: "draw", label: "Draw", Icon: PenLine },
+            { key: "upload", label: "Upload", Icon: Upload },
+          ].map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition"
+              style={tab === key ? { background: "#fff", color: Colors.textDark } : { color: Colors.textMute }}
+            >
+              <Icon size={13} />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "draw" ? (
+          <div>
+            {drawPreview ? (
+              <>
+                <div className="overflow-hidden rounded-xl border p-2" style={{ borderColor: Colors.cardBorder }}>
+                  <img src={drawPreview} alt="Signature preview" className="h-40 w-full object-contain" />
+                </div>
+                <button
+                  type="button"
+                  onClick={redraw}
+                  className="mt-2 flex items-center gap-1 text-xs font-medium"
+                  style={{ color: Colors.textMute }}
+                >
+                  <RotateCcw size={12} />
+                  Redraw
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="overflow-hidden rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+                  <SignatureCanvas
+                    ref={padRef}
+                    penColor="#1f2731"
+                    canvasProps={{ className: "w-full", style: { width: "100%", height: 160, touchAction: "none" } }}
+                  />
+                </div>
+                <div className="mt-2 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => padRef.current?.clear()}
+                    className="flex items-center gap-1 text-xs font-medium"
+                    style={{ color: Colors.textMute }}
+                  >
+                    <RotateCcw size={12} />
+                    Clear
+                  </button>
+                  <button type="button" onClick={capturePreview} className="text-xs font-semibold" style={{ color: Colors.green }}>
+                    Preview signature
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <div>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleUploadChange}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-full file:border-0 file:bg-teal-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-teal-700"
+            />
+            {uploadPreview && (
+              <img src={uploadPreview} alt="Signature preview" className="mt-3 h-24 rounded-lg border object-contain p-2" style={{ borderColor: Colors.cardBorder }} />
+            )}
+          </div>
+        )}
+
+        {signError && (
+          <p className="mt-3 text-xs" style={{ color: Colors.danger }}>
+            {signError}
+          </p>
+        )}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border px-4 py-2 text-xs font-medium"
+            style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={signing || !canSubmit}
+            className="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            style={{ background: Colors.green }}
+          >
+            {signing ? "Signing…" : "Sign & Finalize"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SignatureBlock({ label, emr }) {
+  return (
+    <div className="rounded-xl border p-3" style={{ borderColor: Colors.cardBorder }}>
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+        {label}
+      </p>
+      <div className="flex h-16 items-end border-b" style={{ borderColor: Colors.cardBorder }}>
+        {emr.signature_url && (
+          <img src={resolveMediaUrl(emr.signature_url)} alt="Signature" className="h-16 object-contain" />
+        )}
+      </div>
+      <p className="mt-1.5 text-xs font-semibold" style={{ color: Colors.textDark }}>
+        {emr.signed_by_name}
+        {emr.signed_by_license ? ` · Lic. ${emr.signed_by_license}` : ""}
+      </p>
+      <p className="text-[11px]" style={{ color: Colors.textMute }}>
+        Signed {new Date(emr.signed_at).toLocaleString()}
+      </p>
+    </div>
+  );
+}
+
+export default function EmrForm() {
+  useRoleGuard(["doctor"]);
+  const { appointmentId } = useParams();
+  const navigate = useNavigate();
+
+  const [appointment, setAppointment] = useState(null);
+  const [emr, setEmr] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  const [showSignModal, setShowSignModal] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const [signError, setSignError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [appt, profile] = await Promise.all([
+        getAppointmentDetail(appointmentId),
+        getMyDoctorProfile().catch(() => null),
+      ]);
+      setAppointment(appt);
+
+      if (appt.has_emr && appt.emr_id) {
+        const data = await getEmr(appt.emr_id);
+        setEmr(data);
+        setForm({
+          patient_type: data.patient_type || "",
+          facility: data.facility || "",
+          room: data.room || "",
+          pharmacy: data.pharmacy || "",
+          is_pregnant: data.is_pregnant,
+          is_breastfeeding: data.is_breastfeeding,
+          lmp: data.lmp || "",
+          chief_complaint: data.chief_complaint || "",
+          hpi_onset: data.hpi_onset || "",
+          hpi_description: data.hpi_description || "",
+          hpi_severity: data.hpi_severity ?? "",
+          hpi_worse_when: data.hpi_worse_when || "",
+          hpi_better_when: data.hpi_better_when || "",
+          allergies: data.allergies || "",
+          nkda: !!data.nkda,
+          current_medications: data.current_medications || "",
+          past_medical_surgical: data.past_medical_surgical || "",
+          review_of_systems: data.review_of_systems || "",
+          family_history: { ...EMPTY_FAMILY, ...(data.family_history || {}) },
+          social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
+          diagnosis: data.diagnosis || "",
+          treatment_plan: data.treatment_plan || "",
+          notes: data.notes || "",
+        });
+      } else {
+        setForm((f) => ({ ...f, facility: profile?.practice_location || "" }));
+      }
+    } catch (err) {
+      setLoadError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [appointmentId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const setFamily = (key) => (e) =>
+    setForm((f) => ({ ...f, family_history: { ...f.family_history, [key]: e.target.value } }));
+  const setSocial = (key) => (e) =>
+    setForm((f) => ({ ...f, social_history: { ...f.social_history, [key]: e.target.value } }));
+
+  const buildPayload = () => ({
+    ...form,
+    hpi_severity: form.hpi_severity === "" ? null : Number(form.hpi_severity),
+    lmp: form.lmp || null,
+  });
+
+  const handleSaveDraft = async () => {
+    setSaving(true);
+    setSaveError("");
+    setSaveSuccess(false);
+    try {
+      if (emr) {
+        const updated = await updateEmr(emr.id, buildPayload());
+        setEmr(updated);
+      } else {
+        const created = await createEmr({ appointment_id: Number(appointmentId), ...buildPayload() });
+        setEmr(created);
+      }
+      setSaveSuccess(true);
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSign = async (file) => {
+    if (!emr) {
+      setSignError("Save the record before signing.");
+      return;
+    }
+    setSigning(true);
+    setSignError("");
+    try {
+      const updated = await signEmr(emr.id, file);
+      setEmr(updated);
+      setShowSignModal(false);
+    } catch (err) {
+      setSignError(err.message);
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center gap-2 text-sm" style={{ color: Colors.textMute }}>
+        <Loader2 size={18} className="animate-spin" />
+        Loading record…
+      </div>
+    );
+  }
+
+  if (loadError && !appointment) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm" style={{ color: Colors.danger }}>{loadError}</p>
+        <Link to="/appointments" className="text-sm font-semibold" style={{ color: Colors.green }}>
+          Back to Appointments
+        </Link>
+      </div>
+    );
+  }
+
+  const patientName = `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim();
+  const isSigned = !!emr?.signed_at;
+
+  return (
+    <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
+      <Navbar active="records" />
+
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="mb-4 inline-flex items-center gap-1 text-sm font-medium"
+          style={{ color: Colors.green }}
+        >
+          <ArrowLeft size={16} />
+          Back
+        </button>
+
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>
+            <p className="text-sm" style={{ color: Colors.textMute }}>
+              {patientName} · {formatDate(appointment.schedule_date)}
+            </p>
+          </div>
+          {isSigned && (
+            <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ background: Colors.greenTint, color: Colors.green }}>
+              Signed
+            </span>
+          )}
+        </div>
+
+        {loadError && (
+          <div className="mb-4 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }}>
+            {loadError}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-4">
+          {/* Header */}
+          <Card title="Patient & Visit">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Patient type">
+                <div className="flex gap-2">
+                  {[
+                    { v: "new", label: "New" },
+                    { v: "established", label: "Established" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, patient_type: opt.v }))}
+                      className="rounded-full border px-4 py-1.5 text-xs font-semibold transition"
+                      style={
+                        form.patient_type === opt.v
+                          ? { background: Colors.greenTint, borderColor: Colors.green, color: Colors.green }
+                          : { borderColor: Colors.cardBorder, color: Colors.textMute }
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              <Field label="Room">
+                <input value={form.room} onChange={set("room")} className={softInput} placeholder="e.g. 204" />
+              </Field>
+
+              <Field label="Name">
+                <p className="text-sm font-medium">{patientName}</p>
+              </Field>
+              <Field label="Birthdate">
+                <p className="text-sm font-medium">{formatDate(appointment.patient_date_of_birth)}</p>
+              </Field>
+
+              <Field label="Date of visit">
+                <p className="text-sm font-medium">{formatDate(appointment.schedule_date)}</p>
+              </Field>
+              <Field label="Age">
+                <p className="text-sm font-medium">{appointment.patient_age ?? "—"}</p>
+              </Field>
+
+              <Field label="Facility" className="sm:col-span-2">
+                <input value={form.facility} onChange={set("facility")} className={softInput} placeholder="Clinic / facility name" />
+              </Field>
+
+              <Field label="Pregnant">
+                <YesNoPills value={form.is_pregnant} onChange={(v) => setForm((f) => ({ ...f, is_pregnant: v }))} />
+              </Field>
+              <Field label="Breast-feeding">
+                <YesNoPills value={form.is_breastfeeding} onChange={(v) => setForm((f) => ({ ...f, is_breastfeeding: v }))} />
+              </Field>
+
+              <Field label="LMP (last menstrual period)">
+                <input type="date" value={form.lmp || ""} onChange={set("lmp")} className={softInput} />
+              </Field>
+              <Field label="Pharmacy">
+                <input value={form.pharmacy} onChange={set("pharmacy")} className={softInput} placeholder="Preferred pharmacy" />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Chief complaint + Allergies */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Card title="Chief Complaint">
+              <textarea value={form.chief_complaint} onChange={set("chief_complaint")} rows={4} className={softTextarea} placeholder="What brought the patient in today…" />
+            </Card>
+            <Card title="Allergies">
+              <textarea value={form.allergies} onChange={set("allergies")} rows={3} disabled={form.nkda} className={`${softTextarea} disabled:opacity-50`} placeholder="Known allergies…" />
+              <label className="mt-2 flex items-center gap-2 text-xs font-medium" style={{ color: Colors.textMute }}>
+                <input
+                  type="checkbox"
+                  checked={form.nkda}
+                  onChange={(e) => setForm((f) => ({ ...f, nkda: e.target.checked, allergies: e.target.checked ? "" : f.allergies }))}
+                />
+                NKDA (No Known Drug Allergies)
+              </label>
+            </Card>
+          </div>
+
+          {/* HPI */}
+          <Card title="History of Present Illness">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Onset">
+                <input value={form.hpi_onset} onChange={set("hpi_onset")} className={softInput} />
+              </Field>
+              <Field label="Severity (1–10)">
+                <input type="number" min={1} max={10} value={form.hpi_severity} onChange={set("hpi_severity")} className={softInput} />
+              </Field>
+              <Field label="Description" className="sm:col-span-2">
+                <textarea value={form.hpi_description} onChange={set("hpi_description")} rows={3} className={softTextarea} />
+              </Field>
+              <Field label="Worse when">
+                <input value={form.hpi_worse_when} onChange={set("hpi_worse_when")} className={softInput} />
+              </Field>
+              <Field label="Better when">
+                <input value={form.hpi_better_when} onChange={set("hpi_better_when")} className={softInput} />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Medications / Past Medical / Notes */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Card title="Medications">
+              <textarea value={form.current_medications} onChange={set("current_medications")} rows={5} className={softTextarea} placeholder="What the patient currently takes…" />
+            </Card>
+            <Card title="Past Medical and Surgical">
+              <textarea value={form.past_medical_surgical} onChange={set("past_medical_surgical")} rows={5} className={softTextarea} />
+            </Card>
+            <Card title="Notes">
+              <textarea value={form.notes} onChange={set("notes")} rows={5} className={softTextarea} />
+            </Card>
+          </div>
+
+          {/* Review of Systems */}
+          <Card title="Review of Systems">
+            <textarea value={form.review_of_systems} onChange={set("review_of_systems")} rows={3} className={softTextarea} />
+          </Card>
+
+          {/* Family History */}
+          <Card title="Family History">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Mother"><input value={form.family_history.mother} onChange={setFamily("mother")} className={softInput} /></Field>
+              <Field label="Father"><input value={form.family_history.father} onChange={setFamily("father")} className={softInput} /></Field>
+              <Field label="Sibling"><input value={form.family_history.sibling_1} onChange={setFamily("sibling_1")} className={softInput} /></Field>
+              <Field label="Sibling"><input value={form.family_history.sibling_2} onChange={setFamily("sibling_2")} className={softInput} /></Field>
+              <Field label="Other"><input value={form.family_history.other_1} onChange={setFamily("other_1")} className={softInput} /></Field>
+              <Field label="Other"><input value={form.family_history.other_2} onChange={setFamily("other_2")} className={softInput} /></Field>
+            </div>
+          </Card>
+
+          {/* Social History */}
+          <Card title="Social History">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Tobacco — packs per day">
+                <input value={form.social_history.tobacco_packs_per_day} onChange={setSocial("tobacco_packs_per_day")} className={softInput} />
+              </Field>
+              <Field label="Tobacco — years">
+                <input value={form.social_history.tobacco_years} onChange={setSocial("tobacco_years")} className={softInput} />
+              </Field>
+              <Field label="Alcohol — drinks per">
+                <input value={form.social_history.alcohol_drinks_per} onChange={setSocial("alcohol_drinks_per")} className={softInput} />
+              </Field>
+              <Field label="Alcohol — period">
+                <div className="flex gap-2">
+                  {["day", "month"].map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, social_history: { ...f.social_history, alcohol_period: p } }))}
+                      className="rounded-full border px-4 py-1.5 text-xs font-semibold capitalize transition"
+                      style={
+                        form.social_history.alcohol_period === p
+                          ? { background: Colors.greenTint, borderColor: Colors.green, color: Colors.green }
+                          : { borderColor: Colors.cardBorder, color: Colors.textMute }
+                      }
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              <Field label="Drugs" className="sm:col-span-2">
+                <input value={form.social_history.drugs} onChange={setSocial("drugs")} className={softInput} />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Assessment & Plan */}
+          <Card title="Assessment & Plan">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Diagnosis">
+                <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} className={softTextarea} />
+              </Field>
+              <Field label="Treatment Plan">
+                <textarea value={form.treatment_plan} onChange={set("treatment_plan")} rows={3} className={softTextarea} />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Signature */}
+          <Card title="Signatures">
+            {isSigned ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <SignatureBlock label="Clinical Staff Signature" emr={emr} />
+                <SignatureBlock label="Provider Signature" emr={emr} />
+              </div>
+            ) : (
+              <div className="flex flex-col items-start gap-2">
+                <p className="text-xs" style={{ color: Colors.textMute }}>
+                  Save the record first, then sign to finalize it. The same signature is used for both the
+                  Clinical Staff and Provider lines.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowSignModal(true)}
+                  disabled={!emr}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                  style={{ background: Colors.green }}
+                >
+                  <PenLine size={14} />
+                  Sign & Finalize
+                </button>
+              </div>
+            )}
+          </Card>
+
+          {saveError && (
+            <p className="text-sm" style={{ color: Colors.danger }}>{saveError}</p>
+          )}
+        </div>
+
+        {/* Sticky action bar */}
+        <div
+          className="sticky bottom-4 mt-6 flex flex-col gap-2 rounded-2xl bg-white p-3 shadow-lg sm:flex-row sm:items-center sm:justify-end"
+          style={{ border: `1px solid ${Colors.cardBorder}` }}
+        >
+          {saveSuccess && (
+            <span className="text-xs font-medium sm:mr-auto" style={{ color: Colors.green }}>
+              Saved.
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            disabled={saving}
+            className="flex items-center justify-center gap-1.5 rounded-lg border px-5 py-2.5 text-sm font-semibold disabled:opacity-50"
+            style={{ borderColor: Colors.green, color: Colors.green }}
+          >
+            <Save size={15} />
+            {saving ? "Saving…" : "Save Draft"}
+          </button>
+        </div>
+      </main>
+
+      {showSignModal && (
+        <SignatureModal
+          onClose={() => setShowSignModal(false)}
+          onSign={handleSign}
+          signing={signing}
+          signError={signError}
+        />
+      )}
+    </div>
+  );
+}

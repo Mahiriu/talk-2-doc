@@ -19,6 +19,7 @@ import {
   logout,
   extractError,
   changePassword,
+  setPassword,
   linkGoogleAccount,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -336,7 +337,14 @@ const PASSWORD_RULES = [
 // password, so a wrong current password or any other server-side rejection
 // surfaces as an error instead of a false "Password updated."
 // --------------------------------------------------------------------------
-function PasswordPanel() {
+function PasswordPanel({ user, onSaved }) {
+  // Google sign-up/link accounts start with no password at all (the backend
+  // sets an unusable password for them) — has_password comes from
+  // UserOutSchema.has_usable_password(). Only treat it as "needs a first
+  // password" when the field is explicitly false, so a stale cached user
+  // object (missing the field) falls back to the normal update flow.
+  const needsPassword = user?.has_password === false;
+
   const empty = { current: "", next: "", confirm: "" };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
@@ -360,7 +368,7 @@ function PasswordPanel() {
 
   const handleSave = async () => {
     setSuccess(false);
-    if (!form.current) {
+    if (!needsPassword && !form.current) {
       setError("Enter your current password.");
       return;
     }
@@ -368,7 +376,7 @@ function PasswordPanel() {
       setError("Your new password does not meet all requirements.");
       return;
     }
-    if (form.next === form.current) {
+    if (!needsPassword && form.next === form.current) {
       setError("That's your current password. Please choose a new one.");
       return;
     }
@@ -380,7 +388,14 @@ function PasswordPanel() {
     setError("");
     setSaving(true);
     try {
-      await changePassword(form.current, form.next);
+      if (needsPassword) {
+        await setPassword(form.next);
+        const updatedUser = { ...user, has_password: true };
+        saveUser(updatedUser);
+        onSaved?.(updatedUser);
+      } else {
+        await changePassword(form.current, form.next);
+      }
       setSuccess(true);
       setForm(empty);
     } catch (err) {
@@ -393,27 +408,33 @@ function PasswordPanel() {
   return (
     <div>
       <PanelHeader
-        title="Update password"
-        description="Update your password for enhanced security."
+        title={needsPassword ? "Add a password" : "Update password"}
+        description={
+          needsPassword
+            ? "You signed in with Google — set a password so you can also log in with your email."
+            : "Update your password for enhanced security."
+        }
         onCancel={handleCancel}
         onContinue={handleSave}
         continueLabel={saving ? "Saving..." : "Continue"}
         continueDisabled={saving}
       />
 
-      <div className="mt-4">
-        <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Your password
-        </label>
-        <input
-          type="password"
-          className={softInput}
-          style={{ borderColor: Colors.cardBorder }}
-          placeholder="Current password"
-          value={form.current}
-          onChange={set("current")}
-        />
-      </div>
+      {!needsPassword && (
+        <div className="mt-4">
+          <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>
+            Your password
+          </label>
+          <input
+            type="password"
+            className={softInput}
+            style={{ borderColor: Colors.cardBorder }}
+            placeholder="Current password"
+            value={form.current}
+            onChange={set("current")}
+          />
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
@@ -462,7 +483,7 @@ function PasswordPanel() {
       )}
       {success && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.green }}>
-          Password updated.
+          {needsPassword ? "Password set." : "Password updated."}
         </p>
       )}
 
@@ -956,7 +977,7 @@ export default function Settings() {
 
           <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
             {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
-            {section === "password" && <PasswordPanel />}
+            {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "support" && <SupportPanel />}
           </div>
         </div>

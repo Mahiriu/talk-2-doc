@@ -84,7 +84,11 @@ export default function Room() {
         if (active) setMessages(msgs);
         markThreadRead(t.id).catch(() => {}); // best-effort, doesn't block the chat
       } catch (err) {
-        if (active) setError(err.message);
+        // An archived (completed) appointment that never had a conversation
+        // opened during the live consultation has nothing to read — that's
+        // expected, not an error, so leave messages empty instead of
+        // surfacing a scary red banner.
+        if (active && data.status !== "completed") setError(err.message);
       }
     })();
 

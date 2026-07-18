@@ -1,11 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { X, Phone, MapPin, Plus, Loader2, Save } from "lucide-react";
+import { useNavigate, Link } from "react-router-dom";
+import { X, Phone, MapPin, Plus, Loader2, FileText, FilePlus2 } from "lucide-react";
 import {
   getPatientDetail,
-  getEmr,
-  updateEmr,
-  createEmr,
-  listPrescriptions,
   addPrescription,
   listPatientAppointments,
 } from "../api/emrHandler";
@@ -52,23 +49,18 @@ function SectionLabel({ children }) {
 }
 
 export default function PatientDetailModal({ patientId, onClose }) {
+  const navigate = useNavigate();
   const [patient, setPatient] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedEmr, setSelectedEmr] = useState(null); // currently displayed encounter
+  const [selectedEmr, setSelectedEmr] = useState(null); // latest encounter — the prescription target
   const [prescriptions, setPrescriptions] = useState([]);
-  const [switchingEncounter, setSwitchingEncounter] = useState(false);
-
-  const [notesDraft, setNotesDraft] = useState("");
-  const [savingNotes, setSavingNotes] = useState(false);
-  const [notesSaved, setNotesSaved] = useState(false);
 
   const [addingEncounter, setAddingEncounter] = useState(false);
   const [eligibleAppointments, setEligibleAppointments] = useState([]);
   const [loadingAppointments, setLoadingAppointments] = useState(false);
-  const [newEncounter, setNewEncounter] = useState({ appointment_id: "", diagnosis: "", treatment_plan: "", notes: "" });
-  const [savingEncounter, setSavingEncounter] = useState(false);
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState("");
   const [encounterError, setEncounterError] = useState("");
 
   const [addingPrescription, setAddingPrescription] = useState(false);
@@ -84,7 +76,6 @@ export default function PatientDetailModal({ patientId, onClose }) {
       setPatient(data);
       setSelectedEmr(data.latest_emr);
       setPrescriptions(data.prescriptions ?? []);
-      setNotesDraft(data.latest_emr?.notes ?? "");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -96,38 +87,6 @@ export default function PatientDetailModal({ patientId, onClose }) {
     loadPatient();
   }, [loadPatient]);
 
-  const selectEncounter = async (emrId) => {
-    if (selectedEmr?.id === emrId) return;
-    setSwitchingEncounter(true);
-    try {
-      const [emr, meds] = await Promise.all([getEmr(emrId), listPrescriptions(emrId)]);
-      setSelectedEmr(emr);
-      setPrescriptions(meds);
-      setNotesDraft(emr.notes ?? "");
-      setNotesSaved(false);
-      setAddingPrescription(false);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSwitchingEncounter(false);
-    }
-  };
-
-  const saveNotes = async () => {
-    if (!selectedEmr) return;
-    setSavingNotes(true);
-    setNotesSaved(false);
-    try {
-      const updated = await updateEmr(selectedEmr.id, { notes: notesDraft });
-      setSelectedEmr(updated);
-      setNotesSaved(true);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSavingNotes(false);
-    }
-  };
-
   const openAddEncounter = async () => {
     setAddingEncounter(true);
     setEncounterError("");
@@ -135,8 +94,15 @@ export default function PatientDetailModal({ patientId, onClose }) {
     try {
       const data = await listPatientAppointments(patientId);
       const eligible = (data.items ?? []).filter((a) => !a.has_emr);
+      // Only one appointment to attach the new EMR to — skip the picker and
+      // go straight to the EMR creation page.
+      if (eligible.length === 1) {
+        setAddingEncounter(false);
+        navigate(`/emr/${eligible[0].id}`);
+        return;
+      }
       setEligibleAppointments(eligible);
-      setNewEncounter({ appointment_id: eligible[0]?.id ?? "", diagnosis: "", treatment_plan: "", notes: "" });
+      setSelectedAppointmentId(eligible[0]?.id ?? "");
     } catch (err) {
       setEncounterError(err.message);
     } finally {
@@ -144,25 +110,11 @@ export default function PatientDetailModal({ patientId, onClose }) {
     }
   };
 
-  const submitEncounter = async (e) => {
-    e.preventDefault();
-    if (!newEncounter.appointment_id) return;
-    setSavingEncounter(true);
-    setEncounterError("");
-    try {
-      await createEmr({
-        appointment_id: Number(newEncounter.appointment_id),
-        diagnosis: newEncounter.diagnosis,
-        treatment_plan: newEncounter.treatment_plan,
-        notes: newEncounter.notes,
-      });
-      setAddingEncounter(false);
-      await loadPatient();
-    } catch (err) {
-      setEncounterError(err.message);
-    } finally {
-      setSavingEncounter(false);
-    }
+  // The EMR itself — every SOAP-form field plus the digital signature — is
+  // authored on its own dedicated page now, not inline in this modal.
+  const goToEmr = () => {
+    if (!selectedAppointmentId) return;
+    navigate(`/emr/${selectedAppointmentId}`);
   };
 
   const openAddPrescription = () => {
@@ -188,10 +140,6 @@ export default function PatientDetailModal({ patientId, onClose }) {
   };
 
   const fullName = patient ? `${patient.first_name} ${patient.last_name}`.trim() : "";
-  const diagnoses = (selectedEmr?.diagnosis || "")
-    .split(",")
-    .map((d) => d.trim())
-    .filter(Boolean);
 
   return (
     <div
@@ -290,13 +238,12 @@ export default function PatientDetailModal({ patientId, onClose }) {
                   style={{ background: Colors.green }}
                 >
                   <Plus size={14} />
-                  Add Encounter
+                  Add EMR
                 </button>
               </div>
 
               {addingEncounter && (
-                <form
-                  onSubmit={submitEncounter}
+                <div
                   className="mt-3 rounded-2xl p-3 text-sm"
                   style={{ border: `1px solid ${Colors.cardBorder}`, background: "#fafafa" }}
                 >
@@ -310,8 +257,8 @@ export default function PatientDetailModal({ patientId, onClose }) {
                     <>
                       <label className="block text-xs font-medium" style={{ color: Colors.textMute }}>Appointment</label>
                       <select
-                        value={newEncounter.appointment_id}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, appointment_id: e.target.value }))}
+                        value={selectedAppointmentId}
+                        onChange={(e) => setSelectedAppointmentId(e.target.value)}
                         className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
                       >
                         {eligibleAppointments.map((a) => (
@@ -321,28 +268,10 @@ export default function PatientDetailModal({ patientId, onClose }) {
                         ))}
                       </select>
 
-                      <label className="mt-2 block text-xs font-medium" style={{ color: Colors.textMute }}>Diagnosis</label>
-                      <input
-                        value={newEncounter.diagnosis}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, diagnosis: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                        placeholder="e.g. Bronchitis"
-                      />
-
-                      <label className="mt-2 block text-xs font-medium" style={{ color: Colors.textMute }}>Treatment Plan</label>
-                      <input
-                        value={newEncounter.treatment_plan}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, treatment_plan: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                      />
-
-                      <label className="mt-2 block text-xs font-medium" style={{ color: Colors.textMute }}>Notes</label>
-                      <textarea
-                        value={newEncounter.notes}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, notes: e.target.value }))}
-                        rows={2}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                      />
+                      <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>
+                        The full medical record — chief complaint, history, allergies, diagnosis, and signature —
+                        is filled out on its own page.
+                      </p>
 
                       {encounterError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{encounterError}</p>}
 
@@ -355,12 +284,12 @@ export default function PatientDetailModal({ patientId, onClose }) {
                           Cancel
                         </button>
                         <button
-                          type="submit"
-                          disabled={savingEncounter}
-                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                          type="button"
+                          onClick={goToEmr}
+                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
                           style={{ background: Colors.green }}
                         >
-                          {savingEncounter ? "Creating…" : "Create Encounter"}
+                          Continue to EMR
                         </button>
                       </div>
                     </>
@@ -376,66 +305,11 @@ export default function PatientDetailModal({ patientId, onClose }) {
                       </button>
                     </div>
                   )}
-                </form>
+                </div>
               )}
 
-              {/* Clinical Notes */}
-              <div className="mt-5">
-                <SectionLabel>Clinical Notes</SectionLabel>
-                <textarea
-                  value={notesDraft}
-                  onChange={(e) => {
-                    setNotesDraft(e.target.value);
-                    setNotesSaved(false);
-                  }}
-                  disabled={!selectedEmr || switchingEncounter}
-                  rows={4}
-                  placeholder={selectedEmr ? "Add clinical notes for this encounter…" : "No encounter selected."}
-                  className="mt-2 w-full rounded-xl border border-gray-200 p-3 text-sm disabled:bg-gray-50"
-                />
-                <div className="mt-1.5 flex items-center justify-end gap-2">
-                  {notesSaved && <span className="text-xs" style={{ color: Colors.green }}>Saved</span>}
-                  <button
-                    type="button"
-                    onClick={saveNotes}
-                    disabled={!selectedEmr || savingNotes || switchingEncounter}
-                    className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                    style={{ background: Colors.green }}
-                  >
-                    <Save size={13} />
-                    {savingNotes ? "Saving…" : "Save"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Diagnoses / Allergies / Other History */}
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div>
-                  <SectionLabel>Diagnoses</SectionLabel>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {diagnoses.length ? (
-                      diagnoses.map((d, i) => (
-                        <span key={i} className="rounded-full bg-gray-100 px-2.5 py-1 text-xs" style={{ color: Colors.textDark }}>
-                          {d}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-xs" style={{ color: Colors.textMute }}>Not recorded</span>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <SectionLabel>Allergies</SectionLabel>
-                  <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>Not recorded</p>
-                </div>
-                <div>
-                  <SectionLabel>Other History</SectionLabel>
-                  <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>Not recorded</p>
-                </div>
-              </div>
-
-              {/* Medication / Recent Vitals */}
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Medication */}
+              <div className="mt-5 grid grid-cols-1 gap-4">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <SectionLabel>Medication</SectionLabel>
@@ -533,37 +407,38 @@ export default function PatientDetailModal({ patientId, onClose }) {
                     </form>
                   )}
                 </div>
-                <div>
-                  <SectionLabel>Recent Vitals</SectionLabel>
-                  <div className="mt-2 space-y-0.5 text-xs" style={{ color: Colors.textMute }}>
-                    <p>height:</p>
-                    <p>weight:</p>
-                    <p>temperature:</p>
-                    <p>Bp:</p>
-                    <p>Pulse:</p>
-                  </div>
-                </div>
               </div>
 
-              {/* Encounters */}
+              {/* Encounters — each opens the full EMR page (view/edit + signature) */}
               <div className="mt-5">
                 <SectionLabel>Encounters</SectionLabel>
                 <div className="mt-2 space-y-1.5">
                   {patient.encounters.length ? (
                     patient.encounters.map((enc) => (
-                      <button
+                      <Link
                         key={enc.id}
-                        type="button"
-                        onClick={() => selectEncounter(enc.id)}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition"
-                        style={{
-                          background: selectedEmr?.id === enc.id ? Colors.greenTint : "#f7f9fb",
-                          color: selectedEmr?.id === enc.id ? Colors.green : Colors.textDark,
-                        }}
+                        to={`/emr/${enc.appointment_id}`}
+                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition hover:brightness-95"
+                        style={{ background: "#f7f9fb", color: Colors.textDark }}
                       >
-                        <span>{enc.consultation_type || "Encounter"}</span>
-                        <span style={{ color: Colors.textMute }}>{formatDate(enc.schedule_date)}</span>
-                      </button>
+                        <span className="flex items-center gap-1.5">
+                          {enc.signed_at ? <FileText size={12} style={{ color: Colors.green }} /> : <FilePlus2 size={12} style={{ color: Colors.textMute }} />}
+                          {enc.consultation_type || "Encounter"}
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            style={
+                              enc.signed_at
+                                ? { background: Colors.greenTint, color: Colors.green }
+                                : { background: Colors.amberBg, color: Colors.amberText }
+                            }
+                          >
+                            {enc.signed_at ? "Signed" : "Draft"}
+                          </span>
+                          <span style={{ color: Colors.textMute }}>{formatDate(enc.schedule_date)}</span>
+                        </span>
+                      </Link>
                     ))
                   ) : (
                     <p className="text-xs" style={{ color: Colors.textMute }}>No encounters recorded yet.</p>

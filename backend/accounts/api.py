@@ -8,7 +8,7 @@ from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
-    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
+    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
@@ -486,6 +486,23 @@ def change_password(request, data: ChangePasswordSchema):
     user.set_password(data.new_password)
     user.save()
     return {"detail": "Password updated successfully"}
+
+
+# set a first password (doctor or patient who signed up/linked via Google and
+# has no password yet) — no current password to verify, unlike change_password
+# above, so this only proceeds for accounts that are actually password-less.
+@router.post("/me/set-password", auth=JWTAuth())
+def set_password(request, data: SetPasswordSchema):
+    user = request.user
+    if user.has_usable_password():
+        raise HttpError(400, "This account already has a password. Use change password instead.")
+    missing = _password_rule_errors(data.new_password)
+    if missing:
+        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
+
+    user.set_password(data.new_password)
+    user.save()
+    return {"detail": "Password set successfully"}
 
 
 # doctor listing (all)

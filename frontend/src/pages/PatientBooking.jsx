@@ -14,7 +14,7 @@ import {
 
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { bookAppointment, getAvailableSlots } from "../api/patientAppointmentHandler";
 import { startCheckout } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
@@ -211,6 +211,7 @@ export default function PatientBooking() {
   const [bookError, setBookError] = useState("");
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     if (!doctorId) {
@@ -369,6 +370,37 @@ export default function PatientBooking() {
     }
   };
 
+  // handleBook creates the appointment (status "pending_payment") before the
+  // patient ever pays, so if they back out of the wizard afterwards — e.g.
+  // checkout failed and they retreat instead of retrying — that row must be
+  // cancelled here, or it's left orphaned in the DB with no way for the
+  // patient to see or cancel it themselves (pending_payment is hidden from
+  // "My Appointments"). Every Back button in the wizard routes through this.
+  const goBack = async (leave) => {
+    if (cancelling) return;
+    const appt = confirmedAppointment;
+    if (!appt) {
+      leave();
+      return;
+    }
+    setCancelling(true);
+    setConfirmedAppointment(null);
+    setSelectedPaymentMethod(null);
+    setBookError("");
+    try {
+      await updateAppointmentStatus(appt.id, {
+        status: "cancelled",
+        reason: "Patient went back before completing payment",
+      });
+    } catch {
+      // Already cancelled/expired/paid by the time we got here — nothing
+      // more to do; the important part is we never reuse this appt.id again.
+    } finally {
+      setCancelling(false);
+      leave();
+    }
+  };
+
   if (!doctorId) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
@@ -390,8 +422,9 @@ export default function PatientBooking() {
           {step === 1 && (
             <button
               type="button"
-              onClick={() => navigate(-1)}
-              className="mb-5 inline-flex items-center gap-1 text-sm font-medium"
+              disabled={cancelling}
+              onClick={() => goBack(() => navigate(-1))}
+              className="mb-5 inline-flex items-center gap-1 text-sm font-medium disabled:opacity-40"
               style={{ color: Colors.green }}
             >
               <ArrowLeft size={16} />
@@ -575,8 +608,9 @@ export default function PatientBooking() {
               <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                 <button
                   type="button"
-                  onClick={() => setStep(1)}
-                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(1))}
+                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >
                   <ArrowLeft size={14} />
@@ -704,8 +738,9 @@ export default function PatientBooking() {
               <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
-                  className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(2))}
+                  className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >
                   <ArrowLeft size={14} />
@@ -758,8 +793,8 @@ export default function PatientBooking() {
             <div className="mx-auto max-w-2xl w-full bg-white rounded-2xl shadow-sm p-5 sm:p-8">
               <button
                 type="button"
-                disabled={booking}
-                onClick={() => setStep(3)}
+                disabled={booking || cancelling}
+                onClick={() => goBack(() => setStep(3))}
                 className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                 style={{ color: Colors.green, borderColor: Colors.green }}
               >
