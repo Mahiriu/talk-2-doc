@@ -90,6 +90,15 @@ export function logout() {
   clearTokens();
 }
 
+// Link Google sign-in to the currently logged-in patient/doctor account (the
+// "Quick Log In" button in Settings). Unlike googleAuth() above, this never
+// touches tokens — the caller is already authenticated — it just returns the
+// updated user so the component can refresh its cached auth_provider.
+export async function linkGoogleAccount(credential) {
+  const res = await api.post("/accounts/me/link-google", { credential });
+  return res.data;
+}
+
 // Register a doctor. Takes the component's form object and maps its field
 // names onto what the API expects. The component stays unaware of API naming.
 // Sent as multipart (flat fields, not a JSON blob) since django-ninja's

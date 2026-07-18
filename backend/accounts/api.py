@@ -11,7 +11,7 @@ from .schemas import (
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
-    GoogleAuthSchema, GoogleAuthOutSchema,
+    GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
 )
 from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP
 from ninja.errors import HttpError
@@ -73,6 +73,7 @@ POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
 POST /login             - doctor and patient login
 POST /google-auth       - Google sign-in/sign-up for patients and doctors
+POST /me/link-google    - link Google sign-in to the caller's already-authenticated account
 
 POST /forgot-password/request     - request a password-reset code (email or phone)
 POST /forgot-password/verify-otp  - check a reset code without consuming it
@@ -257,6 +258,44 @@ def google_auth(request, data: GoogleAuthSchema):
         "user": user,
         "needs_license": needs_license,
     }
+
+
+# Link Google sign-in to an already-authenticated patient/doctor account (the
+# "Quick Log In" button in Settings). Unlike /google-auth, this never logs
+# anyone in or creates an account — it only attaches a google_id to the
+# caller's own account, and only if the verified Google email matches it, so
+# one account can't be linked to someone else's Google identity.
+@router.post("/me/link-google", response=UserOutSchema, auth=JWTAuth())
+def link_google_account(request, data: GoogleLinkSchema):
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HttpError(500, "Google sign-in isn't configured yet.")
+
+    user = request.user
+    if user.role == User.Role.STAFF:
+        raise HttpError(403, "Staff accounts can't link Google sign-in")
+
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            data.credential, google_requests.Request(), settings.GOOGLE_CLIENT_ID
+        )
+    except ValueError:
+        raise HttpError(400, "Invalid Google credential")
+
+    email = idinfo.get("email")
+    if not email:
+        raise HttpError(400, "Invalid Google credential")
+    if email.lower() != user.email.lower():
+        raise HttpError(400, "That Google account's email doesn't match your account email.")
+
+    google_id = idinfo.get("sub")
+    if User.objects.exclude(pk=user.pk).filter(google_id=google_id).exists():
+        raise HttpError(409, "That Google account is already linked to another user.")
+
+    user.google_id = google_id
+    user.auth_provider = "google"
+    user.save(update_fields=["google_id", "auth_provider"])
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Linked Google account")
+    return user
 
 
 # staff/admin login — the mirror image of the guard in login(): a correct

@@ -19,6 +19,7 @@ import {
   logout,
   extractError,
   changePassword,
+  linkGoogleAccount,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
@@ -27,6 +28,7 @@ import { getActivityLogs } from "../api/activityLogHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
+import GoogleAuthButton from "../components/GoogleAuthButton";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -134,6 +136,7 @@ function AccountPanel({ user, role, onSaved }) {
   const [form, setForm] = useState(initial);
   const [verifyMsg, setVerifyMsg] = useState("");
   const [linkMsg, setLinkMsg] = useState("");
+  const [linking, setLinking] = useState(false);
   const [modal, setModal] = useState({ open: false });
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -141,6 +144,25 @@ function AccountPanel({ user, role, onSaved }) {
   const handleCancel = () => {
     setForm(initial);
     setVerifyMsg("");
+  };
+
+  // Verifies the Google credential server-side and attaches it to this
+  // already-logged-in account (POST /accounts/me/link-google) — only
+  // succeeds if the Google account's email matches this account's email.
+  const handleGoogleLinkSuccess = async (credentialResponse) => {
+    setLinkMsg("");
+    setLinking(true);
+    try {
+      const updatedUser = await linkGoogleAccount(credentialResponse.credential);
+      const merged = { ...user, ...updatedUser };
+      saveUser(merged);
+      onSaved(merged);
+      setLinkMsg("Google account linked.");
+    } catch (err) {
+      setLinkMsg(extractError(err));
+    } finally {
+      setLinking(false);
+    }
   };
 
   const handleSave = async () => {
@@ -253,17 +275,30 @@ function AccountPanel({ user, role, onSaved }) {
             <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
               Link Google
             </p>
-            <button
-              type="button"
-              onClick={() => setLinkMsg("Google sign-in isn't available yet.")}
-              className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition hover:bg-slate-50"
-              style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
-            >
-              <GoogleIcon />
-              Link your Google account
-            </button>
+            {user?.auth_provider === "google" ? (
+              <div
+                className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                style={{ borderColor: Colors.cardBorder, color: Colors.green, background: Colors.greenTint }}
+              >
+                <GoogleIcon />
+                Google account linked
+              </div>
+            ) : linking ? (
+              <div
+                className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+              >
+                Linking…
+              </div>
+            ) : (
+              <GoogleAuthButton
+                text="continue_with"
+                onSuccess={handleGoogleLinkSuccess}
+                onError={() => setLinkMsg("Google sign-in failed. Please try again.")}
+              />
+            )}
             {linkMsg && (
-              <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+              <p className="mt-1 text-xs" style={{ color: user?.auth_provider === "google" ? Colors.green : Colors.textMute }}>
                 {linkMsg}
               </p>
             )}
@@ -598,8 +633,6 @@ function SupportPanel() {
 // --------------------------------------------------------------------------
 const ACTIVITY_ACTIONS = {
   doctor: [
-    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Records" },
-    { value: "viewed_prescription", label: "Viewed Prescription", module: "Prescription" },
     { value: "uploaded_prescription_result", label: "Upload Prescription result", module: "Prescription" },
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
@@ -608,8 +641,6 @@ const ACTIVITY_ACTIONS = {
   patient: [
     { value: "booked_appointment", label: "Booked Appointment", module: "Appointment" },
     { value: "rescheduled_appointment", label: "Rescheduled Appointment", module: "Appointment" },
-    { value: "viewed_prescription", label: "Viewed Prescription", module: "Prescription" },
-    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Records" },
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
@@ -646,7 +677,7 @@ function pageWindow(current, total) {
 
 const PAGE_SIZE = 10;
 
-function AuditLogsPage({ user, role, onBack }) {
+function AuditLogsPage({ role, onBack }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [draftFrom, setDraftFrom] = useState("");
@@ -664,13 +695,6 @@ function AuditLogsPage({ user, role, onBack }) {
   const title = role === "doctor" ? "Audit Logs" : "History Logs";
   const actionOptions = ACTIVITY_ACTIONS[role] ?? ACTIVITY_ACTIONS.patient;
   const modules = useMemo(() => Array.from(new Set(actionOptions.map((a) => a.module))), [actionOptions]);
-
-  const displayName = user
-    ? `${role === "doctor" ? "Dr. " : ""}${user.first_name} ${user.last_name}`.trim()
-    : role === "doctor"
-      ? "Doctor"
-      : "Patient";
-  const email = user?.email || "";
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -772,13 +796,11 @@ function AuditLogsPage({ user, role, onBack }) {
         </div>
 
         <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[820px] text-left text-sm">
+          <table className="w-full min-w-[600px] text-left text-sm">
             <thead>
               <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>User</th>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Action</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Module</th>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Details</th>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Status</th>
               </tr>
@@ -786,13 +808,13 @@ function AuditLogsPage({ user, role, onBack }) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={4} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
                     Loading…
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
+                  <td colSpan={4} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
                     {error}
                   </td>
                 </tr>
@@ -802,12 +824,7 @@ function AuditLogsPage({ user, role, onBack }) {
                     <td className="whitespace-nowrap px-5 py-3.5" style={{ color: Colors.textDark }}>
                       {formatLogDate(row.created_at)}
                     </td>
-                    <td className="px-5 py-3.5">
-                      <p className="font-semibold" style={{ color: Colors.textDark }}>{displayName}</p>
-                      <p className="text-xs" style={{ color: Colors.textMute }}>{email}</p>
-                    </td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.action_label}</td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.module}</td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.details}</td>
                     <td className="px-5 py-3.5">
                       <span
@@ -821,7 +838,7 @@ function AuditLogsPage({ user, role, onBack }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={4} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
                     No matching entries.
                   </td>
                 </tr>
@@ -899,7 +916,7 @@ export default function Settings() {
   };
 
   if (section === "audit") {
-    return <AuditLogsPage user={user} role={role} onBack={() => setSection("account")} />;
+    return <AuditLogsPage role={role} onBack={() => setSection("account")} />;
   }
 
   return (

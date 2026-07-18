@@ -12,9 +12,7 @@ class ActivityLog(models.Model):
     class Action(models.TextChoices):
         BOOKED_APPOINTMENT = "booked_appointment", "Booked Appointment"
         RESCHEDULED_APPOINTMENT = "rescheduled_appointment", "Rescheduled Appointment"
-        VIEWED_PRESCRIPTION = "viewed_prescription", "Viewed Prescription"
         UPLOADED_PRESCRIPTION_RESULT = "uploaded_prescription_result", "Upload Prescription result"
-        VIEWED_MEDICAL_RECORD = "viewed_medical_record", "Viewed Medical Record"
         UPDATED_PROFILE = "updated_profile", "Updated Profile"
         FAILED_LOG_IN = "failed_log_in", "Failed Log In"
         SUCCESSFUL_LOG_IN = "successful_log_in", "Successful Log In"
@@ -30,9 +28,7 @@ class ActivityLog(models.Model):
     ACTION_MODULE = {
         Action.BOOKED_APPOINTMENT: "Appointment",
         Action.RESCHEDULED_APPOINTMENT: "Appointment",
-        Action.VIEWED_PRESCRIPTION: "Prescription",
         Action.UPLOADED_PRESCRIPTION_RESULT: "Prescription",
-        Action.VIEWED_MEDICAL_RECORD: "Records",
         Action.UPDATED_PROFILE: "Profile",
         Action.FAILED_LOG_IN: "Authentication",
         Action.SUCCESSFUL_LOG_IN: "Authentication",

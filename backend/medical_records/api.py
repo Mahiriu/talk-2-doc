@@ -87,7 +87,6 @@ def create_emr(request, data: EmrCreateSchema):
 @router.get("/me/emr", response=list[EmrOutSchema])
 def list_my_emr(request):
     qs = Emr.objects.select_related("doctor__user").order_by("-created_at")
-    log_activity(request.user, ActivityLog.Action.VIEWED_MEDICAL_RECORD, "Viewed medical records")
     if request.user.role == "doctor":
         return qs.filter(doctor__user=request.user)
     return qs.filter(patient__user=request.user)
@@ -95,7 +94,6 @@ def list_my_emr(request):
 @router.get("/emr/{id}", response=EmrOutSchema)
 def get_emr(request, id: int):
     emr = _get_accessible_emr(request, id)
-    log_activity(request.user, ActivityLog.Action.VIEWED_MEDICAL_RECORD, "Opened a medical record")
     return emr
 
 @router.patch("/emr/{id}", response=EmrOutSchema)
@@ -161,7 +159,6 @@ def add_prescription(request, emr_id: int, data: PrescriptionCreateSchema):
 @router.get("/emr/{emr_id}/prescriptions", response=list[PrescriptionOutSchema])
 def list_prescriptions(request, emr_id: int):
     emr = _get_accessible_emr(request, emr_id)
-    log_activity(request.user, ActivityLog.Action.VIEWED_PRESCRIPTION, "Opened prescription result")
     return emr.prescriptions.select_related("emr__doctor__user").order_by("-created_at")
 
 @router.delete("/prescriptions/{id}")
@@ -214,8 +211,6 @@ def get_my_patient(request, id: int):
     )
     if patient is None:
         raise HttpError(404, "Patient not found")
-
-    log_activity(request.user, ActivityLog.Action.VIEWED_MEDICAL_RECORD, f"Viewed {patient.user.first_name}'s medical record")
 
     doctor_appointments = Appointment.objects.filter(doctor=doctor, patient=patient)
     last_appointment = doctor_appointments.order_by("-schedule_date", "-schedule_time").first()

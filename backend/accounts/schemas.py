@@ -86,6 +86,7 @@ class UserOutSchema(Schema):
     gender: str
     address: str
     profile_picture: str | None
+    auth_provider: str
 
     @staticmethod
     def resolve_profile_picture(obj):
@@ -104,6 +105,9 @@ class GoogleAuthOutSchema(TokenOutSchema):
     # True when a brand-new doctor account was just created via Google, so the
     # frontend knows to route them to submit their medical license next.
     needs_license: bool = False
+
+class GoogleLinkSchema(Schema):
+    credential: str  # Google ID token (JWT), verified server-side before linking
 
 class PatientProfileOutSchema(Schema):
     id: int
