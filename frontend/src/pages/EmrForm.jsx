@@ -63,6 +63,38 @@ function formatDate(dateStr) {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
+// react-signature-canvas's own getTrimmedCanvas() depends on the
+// "trim-canvas" package, whose CJS/ESM interop breaks under Vite's dev
+// bundler (throws "is not a function") — crashing the click handler before
+// it ever reaches onSign. Trim the drawn strokes ourselves instead so
+// signing doesn't depend on that broken import.
+function trimTransparentCanvas(canvas) {
+  const ctx = canvas.getContext("2d");
+  const { width, height } = canvas;
+  const { data } = ctx.getImageData(0, 0, width, height);
+
+  let top = null, bottom = null, left = null, right = null;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] !== 0) {
+        if (top === null) top = y;
+        bottom = y;
+        if (left === null || x < left) left = x;
+        if (right === null || x > right) right = x;
+      }
+    }
+  }
+  if (top === null) return canvas;
+
+  const trimmedWidth = right - left + 1;
+  const trimmedHeight = bottom - top + 1;
+  const trimmed = document.createElement("canvas");
+  trimmed.width = trimmedWidth;
+  trimmed.height = trimmedHeight;
+  trimmed.getContext("2d").drawImage(canvas, left, top, trimmedWidth, trimmedHeight, 0, 0, trimmedWidth, trimmedHeight);
+  return trimmed;
+}
+
 function Card({ title, children }) {
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
@@ -122,7 +154,23 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
   const [uploadPreview, setUploadPreview] = useState(null);
   const [drawFile, setDrawFile] = useState(null);
   const [drawPreview, setDrawPreview] = useState(null);
+  // isEmpty() is imperative and doesn't trigger re-renders on its own, so the
+  // pad's onEnd callback (fires once per completed stroke) is what actually
+  // detects a signature and flips this — without it the button never
+  // re-evaluates and stays stuck disabled even after the doctor signs.
+  const [hasSignature, setHasSignature] = useState(false);
   const padRef = useRef(null);
+
+  const switchTab = (key) => {
+    setTab(key);
+    // The pad unmounts (and loses its strokes) whenever the draw tab isn't
+    // shown, so any "has signed" state tied to it goes stale too.
+    if (key !== "draw") {
+      setHasSignature(false);
+      setDrawFile(null);
+      setDrawPreview(null);
+    }
+  };
 
   const handleUploadChange = (e) => {
     const file = e.target.files?.[0] || null;
@@ -130,33 +178,48 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
     setUploadPreview(file ? URL.createObjectURL(file) : null);
   };
 
-  // Capture what's on the pad into a preview image so the doctor can see
-  // exactly what will be saved before it's actually sent to the server.
-  const capturePreview = () => {
+  const captureDrawnFile = (cb) => {
     if (!padRef.current || padRef.current.isEmpty()) return;
-    const canvas = padRef.current.getTrimmedCanvas();
+    const canvas = trimTransparentCanvas(padRef.current.getCanvas());
     canvas.toBlob((blob) => {
-      if (!blob) return;
+      if (blob) cb(blob);
+    }, "image/png");
+  };
+
+  // Optional — lets the doctor see exactly what will be saved before
+  // finalizing. Not required to enable the Sign & Finalize button below.
+  const capturePreview = () => {
+    captureDrawnFile((blob) => {
       setDrawFile(new File([blob], "signature.png", { type: "image/png" }));
       setDrawPreview(URL.createObjectURL(blob));
-    }, "image/png");
+    });
   };
 
   const redraw = () => {
     setDrawFile(null);
     setDrawPreview(null);
+    setHasSignature(false);
     padRef.current?.clear();
+  };
+
+  const clearPad = () => {
+    padRef.current?.clear();
+    setHasSignature(false);
   };
 
   const handleSubmit = () => {
     if (tab === "draw") {
-      if (drawFile) onSign(drawFile);
+      if (drawFile) {
+        onSign(drawFile);
+      } else {
+        captureDrawnFile((blob) => onSign(new File([blob], "signature.png", { type: "image/png" })));
+      }
     } else if (uploadFile) {
       onSign(uploadFile);
     }
   };
 
-  const canSubmit = tab === "draw" ? !!drawFile : !!uploadFile;
+  const canSubmit = tab === "draw" ? hasSignature || !!drawFile : !!uploadFile;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -178,7 +241,7 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
             <button
               key={key}
               type="button"
-              onClick={() => setTab(key)}
+              onClick={() => switchTab(key)}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition"
               style={tab === key ? { background: "#fff", color: Colors.textDark } : { color: Colors.textMute }}
             >
@@ -211,13 +274,14 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
                   <SignatureCanvas
                     ref={padRef}
                     penColor="#1f2731"
+                    onEnd={() => setHasSignature(true)}
                     canvasProps={{ className: "w-full", style: { width: "100%", height: 160, touchAction: "none" } }}
                   />
                 </div>
                 <div className="mt-2 flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => padRef.current?.clear()}
+                    onClick={clearPad}
                     className="flex items-center gap-1 text-xs font-medium"
                     style={{ color: Colors.textMute }}
                   >
