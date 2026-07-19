@@ -16,9 +16,9 @@ import {
   FilePlus2,
   Pencil,
   Camera,
-  ChevronDown,
-  ChevronUp,
   BadgeCheck,
+  Download,
+  Loader2,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -32,6 +32,7 @@ import {
   updateMyPatientProfile,
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
+import { downloadEmrPdf } from "../utils/emrPdf";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 
@@ -54,7 +55,7 @@ const TABS = [
   { key: "account", label: "Account" },
   { key: "doctor", label: "My Doctor" },
   { key: "prescription", label: "Prescription" },
-  { key: "notes", label: "Medical Records" },
+  { key: "notes", label: "Notes" },
 ];
 
 function nicknames(name) {
@@ -280,40 +281,26 @@ function DetailLine({ label, value }) {
   );
 }
 
-function familyHistoryText(fh) {
-  if (!fh) return "";
-  return [
-    fh.mother && `Mother — ${fh.mother}`,
-    fh.father && `Father — ${fh.father}`,
-    fh.sibling_1 && `Sibling — ${fh.sibling_1}`,
-    fh.sibling_2 && `Sibling — ${fh.sibling_2}`,
-    fh.other_1 && `Other — ${fh.other_1}`,
-    fh.other_2 && `Other — ${fh.other_2}`,
-  ]
-    .filter(Boolean)
-    .join("; ");
-}
-
-function socialHistoryText(sh) {
-  if (!sh) return "";
-  const parts = [];
-  if (sh.tobacco_packs_per_day || sh.tobacco_years) {
-    parts.push(`Tobacco — ${sh.tobacco_packs_per_day || "?"} packs/day for ${sh.tobacco_years || "?"} years`);
-  }
-  if (sh.alcohol_drinks_per) {
-    parts.push(`Alcohol — ${sh.alcohol_drinks_per} drinks per ${sh.alcohol_period || "period"}`);
-  }
-  if (sh.drugs) parts.push(`Drugs — ${sh.drugs}`);
-  return parts.join("; ");
-}
-
-// A clean, plain-language summary card per visit — deliberately not a 1:1
-// dump of every raw SOAP-form field. "View full record" reveals everything
-// (history, allergies, family/social history, signature) for patients who
-// want the complete detail the doctor entered.
-function MedicalRecordCard({ record }) {
-  const [expanded, setExpanded] = useState(false);
+// A clean, plain-language summary card per visit — shows only what the
+// patient needs from the record: what was diagnosed, the doctor's notes,
+// and what was prescribed (everything else the doctor captured stays
+// internal to the doctor's own working copy of the EMR).
+function MedicalRecordCard({ record, prescriptions = [] }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const dateLabel = new Date(record.date).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      await downloadEmrPdf({ ...record, prescriptions });
+    } catch (err) {
+      setDownloadError(err.message || "Could not generate the PDF. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-2 p-4 sm:p-5">
@@ -324,64 +311,80 @@ function MedicalRecordCard({ record }) {
             <p className="text-xs font-medium" style={{ color: Colors.blue }}>{record.doctor_name}</p>
           )}
         </div>
-        {record.signed_at ? (
-          <span
-            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
-            style={{ background: Colors.greenTint, color: Colors.green }}
-          >
-            <BadgeCheck size={12} />
-            Signed by {record.signed_by_name || record.doctor_name} on{" "}
-            {new Date(record.signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-          </span>
-        ) : (
-          <span
-            className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold"
-            style={{ background: "#fef9c3", color: "#a16207" }}
-          >
-            Draft
-          </span>
-        )}
-      </div>
-
-      <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
-        <DetailLine label="Reason for visit" value={record.chief_complaint} />
-        <DetailLine label="Diagnosis" value={record.diagnosis} />
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="mt-1 flex w-fit items-center gap-1 text-xs font-semibold"
-        style={{ color: Colors.green }}
-      >
-        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        {expanded ? "Hide full record" : "View full record"}
-      </button>
-
-      {expanded && (
-        <div className="mt-2 space-y-1.5 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
-          <DetailLine
-            label="Symptoms"
-            value={[record.hpi_onset && `Onset: ${record.hpi_onset}`, record.hpi_description].filter(Boolean).join(" — ")}
-          />
-          <DetailLine label="Severity" value={record.hpi_severity != null ? `${record.hpi_severity}/10` : ""} />
-          <DetailLine label="Worse when" value={record.hpi_worse_when} />
-          <DetailLine label="Better when" value={record.hpi_better_when} />
-          <DetailLine label="Allergies" value={record.nkda ? "No known drug allergies" : record.allergies} />
-          <DetailLine label="Current medications" value={record.current_medications} />
-          <DetailLine label="Past medical / surgical history" value={record.past_medical_surgical} />
-          <DetailLine label="Review of systems" value={record.review_of_systems} />
-          <DetailLine label="Family history" value={familyHistoryText(record.family_history)} />
-          <DetailLine label="Social history" value={socialHistoryText(record.social_history)} />
-          <DetailLine label="Treatment plan" value={record.treatment_plan} />
-          <DetailLine label="Doctor's notes" value={record.notes} />
-
-          {record.signature_url && (
-            <div className="mt-2 border-t pt-2" style={{ borderColor: Colors.cardBorder }}>
-              <p className="mb-1 text-[11px] font-semibold" style={{ color: Colors.textMute }}>Provider signature</p>
-              <img src={resolveMediaUrl(record.signature_url)} alt="Doctor's signature" className="h-12 object-contain" />
-            </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {record.signed_at ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              style={{ background: Colors.greenTint, color: Colors.green }}
+            >
+              <BadgeCheck size={12} />
+              Signed by {record.signed_by_name || record.doctor_name} on{" "}
+              {new Date(record.signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </span>
+          ) : (
+            <span
+              className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              style={{ background: "#fef9c3", color: "#a16207" }}
+            >
+              Draft
+            </span>
           )}
+          {record.signed_at && (
+            <span className="group relative flex items-center">
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={downloading}
+                aria-label="Download"
+                className="flex items-center justify-center rounded-full p-1.5 transition hover:brightness-95 disabled:cursor-default disabled:opacity-50"
+                style={{ background: Colors.fieldBg, color: Colors.textMute, cursor: downloading ? "default" : "pointer" }}
+              >
+                {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                style={{ background: Colors.textDark }}
+              >
+                Download
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {downloadError && (
+        <p className="text-[11px]" style={{ color: "#dc2626" }}>{downloadError}</p>
+      )}
+
+      <div className="mt-1 space-y-1.5">
+        <DetailLine label="Diagnosis" value={record.diagnosis} />
+        <DetailLine label="Notes" value={record.notes} />
+      </div>
+
+      {prescriptions.length > 0 && (
+        <div className="mt-2 space-y-2 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+            Prescriptions
+          </p>
+          {prescriptions.map((rx) => (
+            <div key={rx.id}>
+              <p className="text-xs font-semibold" style={{ color: Colors.textDark }}>{rx.medication_name}</p>
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                {[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" • ")}
+              </p>
+              {rx.instructions && (
+                <p className="text-xs" style={{ color: Colors.textMute }}>{rx.instructions}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {record.signature_url && (
+        <div className="mt-2 border-t pt-2" style={{ borderColor: Colors.cardBorder }}>
+          <p className="mb-1 text-[11px] font-semibold" style={{ color: Colors.textMute }}>Provider signature</p>
+          <img src={resolveMediaUrl(record.signature_url)} alt="Doctor's signature" className="h-12 object-contain" />
         </div>
       )}
     </div>
@@ -755,8 +758,15 @@ export default function PatientProfile() {
     (p) => !q || `${p.medication_name} ${p.instructions}`.toLowerCase().includes(q)
   );
   const filteredRecords = recordsList.filter(
-    (r) => !q || `${r.chief_complaint} ${r.diagnosis} ${r.notes}`.toLowerCase().includes(q)
+    (r) => !q || `${r.diagnosis} ${r.notes}`.toLowerCase().includes(q)
   );
+  const prescriptionsByEmr = useMemo(() => {
+    const map = {};
+    prescriptions.forEach((p) => {
+      (map[p.emr_id] ??= []).push(p);
+    });
+    return map;
+  }, [prescriptions]);
 
   const handleTabChange = (key) => {
     setTab(key);
@@ -955,7 +965,7 @@ export default function PatientProfile() {
 
             {tab === "notes" && (
               <ListPanel
-                title="Medical Records"
+                title="Notes"
                 search={search}
                 onSearch={(e) => setSearch(e.target.value)}
                 isEmpty={!loadingEmr && filteredRecords.length === 0}
@@ -963,7 +973,9 @@ export default function PatientProfile() {
                 {loadingEmr ? (
                   <PanelLoading />
                 ) : filteredRecords.length ? (
-                  filteredRecords.map((r) => <MedicalRecordCard key={r.id} record={r} />)
+                  filteredRecords.map((r) => (
+                    <MedicalRecordCard key={r.id} record={r} prescriptions={prescriptionsByEmr[r.id] || []} />
+                  ))
                 ) : (
                   <EmptyPanelState message="You don't have any medical records yet. Consult a doctor first and they'll appear here." />
                 )}

@@ -34,19 +34,15 @@ class Emr(models.Model):
     nkda = models.BooleanField(default=False)
 
     # Medications / history
-    current_medications = models.TextField(blank=True)
     past_medical_surgical = models.TextField(blank=True)
     review_of_systems = models.TextField(blank=True)
 
-    # family_history keys: mother, father, sibling_1, sibling_2, other_1, other_2
-    family_history = models.JSONField(default=dict, blank=True)
     # social_history keys: tobacco_packs_per_day, tobacco_years,
     # alcohol_drinks_per, alcohol_period ("day"/"month"), drugs
     social_history = models.JSONField(default=dict, blank=True)
 
     # Assessment & plan
     diagnosis = models.TextField(blank=True)
-    treatment_plan = models.TextField(blank=True)
     notes = models.TextField(blank=True)
 
     # Digital signature — the doctor signs once; the same signature is shown

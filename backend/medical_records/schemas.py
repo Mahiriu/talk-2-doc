@@ -9,15 +9,7 @@ def _age_from_dob(dob):
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
-# Family/Social history — nested shapes stored as JSON on Emr.
-class FamilyHistorySchema(Schema):
-    mother: str = ""
-    father: str = ""
-    sibling_1: str = ""
-    sibling_2: str = ""
-    other_1: str = ""
-    other_2: str = ""
-
+# Social history — nested shape stored as JSON on Emr.
 class SocialHistorySchema(Schema):
     tobacco_packs_per_day: str = ""
     tobacco_years: str = ""
@@ -44,13 +36,10 @@ class EmrCreateSchema(Schema):
     hpi_better_when: str = ""
     allergies: str = ""
     nkda: bool = False
-    current_medications: str = ""
     past_medical_surgical: str = ""
     review_of_systems: str = ""
-    family_history: FamilyHistorySchema = FamilyHistorySchema()
     social_history: SocialHistorySchema = SocialHistorySchema()
     diagnosis: str = ""
-    treatment_plan: str = ""
     notes: str = ""
 
 class EmrUpdateSchema(Schema):
@@ -69,13 +58,10 @@ class EmrUpdateSchema(Schema):
     hpi_better_when: str | None = None
     allergies: str | None = None
     nkda: bool | None = None
-    current_medications: str | None = None
     past_medical_surgical: str | None = None
     review_of_systems: str | None = None
-    family_history: FamilyHistorySchema | None = None
     social_history: SocialHistorySchema | None = None
     diagnosis: str | None = None
-    treatment_plan: str | None = None
     notes: str | None = None
 
 class EmrOutSchema(Schema):
@@ -104,13 +90,10 @@ class EmrOutSchema(Schema):
     hpi_better_when: str
     allergies: str
     nkda: bool
-    current_medications: str
     past_medical_surgical: str
     review_of_systems: str
-    family_history: FamilyHistorySchema
     social_history: SocialHistorySchema
     diagnosis: str
-    treatment_plan: str
     notes: str
     signature_url: str | None
     signed_at: datetime | None

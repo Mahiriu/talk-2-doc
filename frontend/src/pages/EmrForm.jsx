@@ -1,12 +1,20 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import SignatureCanvas from "react-signature-canvas";
-import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw } from "lucide-react";
+import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
 import { getMyDoctorProfile } from "../api/doctorProfileHandler";
-import { getEmr, createEmr, updateEmr, signEmr } from "../api/emrHandler";
+import {
+  getEmr,
+  createEmr,
+  updateEmr,
+  signEmr,
+  listPrescriptions,
+  addPrescription,
+  deletePrescription,
+} from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import Navbar from "../components/Navbar";
 
@@ -27,8 +35,8 @@ const softInput =
   "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
 const softTextarea = `${softInput} resize-y`;
 
-const EMPTY_FAMILY = { mother: "", father: "", sibling_1: "", sibling_2: "", other_1: "", other_2: "" };
 const EMPTY_SOCIAL = { tobacco_packs_per_day: "", tobacco_years: "", alcohol_drinks_per: "", alcohol_period: "", drugs: "" };
+const EMPTY_PRESCRIPTION = { medication_name: "", dosage: "", frequency: "", duration: "", instructions: "" };
 
 const EMPTY_FORM = {
   patient_type: "",
@@ -46,13 +54,10 @@ const EMPTY_FORM = {
   hpi_better_when: "",
   allergies: "",
   nkda: false,
-  current_medications: "",
   past_medical_surgical: "",
   review_of_systems: "",
-  family_history: { ...EMPTY_FAMILY },
   social_history: { ...EMPTY_SOCIAL },
   diagnosis: "",
-  treatment_plan: "",
   notes: "",
 };
 
@@ -380,6 +385,12 @@ export default function EmrForm() {
   const [signing, setSigning] = useState(false);
   const [signError, setSignError] = useState("");
 
+  const [prescriptions, setPrescriptions] = useState([]);
+  const [addingPrescription, setAddingPrescription] = useState(false);
+  const [newPrescription, setNewPrescription] = useState(EMPTY_PRESCRIPTION);
+  const [savingPrescription, setSavingPrescription] = useState(false);
+  const [prescriptionError, setPrescriptionError] = useState("");
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError("");
@@ -391,8 +402,12 @@ export default function EmrForm() {
       setAppointment(appt);
 
       if (appt.has_emr && appt.emr_id) {
-        const data = await getEmr(appt.emr_id);
+        const [data, rx] = await Promise.all([
+          getEmr(appt.emr_id),
+          listPrescriptions(appt.emr_id).catch(() => []),
+        ]);
         setEmr(data);
+        setPrescriptions(rx);
         setForm({
           patient_type: data.patient_type || "",
           facility: data.facility || "",
@@ -409,13 +424,10 @@ export default function EmrForm() {
           hpi_better_when: data.hpi_better_when || "",
           allergies: data.allergies || "",
           nkda: !!data.nkda,
-          current_medications: data.current_medications || "",
           past_medical_surgical: data.past_medical_surgical || "",
           review_of_systems: data.review_of_systems || "",
-          family_history: { ...EMPTY_FAMILY, ...(data.family_history || {}) },
           social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
           diagnosis: data.diagnosis || "",
-          treatment_plan: data.treatment_plan || "",
           notes: data.notes || "",
         });
       } else {
@@ -433,8 +445,6 @@ export default function EmrForm() {
   }, [load]);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const setFamily = (key) => (e) =>
-    setForm((f) => ({ ...f, family_history: { ...f.family_history, [key]: e.target.value } }));
   const setSocial = (key) => (e) =>
     setForm((f) => ({ ...f, social_history: { ...f.social_history, [key]: e.target.value } }));
 
@@ -479,6 +489,37 @@ export default function EmrForm() {
       setSignError(err.message);
     } finally {
       setSigning(false);
+    }
+  };
+
+  const openAddPrescription = () => {
+    setPrescriptionError("");
+    setNewPrescription(EMPTY_PRESCRIPTION);
+    setAddingPrescription(true);
+  };
+
+  const submitPrescription = async (e) => {
+    e.preventDefault();
+    if (!emr) return;
+    setSavingPrescription(true);
+    setPrescriptionError("");
+    try {
+      const created = await addPrescription(emr.id, newPrescription);
+      setPrescriptions((list) => [created, ...list]);
+      setAddingPrescription(false);
+    } catch (err) {
+      setPrescriptionError(err.message);
+    } finally {
+      setSavingPrescription(false);
+    }
+  };
+
+  const handleDeletePrescription = async (id) => {
+    try {
+      await deletePrescription(id);
+      setPrescriptions((list) => list.filter((rx) => rx.id !== id));
+    } catch (err) {
+      setPrescriptionError(err.message);
     }
   };
 
@@ -643,11 +684,8 @@ export default function EmrForm() {
             </div>
           </Card>
 
-          {/* Medications / Past Medical / Notes */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Card title="Medications">
-              <textarea value={form.current_medications} onChange={set("current_medications")} rows={5} className={softTextarea} placeholder="What the patient currently takes…" />
-            </Card>
+          {/* Past Medical / Notes */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Card title="Past Medical and Surgical">
               <textarea value={form.past_medical_surgical} onChange={set("past_medical_surgical")} rows={5} className={softTextarea} />
             </Card>
@@ -661,16 +699,128 @@ export default function EmrForm() {
             <textarea value={form.review_of_systems} onChange={set("review_of_systems")} rows={3} className={softTextarea} />
           </Card>
 
-          {/* Family History */}
-          <Card title="Family History">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Mother"><input value={form.family_history.mother} onChange={setFamily("mother")} className={softInput} /></Field>
-              <Field label="Father"><input value={form.family_history.father} onChange={setFamily("father")} className={softInput} /></Field>
-              <Field label="Sibling"><input value={form.family_history.sibling_1} onChange={setFamily("sibling_1")} className={softInput} /></Field>
-              <Field label="Sibling"><input value={form.family_history.sibling_2} onChange={setFamily("sibling_2")} className={softInput} /></Field>
-              <Field label="Other"><input value={form.family_history.other_1} onChange={setFamily("other_1")} className={softInput} /></Field>
-              <Field label="Other"><input value={form.family_history.other_2} onChange={setFamily("other_2")} className={softInput} /></Field>
-            </div>
+          {/* Prescriptions */}
+          <Card title="Prescriptions">
+            {!emr ? (
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                Save the record first, then add prescriptions.
+              </p>
+            ) : (
+              <>
+                {prescriptions.length ? (
+                  <ul className="mb-3 space-y-2">
+                    {prescriptions.map((rx) => (
+                      <li
+                        key={rx.id}
+                        className="flex items-start justify-between gap-3 rounded-xl p-3"
+                        style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}
+                      >
+                        <div>
+                          <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>{rx.medication_name}</p>
+                          <p className="text-xs" style={{ color: Colors.textMute }}>
+                            {[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" • ")}
+                          </p>
+                          {rx.instructions && (
+                            <p className="text-xs" style={{ color: Colors.textMute }}>{rx.instructions}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePrescription(rx.id)}
+                          aria-label="Remove prescription"
+                          className="shrink-0 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>No prescriptions added yet.</p>
+                )}
+
+                {addingPrescription ? (
+                  <form onSubmit={submitPrescription} className="rounded-xl p-3" style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field label="Medication name" className="sm:col-span-2">
+                        <input
+                          value={newPrescription.medication_name}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, medication_name: e.target.value }))}
+                          required
+                          className={softInput}
+                        />
+                      </Field>
+                      <Field label="Dosage">
+                        <input
+                          value={newPrescription.dosage}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, dosage: e.target.value }))}
+                          required
+                          className={softInput}
+                        />
+                      </Field>
+                      <Field label="Frequency">
+                        <input
+                          value={newPrescription.frequency}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, frequency: e.target.value }))}
+                          required
+                          className={softInput}
+                        />
+                      </Field>
+                      <Field label="Duration" className="sm:col-span-2">
+                        <input
+                          value={newPrescription.duration}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, duration: e.target.value }))}
+                          required
+                          placeholder="e.g. 7 days"
+                          className={softInput}
+                        />
+                      </Field>
+                      <Field label="Instructions" className="sm:col-span-2">
+                        <textarea
+                          value={newPrescription.instructions}
+                          onChange={(e) => setNewPrescription((s) => ({ ...s, instructions: e.target.value }))}
+                          rows={2}
+                          className={softTextarea}
+                        />
+                      </Field>
+                    </div>
+
+                    {prescriptionError && (
+                      <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{prescriptionError}</p>
+                    )}
+
+                    <div className="mt-3 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAddingPrescription(false)}
+                        className="rounded-lg border px-3 py-1.5 text-xs font-medium"
+                        style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingPrescription}
+                        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                        style={{ background: Colors.green }}
+                      >
+                        {savingPrescription ? "Saving…" : "Add Prescription"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openAddPrescription}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                    style={{ color: Colors.green }}
+                  >
+                    <Plus size={14} />
+                    Add Prescription
+                  </button>
+                )}
+              </>
+            )}
           </Card>
 
           {/* Social History */}
@@ -710,16 +860,9 @@ export default function EmrForm() {
             </div>
           </Card>
 
-          {/* Assessment & Plan */}
-          <Card title="Assessment & Plan">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Diagnosis">
-                <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} className={softTextarea} />
-              </Field>
-              <Field label="Treatment Plan">
-                <textarea value={form.treatment_plan} onChange={set("treatment_plan")} rows={3} className={softTextarea} />
-              </Field>
-            </div>
+          {/* Diagnosis */}
+          <Card title="Diagnosis">
+            <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} className={softTextarea} />
           </Card>
 
           {/* Signature */}

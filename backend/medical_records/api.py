@@ -21,15 +21,15 @@ from .schemas import (
 
 # Fields copied straight across from the create/update schemas onto the Emr
 # model — every SOAP-form field except appointment_id (used to look up the
-# appointment) and family_history/social_history (nested schemas, handled
-# separately since they need .dict() to become plain JSON).
+# appointment) and social_history (a nested schema, handled separately since
+# it needs .dict() to become plain JSON).
 _DIRECT_EMR_FIELDS = [
     "patient_type", "facility", "room", "pharmacy",
     "is_pregnant", "is_breastfeeding", "lmp",
     "chief_complaint", "hpi_onset", "hpi_description", "hpi_severity",
     "hpi_worse_when", "hpi_better_when",
-    "allergies", "nkda", "current_medications", "past_medical_surgical",
-    "review_of_systems", "diagnosis", "treatment_plan", "notes",
+    "allergies", "nkda", "past_medical_surgical",
+    "review_of_systems", "diagnosis", "notes",
 ]
 
 """
@@ -87,7 +87,6 @@ def create_emr(request, data: EmrCreateSchema):
         appointment=appointment,
         doctor=doctor,
         patient=appointment.patient,
-        family_history=data.family_history.dict(),
         social_history=data.social_history.dict(),
         **fields,
     )
@@ -129,8 +128,6 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
         value = getattr(data, name)
         if value is not None:
             setattr(emr, name, value)
-    if data.family_history is not None:
-        emr.family_history = data.family_history.dict()
     if data.social_history is not None:
         emr.social_history = data.social_history.dict()
     emr.current_version += 1
