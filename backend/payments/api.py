@@ -5,22 +5,32 @@ from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
 from django.utils import timezone
 from django.db import transaction
+from django.db.models import Sum, Count
 from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
+from accounts.models import Doctor
 from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
 from notifications.services import notify
-from .constants import UNPAID_TTL_MINUTES
-from .models import Payment
+from .constants import UNPAID_TTL_MINUTES, PLATFORM_FEE_PERCENT
+from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout
 from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
-from .schemas import CheckoutOutSchema, PaymentStatusOutSchema
+from .schemas import (
+    CheckoutOutSchema, PaymentStatusOutSchema,
+    PayoutDetailInSchema, PayoutDetailOutSchema,
+    EarningOutSchema, OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
+)
 
 """
 API Endpoints
 
-POST  /appointments/{id}/checkout  - patient starts paying; returns a PayMongo checkout URL
-GET   /appointments/{id}/status    - patient polls whether the appointment is paid yet
-POST  /webhook                     - PayMongo calls this when a payment settles (no auth; signature-verified)
+GET	    /payout-details	    doctor	    View own payout info
+PUT	    /payout-details	    doctor	    Set/update own payout info
+GET	    /earnings	        doctor	    View own earnings
+GET	    /payouts/owed	    staff	    Who's owed what
+POST	/payouts	        staff	    Record a payout to a doctor
+GET	    /payouts	        staff	    Payout history
 """
 
 router = Router(auth=JWTAuth())
@@ -193,6 +203,22 @@ def _fee_label(appointment):
         return f"₱{appointment.consultation_fee}"
     return f"{appointment.currency} {appointment.consultation_fee}"
 
+def _record_earning(appointment):
+    # one earning per appointment, even if _mark_paid is re-run.
+    if DoctorEarning.objects.filter(appointment=appointment).exists():
+        return
+    gross = Decimal(appointment.consultation_fee)
+    fee = (gross * Decimal(PLATFORM_FEE_PERCENT) / Decimal(100)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    DoctorEarning.objects.create(
+        appointment=appointment,
+        doctor=appointment.doctor,
+        gross_amount=gross,
+        platform_fee=fee,
+        net_amount=gross - fee,
+        currency=appointment.currency,
+    )
 
 def _notify_payment_confirmed(appointment):
     patient = appointment.patient.user
@@ -235,3 +261,112 @@ def _notify_late_payment(appointment):
         link="/appointments",
         is_urgent=True,
     )
+
+def _require_role(request, role):
+    if request.user.role != role:
+        raise HttpError(403, f"Only {role}s can do this")
+    
+# for doctor (managing of own payout details)
+@router.get("/payout-details", response=PayoutDetailOutSchema)
+def get_payout_details(request):
+    _require_role(request, "doctor")
+    detail = getattr(request.user.doctor_profile, "payout_detail", None)
+    if detail is None:
+        raise HttpError(404, "No payout details set yet")
+    return detail
+
+@router.put("/payout-details", response=PayoutDetailOutSchema)
+def set_payout_details(request, data: PayoutDetailInSchema):
+    _require_role(request, "doctor")
+    detail, _ = DoctorPayoutDetail.objects.update_or_create(
+        doctor=request.user.doctor_profile,
+        defaults={
+            "method": data.method,
+            "account_name": data.account_name,
+            "account_number": data.account_number,
+            "bank_name": data.bank_name or "",
+        },
+    )
+    return detail
+
+# for doctors (viewing of earnings)
+@router.get("/earnings", response=list[EarningOutSchema])
+def my_earnings(request):
+    _require_role(request, "doctor")
+    return DoctorEarning.objects.filter(doctor=request.user.doctor_profile).select_related("appointment")
+
+# for staff (see who is owed to pay them out, also for viewing of history)
+
+@router.get("/payouts/owed", response=list[OwedDoctorSchema])
+def payouts_owed(request):
+    _require_role(request, "staff")
+    rows = (
+        DoctorEarning.objects.filter(status=DoctorEarning.Status.PENDING)
+        .values("doctor", "currency")
+        .annotate(total_owed=Sum("net_amount"), pending_count=Count("id"))
+    )
+    out = []
+    for r in rows:
+        doctor = Doctor.objects.select_related("user").get(id=r["doctor"])
+        out.append({
+            "doctor_id": doctor.id,
+            "doctor_name": doctor.user.get_full_name(),
+            "pending_count": r["pending_count"],
+            "total_owed": r["total_owed"],
+            "currency": r["currency"],
+            "has_payout_detail": hasattr(doctor, "payout_detail"),
+        })
+    return out
+
+@router.post("/payouts", response=PayoutOutSchema)
+def create_payout(request, data: PayoutCreateSchema):
+    _require_role(request, "staff")
+    doctor = Doctor.objects.filter(id=data.doctor_id).select_related("user").first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+
+    with transaction.atomic():
+        earnings = list(
+            DoctorEarning.objects.select_for_update().filter(
+                doctor=doctor, status=DoctorEarning.Status.PENDING
+            )
+        )
+        if not earnings:
+            raise HttpError(400, "This doctor has no pending earnings")
+
+        total = sum((e.net_amount for e in earnings), Decimal("0.00"))
+        detail = getattr(doctor, "payout_detail", None)
+
+        payout = Payout.objects.create(
+            doctor=doctor,
+            amount=total,
+            currency=earnings[0].currency,
+            status=Payout.Status.COMPLETED,
+            paid_at=timezone.now(),
+            method=detail.method if detail else "",
+            account_name=detail.account_name if detail else "",
+            account_number=detail.account_number if detail else "",
+            reference=data.reference or "",
+            notes=data.notes or "",
+            created_by=request.user,
+        )
+        for e in earnings:
+            e.status = DoctorEarning.Status.PAID
+            e.payout = payout
+            e.save(update_fields=["status", "payout"])
+
+    notify(
+        recipient=doctor.user,
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Payout sent",
+        body=f"You've been paid {total} {payout.currency} for {len(earnings)} consultation(s).",
+        link="/appointments",
+    )
+    return payout
+
+
+@router.get("/payouts", response=list[PayoutOutSchema])
+def list_payouts(request):
+    _require_role(request, "staff")
+    return Payout.objects.select_related("doctor__user").all()
+

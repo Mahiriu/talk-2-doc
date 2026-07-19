@@ -1,5 +1,6 @@
 from django.db import models
 from appointments.models import Appointment
+from accounts.models import Doctor, User
 
 class Payment(models.Model):
     class Status(models.TextChoices):
@@ -28,3 +29,67 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"Payment #{self.id} for Appointment #{self.appointment.id} ({self.status})"
+
+class DoctorPayoutDetail(models.Model):
+    class Method(models.TextChoices):
+        GCASH = "gcash", "GCash"
+        MAYA = "maya", "Maya"
+        BANK = "bank", "Bank Transfer"
+
+    doctor = models.OneToOneField(Doctor, on_delete=models.CASCADE, related_name="payout_detail")
+    method = models.CharField(max_length=20, choices=Method.choices)
+    account_name = models.CharField(max_length=255)
+    account_number = models.CharField(max_length=255)
+    bank_name = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Payout details for {self.doctor.user.get_full_name()} ({self.method})"
+
+class Payout(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="payouts")
+    amount = models.DecimalField(max_digits=10, decimal_places=2)  # pesos, sum of the bundled net earnings
+    currency = models.CharField(max_length=10, default="PHP")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.COMPLETED)
+    method = models.CharField(max_length=20, blank=True)
+    account_name = models.CharField(max_length=255, blank=True)
+    account_number = models.CharField(max_length=255, blank=True)
+    reference = models.CharField(max_length=255, blank=True)  # A1: the GCash/bank ref you type in. A2: disbursement id
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="payouts_created")
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Payout #{self.id} to {self.doctor.user.get_full_name()} ({self.amount} {self.currency})"
+
+class DoctorEarning(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"   # owed to the doctor, not yet paid out
+        PAID = "paid", "Paid"            # included in a completed payout
+        VOID = "void", "Void"            # cancelled/refunded, no longer owed
+
+    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="earning")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="earnings")
+    gross_amount = models.DecimalField(max_digits=10, decimal_places=2)    # consultation fee
+    platform_fee = models.DecimalField(max_digits=10, decimal_places=2)     # platform cut (optional)
+    net_amount = models.DecimalField(max_digits=10, decimal_places=2)       # what the doctor is owed
+    currency = models.CharField(max_length=10, default="PHP")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    payout = models.ForeignKey(Payout, on_delete=models.SET_NULL, null=True, blank=True, related_name="earnings")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Earning #{self.id} - {self.doctor.user.get_full_name()} ({self.net_amount} {self.currency})"
