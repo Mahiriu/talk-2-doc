@@ -181,6 +181,8 @@ def _mark_paid(payment):
                 appointment.status = Appointment.Status.CONFIRMED
             appointment.save()
 
+            _record_earning(appointment)
+
             if old_status != appointment.status:
                 AppointmentStatusHistory.objects.create(
                     appointment=appointment,
