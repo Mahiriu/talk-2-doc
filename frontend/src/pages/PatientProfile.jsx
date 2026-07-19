@@ -380,13 +380,6 @@ function MedicalRecordCard({ record, prescriptions = [] }) {
           ))}
         </div>
       )}
-
-      {record.signature_url && (
-        <div className="mt-2 border-t pt-2" style={{ borderColor: Colors.cardBorder }}>
-          <p className="mb-1 text-[11px] font-semibold" style={{ color: Colors.textMute }}>Provider signature</p>
-          <img src={resolveMediaUrl(record.signature_url)} alt="Doctor's signature" className="h-12 object-contain" />
-        </div>
-      )}
     </div>
   );
 }

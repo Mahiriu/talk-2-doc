@@ -100,7 +100,7 @@ export async function downloadEmrPdf(emr) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(...Colors.textMute);
-    doc.text(`Talk2Doc · Electronic Medical Record · Generated ${formatDate(new Date().toISOString())}`, margin, footerY);
+    doc.text(`Talk2Doc · Notes · Generated ${formatDate(new Date().toISOString())}`, margin, footerY);
     doc.text(`Page ${pageNum}`, pageWidth - margin, footerY, { align: "right" });
   };
 
@@ -232,7 +232,7 @@ export async function downloadEmrPdf(emr) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(17);
   doc.setTextColor(...Colors.textDark);
-  doc.text("Electronic Medical Record", margin, y + 16);
+  doc.text("Notes", margin, y + 16);
 
   const signed = Boolean(emr.signed_at);
   const badgeLabel = signed ? "SIGNED" : "DRAFT";

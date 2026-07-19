@@ -100,12 +100,17 @@ function trimTransparentCanvas(canvas) {
   return trimmed;
 }
 
-function Card({ title, children }) {
+function Card({ title, required, children }) {
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
       {title && (
         <h2 className="mb-4 text-sm font-bold uppercase tracking-wide" style={{ color: Colors.textDark }}>
           {title}
+          {required && (
+            <span className="ml-1 normal-case" style={{ color: Colors.danger }}>
+              *
+            </span>
+          )}
         </h2>
       )}
       {children}
@@ -455,6 +460,11 @@ export default function EmrForm() {
   });
 
   const handleSaveDraft = async () => {
+    if (!form.diagnosis.trim()) {
+      setSaveError("Diagnosis is required.");
+      setSaveSuccess(false);
+      return;
+    }
     setSaving(true);
     setSaveError("");
     setSaveSuccess(false);
@@ -545,6 +555,14 @@ export default function EmrForm() {
 
   const patientName = `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim();
   const isSigned = !!emr?.signed_at;
+
+  // Diagnosis and at least one prescription are the only required inputs —
+  // everything else on the form may stay blank — but they're only enforced
+  // at sign time, since prescriptions can't be added until the draft exists.
+  const missingForSign = [];
+  if (!form.diagnosis.trim()) missingForSign.push("a diagnosis");
+  if (!prescriptions.length) missingForSign.push("at least one prescription");
+  const canSign = !!emr && missingForSign.length === 0;
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
@@ -700,7 +718,7 @@ export default function EmrForm() {
           </Card>
 
           {/* Prescriptions */}
-          <Card title="Prescriptions">
+          <Card title="Prescriptions" required>
             {!emr ? (
               <p className="text-xs" style={{ color: Colors.textMute }}>
                 Save the record first, then add prescriptions.
@@ -736,7 +754,9 @@ export default function EmrForm() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>No prescriptions added yet.</p>
+                  <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>
+                    No prescriptions added yet. At least one is required before signing.
+                  </p>
                 )}
 
                 {addingPrescription ? (
@@ -861,8 +881,8 @@ export default function EmrForm() {
           </Card>
 
           {/* Diagnosis */}
-          <Card title="Diagnosis">
-            <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} className={softTextarea} />
+          <Card title="Diagnosis" required>
+            <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} required className={softTextarea} />
           </Card>
 
           {/* Signature */}
@@ -881,13 +901,18 @@ export default function EmrForm() {
                 <button
                   type="button"
                   onClick={() => setShowSignModal(true)}
-                  disabled={!emr}
+                  disabled={!canSign}
                   className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
                   style={{ background: Colors.green }}
                 >
                   <PenLine size={14} />
                   Sign & Finalize
                 </button>
+                {emr && missingForSign.length > 0 && (
+                  <p className="text-xs" style={{ color: Colors.danger }}>
+                    Add {missingForSign.join(" and ")} before signing.
+                  </p>
+                )}
               </div>
             )}
           </Card>
