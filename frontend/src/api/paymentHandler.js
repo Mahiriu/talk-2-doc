@@ -26,3 +26,96 @@ export const getPaymentStatus = async (appointmentId) => {
     throw new Error(extractError(error));
   }
 };
+
+// -- Doctor: preferred payment methods (Settings > My Earnings) -----------
+
+// GET all 3 payout methods (gcash/maya/bank), each with is_enabled + saved
+// account details for whichever ones this doctor has configured.
+export const getPayoutDetails = async () => {
+  try {
+    const { data } = await api.get("/payments/payout-details");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PUT the full list of methods (enable/disable + account details per
+// method) in one call — the backend upserts each entry.
+export const savePayoutDetails = async (methods) => {
+  try {
+    const { data } = await api.put("/payments/payout-details", { methods });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// -- Doctor: earnings (Settings > My Earnings) -----------------------------
+
+// GET the doctor's own earnings totals (total/pending/paid), excluding
+// voided (cancelled/refunded) consultations.
+export const getMyEarningsSummary = async () => {
+  try {
+    const { data } = await api.get("/payments/earnings/summary");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET the doctor's own earnings, one row per completed consultation.
+export const getMyEarnings = async () => {
+  try {
+    const { data } = await api.get("/payments/earnings");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// -- Patient: which payment methods a doctor accepts -----------------------
+
+// GET which of the 3 methods this doctor has enabled, for gating
+// PatientBooking's payment-channel step (no account details are exposed).
+export const getDoctorPaymentMethods = async (doctorId) => {
+  try {
+    const { data } = await api.get(`/payments/doctors/${doctorId}/payment-methods`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// -- Staff: overall earnings across verified doctors -----------------------
+
+// GET every verified doctor's earnings totals (Staff Settings > Overall Earnings).
+export const getOverallEarnings = async () => {
+  try {
+    const { data } = await api.get("/payments/payouts/overall");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET one doctor's earnings totals (the click-through detail modal).
+export const getDoctorEarningsSummary = async (doctorId) => {
+  try {
+    const { data } = await api.get(`/payments/doctors/${doctorId}/earnings-summary`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET one doctor's individual earnings, one row per completed consultation
+// (the click-through detail modal's Recent Earnings table).
+export const getDoctorEarnings = async (doctorId) => {
+  try {
+    const { data } = await api.get(`/payments/doctors/${doctorId}/earnings`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

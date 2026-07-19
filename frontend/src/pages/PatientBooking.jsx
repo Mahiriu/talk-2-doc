@@ -16,7 +16,7 @@ import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { bookAppointment, getAvailableSlots } from "../api/patientAppointmentHandler";
-import { startCheckout } from "../api/paymentHandler";
+import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
 
@@ -36,11 +36,12 @@ const Colors = {
 // Flat platform fee added on top of the doctor's consultation rate.
 const SERVICE_FEE = 150;
 
-const PAYMENT_METHODS = [
-  { id: "gcash", label: "GCash", description: "Pay with GCash", icon: Wallet },
-  { id: "card", label: "Credit / Debit", description: "Pay using your debit and credit card", icon: CreditCard },
-  { id: "paypal", label: "PayPal", description: "Pay with PayPal", icon: Banknote },
-];
+// Icons per backend method key (gcash/maya/bank) — the actual set of
+// methods, labels, and which ones are enabled always comes from
+// getDoctorPaymentMethods(doctorId), since that's per-doctor (configured in
+// their Settings > My Earnings > Preferred Payment Methods). This map is
+// purely cosmetic.
+const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Banknote };
 
 const FALLBACK_PHOTO =
   "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
@@ -184,6 +185,7 @@ export default function PatientBooking() {
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
   const [rates, setRates] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
   const [loadingDoctor, setLoadingDoctor] = useState(Boolean(doctorId));
   const [loadError, setLoadError] = useState("");
 
@@ -226,12 +228,14 @@ export default function PatientBooking() {
       getDoctorById(doctorId).catch(() => null),
       getDoctorAvailability(doctorId),
       getDoctorRates(doctorId),
+      getDoctorPaymentMethods(doctorId).catch(() => []),
     ])
-      .then(([detail, avail, rts]) => {
+      .then(([detail, avail, rts, methods]) => {
         if (!active) return;
         setDoctorDetail(detail);
         setAvailability(avail ?? []);
         setRates(rts ?? []);
+        setPaymentMethods(methods ?? []);
       })
       .catch((err) => {
         if (active) setLoadError(err.message);
@@ -843,30 +847,44 @@ export default function PatientBooking() {
                   This doctor hasn't set a consultation fee yet, so booking isn't available right now.
                 </p>
               )}
+              {cheapestRate && !loadingDoctor && paymentMethods.length > 0 && paymentMethods.every((m) => !m.is_enabled) && (
+                <p className="mb-3 text-sm" style={{ color: Colors.red }}>
+                  This doctor hasn't set up any payment methods yet, so booking isn't available right now.
+                </p>
+              )}
               <div className="space-y-3">
-                {PAYMENT_METHODS.map((method) => {
-                  const Icon = method.icon;
-                  const isActive = booking && selectedPaymentMethod === method.id;
-                  return (
-                    <button
-                      key={method.id}
-                      type="button"
-                      disabled={booking || !cheapestRate}
-                      onClick={() => handleBook(method.id)}
-                      className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50"
-                      style={{ borderColor: Colors.panelBorder }}
-                    >
-                      <Icon size={22} style={{ color: Colors.green }} />
-                      <span className="flex-1">
-                        <span className="block text-sm font-semibold">{method.label}</span>
-                        <span className="block text-xs" style={{ color: Colors.muted }}>
-                          {method.description}
+                {loadingDoctor ? (
+                  <p className="text-sm flex items-center gap-2" style={{ color: Colors.muted }}>
+                    <Loader2 size={14} className="animate-spin" /> Loading payment options…
+                  </p>
+                ) : (
+                  paymentMethods.map((method) => {
+                    const Icon = METHOD_ICONS[method.method] || Wallet;
+                    const isActive = booking && selectedPaymentMethod === method.method;
+                    const disabled = booking || !cheapestRate || !method.is_enabled;
+                    return (
+                      <button
+                        key={method.method}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => handleBook(method.method)}
+                        className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        style={{ borderColor: Colors.panelBorder }}
+                      >
+                        <Icon size={22} style={{ color: method.is_enabled ? Colors.green : Colors.faint }} />
+                        <span className="flex-1">
+                          <span className="block text-sm font-semibold" style={{ color: method.is_enabled ? Colors.ink : Colors.faint }}>
+                            {method.label}
+                          </span>
+                          <span className="block text-xs" style={{ color: method.is_enabled ? Colors.muted : Colors.red }}>
+                            {method.is_enabled ? `Pay with ${method.label}` : "Unavailable for this doctor."}
+                          </span>
                         </span>
-                      </span>
-                      {isActive && <Loader2 size={16} className="animate-spin" style={{ color: Colors.green }} />}
-                    </button>
-                  );
-                })}
+                        {isActive && <Loader2 size={16} className="animate-spin" style={{ color: Colors.green }} />}
+                      </button>
+                    );
+                  })
+                )}
               </div>
 
               {bookError && (

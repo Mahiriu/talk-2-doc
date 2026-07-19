@@ -30,19 +30,41 @@ class Payment(models.Model):
     def __str__(self):
         return f"Payment #{self.id} for Appointment #{self.appointment.id} ({self.status})"
 
+    def save(self, *args, **kwargs):
+        # Refunds happen today via Django admin (no dedicated refund endpoint
+        # yet) — flipping status to REFUNDED here is the one place we can
+        # reliably catch it and void the earning it produced, so a refunded
+        # consultation stops counting toward the doctor's totals and can't be
+        # accidentally paid out.
+        is_new = self.pk is None
+        if not is_new:
+            previous_status = Payment.objects.filter(pk=self.pk).values_list("status", flat=True).first()
+        super().save(*args, **kwargs)
+        if not is_new and previous_status != self.status and self.status == Payment.Status.REFUNDED:
+            earning = DoctorEarning.objects.filter(appointment=self.appointment).exclude(
+                status=DoctorEarning.Status.PAID
+            ).first()
+            if earning and earning.status != DoctorEarning.Status.VOID:
+                earning.status = DoctorEarning.Status.VOID
+                earning.save(update_fields=["status"])
+
 class DoctorPayoutDetail(models.Model):
     class Method(models.TextChoices):
         GCASH = "gcash", "GCash"
         MAYA = "maya", "Maya"
         BANK = "bank", "Bank Transfer"
 
-    doctor = models.OneToOneField(Doctor, on_delete=models.CASCADE, related_name="payout_detail")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="payout_details")
     method = models.CharField(max_length=20, choices=Method.choices)
-    account_name = models.CharField(max_length=255)
-    account_number = models.CharField(max_length=255)
+    is_enabled = models.BooleanField(default=False)
+    account_name = models.CharField(max_length=255, blank=True)
+    account_number = models.CharField(max_length=255, blank=True)
     bank_name = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("doctor", "method")
 
     def __str__(self):
         return f"Payout details for {self.doctor.user.get_full_name()} ({self.method})"

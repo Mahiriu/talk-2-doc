@@ -239,29 +239,22 @@ function DoctorRow({ doctor, info }) {
 }
 
 function PrescriptionRow({ prescription }) {
-  const meta = [prescription.dosage, prescription.frequency, prescription.duration].filter(Boolean).join(" • ");
   return (
-    <div className="flex flex-col gap-1 p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          {prescription.medication_name}
-        </p>
+    <div className="flex flex-col gap-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 space-y-1">
+          <DetailLine label="Medicine Name" value={prescription.medication_name} />
+          <DetailLine label="Dosage" value={prescription.dosage} />
+          <DetailLine label="Frequency" value={prescription.frequency} />
+          <DetailLine label="Duration" value={prescription.duration} />
+          <DetailLine label="Instructions" value={prescription.instructions} />
+        </div>
         <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
           {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
         </p>
       </div>
-      {meta && (
-        <p className="text-xs" style={{ color: Colors.textMute }}>
-          {meta}
-        </p>
-      )}
-      {prescription.instructions && (
-        <p className="text-xs" style={{ color: Colors.textMute }}>
-          {prescription.instructions}
-        </p>
-      )}
       {prescription.doctor_name && (
-        <p className="mt-1 text-xs font-medium" style={{ color: Colors.blue }}>
+        <p className="text-xs font-medium" style={{ color: Colors.blue }}>
           From: {prescription.doctor_name}
         </p>
       )}
@@ -363,21 +356,21 @@ function MedicalRecordCard({ record, prescriptions = [] }) {
       </div>
 
       {prescriptions.length > 0 && (
-        <div className="mt-2 space-y-2 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
-          <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+        <div className="mt-2 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
             Prescriptions
           </p>
-          {prescriptions.map((rx) => (
-            <div key={rx.id}>
-              <p className="text-xs font-semibold" style={{ color: Colors.textDark }}>{rx.medication_name}</p>
-              <p className="text-xs" style={{ color: Colors.textMute }}>
-                {[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" • ")}
-              </p>
-              {rx.instructions && (
-                <p className="text-xs" style={{ color: Colors.textMute }}>{rx.instructions}</p>
-              )}
-            </div>
-          ))}
+          <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+            {prescriptions.map((rx) => (
+              <div key={rx.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
+                <DetailLine label="Medicine Name" value={rx.medication_name} />
+                <DetailLine label="Dosage" value={rx.dosage} />
+                <DetailLine label="Frequency" value={rx.frequency} />
+                <DetailLine label="Duration" value={rx.duration} />
+                <DetailLine label="Instructions" value={rx.instructions} />
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@ from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
 from django.utils import timezone
 from django.db import transaction
-from django.db.models import Sum, Count
+from django.db.models import Sum, Count, Q
 from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -16,21 +16,28 @@ from notifications.services import notify
 from .constants import UNPAID_TTL_MINUTES, PLATFORM_FEE_PERCENT
 from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout
 from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
+from .services import record_earning
 from .schemas import (
     CheckoutOutSchema, PaymentStatusOutSchema,
-    PayoutDetailInSchema, PayoutDetailOutSchema,
-    EarningOutSchema, OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
+    PayoutMethodsInSchema, PayoutMethodSchema, DoctorPaymentMethodOutSchema,
+    EarningOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
+    OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
 )
 
 """
 API Endpoints
 
-GET	    /payout-details	    doctor	    View own payout info
-PUT	    /payout-details	    doctor	    Set/update own payout info
-GET	    /earnings	        doctor	    View own earnings
-GET	    /payouts/owed	    staff	    Who's owed what
-POST	/payouts	        staff	    Record a payout to a doctor
-GET	    /payouts	        staff	    Payout history
+GET	    /payout-details	                        doctor	    View own payout methods
+PUT	    /payout-details	                        doctor	    Set/update own payout methods
+GET	    /doctors/{id}/payment-methods           patient     Which methods this doctor accepts
+GET	    /earnings	                            doctor	    View own earnings
+GET	    /earnings/summary                      doctor      View own earnings totals
+GET	    /payouts/owed	                        staff	    Who's owed what
+GET	    /payouts/overall                       staff       Overall earnings of every verified doctor
+GET	    /doctors/{id}/earnings-summary          staff       One doctor's earnings totals
+GET	    /doctors/{id}/earnings                 staff       One doctor's individual earnings
+POST	/payouts	                            staff	    Record a payout to a doctor
+GET	    /payouts	                            staff	    Payout history
 """
 
 router = Router(auth=JWTAuth())
@@ -180,6 +187,7 @@ def _mark_paid(payment):
             if appointment.status == Appointment.Status.PENDING_PAYMENT:
                 appointment.status = Appointment.Status.CONFIRMED
             appointment.save()
+            record_earning(appointment)
 
             if old_status != appointment.status:
                 AppointmentStatusHistory.objects.create(
@@ -202,23 +210,6 @@ def _fee_label(appointment):
     if appointment.currency == "PHP":
         return f"₱{appointment.consultation_fee}"
     return f"{appointment.currency} {appointment.consultation_fee}"
-
-def _record_earning(appointment):
-    # one earning per appointment, even if _mark_paid is re-run.
-    if DoctorEarning.objects.filter(appointment=appointment).exists():
-        return
-    gross = Decimal(appointment.consultation_fee)
-    fee = (gross * Decimal(PLATFORM_FEE_PERCENT) / Decimal(100)).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    DoctorEarning.objects.create(
-        appointment=appointment,
-        doctor=appointment.doctor,
-        gross_amount=gross,
-        platform_fee=fee,
-        net_amount=gross - fee,
-        currency=appointment.currency,
-    )
 
 def _notify_payment_confirmed(appointment):
     patient = appointment.patient.user
@@ -265,35 +256,100 @@ def _notify_late_payment(appointment):
 def _require_role(request, role):
     if request.user.role != role:
         raise HttpError(403, f"Only {role}s can do this")
-    
-# for doctor (managing of own payout details)
-@router.get("/payout-details", response=PayoutDetailOutSchema)
+
+# for doctor (managing of own payout methods) — always returns all 3 methods
+# (GCash/Maya/Bank), merging in the doctor's saved rows so the frontend can
+# render a fixed set of toggles instead of a variable-length list.
+def _all_methods_for(doctor):
+    saved = {d.method: d for d in doctor.payout_details.all()}
+    out = []
+    for value, label in DoctorPayoutDetail.Method.choices:
+        detail = saved.get(value)
+        out.append({
+            "method": value,
+            "label": label,
+            "is_enabled": detail.is_enabled if detail else False,
+            "account_name": detail.account_name if detail else "",
+            "account_number": detail.account_number if detail else "",
+            "bank_name": detail.bank_name if detail else "",
+        })
+    return out
+
+@router.get("/payout-details", response=list[PayoutMethodSchema])
 def get_payout_details(request):
     _require_role(request, "doctor")
-    detail = getattr(request.user.doctor_profile, "payout_detail", None)
-    if detail is None:
-        raise HttpError(404, "No payout details set yet")
-    return detail
+    return _all_methods_for(request.user.doctor_profile)
 
-@router.put("/payout-details", response=PayoutDetailOutSchema)
-def set_payout_details(request, data: PayoutDetailInSchema):
+@router.put("/payout-details", response=list[PayoutMethodSchema])
+def set_payout_details(request, data: PayoutMethodsInSchema):
     _require_role(request, "doctor")
-    detail, _ = DoctorPayoutDetail.objects.update_or_create(
-        doctor=request.user.doctor_profile,
-        defaults={
-            "method": data.method,
-            "account_name": data.account_name,
-            "account_number": data.account_number,
-            "bank_name": data.bank_name or "",
-        },
-    )
-    return detail
+    doctor = request.user.doctor_profile
+    valid_methods = {value for value, _ in DoctorPayoutDetail.Method.choices}
+
+    for entry in data.methods:
+        if entry.method not in valid_methods:
+            raise HttpError(400, f"Unknown payment method '{entry.method}'")
+        if entry.is_enabled:
+            if not (entry.account_name or "").strip() or not (entry.account_number or "").strip():
+                raise HttpError(400, f"Account name and number are required to enable {entry.method}")
+            if entry.method == DoctorPayoutDetail.Method.BANK and not (entry.bank_name or "").strip():
+                raise HttpError(400, "Bank name is required to enable Bank Transfer")
+
+    with transaction.atomic():
+        for entry in data.methods:
+            DoctorPayoutDetail.objects.update_or_create(
+                doctor=doctor,
+                method=entry.method,
+                defaults={
+                    "is_enabled": entry.is_enabled,
+                    "account_name": entry.account_name or "",
+                    "account_number": entry.account_number or "",
+                    "bank_name": entry.bank_name or "",
+                },
+            )
+    return _all_methods_for(doctor)
+
+# for patients — gates PatientBooking's payment-channel step. Only exposes
+# which methods are enabled, never the doctor's account details.
+@router.get("/doctors/{doctor_id}/payment-methods", response=list[DoctorPaymentMethodOutSchema])
+def doctor_payment_methods(request, doctor_id: int):
+    _require_role(request, "patient")
+    doctor = Doctor.objects.filter(id=doctor_id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    return [
+        {"method": m["method"], "label": m["label"], "is_enabled": m["is_enabled"]}
+        for m in _all_methods_for(doctor)
+    ]
 
 # for doctors (viewing of earnings)
 @router.get("/earnings", response=list[EarningOutSchema])
 def my_earnings(request):
     _require_role(request, "doctor")
     return DoctorEarning.objects.filter(doctor=request.user.doctor_profile).select_related("appointment")
+
+def _earnings_summary_for(doctor):
+    rows = DoctorEarning.objects.filter(doctor=doctor).exclude(status=DoctorEarning.Status.VOID)
+    totals = rows.aggregate(
+        pending=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PENDING)),
+        paid=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PAID)),
+        count=Count("id"),
+    )
+    pending = totals["pending"] or Decimal("0.00")
+    paid = totals["paid"] or Decimal("0.00")
+    currency = rows.values_list("currency", flat=True).first() or "PHP"
+    return {
+        "total_earned": pending + paid,
+        "pending_payout": pending,
+        "paid_out": paid,
+        "currency": currency,
+        "appointment_count": totals["count"] or 0,
+    }
+
+@router.get("/earnings/summary", response=EarningsSummaryOutSchema)
+def my_earnings_summary(request):
+    _require_role(request, "doctor")
+    return _earnings_summary_for(request.user.doctor_profile)
 
 # for staff (see who is owed to pay them out, also for viewing of history)
 
@@ -314,9 +370,48 @@ def payouts_owed(request):
             "pending_count": r["pending_count"],
             "total_owed": r["total_owed"],
             "currency": r["currency"],
-            "has_payout_detail": hasattr(doctor, "payout_detail"),
+            "has_payout_detail": doctor.payout_details.filter(is_enabled=True).exists(),
         })
     return out
+
+@router.get("/payouts/overall", response=list[StaffDoctorEarningsSchema])
+def overall_earnings(request):
+    _require_role(request, "staff")
+    doctors = Doctor.objects.filter(verification_status=True).select_related("user")
+    out = []
+    for doctor in doctors:
+        summary = _earnings_summary_for(doctor)
+        out.append({
+            "doctor_id": doctor.id,
+            "doctor_name": doctor.user.get_full_name(),
+            "specialization": doctor.specialization or "",
+            "profile_picture": doctor.user.profile_picture.url if doctor.user.profile_picture else None,
+            **summary,
+        })
+    return out
+
+@router.get("/doctors/{doctor_id}/earnings-summary", response=StaffDoctorEarningsSchema)
+def doctor_earnings_summary(request, doctor_id: int):
+    _require_role(request, "staff")
+    doctor = Doctor.objects.filter(id=doctor_id).select_related("user").first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    summary = _earnings_summary_for(doctor)
+    return {
+        "doctor_id": doctor.id,
+        "doctor_name": doctor.user.get_full_name(),
+        "specialization": doctor.specialization or "",
+        "profile_picture": doctor.user.profile_picture.url if doctor.user.profile_picture else None,
+        **summary,
+    }
+
+@router.get("/doctors/{doctor_id}/earnings", response=list[EarningOutSchema])
+def doctor_earnings(request, doctor_id: int):
+    _require_role(request, "staff")
+    doctor = Doctor.objects.filter(id=doctor_id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    return DoctorEarning.objects.filter(doctor=doctor).select_related("appointment")
 
 @router.post("/payouts", response=PayoutOutSchema)
 def create_payout(request, data: PayoutCreateSchema):
@@ -335,7 +430,7 @@ def create_payout(request, data: PayoutCreateSchema):
             raise HttpError(400, "This doctor has no pending earnings")
 
         total = sum((e.net_amount for e in earnings), Decimal("0.00"))
-        detail = getattr(doctor, "payout_detail", None)
+        detail = doctor.payout_details.filter(is_enabled=True).first()
 
         payout = Payout.objects.create(
             doctor=doctor,

@@ -300,31 +300,26 @@ export async function downloadEmrPdf(emr) {
   gap();
 
   // ---- Prescriptions -----------------------------------------------------
+  // Each prescription renders as its own set of "Label: value" rows (same
+  // shape as the site's <DetailLine>/<PrescriptionRow>) rather than a single
+  // bullet-joined line, with a divider between entries when there's more
+  // than one.
   sectionTitle("Prescriptions");
   const prescriptions = emr.prescriptions || [];
   if (prescriptions.length) {
-    prescriptions.forEach((rx) => {
-      const meta = [rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" • ");
-      const instructionLines = rx.instructions ? doc.splitTextToSize(rx.instructions, contentWidth) : [];
-      const blockHeight = 12 + (meta ? 11 : 0) + instructionLines.length * 11 + rowGap;
-      ensureSpace(blockHeight);
-      doc.setFont("helvetica", "bold").setFontSize(fieldFontSize);
-      doc.setTextColor(...Colors.textDark);
-      doc.text(rx.medication_name, margin, y + 8);
-      y += 12;
-      if (meta) {
-        doc.setFont("helvetica", "normal").setFontSize(8.5);
-        doc.setTextColor(...Colors.textMute);
-        doc.text(meta, margin, y + 6);
-        y += 11;
+    prescriptions.forEach((rx, idx) => {
+      if (idx > 0) {
+        ensureSpace(10);
+        doc.setDrawColor(...Colors.cardBorder);
+        doc.setLineWidth(0.75);
+        doc.line(margin, y, pageWidth - margin, y);
+        y += 10;
       }
-      if (instructionLines.length) {
-        doc.setFont("helvetica", "normal").setFontSize(8.5);
-        doc.setTextColor(...Colors.textMute);
-        doc.text(instructionLines, margin, y + 6);
-        y += instructionLines.length * 11;
-      }
-      y += rowGap;
+      field("Medicine Name", rx.medication_name);
+      field("Dosage", rx.dosage);
+      field("Frequency", rx.frequency);
+      field("Duration", rx.duration);
+      field("Instructions", rx.instructions);
     });
   } else {
     doc.setFont("helvetica", "italic").setFontSize(fieldFontSize);

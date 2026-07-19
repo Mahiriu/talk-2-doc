@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 from ninja import Schema
@@ -11,17 +12,46 @@ class PaymentStatusOutSchema(Schema):
     is_paid: bool
     status: str
 
-class PayoutDetailInSchema(Schema):
+class PayoutMethodInItem(Schema):
     method: str
-    account_name: str
-    account_number: str
-    bank_name: Optional[str] = None
+    is_enabled: bool = False
+    account_name: Optional[str] = ""
+    account_number: Optional[str] = ""
+    bank_name: Optional[str] = ""
 
-class PayoutDetailOutSchema(Schema):
+class PayoutMethodsInSchema(Schema):
+    methods: list[PayoutMethodInItem]
+
+class PayoutMethodSchema(Schema):
     method: str
+    label: str
+    is_enabled: bool
     account_name: str
     account_number: str
     bank_name: str
+
+class DoctorPaymentMethodOutSchema(Schema):
+    method: str
+    label: str
+    is_enabled: bool
+
+class EarningsSummaryOutSchema(Schema):
+    total_earned: Decimal
+    pending_payout: Decimal
+    paid_out: Decimal
+    currency: str
+    appointment_count: int
+
+class StaffDoctorEarningsSchema(Schema):
+    doctor_id: int
+    doctor_name: str
+    specialization: str
+    profile_picture: Optional[str] = None
+    total_earned: Decimal
+    pending_payout: Decimal
+    paid_out: Decimal
+    currency: str
+    appointment_count: int
 
 class EarningOutSchema(Schema):
     id: int
@@ -30,7 +60,7 @@ class EarningOutSchema(Schema):
     net_amount: Decimal
     currency: str
     status: str
-    created_at: str
+    created_at: datetime
 
 class OwedDoctorSchema(Schema):
     doctor_id: int
@@ -54,5 +84,5 @@ class PayoutOutSchema(Schema):
     account_name: str
     account_number: str
     reference: str
-    paid_at: Optional[str] = None
-    created_at: str
+    paid_at: Optional[datetime] = None
+    created_at: datetime

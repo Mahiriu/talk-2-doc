@@ -9,8 +9,8 @@ class PaymentAdmin(admin.ModelAdmin):
 
 @admin.register(DoctorPayoutDetail)
 class DoctorPayoutDetailAdmin(admin.ModelAdmin):
-    list_display = ("id", "doctor", "method", "account_name", "account_number", "updated_at")
-    list_filter = ("method",)
+    list_display = ("id", "doctor", "method", "is_enabled", "account_name", "account_number", "updated_at")
+    list_filter = ("method", "is_enabled")
     search_fields = ("account_name", "account_number", "doctor__user__first_name", "doctor__user__last_name")
 
 @admin.register(DoctorEarning)
