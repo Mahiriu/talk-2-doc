@@ -15,13 +15,15 @@ import {
   FilePlus2,
 } from "lucide-react";
 import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
-import { getPatientAppointments } from "../api/patientAppointmentHandler";
+import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import Navbar from "../components/Navbar";
+import RefundRequestFields from "../components/RefundRequestFields";
+import RefundStatusBadge from "../components/RefundStatusBadge";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -104,6 +106,13 @@ function formatFee(amount, currency) {
   return currency === "PHP" ? `₱${n}` : `${currency} ${n}`;
 }
 
+function formatLongDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
 // Maps the backend's five-value status onto the four buckets a doctor
 // scanning the list cares about: pending, started, completed, cancelled.
 function statusMeta(status) {
@@ -155,10 +164,28 @@ export default function Appointments() {
 
   const [cancelId, setCancelId] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [refundReason, setRefundReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelSaving, setCancelSaving] = useState(false);
 
   const [roomNotice, setRoomNotice] = useState(null);
+
+  // Patient-only: how many of the 3 weekly cancellations (across every
+  // doctor) they've used, so the Cancel button can be grayed out once
+  // they've run out, and the refresh date can be surfaced up front.
+  const [cancellationStatus, setCancellationStatus] = useState(null);
+
+  const refreshCancellationStatus = () => {
+    if (isDoctor) return;
+    getCancellationStatus()
+      .then(setCancellationStatus)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshCancellationStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDoctor]);
 
   const explainRoomUnavailable = (a) => {
     if (a.status === "cancelled") {
@@ -246,23 +273,30 @@ export default function Appointments() {
   const openCancel = (appointmentId) => {
     setCancelId(appointmentId);
     setCancelReason("");
+    setRefundReason("");
     setCancelError("");
   };
 
   const closeCancel = () => {
     setCancelId(null);
     setCancelReason("");
+    setRefundReason("");
     setCancelError("");
   };
 
-  const submitCancel = async (e, appointmentId) => {
+  const submitCancel = async (e, appointment) => {
     e.preventDefault();
     setCancelSaving(true);
     setCancelError("");
     try {
-      const updated = await updateAppointmentStatus(appointmentId, { status: "cancelled", reason: cancelReason });
+      const updated = await updateAppointmentStatus(appointment.id, {
+        status: "cancelled",
+        reason: cancelReason,
+        refund_reason: !isDoctor && appointment.is_paid ? refundReason : "",
+      });
       handleStatusChange(updated);
       closeCancel();
+      refreshCancellationStatus();
     } catch (err) {
       setCancelError(err.message);
     } finally {
@@ -285,6 +319,21 @@ export default function Appointments() {
               : "View and join your upcoming appointments"}
           </p>
         </div>
+
+        {!isDoctor && view === "active" && cancellationStatus && (
+          <div
+            className="mt-4 rounded-xl px-4 py-3 text-xs sm:text-sm"
+            style={
+              cancellationStatus.limit_reached
+                ? { background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }
+                : { background: Colors.blueTint, border: "1px solid #bfdbfe", color: Colors.blue }
+            }
+          >
+            {cancellationStatus.limit_reached
+              ? `You've used all ${cancellationStatus.max} cancellations allowed this week, so the Cancel and refund buttons are grayed out below. This limit refreshes on ${formatLongDate(cancellationStatus.refreshes_at)}.`
+              : `You have ${cancellationStatus.remaining} of ${cancellationStatus.max} cancellations left this week. Resets on ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+          </div>
+        )}
 
         <div className="mt-4 inline-flex w-full max-w-xs rounded-full p-1 sm:w-auto" style={{ background: "#eef2f4" }}>
           {[
@@ -383,7 +432,9 @@ export default function Appointments() {
                 : doctor?.profile_picture
                 ? resolveMediaUrl(doctor.profile_picture)
                 : null;
-              const canCancel = ["pending", "confirmed", "in_progress"].includes(a.status);
+              const isCancellable = ["pending", "confirmed", "in_progress"].includes(a.status);
+              const cancellationBlocked = !isDoctor && !!cancellationStatus?.limit_reached;
+              const canCancel = isCancellable && !cancellationBlocked;
               const isCancelling = cancelId === a.id;
               return (
                 <div
@@ -433,6 +484,7 @@ export default function Appointments() {
                       compact
                     />
                     <StatusBadge status={a.status} />
+                    <RefundStatusBadge status={a.refund_status} />
                     {canCancel && (
                       <button
                         type="button"
@@ -441,6 +493,17 @@ export default function Appointments() {
                         style={{ borderColor: "#fecaca", color: Colors.danger }}
                       >
                         {isCancelling ? "Never Mind" : "Cancel"}
+                      </button>
+                    )}
+                    {isCancellable && cancellationBlocked && (
+                      <button
+                        type="button"
+                        disabled
+                        title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling and refund requests are disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+                        className="cursor-not-allowed rounded-lg border px-3 py-1.5 text-xs font-medium"
+                        style={{ borderColor: "#e5e7eb", color: "#9ca3af", background: "#f9fafb" }}
+                      >
+                        Cancel
                       </button>
                     )}
                     {a.room_available ? (
@@ -482,7 +545,7 @@ export default function Appointments() {
 
                   {isCancelling && (
                     <form
-                      onSubmit={(e) => submitCancel(e, a.id)}
+                      onSubmit={(e) => submitCancel(e, a)}
                       className="w-full rounded-xl p-3 text-sm sm:basis-full"
                       style={{ border: "1px solid #fecaca", background: "#fef2f2" }}
                     >
@@ -497,6 +560,15 @@ export default function Appointments() {
                         className="mt-1 w-full rounded-lg border border-red-200 px-2.5 py-1.5 text-sm"
                         placeholder="e.g. Patient requested reschedule"
                       />
+                      {!isDoctor && a.is_paid && (
+                        <RefundRequestFields
+                          fee={a.consultation_fee}
+                          currency={a.currency}
+                          doctorName={displayName}
+                          value={refundReason}
+                          onChange={setRefundReason}
+                        />
+                      )}
                       {cancelError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{cancelError}</p>}
                       <div className="mt-3 flex justify-end gap-2">
                         <button

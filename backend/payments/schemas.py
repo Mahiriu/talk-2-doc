@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 from ninja import Schema
@@ -86,3 +86,40 @@ class PayoutOutSchema(Schema):
     reference: str
     paid_at: Optional[datetime] = None
     created_at: datetime
+
+class RefundRequestOutSchema(Schema):
+    id: int
+    appointment_id: int
+    patient_id: int
+    patient_name: str
+    doctor_id: int
+    doctor_name: str
+    amount: int
+    currency: str
+    reason: str
+    cancellation_reason: str
+    schedule_date: date
+    status: str
+    staff_notes: str
+    requested_at: datetime
+    reviewed_at: Optional[datetime] = None
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        return obj.patient.user.get_full_name()
+
+    @staticmethod
+    def resolve_doctor_name(obj):
+        return obj.doctor.user.get_full_name()
+
+    @staticmethod
+    def resolve_cancellation_reason(obj):
+        return obj.appointment.cancellation_reason
+
+    @staticmethod
+    def resolve_schedule_date(obj):
+        return obj.appointment.schedule_date
+
+class RefundReviewInSchema(Schema):
+    decision: str
+    staff_notes: Optional[str] = ""

@@ -1,6 +1,7 @@
 import json
 from ninja import Router
 from ninja.errors import HttpError
+from ninja.pagination import paginate, PageNumberPagination
 from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
 from django.utils import timezone
@@ -14,7 +15,7 @@ from appointments.models import Appointment, AppointmentStatusHistory
 from notifications.models import Notification
 from notifications.services import notify
 from .constants import UNPAID_TTL_MINUTES, PLATFORM_FEE_PERCENT
-from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout
+from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, RefundRequest
 from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
 from .services import record_earning
 from .schemas import (
@@ -22,6 +23,7 @@ from .schemas import (
     PayoutMethodsInSchema, PayoutMethodSchema, DoctorPaymentMethodOutSchema,
     EarningOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
     OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
+    RefundRequestOutSchema, RefundReviewInSchema,
 )
 
 """
@@ -38,6 +40,9 @@ GET	    /doctors/{id}/earnings-summary          staff       One doctor's earning
 GET	    /doctors/{id}/earnings                 staff       One doctor's individual earnings
 POST	/payouts	                            staff	    Record a payout to a doctor
 GET	    /payouts	                            staff	    Payout history
+GET	    /refunds	                            staff	    List refund requests (?status=)
+GET	    /refunds/{id}	                        staff	    View one refund request
+PATCH	/refunds/{id}/review	                staff	    Approve/reject a refund request
 """
 
 router = Router(auth=JWTAuth())
@@ -188,8 +193,6 @@ def _mark_paid(payment):
                 appointment.status = Appointment.Status.CONFIRMED
             appointment.save()
             record_earning(appointment)
-
-            _record_earning(appointment)
 
             if old_status != appointment.status:
                 AppointmentStatusHistory.objects.create(
@@ -466,4 +469,109 @@ def create_payout(request, data: PayoutCreateSchema):
 def list_payouts(request):
     _require_role(request, "staff")
     return Payout.objects.select_related("doctor__user").all()
+
+
+def _refund_fee_label(refund_request):
+    if refund_request.currency == "PHP":
+        return f"₱{refund_request.amount}"
+    return f"{refund_request.currency} {refund_request.amount}"
+
+
+@router.get("/refunds", response=list[RefundRequestOutSchema])
+@paginate(PageNumberPagination, page_size=10)
+def list_refund_requests(request, status: str = None):
+    _require_role(request, "staff")
+    qs = RefundRequest.objects.select_related(
+        "appointment", "patient__user", "doctor__user"
+    ).order_by("-requested_at")
+    if status:
+        qs = qs.filter(status=status)
+    return qs
+
+
+@router.get("/refunds/{id}", response=RefundRequestOutSchema)
+def get_refund_request(request, id: int):
+    _require_role(request, "staff")
+    refund_request = RefundRequest.objects.select_related(
+        "appointment", "patient__user", "doctor__user"
+    ).filter(id=id).first()
+    if refund_request is None:
+        raise HttpError(404, "Refund request not found")
+    return refund_request
+
+
+@router.patch("/refunds/{id}/review", response=RefundRequestOutSchema)
+def review_refund_request(request, id: int, data: RefundReviewInSchema):
+    _require_role(request, "staff")
+    refund_request = RefundRequest.objects.select_related(
+        "appointment", "payment", "patient__user", "doctor__user"
+    ).filter(id=id).first()
+    if refund_request is None:
+        raise HttpError(404, "Refund request not found")
+
+    if refund_request.status != RefundRequest.Status.PENDING:
+        raise HttpError(400, "This refund request has already been reviewed")
+
+    if data.decision not in (RefundRequest.Status.APPROVED, RefundRequest.Status.REJECTED):
+        raise HttpError(400, "decision must be 'approved' or 'rejected'")
+
+    if data.decision == RefundRequest.Status.REJECTED and not (data.staff_notes or "").strip():
+        raise HttpError(400, "staff_notes is required when rejecting")
+
+    refund_request.status = data.decision
+    refund_request.staff_notes = (data.staff_notes or "").strip()
+    refund_request.reviewed_by = request.user
+    refund_request.reviewed_at = timezone.now()
+    refund_request.save()
+
+    patient_name = refund_request.patient.user.get_full_name()
+    doctor_label = f"Dr. {refund_request.doctor.user.get_full_name()}"
+    fee_label = _refund_fee_label(refund_request)
+    request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y")
+
+    if data.decision == RefundRequest.Status.APPROVED:
+        # Flipping to REFUNDED here (rather than editing DoctorEarning
+        # directly) reuses Payment.save()'s existing hook, which voids the
+        # matching DoctorEarning — the mechanism that actually diminishes
+        # this specific doctor's totals.
+        refund_request.payment.status = Payment.Status.REFUNDED
+        refund_request.payment.save()
+
+        notify(
+            recipient=refund_request.patient.user,
+            notification_type=Notification.NotificationType.REFUND_APPROVED,
+            title="Refund approved",
+            body=f"Your {fee_label} refund for your consultation with {doctor_label} has been approved.",
+            link="/appointments",
+            is_urgent=True,
+        )
+        notify(
+            recipient=refund_request.doctor.user,
+            notification_type=Notification.NotificationType.REFUND_APPROVED,
+            title="Refund issued",
+            body=f"A {fee_label} refund was issued to {patient_name} (requested {request_date}).",
+            link="/appointments",
+            is_urgent=True,
+        )
+    else:
+        refund_request.payment.status = Payment.Status.PAID
+        refund_request.payment.save()
+
+        notify(
+            recipient=refund_request.patient.user,
+            notification_type=Notification.NotificationType.REFUND_REJECTED,
+            title="Refund request declined",
+            body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}",
+            link="/appointments",
+            is_urgent=True,
+        )
+        notify(
+            recipient=refund_request.doctor.user,
+            notification_type=Notification.NotificationType.REFUND_REJECTED,
+            title="Refund request declined",
+            body=f"The refund request from {patient_name} (requested {request_date}) was declined. No change to your earnings.",
+            link="/appointments",
+        )
+
+    return refund_request
 

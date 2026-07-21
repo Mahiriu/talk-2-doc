@@ -11,6 +11,8 @@ import StaffSettings from "./pages/StaffSettings";
 import StaffEarnings from "./pages/StaffEarnings";
 import StaffVerificationList from "./pages/StaffVerificationList";
 import StaffVerificationDetail from "./pages/StaffVerificationDetail";
+import StaffRefunds from "./pages/StaffRefunds";
+import StaffRefundDetail from "./pages/StaffRefundDetail";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
@@ -47,6 +49,8 @@ function App  () {
             <Route path="/staff-earnings" element={<StaffEarnings/>}/>
             <Route path="/staff-verifications" element={<StaffVerificationList/>}/>
             <Route path="/staff-verifications/:id" element={<StaffVerificationDetail/>}/>
+            <Route path="/staff-refunds" element={<StaffRefunds/>}/>
+            <Route path="/staff-refunds/:id" element={<StaffRefundDetail/>}/>
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
             <Route path="/doctor-profile" element={<DoctorProfile/>}/>
             <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>

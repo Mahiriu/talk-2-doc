@@ -5,17 +5,19 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Q
 from django.utils import timezone
-from accounts.models import Doctor
+from accounts.models import Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment
+from payments.services import create_refund_request
 from .models import Appointment, AppointmentStatusHistory, Review
-from .services import expire_stale_pending_payment
+from .services import expire_stale_pending_payment, get_patient_cancellation_status
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, ReviewCreateSchema, ReviewOutSchema, _is_meet_available,
+    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CancellationStatusOutSchema, ReviewCreateSchema,
+    ReviewOutSchema, _is_meet_available,
 )
 
 """
@@ -167,6 +169,13 @@ def list_booked_slots(request, doctor: int, date: date):
     )
 
 
+@router.get("/cancellation-status", response=CancellationStatusOutSchema)
+def get_cancellation_status(request):
+    if request.user.role != "patient":
+        raise HttpError(403, "Only patients have a weekly cancellation limit")
+    return get_patient_cancellation_status(request.user.patient_profile)
+
+
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_appointments(request, patient_id: int = None, search: str = None, status: str = None):
@@ -176,7 +185,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 
     if request.user.role == "doctor":
         # Only paid appointments are visible to the doctor.
-        qs = Appointment.objects.select_related("patient__user").filter(doctor__user=request.user, is_paid=True)
+        qs = Appointment.objects.select_related("patient__user", "refund_request").filter(doctor__user=request.user, is_paid=True)
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
         if search:
@@ -189,7 +198,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
     elif request.user.role != "patient":
         raise HttpError(403, "Only doctors and patients can access appointments")
 
-    qs = Appointment.objects.select_related("patient__user").filter(patient__user=request.user)
+    qs = Appointment.objects.select_related("patient__user", "refund_request").filter(patient__user=request.user)
     if statuses:
         qs = qs.filter(status__in=statuses)
     else:
@@ -236,6 +245,20 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         raise HttpError(403, "Patients can only cancel appointments")
 
     if (
+        new_status == Appointment.Status.CANCELLED
+        and request.user.role == "patient"
+        and old_status != Appointment.Status.PENDING_PAYMENT
+    ):
+        cancellation_status = get_patient_cancellation_status(appointment.patient)
+        if cancellation_status["limit_reached"]:
+            refresh_label = cancellation_status["refreshes_at"].strftime("%B %d, %Y")
+            raise HttpError(
+                403,
+                f"You've used all {cancellation_status['max']} cancellations allowed this week. "
+                f"This limit refreshes on {refresh_label}.",
+            )
+
+    if (
         request.user.role == "doctor"
         and new_status == Appointment.Status.CONFIRMED
         and not appointment.doctor.verification_status
@@ -244,7 +267,18 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
 
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")
-    
+
+    # A patient cancelling a consultation they already paid for must also
+    # explain why they want it refunded — requesting the refund is folded
+    # into this same cancellation step rather than being a separate action.
+    is_patient_cancelling_paid = (
+        new_status == Appointment.Status.CANCELLED
+        and request.user.role == "patient"
+        and appointment.payments.filter(status=Payment.Status.PAID).exists()
+    )
+    if is_patient_cancelling_paid and not data.refund_reason:
+        raise HttpError(400, "A refund reason is required")
+
     appointment.status = new_status
     if new_status == Appointment.Status.CANCELLED:
         appointment.cancellation_reason = data.reason
@@ -252,6 +286,10 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
 
     if new_status == Appointment.Status.CANCELLED:
         appointment.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
+
+    refund_request = None
+    if is_patient_cancelling_paid:
+        refund_request = create_refund_request(appointment, data.refund_reason)
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
@@ -272,6 +310,17 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 link="/appointments",
                 is_urgent=True,
             )
+            if refund_request:
+                fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
+                for staff_user in User.objects.filter(role=User.Role.STAFF):
+                    notify(
+                        recipient=staff_user,
+                        notification_type=Notification.NotificationType.REFUND_REQUESTED,
+                        title="Refund requested",
+                        body=f"{actor_label} requested a {fee_label} refund from Dr. {appointment.doctor.user.get_full_name()}.",
+                        link=f"/staff-refunds/{refund_request.id}",
+                        is_urgent=True,
+                    )
         else:
             actor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
             notify(

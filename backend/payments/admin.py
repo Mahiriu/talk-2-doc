@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout
+from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, RefundRequest
 
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
@@ -24,3 +24,9 @@ class PayoutAdmin(admin.ModelAdmin):
     list_display = ("id", "doctor", "amount", "currency", "status", "method", "reference", "paid_at", "created_by")
     list_filter = ("status", "method", "currency")
     search_fields = ("doctor__user__first_name", "doctor__user__last_name", "reference")
+
+@admin.register(RefundRequest)
+class RefundRequestAdmin(admin.ModelAdmin):
+    list_display = ("id", "patient", "doctor", "amount", "currency", "status", "requested_at", "reviewed_by")
+    list_filter = ("status", "currency")
+    search_fields = ("patient__user__first_name", "patient__user__last_name", "doctor__user__first_name", "doctor__user__last_name")

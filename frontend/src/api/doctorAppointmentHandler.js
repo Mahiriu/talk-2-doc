@@ -100,10 +100,12 @@ export const getAppointmentDetail = async (appointmentId) => {
   }
 };
 
-// PATCH an appointment's status (e.g. cancel with a reason).
-export const updateAppointmentStatus = async (appointmentId, { status, reason = "" }) => {
+// PATCH an appointment's status (e.g. cancel with a reason). refund_reason is
+// only meaningful when cancelling a paid appointment as a patient — it
+// bundles the refund request into the same call.
+export const updateAppointmentStatus = async (appointmentId, { status, reason = "", refund_reason = "" }) => {
   try {
-    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason });
+    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason, refund_reason });
     return data;
   } catch (error) {
     throw new Error(extractError(error));

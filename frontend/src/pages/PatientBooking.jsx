@@ -15,7 +15,7 @@ import {
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
-import { bookAppointment, getAvailableSlots } from "../api/patientAppointmentHandler";
+import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
@@ -61,6 +61,13 @@ const slotKey = (date, time) => `${date}|${time}`;
 const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
+
+function formatLongDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
 
 function formatTime(hhmmss) {
   if (!hhmmss) return "";
@@ -214,6 +221,17 @@ export default function PatientBooking() {
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+
+  // How many of the patient's 3 weekly cancellations (across every doctor)
+  // are left — surfaced as an upfront warning if they've already run out, so
+  // they know cancelling/refunding this booking won't be possible until it
+  // refreshes, but it doesn't block them from booking anyway.
+  const [cancellationStatus, setCancellationStatus] = useState(null);
+  useEffect(() => {
+    getCancellationStatus()
+      .then(setCancellationStatus)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!doctorId) {
@@ -440,6 +458,17 @@ export default function PatientBooking() {
             <p className="mb-4 text-sm" style={{ color: Colors.red }}>
               {loadError}
             </p>
+          )}
+
+          {cancellationStatus?.limit_reached && (
+            <div
+              className="mb-4 rounded-lg px-4 py-3 text-xs sm:text-sm"
+              style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.red }}
+            >
+              You've used all {cancellationStatus.max} cancellations allowed this week. If you proceed with booking
+              this appointment, you won't be able to cancel it or request a refund until your cancellations refresh
+              on {formatLongDate(cancellationStatus.refreshes_at)}.
+            </div>
           )}
 
           {step === 1 && (

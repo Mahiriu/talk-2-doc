@@ -119,3 +119,39 @@ export const getDoctorEarnings = async (doctorId) => {
     throw new Error(extractError(error));
   }
 };
+
+// -- Staff: refund request queue ------------------------------------------
+
+// GET a paginated, optionally status-filtered list of refund requests
+// (Staff Refunds page). Returns the raw ninja-pagination shape: { items, count }.
+export const getRefundRequests = async ({ status, page = 1 } = {}) => {
+  try {
+    const { data } = await api.get("/payments/refunds", {
+      params: { status: status || undefined, page },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET one refund request's full detail (Staff Refund Detail page).
+export const getRefundRequestDetail = async (refundId) => {
+  try {
+    const { data } = await api.get(`/payments/refunds/${refundId}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH staff approves/rejects a refund request. staff_notes is required
+// when rejecting.
+export const reviewRefundRequest = async (refundId, { decision, staff_notes = "" }) => {
+  try {
+    const { data } = await api.patch(`/payments/refunds/${refundId}/review`, { decision, staff_notes });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

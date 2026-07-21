@@ -1,7 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 
 from .constants import PLATFORM_FEE_PERCENT
-from .models import DoctorEarning
+from .models import DoctorEarning, Payment, RefundRequest
 
 
 def record_earning(appointment):
@@ -29,3 +29,30 @@ def record_earning(appointment):
         net_amount=gross - fee,
         currency=appointment.currency,
     )
+
+
+def create_refund_request(appointment, reason):
+    """Creates the RefundRequest for a just-cancelled, already-paid
+    appointment and flips its Payment to REFUND_PENDING. Called from
+    appointments.api.update_status right after a patient cancels. Idempotent
+    (mirrors record_earning's guard) and returns None if the appointment was
+    never actually paid — nothing to refund, cancellation still proceeds."""
+    if hasattr(appointment, "refund_request"):
+        return appointment.refund_request
+
+    payment = appointment.payments.filter(status=Payment.Status.PAID).order_by("-created_at").first()
+    if payment is None:
+        return None
+
+    refund_request = RefundRequest.objects.create(
+        appointment=appointment,
+        payment=payment,
+        patient=appointment.patient,
+        doctor=appointment.doctor,
+        amount=appointment.consultation_fee,
+        currency=appointment.currency,
+        reason=reason,
+    )
+    payment.status = Payment.Status.REFUND_PENDING
+    payment.save(update_fields=["status", "updated_at"])
+    return refund_request

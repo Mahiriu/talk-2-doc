@@ -92,6 +92,18 @@ class AppointmentOutSchema(Schema):
     room_available: bool
     room_expires_at: date
     meet_available: bool
+    refund_status: str | None
+    refund_requested_at: datetime | None
+
+    @staticmethod
+    def resolve_refund_status(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.status if refund_request else None
+
+    @staticmethod
+    def resolve_refund_requested_at(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.requested_at if refund_request else None
 
     @staticmethod
     def resolve_doctor_user_id(obj):
@@ -194,6 +206,14 @@ class AppointmentDetailOutSchema(AppointmentOutSchema):
 class AppointmentStatusUpdateSchema(Schema):
     status: str
     reason: str = ""
+    refund_reason: str = ""
+
+class CancellationStatusOutSchema(Schema):
+    used: int
+    max: int
+    remaining: int
+    limit_reached: bool
+    refreshes_at: date
 
 class AppointmentStatusHistoryOutSchema(Schema):
     id: int

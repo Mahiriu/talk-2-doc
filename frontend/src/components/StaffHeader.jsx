@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Bell, Settings as SettingsIcon, Banknote } from "lucide-react";
+import { LayoutDashboard, Users, Bell, Settings as SettingsIcon, Banknote, Undo2 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { logout, isAuthenticated } from "../api/authService";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/staff-dashboard" },
   { key: "users", label: "Doctors", Icon: Users, to: "/staff-verifications" },
   { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/staff-earnings" },
+  { key: "refunds", label: "Refunds", Icon: Undo2, to: "/staff-refunds" },
   { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];

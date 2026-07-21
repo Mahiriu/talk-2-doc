@@ -1,6 +1,6 @@
 from django.db import models
 from appointments.models import Appointment
-from accounts.models import Doctor, User
+from accounts.models import Doctor, Patient, User
 
 class Payment(models.Model):
     class Status(models.TextChoices):
@@ -115,3 +115,32 @@ class DoctorEarning(models.Model):
 
     def __str__(self):
         return f"Earning #{self.id} - {self.doctor.user.get_full_name()} ({self.net_amount} {self.currency})"
+
+
+class RefundRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    # One request per appointment, ever — this is what makes duplicate
+    # refund requests impossible without any extra guard logic.
+    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="refund_request")
+    payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name="refund_requests")
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="refund_requests")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="refund_requests")
+    # Pesos (mirrors Appointment.consultation_fee), not Payment.amount's centavos.
+    amount = models.IntegerField()
+    currency = models.CharField(max_length=10, default="PHP")
+    reason = models.TextField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    staff_notes = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_refund_requests")
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-requested_at"]
+
+    def __str__(self):
+        return f"Refund #{self.id} for Appointment #{self.appointment_id} ({self.status})"
