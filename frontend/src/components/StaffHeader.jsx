@@ -24,8 +24,8 @@ const NAV_ITEMS = [
   { key: "users", label: "Doctors", Icon: Users, to: "/staff-verifications" },
   { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/staff-earnings" },
   { key: "refunds", label: "Refunds", Icon: Undo2, to: "/staff-refunds" },
-  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
+  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
 ];
 
 function HeaderBadge({ count }) {
