@@ -121,6 +121,12 @@ def create_appointment(request, data: AppointmentCreateSchema):
         # directly.
         raise HttpError(400, "This doctor is not yet available for booking")
 
+    if not doctor.payout_details.filter(is_enabled=True).exists():
+        # Same belt-and-suspenders reasoning as above: the listing already
+        # hides doctors with no enabled payout method, but a stale link
+        # could still point straight at this doctor_id.
+        raise HttpError(400, "This doctor hasn't set up a payment method yet")
+
     rate = doctor.consultation_rates.filter(id=data.consultation_rate_id).first()
     if rate is None:
         raise HttpError(404, "Consultation rate not found for this doctor")

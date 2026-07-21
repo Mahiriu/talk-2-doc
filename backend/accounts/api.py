@@ -509,10 +509,18 @@ def set_password(request, data: SetPasswordSchema):
 @router.get("/doctors", response=list[DoctorOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_doctors(request, search: str = None, specialization: str = None):
-    # Only staff-verified doctors are visible/bookable here — an unverified
-    # doctor is limited to profile setup and shouldn't be discoverable or
-    # bookable by patients yet.
-    qs = Doctor.objects.select_related("user").filter(verification_status=True).order_by("id")
+    # Only staff-verified doctors with at least one enabled payout method are
+    # visible/bookable here — an unverified doctor is limited to profile
+    # setup, and a verified doctor who hasn't set up a payment method yet has
+    # no way to actually get paid for a booking, so neither should be
+    # discoverable by patients yet. distinct() guards against the payout
+    # join duplicating a doctor row when they've enabled more than one method.
+    qs = (
+        Doctor.objects.select_related("user")
+        .filter(verification_status=True, payout_details__is_enabled=True)
+        .distinct()
+        .order_by("id")
+    )
 
     if search:
         qs = qs.filter(
@@ -531,7 +539,12 @@ def list_doctors(request, search: str = None, specialization: str = None):
 
 @router.get("/doctors/{id}", response=DoctorOutSchema)
 def get_doctor(request, id: int):
-    doctor = Doctor.objects.select_related("user").filter(id=id, verification_status=True).first()
+    doctor = (
+        Doctor.objects.select_related("user")
+        .filter(id=id, verification_status=True, payout_details__is_enabled=True)
+        .distinct()
+        .first()
+    )
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor

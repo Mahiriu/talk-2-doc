@@ -41,6 +41,7 @@ GET	    /doctors/{id}/earnings                 staff       One doctor's individu
 POST	/payouts	                            staff	    Record a payout to a doctor
 GET	    /payouts	                            staff	    Payout history
 GET	    /refunds	                            staff	    List refund requests (?status=)
+GET	    /refunds/pending-count                  staff	    Count of not-yet-reviewed refund requests
 GET	    /refunds/{id}	                        staff	    View one refund request
 PATCH	/refunds/{id}/review	                staff	    Approve/reject a refund request
 """
@@ -487,6 +488,16 @@ def list_refund_requests(request, status: str = None):
     if status:
         qs = qs.filter(status=status)
     return qs
+
+
+@router.get("/refunds/pending-count")
+def refund_pending_count(request):
+    # For the staff-header badge (mirrors notifications/api.py's unread_count).
+    # Only PENDING requests count — the badge is meant to reflect requests
+    # still awaiting a decision, and it drops back down as soon as each one
+    # is approved or rejected via review_refund_request below.
+    _require_role(request, "staff")
+    return {"count": RefundRequest.objects.filter(status=RefundRequest.Status.PENDING).count()}
 
 
 @router.get("/refunds/{id}", response=RefundRequestOutSchema)

@@ -5,6 +5,13 @@ const extractError = (error) =>
   error.response?.data?.message ||
   "Something went wrong. Please try again.";
 
+// Fired whenever a refund request is approved/rejected, so the staff header's
+// refund badge can re-poll immediately instead of waiting out its normal
+// interval — mirrors NOTIFICATIONS_CHANGED_EVENT in notificationHandler.js.
+export const REFUNDS_CHANGED_EVENT = "t2d:refunds-changed";
+export const announceRefundsChanged = () =>
+  window.dispatchEvent(new Event(REFUNDS_CHANGED_EVENT));
+
 // POST to start (or resume) paying for an appointment. Returns the PayMongo
 // hosted checkout URL to redirect the browser to.
 export const startCheckout = async (appointmentId) => {
@@ -145,11 +152,23 @@ export const getRefundRequestDetail = async (refundId) => {
   }
 };
 
+// GET just the count of not-yet-reviewed refund requests, for the staff
+// header's refund badge.
+export const getPendingRefundCount = async () => {
+  try {
+    const { data } = await api.get("/payments/refunds/pending-count");
+    return data.count ?? 0;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // PATCH staff approves/rejects a refund request. staff_notes is required
 // when rejecting.
 export const reviewRefundRequest = async (refundId, { decision, staff_notes = "" }) => {
   try {
     const { data } = await api.patch(`/payments/refunds/${refundId}/review`, { decision, staff_notes });
+    announceRefundsChanged();
     return data;
   } catch (error) {
     throw new Error(extractError(error));
