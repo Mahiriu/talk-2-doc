@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
-import { Wallet, CreditCard, Landmark, ChevronLeft, ChevronRight } from "lucide-react";
-import {
-  getMyEarningsSummary,
-  getMyEarnings,
-  getPayoutDetails,
-  savePayoutDetails,
-} from "../api/paymentHandler";
-import StatusModal from "./StatusModal";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getMyEarningsSummary, getMyEarnings } from "../api/paymentHandler";
 
 const Colors = {
   cardBorder: "#eef0f2",
@@ -17,11 +11,6 @@ const Colors = {
   danger: "#dc2626",
   blue: "#2563eb",
 };
-
-const softInput =
-  "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
-
-const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Landmark };
 
 const EARNING_STATUS_LABELS = { pending: "Pending Payout", paid: "Paid Out", void: "Void" };
 const EARNING_STATUS_STYLES = {
@@ -50,35 +39,26 @@ function StatTile({ label, value, accent }) {
 }
 
 // --------------------------------------------------------------------------
-// My Earnings (doctor dashboard) — totals from GET /payments/earnings/summary,
-// the doctor's own preferred payment methods from GET/PUT
-// /payments/payout-details (a fixed 3-method set: gcash/maya/bank, each
-// independently enable-able with its own account details), and a recent
-// earnings table from GET /payments/earnings, paginated client-side 4 rows at
-// a time. Enabling a method here is what makes it selectable (instead of
-// grayed out) on the patient's booking payment step — see PatientBooking.jsx.
+// My Earnings (doctor dashboard) — totals from GET /payments/earnings/summary
+// and a recent earnings table from GET /payments/earnings, paginated
+// client-side 4 rows at a time. Preferred payment methods live in Settings
+// instead — see PaymentMethodsPanel in Settings.jsx.
 // --------------------------------------------------------------------------
 export default function DoctorEarningsPanel() {
   const [summary, setSummary] = useState(null);
-  const [methods, setMethods] = useState([]);
-  const [originalMethods, setOriginalMethods] = useState([]);
   const [earnings, setEarnings] = useState([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [modal, setModal] = useState({ open: false });
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setLoadError("");
-    Promise.all([getMyEarningsSummary(), getPayoutDetails(), getMyEarnings()])
-      .then(([summaryData, methodsData, earningsData]) => {
+    Promise.all([getMyEarningsSummary(), getMyEarnings()])
+      .then(([summaryData, earningsData]) => {
         if (!active) return;
         setSummary(summaryData);
-        setMethods(methodsData);
-        setOriginalMethods(methodsData);
         setEarnings(earningsData);
       })
       .catch((err) => {
@@ -91,57 +71,6 @@ export default function DoctorEarningsPanel() {
       active = false;
     };
   }, []);
-
-  const updateMethod = (method, patch) => {
-    setMethods((prev) => prev.map((m) => (m.method === method ? { ...m, ...patch } : m)));
-  };
-
-  const handleCancel = () => setMethods(originalMethods);
-
-  const handleSave = async () => {
-    for (const m of methods) {
-      if (!m.is_enabled) continue;
-      if (!m.account_name?.trim() || !m.account_number?.trim()) {
-        setModal({
-          open: true,
-          status: "error",
-          title: "Missing account details",
-          message: `Enter the account name and number for ${m.label} before enabling it.`,
-        });
-        return;
-      }
-      if (m.method === "bank" && !m.bank_name?.trim()) {
-        setModal({ open: true, status: "error", title: "Missing bank name", message: "Enter the bank name before enabling Bank Transfer." });
-        return;
-      }
-    }
-
-    setSaving(true);
-    setModal({ open: true, status: "loading", title: "Saving payment methods…" });
-    try {
-      const updated = await savePayoutDetails(
-        methods.map((m) => ({
-          method: m.method,
-          is_enabled: m.is_enabled,
-          account_name: m.account_name || "",
-          account_number: m.account_number || "",
-          bank_name: m.bank_name || "",
-        }))
-      );
-      setMethods(updated);
-      setOriginalMethods(updated);
-      setModal({
-        open: true,
-        status: "success",
-        title: "Payment methods updated",
-        message: "Patients booking with you will now see these choices.",
-      });
-    } catch (err) {
-      setModal({ open: true, status: "error", title: "Could not save", message: err.message });
-    } finally {
-      setSaving(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -171,127 +100,19 @@ export default function DoctorEarningsPanel() {
 
   return (
     <div className="mt-6 rounded-2xl bg-white p-4 sm:p-6 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-      <div className="mb-2 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
-            My Earnings
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-            Track what you've earned from patients' successful payments and manage which payment methods patients can pay you with.
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-slate-50 sm:text-sm"
-            style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent sm:text-sm"
-            style={{ borderColor: Colors.green, color: Colors.green }}
-          >
-            {saving ? "Saving..." : "Save changes"}
-          </button>
-        </div>
+      <div className="mb-2">
+        <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+          My Earnings
+        </h2>
+        <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+          Track what you've earned from patients' successful payments.
+        </p>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatTile label="Total Earned" value={formatMoney(summary?.total_earned, summary?.currency)} accent={Colors.green} />
         <StatTile label="Pending Payout" value={formatMoney(summary?.pending_payout, summary?.currency)} accent="#b45309" />
         <StatTile label="Paid Out" value={formatMoney(summary?.paid_out, summary?.currency)} accent={Colors.blue} />
-      </div>
-
-      <h3 className="mt-6 text-sm font-semibold" style={{ color: Colors.textDark }}>
-        Preferred Payment Methods
-      </h3>
-      <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>
-        Enable the methods you accept and fill in your account details. Patients booking with you will only be able to
-        choose from what you enable here — the rest show as unavailable.
-      </p>
-
-      <div className="mt-3 space-y-3">
-        {methods.map((m) => {
-          const Icon = METHOD_ICONS[m.method] || Wallet;
-          return (
-            <div key={m.method} className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                    style={{ background: Colors.greenTint, color: Colors.green }}
-                  >
-                    <Icon size={16} />
-                  </span>
-                  <span className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-                    {m.label}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={m.is_enabled}
-                  onClick={() => updateMethod(m.method, { is_enabled: !m.is_enabled })}
-                  className="relative h-6 w-11 shrink-0 rounded-full transition"
-                  style={{ background: m.is_enabled ? Colors.green : "#d1d5db" }}
-                >
-                  <span
-                    className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
-                    style={{ transform: m.is_enabled ? "translateX(1.375rem)" : "translateX(0)" }}
-                  />
-                </button>
-              </div>
-
-              {m.is_enabled && (
-                <div
-                  className="mt-3 grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2"
-                  style={{ borderColor: Colors.cardBorder }}
-                >
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                      Account name
-                    </label>
-                    <input
-                      className={softInput}
-                      style={{ borderColor: Colors.cardBorder }}
-                      value={m.account_name || ""}
-                      onChange={(e) => updateMethod(m.method, { account_name: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                      Account number
-                    </label>
-                    <input
-                      className={softInput}
-                      style={{ borderColor: Colors.cardBorder }}
-                      value={m.account_number || ""}
-                      onChange={(e) => updateMethod(m.method, { account_number: e.target.value })}
-                    />
-                  </div>
-                  {m.method === "bank" && (
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                        Bank name
-                      </label>
-                      <input
-                        className={softInput}
-                        style={{ borderColor: Colors.cardBorder }}
-                        value={m.bank_name || ""}
-                        onChange={(e) => updateMethod(m.method, { bank_name: e.target.value })}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
       </div>
 
       <h3 className="mt-6 text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -369,15 +190,6 @@ export default function DoctorEarningsPanel() {
           </div>
         </div>
       )}
-
-      <StatusModal
-        open={modal.open}
-        status={modal.status}
-        title={modal.title}
-        message={modal.message}
-        accent={Colors.green}
-        onClose={() => setModal({ open: false })}
-      />
     </div>
   );
 }

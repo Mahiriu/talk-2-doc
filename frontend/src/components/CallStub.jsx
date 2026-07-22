@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Video, VideoOff, PhoneOff, MessageSquare, X, Send } from "lucide-react";
+import { Mic, MicOff, Video, VideoOff, PhoneOff, MessageSquare, X, Send, ArrowLeft } from "lucide-react";
 
 // Same palette as WaitingRoom's chat panel, so the in-call chat reads as the
 // same product even though it's floating over the dark call surface.
@@ -149,6 +149,7 @@ export default function CallStub({
   isDoctor,
   onEnd,
   onLeave,
+  onBack,
   messages = [],
   onSendMessage,
   sending,
@@ -194,7 +195,18 @@ export default function CallStub({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
       <div className="flex items-center justify-between px-4 py-3 sm:px-6">
-        <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium">Video call preview</span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to waiting room"
+            className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/20"
+            style={{ background: "rgba(255,255,255,0.12)" }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium">Video call preview</span>
+        </div>
         <span className="font-mono text-sm">{formatElapsed(elapsed)}</span>
       </div>
 
@@ -217,51 +229,56 @@ export default function CallStub({
         )}
       </div>
 
-      <div className="flex items-center justify-center gap-3 pb-8 pt-2">
-        <button
-          type="button"
-          onClick={() => setMicOn((v) => !v)}
-          aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
-          className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
-        >
-          {micOn ? <Mic size={20} /> : <MicOff size={20} />}
-        </button>
-        <button
-          type="button"
-          onClick={() => (chatOpen ? closeChat() : openChat())}
-          aria-label={chatOpen ? "Close chat" : "Open chat"}
-          className="relative flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: chatOpen ? Colors.teal : "rgba(255,255,255,0.12)" }}
-        >
-          <MessageSquare size={20} />
-          {unreadCount > 0 && (
-            <span
-              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold"
-              style={{ background: Colors.danger }}
-            >
-              {unreadCount > 9 ? "9+" : unreadCount}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setCameraOn((v) => !v)}
-          aria-label={cameraOn ? "Turn camera off" : "Turn camera on"}
-          className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
-        >
-          {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
-        </button>
-        <button
-          type="button"
-          onClick={isDoctor ? onEnd : onLeave}
-          className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold"
-          style={{ background: Colors.danger }}
-        >
-          <PhoneOff size={18} />
-          {isDoctor ? "End Meeting" : "Leave Call"}
-        </button>
+      <div className="flex items-center justify-between gap-3 px-4 pb-8 pt-2 sm:px-6">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setMicOn((v) => !v)}
+            aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
+            className="flex h-12 w-12 items-center justify-center rounded-full transition"
+            style={{ background: micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
+          >
+            {micOn ? <Mic size={20} /> : <MicOff size={20} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => (chatOpen ? closeChat() : openChat())}
+            aria-label={chatOpen ? "Close chat" : "Open chat"}
+            className="relative flex h-12 w-12 items-center justify-center rounded-full transition"
+            style={{ background: chatOpen ? Colors.teal : "rgba(255,255,255,0.12)" }}
+          >
+            <MessageSquare size={20} />
+            {unreadCount > 0 && (
+              <span
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold"
+                style={{ background: Colors.danger }}
+              >
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setCameraOn((v) => !v)}
+            aria-label={cameraOn ? "Turn camera off" : "Turn camera on"}
+            className="flex h-12 w-12 items-center justify-center rounded-full transition"
+            style={{ background: cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
+          >
+            {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+          </button>
+          <button
+            type="button"
+            onClick={isDoctor ? onEnd : onLeave}
+            className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold"
+            style={{ background: Colors.danger }}
+          >
+            <PhoneOff size={18} />
+            {isDoctor ? "End Meeting" : "Leave Call"}
+          </button>
+        </div>
       </div>
     </div>
   );

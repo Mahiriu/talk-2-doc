@@ -434,6 +434,7 @@ export default function WaitingRoom({
           isDoctor={isDoctor}
           onEnd={handleEnd}
           onLeave={() => setShowCall(false)}
+          onBack={() => setShowCall(false)}
           messages={messages}
           onSendMessage={onSendMessage}
           sending={sending}
