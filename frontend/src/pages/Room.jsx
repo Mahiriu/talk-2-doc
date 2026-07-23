@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { getAppointmentDetail, startMeet, endMeet, setScribeConsent } from "../api/doctorAppointmentHandler";
+import { getAppointmentDetail, startMeet, endMeet, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -181,6 +181,10 @@ export default function Room() {
     setAppointment(await setScribeConsent(appointmentId, consent));
   };
 
+  const handleCallPresence = async (inCall) => {
+    setAppointment(await setCallPresence(appointmentId, inCall));
+  };
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
       <header className="w-full" style={{ background: Colors.headerBg }}>
@@ -222,6 +226,9 @@ export default function Room() {
           appointmentId={appointmentId}
           scribeConsent={appointment.ai_scribe_consent}
           onScribeConsent={handleScribeConsent}
+          doctorInCall={appointment.doctor_in_call}
+          patientInCall={appointment.patient_in_call}
+          onCallPresence={handleCallPresence}
           hasEmr={appointment.has_emr}
           emrId={appointment.emr_id}
         />

@@ -251,6 +251,54 @@ function ParticipantTile({ name }) {
   );
 }
 
+// Wraps the other participant's tile so it fades/scales out the moment they
+// step out of the call (Leave/back arrow on their side) and fades back in
+// when they rejoin — without ending the meeting itself, which stays
+// in_progress the whole time. Mirrors the chat/scribe dock's mount-then-
+// flip-visible pattern below so the transition actually animates instead of
+// the tile just popping in/out. `present` is driven by the other side's own
+// call-presence heartbeat (see onPresenceChange), arriving via the same
+// appointment poll as everything else in Room.jsx — so it can lag by up to
+// one poll tick, same as the scribe-consent toast.
+function PresenceTile({ name, present }) {
+  const [mounted, setMounted] = useState(present);
+  const [visible, setVisible] = useState(false);
+  const hideTimeoutRef = useRef(null);
+
+  useEffect(() => {
+    if (present) {
+      clearTimeout(hideTimeoutRef.current);
+      setMounted(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true)));
+    } else {
+      setVisible(false);
+      hideTimeoutRef.current = setTimeout(() => setMounted(false), 300);
+    }
+    return () => clearTimeout(hideTimeoutRef.current);
+  }, [present]);
+
+  return (
+    <div className="relative flex flex-1">
+      <div
+        className={`absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white/5 p-6 text-center transition-opacity duration-300 ease-out ${
+          visible ? "opacity-0" : "opacity-100"
+        }`}
+      >
+        <p className="text-sm text-white/60">Waiting for {name}…</p>
+      </div>
+      {mounted && (
+        <div
+          className={`flex flex-1 transition-all duration-300 ease-out ${
+            visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
+          }`}
+        >
+          <ParticipantTile name={name} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // A UI-only placeholder for the video call — there is no real WebRTC/video
 // engine wired up yet. It exists so the gated join/start flow and the
 // on-call controls have somewhere real to land, matching the "Join Call"
@@ -269,6 +317,8 @@ export default function CallStub({
   currentUserId,
   appointmentId,
   scribeConsent = "not_requested",
+  otherInCall = false,
+  onPresenceChange,
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [micOn, setMicOn] = useState(true);
@@ -289,6 +339,18 @@ export default function CallStub({
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
+  }, []);
+
+  // Reports my own presence the moment this call view mounts, and clears it
+  // on unmount — covers Leave/back/End Meeting alike since all three close
+  // this component. Deliberately mount/unmount-only ([] deps): onPresenceChange
+  // is a fresh function each time the parent re-renders (every ~2s poll
+  // tick), and re-firing on that would spam the backend with redundant
+  // "still in call" writes instead of reporting a real join/leave.
+  useEffect(() => {
+    onPresenceChange?.(true);
+    return () => onPresenceChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => () => {
@@ -323,16 +385,6 @@ export default function CallStub({
     scribeCloseTimeoutRef.current = setTimeout(() => setScribeMounted(false), 300);
   };
 
-  // If consent flips away from "accepted" (patient declined, or it's still
-  // pending) while the panel happens to be open, close it rather than
-  // leaving a scribe panel running without permission.
-  useEffect(() => {
-    if (scribeConsent !== "accepted" && (scribeOpen || scribeMounted)) {
-      closeScribe();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scribeConsent]);
-
   const unreadCount = chatOpen ? 0 : Math.max(0, messages.length - seenCount);
   const elapsed = startedAt ? now - new Date(startedAt).getTime() : 0;
   const dockMounted = chatMounted || scribeMounted;
@@ -359,7 +411,7 @@ export default function CallStub({
 
       <div className="flex min-h-0 flex-1">
         <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
-          <ParticipantTile name={otherName} />
+          <PresenceTile name={otherName} present={otherInCall} />
           <ParticipantTile name={`${myName} (You)`} />
         </div>
 
@@ -441,23 +493,27 @@ export default function CallStub({
         </button>
 
         {isDoctor && (() => {
-          const scribeAllowed = scribeConsent === "accepted";
-          const title = scribeAllowed
-            ? scribeOpen ? "Close AI scribe" : "Open AI scribe"
-            : scribeConsent === "declined"
-            ? "Patient declined AI Scribe for this call"
-            : "Waiting for the patient's permission to use AI Scribe";
+          // AI Scribe is a doctor-side note-taking aid — it stays available
+          // to the doctor regardless of what the patient answered in the
+          // consent modal (declined/pending/accepted). The consent answer is
+          // only surfaced here as a title/tooltip so the doctor knows where
+          // things stand; it no longer disables the button.
+          const title =
+            scribeConsent === "declined"
+              ? `${otherName || "The patient"} declined AI Scribe — ${scribeOpen ? "close" : "open"} it for your own notes`
+              : scribeOpen
+              ? "Close AI scribe"
+              : "Open AI scribe";
           return (
             <button
               type="button"
-              onClick={() => scribeAllowed && (scribeOpen ? closeScribe() : openScribe())}
-              disabled={!scribeAllowed}
+              onClick={() => (scribeOpen ? closeScribe() : openScribe())}
               aria-label={title}
               title={title}
-              className="flex h-12 w-12 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-12 w-12 items-center justify-center rounded-full transition"
               style={{
-                background: !scribeAllowed ? "rgba(255,255,255,0.08)" : scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
-                color: !scribeAllowed ? "rgba(255,255,255,0.5)" : "#fff",
+                background: scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
+                color: "#fff",
               }}
             >
               <Captions size={20} />

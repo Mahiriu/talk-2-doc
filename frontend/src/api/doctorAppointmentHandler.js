@@ -142,3 +142,14 @@ export const setScribeConsent = async (appointmentId, consent) => {
     throw new Error(extractError(error));
   }
 };
+
+// PATCH reports whether the caller's own call view is currently open, so the
+// other side's poll can show/hide that participant's tile in CallStub.
+export const setCallPresence = async (appointmentId, inCall) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/call-presence`, { in_call: inCall });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

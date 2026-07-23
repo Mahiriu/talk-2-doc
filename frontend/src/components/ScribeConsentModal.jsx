@@ -1,9 +1,11 @@
 import { Captions, ShieldCheck } from "lucide-react";
 
 // Shown to the patient the first time they try to join a meet, before the
-// call opens. Plain-English ask for permission to use AI Scribe — the
-// doctor-side AI Scribe button stays gated on whatever the patient picks
-// here (see CallStub's scribeConsent prop).
+// call opens. The doctor is told which way the patient answered (see the
+// toast in WaitingRoom and CallStub's scribe button tooltip), but the answer
+// doesn't disable anything — AI Scribe stays available to the doctor for
+// their own notes either way. The copy below is worded so it doesn't
+// promise otherwise.
 export default function ScribeConsentModal({ open, doctorName, onAccept, onDecline, busy }) {
   if (!open) return null;
 
@@ -42,7 +44,7 @@ export default function ScribeConsentModal({ open, doctorName, onAccept, onDecli
 
         <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-gray-400">
           <ShieldCheck size={13} />
-          You can say no — the call works the same either way.
+          You can say no — your doctor may still use it for their own notes, but this choice is on record.
         </p>
 
         <div className="mt-6 flex flex-col gap-2 sm:flex-row-reverse">

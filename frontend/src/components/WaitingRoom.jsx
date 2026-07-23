@@ -135,6 +135,9 @@ export default function WaitingRoom({
   appointmentId,
   scribeConsent = "not_requested",
   onScribeConsent,
+  doctorInCall = false,
+  patientInCall = false,
+  onCallPresence,
   hasEmr,
   emrId,
 }) {
@@ -161,7 +164,11 @@ export default function WaitingRoom({
       if (scribeConsent === "accepted") {
         pushToast({ title: "AI Scribe allowed", message: `${otherName} agreed to let you use AI Scribe.` });
       } else if (scribeConsent === "declined") {
-        pushToast({ title: "AI Scribe declined", message: `${otherName} chose not to use AI Scribe for this visit.`, variant: "error" });
+        pushToast({
+          title: "AI Scribe declined",
+          message: `${otherName} declined to be recorded. You can still use AI Scribe for your own notes.`,
+          variant: "error",
+        });
       }
     }
     prevConsentRef.current = scribeConsent;
@@ -171,6 +178,18 @@ export default function WaitingRoom({
   // sending messages / starting a call is over — the backend already
   // rejects new messages once status is "completed" (see chats/api.py).
   const isArchived = status === "completed";
+
+  // Whichever side is still sitting in the call view needs to be kicked out
+  // the moment the *other* side ends (or the appointment gets cancelled from
+  // under it) — otherwise a patient who never clicked "Leave" would be stuck
+  // staring at a call the doctor already ended. The doctor's own "End
+  // Meeting" click already closes their own view directly (see handleEnd),
+  // this effect is what closes it for whoever didn't click that button.
+  useEffect(() => {
+    if (showCall && (status === "completed" || status === "cancelled")) {
+      setShowCall(false);
+    }
+  }, [status, showCall]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -498,6 +517,8 @@ export default function WaitingRoom({
           currentUserId={currentUserId}
           appointmentId={appointmentId}
           scribeConsent={scribeConsent}
+          otherInCall={isDoctor ? patientInCall : doctorInCall}
+          onPresenceChange={onCallPresence}
         />
       )}
 

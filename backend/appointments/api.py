@@ -16,8 +16,8 @@ from .models import Appointment, AppointmentStatusHistory, Review
 from .services import expire_stale_pending_payment, get_patient_cancellation_status
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CancellationStatusOutSchema, ReviewCreateSchema,
-    ReviewOutSchema, ScribeConsentUpdateSchema, _is_meet_available,
+    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CallPresenceUpdateSchema, CancellationStatusOutSchema,
+    ReviewCreateSchema, ReviewOutSchema, ScribeConsentUpdateSchema, _is_meet_available,
 )
 
 """
@@ -31,6 +31,7 @@ PATCH  /{id}/status                - confirm/cancel/complete an appointment
 PATCH  /{id}/start-meet            - doctor starts the scheduled meet (pending/confirmed -> in_progress)
 PATCH  /{id}/end-meet               - doctor ends the meet (in_progress -> completed)
 PATCH  /{id}/scribe-consent         - patient grants/denies AI Scribe permission for this consultation
+PATCH  /{id}/call-presence          - caller reports whether their own call view is currently open
 GET    /{id}/status-history        - view status change history for an appointment
 POST   /{id}/review                - patient leaves a review for a completed appointment
 GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews
@@ -408,6 +409,10 @@ def end_meet(request, id: int):
         raise HttpError(400, "This meeting is not in progress")
 
     appointment.status = Appointment.Status.COMPLETED
+    # The meeting is over for both sides regardless of who was still marked
+    # present, so their call views should read as "not in call" once it ends.
+    appointment.doctor_in_call = False
+    appointment.patient_in_call = False
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
@@ -457,6 +462,35 @@ def set_scribe_consent(request, id: int, data: ScribeConsentUpdateSchema):
         link=f"/room/{appointment.id}",
         is_urgent=True,
     )
+    return appointment
+
+
+@router.patch("/{id}/call-presence", response=AppointmentDetailOutSchema)
+def set_call_presence(request, id: int, data: CallPresenceUpdateSchema):
+    # Each side only ever reports its own presence — a doctor can't flip the
+    # patient's flag and vice versa — so this doubles as a lightweight
+    # heartbeat the other party's poll picks up to show/hide that
+    # participant's call tile.
+    if request.user.role == "doctor":
+        appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
+    elif request.user.role == "patient":
+        appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    else:
+        raise HttpError(403, "Only doctors and patients can report call presence")
+
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+
+    if appointment.status != Appointment.Status.IN_PROGRESS:
+        # Nothing to track once the meet isn't live — avoid a stray flag
+        # lingering true after the meeting has ended or been cancelled.
+        return appointment
+
+    if request.user.role == "doctor":
+        appointment.doctor_in_call = data.in_call
+    else:
+        appointment.patient_in_call = data.in_call
+    appointment.save()
     return appointment
 
 
