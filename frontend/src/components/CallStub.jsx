@@ -143,11 +143,22 @@ export function scribeStorageKey(appointmentId) {
 
 // AI Scribe panel content, doctor-only. Shares the same dock as ChatPanel
 // (see CallStub) so the two can sit side by side when both are open.
-function ScribePanel({ myName, otherName, onClose, appointmentId }) {
+// Without the patient's consent, only the doctor's own lines are ever
+// captured — the patient's side of the conversation is skipped at the
+// source, so it never reaches the transcript, the localStorage snapshot, or
+// the EMR notes drafted from it later.
+function ScribePanel({ myName, otherName, onClose, appointmentId, scribeConsent }) {
   const [entries, setEntries] = useState([]);
   const [recording, setRecording] = useState(true);
   const scrollRef = useRef(null);
   const indexRef = useRef(0);
+  // Read via a ref inside the interval so a mid-call consent change (patient
+  // answers the prompt while the panel is already recording) takes effect on
+  // the very next scripted line, instead of being stuck with whatever
+  // scribeConsent was when the interval was first created.
+  const consentRef = useRef(scribeConsent);
+  consentRef.current = scribeConsent;
+  const patientCaptured = scribeConsent === "accepted";
 
   useEffect(() => {
     if (!recording) return;
@@ -158,6 +169,7 @@ function ScribePanel({ myName, otherName, onClose, appointmentId }) {
       }
       const line = SCRIBE_SCRIPT[indexRef.current];
       indexRef.current += 1;
+      if (line.speaker === "patient" && consentRef.current !== "accepted") return;
       setEntries((prev) => [...prev, { id: prev.length, speaker: line.speaker, text: line.text, at: new Date() }]);
     }, 3000);
     return () => clearInterval(id);
@@ -183,7 +195,9 @@ function ScribePanel({ myName, otherName, onClose, appointmentId }) {
       <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
         <div>
           <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>AI Scribe</p>
-          <p className="text-xs" style={{ color: Colors.textMute }}>Transcribing with {otherName}</p>
+          <p className="text-xs" style={{ color: Colors.textMute }}>
+            {patientCaptured ? `Transcribing with ${otherName}` : `Transcribing your notes only — ${otherName} hasn't consented`}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {recording && (
@@ -208,7 +222,9 @@ function ScribePanel({ myName, otherName, onClose, appointmentId }) {
         {entries.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
             <Captions size={28} style={{ color: Colors.indigo }} />
-            <p className="text-xs" style={{ color: Colors.textMute }}>Listening for the conversation…</p>
+            <p className="text-xs" style={{ color: Colors.textMute }}>
+              {patientCaptured ? "Listening for the conversation…" : "Listening for your remarks only…"}
+            </p>
           </div>
         ) : (
           entries.map((e) => (
@@ -224,6 +240,11 @@ function ScribePanel({ myName, otherName, onClose, appointmentId }) {
       </div>
 
       <div className="border-t px-4 py-2.5 text-center" style={{ borderColor: Colors.cardBorder }}>
+        {!patientCaptured && (
+          <p className="mb-1.5 text-[11px]" style={{ color: Colors.textMute }}>
+            {otherName}'s side isn't being transcribed — only your own remarks are.
+          </p>
+        )}
         <button
           type="button"
           onClick={() => setRecording((v) => !v)}
@@ -446,7 +467,13 @@ export default function CallStub({
                 className="flex min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
                 style={{ flex: scribeOpen ? 1 : 0, opacity: scribeOpen ? 1 : 0 }}
               >
-                <ScribePanel myName={myName} otherName={otherName} onClose={closeScribe} appointmentId={appointmentId} />
+                <ScribePanel
+                  myName={myName}
+                  otherName={otherName}
+                  onClose={closeScribe}
+                  appointmentId={appointmentId}
+                  scribeConsent={scribeConsent}
+                />
               </div>
             )}
           </div>
