@@ -131,3 +131,14 @@ export const endMeet = async (appointmentId) => {
     throw new Error(extractError(error));
   }
 };
+
+// PATCH patient grants/denies AI Scribe permission ("accepted" | "declined")
+// for this consultation. Notifies the doctor of the response.
+export const setScribeConsent = async (appointmentId, consent) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/scribe-consent`, { consent });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

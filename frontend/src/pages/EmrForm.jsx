@@ -22,7 +22,6 @@ const Colors = {
   headerBg: "#d9ebef",
   green: "#16a34a",
   greenTint: "#dcfce7",
-  teal: "#14b8a6",
   page: "#f7f9fb",
   cardBorder: "#eef0f2",
   textDark: "#1f2731",
@@ -702,15 +701,16 @@ export default function EmrForm() {
             </div>
           </Card>
 
-          {/* Past Medical / Notes */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Card title="Past Medical and Surgical">
-              <textarea value={form.past_medical_surgical} onChange={set("past_medical_surgical")} rows={5} className={softTextarea} />
-            </Card>
-            <Card title="Notes">
-              <textarea value={form.notes} onChange={set("notes")} rows={5} className={softTextarea} />
-            </Card>
-          </div>
+          {/* Past Medical */}
+          <Card title="Past Medical and Surgical">
+            <textarea value={form.past_medical_surgical} onChange={set("past_medical_surgical")} rows={5} className={softTextarea} />
+          </Card>
+
+          {/* Notes — full width and taller since AI Scribe can insert
+              multi-paragraph transcripts here that need room to review/edit. */}
+          <Card title="Notes">
+            <textarea value={form.notes} onChange={set("notes")} rows={12} className={softTextarea} placeholder="Clinical notes…" />
+          </Card>
 
           {/* Review of Systems */}
           <Card title="Review of Systems">

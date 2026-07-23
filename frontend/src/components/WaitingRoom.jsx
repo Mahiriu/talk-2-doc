@@ -2,8 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
-import CallStub from "./CallStub";
+import CallStub, { scribeStorageKey } from "./CallStub";
 import JoinCallModal from "./JoinCallModal";
+import ScribeConsentModal from "./ScribeConsentModal";
+import ScribeNotesModal from "./ScribeNotesModal";
+import Toast from "./Toast";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
 
 const Colors = {
@@ -129,13 +132,40 @@ export default function WaitingRoom({
   consultationFee,
   currency,
   isPaid,
+  appointmentId,
+  scribeConsent = "not_requested",
+  onScribeConsent,
+  hasEmr,
+  emrId,
 }) {
   const [showCall, setShowCall] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
   const [joinNotice, setJoinNotice] = useState(null);
+  const [showScribeConsent, setShowScribeConsent] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [showScribeNotes, setShowScribeNotes] = useState(false);
+  const [toasts, setToasts] = useState([]);
   const scrollRef = useRef(null);
+  const prevConsentRef = useRef(scribeConsent);
+
+  const pushToast = (toast) => setToasts((list) => [...list, { id: `${Date.now()}-${Math.random()}`, ...toast }]);
+  const dismissToast = (id) => setToasts((list) => list.filter((t) => t.id !== id));
+
+  // Detects the patient's consent decision arriving via the appointment poll
+  // (see Room.jsx) and surfaces it as a toast on the doctor's side only —
+  // the patient already knows what they just picked.
+  useEffect(() => {
+    if (isDoctor && prevConsentRef.current === "not_requested" && scribeConsent !== "not_requested") {
+      if (scribeConsent === "accepted") {
+        pushToast({ title: "AI Scribe allowed", message: `${otherName} agreed to let you use AI Scribe.` });
+      } else if (scribeConsent === "declined") {
+        pushToast({ title: "AI Scribe declined", message: `${otherName} chose not to use AI Scribe for this visit.`, variant: "error" });
+      }
+    }
+    prevConsentRef.current = scribeConsent;
+  }, [scribeConsent, isDoctor, otherName]);
 
   // A completed appointment is archived: its history stays viewable, but
   // sending messages / starting a call is over — the backend already
@@ -219,7 +249,24 @@ export default function WaitingRoom({
       setJoinNotice(block);
       return;
     }
+    // Ask permission once per appointment — once the patient has answered,
+    // rejoining (e.g. after a dropped connection) goes straight through.
+    if (scribeConsent === "not_requested") {
+      setShowScribeConsent(true);
+      return;
+    }
     setShowCall(true);
+  };
+
+  const handleScribeDecision = async (consent) => {
+    setConsentBusy(true);
+    try {
+      await onScribeConsent?.(consent);
+    } finally {
+      setConsentBusy(false);
+      setShowScribeConsent(false);
+      setShowCall(true);
+    }
   };
 
   const handleEnd = async () => {
@@ -228,6 +275,16 @@ export default function WaitingRoom({
     try {
       await onEndMeet();
       setShowCall(false);
+      if (isDoctor) {
+        let hasTranscript = false;
+        try {
+          const raw = localStorage.getItem(scribeStorageKey(appointmentId));
+          hasTranscript = !!raw && JSON.parse(raw).length > 0;
+        } catch {
+          hasTranscript = false;
+        }
+        if (hasTranscript) setShowScribeNotes(true);
+      }
     } catch (err) {
       setMeetError(err.message);
     } finally {
@@ -439,6 +496,8 @@ export default function WaitingRoom({
           onSendMessage={onSendMessage}
           sending={sending}
           currentUserId={currentUserId}
+          appointmentId={appointmentId}
+          scribeConsent={scribeConsent}
         />
       )}
 
@@ -448,6 +507,29 @@ export default function WaitingRoom({
         message={joinNotice?.message}
         onClose={() => setJoinNotice(null)}
       />
+
+      <ScribeConsentModal
+        open={showScribeConsent}
+        doctorName={otherName}
+        busy={consentBusy}
+        onAccept={() => handleScribeDecision("accepted")}
+        onDecline={() => handleScribeDecision("declined")}
+      />
+
+      {isDoctor && (
+        <ScribeNotesModal
+          open={showScribeNotes}
+          onClose={() => setShowScribeNotes(false)}
+          appointmentId={appointmentId}
+          hasEmr={hasEmr}
+          emrId={emrId}
+          myName={myName}
+          otherName={otherName}
+          patientName={patientDetails?.name}
+        />
+      )}
+
+      {isDoctor && <Toast toasts={toasts} onDismiss={dismissToast} />}
     </>
   );
 }

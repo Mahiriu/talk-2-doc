@@ -17,7 +17,7 @@ from .services import expire_stale_pending_payment, get_patient_cancellation_sta
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
     AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CancellationStatusOutSchema, ReviewCreateSchema,
-    ReviewOutSchema, _is_meet_available,
+    ReviewOutSchema, ScribeConsentUpdateSchema, _is_meet_available,
 )
 
 """
@@ -30,6 +30,7 @@ GET    /{id}                      - view one appointment
 PATCH  /{id}/status                - confirm/cancel/complete an appointment
 PATCH  /{id}/start-meet            - doctor starts the scheduled meet (pending/confirmed -> in_progress)
 PATCH  /{id}/end-meet               - doctor ends the meet (in_progress -> completed)
+PATCH  /{id}/scribe-consent         - patient grants/denies AI Scribe permission for this consultation
 GET    /{id}/status-history        - view status change history for an appointment
 POST   /{id}/review                - patient leaves a review for a completed appointment
 GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews
@@ -426,6 +427,38 @@ def end_meet(request, id: int):
         link="/appointments",
     )
     return appointment
+
+@router.patch("/{id}/scribe-consent", response=AppointmentDetailOutSchema)
+def set_scribe_consent(request, id: int, data: ScribeConsentUpdateSchema):
+    if request.user.role != "patient":
+        raise HttpError(403, "Only the patient can grant or deny AI Scribe consent")
+
+    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+
+    if data.consent not in (Appointment.ScribeConsent.ACCEPTED, Appointment.ScribeConsent.DECLINED):
+        raise HttpError(400, "Consent must be 'accepted' or 'declined'")
+
+    appointment.ai_scribe_consent = data.consent
+    appointment.save()
+
+    patient_label = f"{request.user.first_name} {request.user.last_name}".strip()
+    accepted = data.consent == Appointment.ScribeConsent.ACCEPTED
+    notify(
+        recipient=appointment.doctor.user,
+        notification_type=Notification.NotificationType.SCRIBE_CONSENT_RESPONSE,
+        title="AI Scribe permission granted" if accepted else "AI Scribe permission declined",
+        body=(
+            f"{patient_label} allowed AI Scribe for this consultation."
+            if accepted
+            else f"{patient_label} declined AI Scribe for this consultation."
+        ),
+        link=f"/room/{appointment.id}",
+        is_urgent=True,
+    )
+    return appointment
+
 
 @router.get("/{id}/status-history", response=list[AppointmentStatusHistoryOutSchema])
 def get_status_history(request, id: int):

@@ -134,9 +134,16 @@ const SCRIBE_SCRIPT = [
   { speaker: "patient", text: "Sounds good, thank you doctor." },
 ];
 
+// Key the mock transcript is persisted under, per appointment, so the doctor
+// can pull it back up later from the EMR form (see EmrForm's "Fetch AI
+// Scribe Notes" button) even though the call itself has long since ended.
+export function scribeStorageKey(appointmentId) {
+  return `t2d:scribe:${appointmentId}`;
+}
+
 // AI Scribe panel content, doctor-only. Shares the same dock as ChatPanel
 // (see CallStub) so the two can sit side by side when both are open.
-function ScribePanel({ myName, otherName, onClose }) {
+function ScribePanel({ myName, otherName, onClose, appointmentId }) {
   const [entries, setEntries] = useState([]);
   const [recording, setRecording] = useState(true);
   const scrollRef = useRef(null);
@@ -159,6 +166,17 @@ function ScribePanel({ myName, otherName, onClose }) {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [entries]);
+
+  // Persisted incrementally (not just on close) so a hard refresh or a crash
+  // mid-call doesn't lose whatever's been captured so far — the EMR form
+  // reads this same key later to build its "rough bullet-point notes".
+  useEffect(() => {
+    if (!appointmentId || entries.length === 0) return;
+    localStorage.setItem(
+      scribeStorageKey(appointmentId),
+      JSON.stringify(entries.map((e) => ({ speaker: e.speaker, text: e.text, at: e.at.toISOString() })))
+    );
+  }, [entries, appointmentId]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -249,6 +267,8 @@ export default function CallStub({
   onSendMessage,
   sending,
   currentUserId,
+  appointmentId,
+  scribeConsent = "not_requested",
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [micOn, setMicOn] = useState(true);
@@ -302,6 +322,16 @@ export default function CallStub({
     setScribeOpen(false);
     scribeCloseTimeoutRef.current = setTimeout(() => setScribeMounted(false), 300);
   };
+
+  // If consent flips away from "accepted" (patient declined, or it's still
+  // pending) while the panel happens to be open, close it rather than
+  // leaving a scribe panel running without permission.
+  useEffect(() => {
+    if (scribeConsent !== "accepted" && (scribeOpen || scribeMounted)) {
+      closeScribe();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scribeConsent]);
 
   const unreadCount = chatOpen ? 0 : Math.max(0, messages.length - seenCount);
   const elapsed = startedAt ? now - new Date(startedAt).getTime() : 0;
@@ -364,7 +394,7 @@ export default function CallStub({
                 className="flex min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
                 style={{ flex: scribeOpen ? 1 : 0, opacity: scribeOpen ? 1 : 0 }}
               >
-                <ScribePanel myName={myName} otherName={otherName} onClose={closeScribe} />
+                <ScribePanel myName={myName} otherName={otherName} onClose={closeScribe} appointmentId={appointmentId} />
               </div>
             )}
           </div>
@@ -410,17 +440,30 @@ export default function CallStub({
           {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
         </button>
 
-        {isDoctor && (
-          <button
-            type="button"
-            onClick={() => (scribeOpen ? closeScribe() : openScribe())}
-            aria-label={scribeOpen ? "Close AI scribe" : "Open AI scribe"}
-            className="flex h-12 w-12 items-center justify-center rounded-full transition"
-            style={{ background: scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)" }}
-          >
-            <Captions size={20} />
-          </button>
-        )}
+        {isDoctor && (() => {
+          const scribeAllowed = scribeConsent === "accepted";
+          const title = scribeAllowed
+            ? scribeOpen ? "Close AI scribe" : "Open AI scribe"
+            : scribeConsent === "declined"
+            ? "Patient declined AI Scribe for this call"
+            : "Waiting for the patient's permission to use AI Scribe";
+          return (
+            <button
+              type="button"
+              onClick={() => scribeAllowed && (scribeOpen ? closeScribe() : openScribe())}
+              disabled={!scribeAllowed}
+              aria-label={title}
+              title={title}
+              className="flex h-12 w-12 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40"
+              style={{
+                background: !scribeAllowed ? "rgba(255,255,255,0.08)" : scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
+                color: !scribeAllowed ? "rgba(255,255,255,0.5)" : "#fff",
+              }}
+            >
+              <Captions size={20} />
+            </button>
+          );
+        })()}
 
         <button
           type="button"

@@ -1,5 +1,5 @@
 import React from "react";
-import {Routes, Route} from "react-router-dom";
+import {Routes, Route, useLocation} from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
@@ -34,10 +34,23 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import ToS from "./pages/ToS";
 import CookiesPolicy from "./pages/CookiesPolicy";
 
+// Fades/slides each route's content in on navigation — keyed on pathname so
+// React remounts this wrapper (and replays the CSS animation) every time the
+// route actually changes, without needing per-page wiring.
+function PageTransition({ children }) {
+    const { pathname } = useLocation();
+    return (
+        <div key={pathname} className="t2d-page-transition">
+            {children}
+        </div>
+    );
+}
+
 function App  () {
     return (
         <>
         <ScrollToTop/>
+        <PageTransition>
         <Routes>
             <Route path="/" element={<Landing/>}/>
             <Route path="/login" element={<LogIn/>}/>
@@ -72,6 +85,7 @@ function App  () {
             <Route path="ToS" element={<ToS/>}/>
             <Route path="cookies-policy" element={<CookiesPolicy/>}/>
         </Routes>
+        </PageTransition>
         </>
     );
 }

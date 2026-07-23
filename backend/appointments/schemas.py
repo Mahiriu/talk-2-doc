@@ -89,6 +89,7 @@ class AppointmentOutSchema(Schema):
     patient_user_id: int
     is_paid: bool
     meeting_started_at: datetime | None
+    ai_scribe_consent: str
     room_available: bool
     room_expires_at: date
     meet_available: bool
@@ -207,6 +208,9 @@ class AppointmentStatusUpdateSchema(Schema):
     status: str
     reason: str = ""
     refund_reason: str = ""
+
+class ScribeConsentUpdateSchema(Schema):
+    consent: str
 
 class CancellationStatusOutSchema(Schema):
     used: int

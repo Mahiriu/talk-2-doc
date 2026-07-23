@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
+import { getAppointmentDetail, startMeet, endMeet, setScribeConsent } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -177,6 +177,10 @@ export default function Room() {
     setAppointment(await endMeet(appointmentId));
   };
 
+  const handleScribeConsent = async (consent) => {
+    setAppointment(await setScribeConsent(appointmentId, consent));
+  };
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
       <header className="w-full" style={{ background: Colors.headerBg }}>
@@ -215,6 +219,11 @@ export default function Room() {
           consultationFee={appointment.consultation_fee}
           currency={appointment.currency}
           isPaid={appointment.is_paid}
+          appointmentId={appointmentId}
+          scribeConsent={appointment.ai_scribe_consent}
+          onScribeConsent={handleScribeConsent}
+          hasEmr={appointment.has_emr}
+          emrId={appointment.emr_id}
         />
       </main>
     </div>
