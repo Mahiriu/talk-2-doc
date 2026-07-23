@@ -109,7 +109,8 @@ function DetailRow({ icon: Icon, label, value }) {
 // Reusable "meeting + chat" surface for an appointment (or, later, any other
 // scheduled pairing). Fully controlled — the caller owns data-fetching and
 // polling; this component only owns local, presentation-only state (whether
-// the call overlay is showing).
+// the call overlay is showing, and whether the call session itself is
+// joined — see the showCall/callJoined split below).
 export default function WaitingRoom({
   backTo = "/appointments",
   roomAvailable,
@@ -142,6 +143,14 @@ export default function WaitingRoom({
   emrId,
 }) {
   const [showCall, setShowCall] = useState(false);
+  // showCall is purely visual (is the full-screen call UI on top right now);
+  // callJoined is "have I actually joined this call session" — CallStub stays
+  // mounted (still ticking: elapsed timer, AI Scribe recording, mic/camera
+  // state, presence) whenever callJoined is true, even while showCall is
+  // false. That split is what lets the in-call "back" arrow return to this
+  // waiting-room view without ending anything — only Leave Call / End
+  // Meeting actually flip callJoined back to false.
+  const [callJoined, setCallJoined] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
@@ -179,17 +188,20 @@ export default function WaitingRoom({
   // rejects new messages once status is "completed" (see chats/api.py).
   const isArchived = status === "completed";
 
-  // Whichever side is still sitting in the call view needs to be kicked out
-  // the moment the *other* side ends (or the appointment gets cancelled from
-  // under it) — otherwise a patient who never clicked "Leave" would be stuck
-  // staring at a call the doctor already ended. The doctor's own "End
-  // Meeting" click already closes their own view directly (see handleEnd),
-  // this effect is what closes it for whoever didn't click that button.
+  // Whichever side has joined the call (whether they're currently looking at
+  // it or stepped back to this waiting-room view) needs to be kicked out the
+  // moment the *other* side ends the meeting (or the appointment gets
+  // cancelled from under it) — otherwise a patient who never clicked "Leave"
+  // would be stuck with a call session running in the background forever.
+  // The doctor's own "End Meeting" click already closes their own session
+  // directly (see handleEnd); this effect is what closes it for whoever
+  // didn't click that button.
   useEffect(() => {
-    if (showCall && (status === "completed" || status === "cancelled")) {
+    if (callJoined && (status === "completed" || status === "cancelled")) {
       setShowCall(false);
+      setCallJoined(false);
     }
-  }, [status, showCall]);
+  }, [status, callJoined]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -254,6 +266,7 @@ export default function WaitingRoom({
     setMeetError("");
     try {
       await onStartMeet();
+      setCallJoined(true);
       setShowCall(true);
     } catch (err) {
       setMeetError(err.message);
@@ -274,6 +287,7 @@ export default function WaitingRoom({
       setShowScribeConsent(true);
       return;
     }
+    setCallJoined(true);
     setShowCall(true);
   };
 
@@ -284,6 +298,7 @@ export default function WaitingRoom({
     } finally {
       setConsentBusy(false);
       setShowScribeConsent(false);
+      setCallJoined(true);
       setShowCall(true);
     }
   };
@@ -294,6 +309,7 @@ export default function WaitingRoom({
     try {
       await onEndMeet();
       setShowCall(false);
+      setCallJoined(false);
       if (isDoctor) {
         let hasTranscript = false;
         try {
@@ -450,7 +466,10 @@ export default function WaitingRoom({
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowCall(true)}
+                    onClick={() => {
+                      setCallJoined(true);
+                      setShowCall(true);
+                    }}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
                     style={{ background: Colors.teal }}
                   >
@@ -502,24 +521,34 @@ export default function WaitingRoom({
         </div>
       </div>
 
-      {showCall && (
-        <CallStub
-          myName={myName}
-          otherName={otherName}
-          startedAt={meetingStartedAt}
-          isDoctor={isDoctor}
-          onEnd={handleEnd}
-          onLeave={() => setShowCall(false)}
-          onBack={() => setShowCall(false)}
-          messages={messages}
-          onSendMessage={onSendMessage}
-          sending={sending}
-          currentUserId={currentUserId}
-          appointmentId={appointmentId}
-          scribeConsent={scribeConsent}
-          otherInCall={isDoctor ? patientInCall : doctorInCall}
-          onPresenceChange={onCallPresence}
-        />
+      {callJoined && (
+        // Hidden (not unmounted) while showCall is false, so stepping back to
+        // this view via CallStub's back arrow doesn't reset the elapsed
+        // timer, mic/camera state, chat dock, or AI Scribe's recording —
+        // everything just keeps running off-screen until Leave/End actually
+        // tears it down.
+        <div className={showCall ? undefined : "hidden"}>
+          <CallStub
+            myName={myName}
+            otherName={otherName}
+            startedAt={meetingStartedAt}
+            isDoctor={isDoctor}
+            onEnd={handleEnd}
+            onLeave={() => {
+              setShowCall(false);
+              setCallJoined(false);
+            }}
+            onBack={() => setShowCall(false)}
+            messages={messages}
+            onSendMessage={onSendMessage}
+            sending={sending}
+            currentUserId={currentUserId}
+            appointmentId={appointmentId}
+            scribeConsent={scribeConsent}
+            otherInCall={isDoctor ? patientInCall : doctorInCall}
+            onPresenceChange={onCallPresence}
+          />
+        </div>
       )}
 
       <JoinCallModal
