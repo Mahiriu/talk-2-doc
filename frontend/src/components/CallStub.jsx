@@ -141,30 +141,40 @@ export function scribeStorageKey(appointmentId) {
   return `t2d:scribe:${appointmentId}`;
 }
 
-// AI Scribe panel content, doctor-only. Shares the same dock as ChatPanel
-// (see CallStub) so the two can sit side by side when both are open.
-// Without the patient's consent, only the doctor's own lines are ever
-// captured — the patient's side of the conversation is skipped at the
-// source, so it never reaches the transcript, the localStorage snapshot, or
-// the EMR notes drafted from it later.
-function ScribePanel({ myName, otherName, onClose, appointmentId, scribeConsent }) {
+// Owns the actual transcription timer/state, independent of whether the
+// ScribePanel UI is currently mounted. Lives in CallStub (not ScribePanel)
+// so that toggling the AI Scribe dock open/closed never touches it — only
+// the in-panel Pause button (via setRecording) or the script running out
+// can stop it. `active` gates the whole thing on "has the doctor ever
+// clicked AI Scribe this call", so nothing records before that first click.
+function useScribeTranscription({ active, scribeConsent, appointmentId }) {
   const [entries, setEntries] = useState([]);
   const [recording, setRecording] = useState(true);
-  const scrollRef = useRef(null);
+  // Distinct from "paused": pausing is reversible (Resume continues from
+  // indexRef, mid-script) and always leaves the REC/Pause UI in play,
+  // whereas finished means the script has run to the end — nothing left to
+  // resume, so the control below should say so instead of offering a
+  // "Resume" that would silently do nothing.
+  const [finished, setFinished] = useState(false);
   const indexRef = useRef(0);
   // Read via a ref inside the interval so a mid-call consent change (patient
-  // answers the prompt while the panel is already recording) takes effect on
+  // answers the prompt while recording is already underway) takes effect on
   // the very next scripted line, instead of being stuck with whatever
   // scribeConsent was when the interval was first created.
   const consentRef = useRef(scribeConsent);
   consentRef.current = scribeConsent;
-  const patientCaptured = scribeConsent === "accepted";
 
+  // Pausing only stops the interval — indexRef and entries are untouched, so
+  // Resume picks the script back up at the exact line it left off on rather
+  // than restarting. Only reaching the end of the script (not pausing, and
+  // not closing/reopening the panel) ever sets `finished`.
   useEffect(() => {
-    if (!recording) return;
+    if (!active || !recording || finished) return;
     const id = setInterval(() => {
       if (indexRef.current >= SCRIBE_SCRIPT.length) {
         clearInterval(id);
+        setRecording(false);
+        setFinished(true);
         return;
       }
       const line = SCRIBE_SCRIPT[indexRef.current];
@@ -173,11 +183,7 @@ function ScribePanel({ myName, otherName, onClose, appointmentId, scribeConsent 
       setEntries((prev) => [...prev, { id: prev.length, speaker: line.speaker, text: line.text, at: new Date() }]);
     }, 3000);
     return () => clearInterval(id);
-  }, [recording]);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [entries]);
+  }, [active, recording, finished]);
 
   // Persisted incrementally (not just on close) so a hard refresh or a crash
   // mid-call doesn't lose whatever's been captured so far — the EMR form
@@ -189,6 +195,25 @@ function ScribePanel({ myName, otherName, onClose, appointmentId, scribeConsent 
       JSON.stringify(entries.map((e) => ({ speaker: e.speaker, text: e.text, at: e.at.toISOString() })))
     );
   }, [entries, appointmentId]);
+
+  return { entries, recording, setRecording, finished };
+}
+
+// AI Scribe panel content, doctor-only. Shares the same dock as ChatPanel
+// (see CallStub) so the two can sit side by side when both are open. Purely
+// presentational — the transcription timer/state lives in CallStub (see
+// useScribeTranscription) so that closing this panel never interrupts it.
+// Without the patient's consent, only the doctor's own lines are ever
+// captured — the patient's side of the conversation is skipped at the
+// source, so it never reaches the transcript, the localStorage snapshot, or
+// the EMR notes drafted from it later.
+function ScribePanel({ myName, otherName, onClose, scribeConsent, entries, recording, finished, onTogglePause }) {
+  const scrollRef = useRef(null);
+  const patientCaptured = scribeConsent === "accepted";
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [entries]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -240,19 +265,23 @@ function ScribePanel({ myName, otherName, onClose, appointmentId, scribeConsent 
       </div>
 
       <div className="border-t px-4 py-2.5 text-center" style={{ borderColor: Colors.cardBorder }}>
-        {!patientCaptured && (
+        {!patientCaptured && !finished && (
           <p className="mb-1.5 text-[11px]" style={{ color: Colors.textMute }}>
             {otherName}'s side isn't being transcribed — only your own remarks are.
           </p>
         )}
-        <button
-          type="button"
-          onClick={() => setRecording((v) => !v)}
-          className="text-xs font-semibold"
-          style={{ color: recording ? Colors.danger : Colors.indigo }}
-        >
-          {recording ? "Pause transcription" : "Resume transcription"}
-        </button>
+        {finished ? (
+          <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>Transcription complete</p>
+        ) : (
+          <button
+            type="button"
+            onClick={onTogglePause}
+            className="text-xs font-semibold"
+            style={{ color: recording ? Colors.danger : Colors.indigo }}
+          >
+            {recording ? "Pause transcription" : "Resume transcription"}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -353,6 +382,16 @@ export default function CallStub({
   const [chatMounted, setChatMounted] = useState(false);
   const [scribeOpen, setScribeOpen] = useState(false);
   const [scribeMounted, setScribeMounted] = useState(false);
+  // Once true, stays true for the rest of the call — it gates the
+  // background transcription timer, so closing/reopening the AI Scribe dock
+  // (which only toggles scribeOpen/scribeMounted for the UI panel) never
+  // restarts or interrupts an in-progress recording.
+  const [scribeStarted, setScribeStarted] = useState(false);
+  const scribeTranscription = useScribeTranscription({
+    active: isDoctor && scribeStarted,
+    scribeConsent,
+    appointmentId,
+  });
   const [seenCount, setSeenCount] = useState(messages.length);
   const chatCloseTimeoutRef = useRef(null);
   const scribeCloseTimeoutRef = useRef(null);
@@ -397,6 +436,7 @@ export default function CallStub({
 
   const openScribe = () => {
     clearTimeout(scribeCloseTimeoutRef.current);
+    setScribeStarted(true);
     setScribeMounted(true);
     requestAnimationFrame(() => requestAnimationFrame(() => setScribeOpen(true)));
   };
@@ -471,8 +511,11 @@ export default function CallStub({
                   myName={myName}
                   otherName={otherName}
                   onClose={closeScribe}
-                  appointmentId={appointmentId}
                   scribeConsent={scribeConsent}
+                  entries={scribeTranscription.entries}
+                  recording={scribeTranscription.recording}
+                  finished={scribeTranscription.finished}
+                  onTogglePause={() => scribeTranscription.setRecording((v) => !v)}
                 />
               </div>
             )}
@@ -525,11 +568,19 @@ export default function CallStub({
           // consent modal (declined/pending/accepted). The consent answer is
           // only surfaced here as a title/tooltip so the doctor knows where
           // things stand; it no longer disables the button.
+          // Recording keeps running in the background once started, even
+          // with the dock closed (see useScribeTranscription/scribeStarted)
+          // — this dot is the only cue that it's still going when the panel
+          // itself isn't visible to show the REC badge.
+          const stillRecording =
+            scribeStarted && !scribeOpen && scribeTranscription.recording && !scribeTranscription.finished;
           const title =
             scribeConsent === "declined"
               ? `${otherName || "The patient"} declined AI Scribe — ${scribeOpen ? "close" : "open"} it for your own notes`
               : scribeOpen
               ? "Close AI scribe"
+              : stillRecording
+              ? "AI scribe is still recording — open to view or pause"
               : "Open AI scribe";
           return (
             <button
@@ -537,13 +588,19 @@ export default function CallStub({
               onClick={() => (scribeOpen ? closeScribe() : openScribe())}
               aria-label={title}
               title={title}
-              className="flex h-12 w-12 items-center justify-center rounded-full transition"
+              className="relative flex h-12 w-12 items-center justify-center rounded-full transition"
               style={{
                 background: scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
                 color: "#fff",
               }}
             >
               <Captions size={20} />
+              {stillRecording && (
+                <span
+                  className="absolute -right-0.5 -top-0.5 h-3 w-3 animate-pulse rounded-full border-2 border-slate-900"
+                  style={{ background: Colors.danger }}
+                />
+              )}
             </button>
           );
         })()}
