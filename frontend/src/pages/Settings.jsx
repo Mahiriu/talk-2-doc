@@ -11,6 +11,9 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  Wallet,
+  CreditCard,
+  Landmark,
 } from "lucide-react";
 
 import {
@@ -19,12 +22,14 @@ import {
   logout,
   extractError,
   changePassword,
+  setPassword,
   linkGoogleAccount,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
+import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
@@ -58,12 +63,18 @@ function GoogleIcon() {
 // caller's own role — a doctor never sees "History Logs" wording/patient
 // data and a patient never sees "Audit Logs" wording/doctor data.
 function getSections(role) {
-  return [
+  const sections = [
     { key: "account", label: "Account information" },
     { key: "password", label: "Password" },
-    { key: "support", label: "Support Center" },
-    { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" },
   ];
+  if (role === "doctor") {
+    sections.push({ key: "payment", label: "Payment Methods" });
+  }
+  sections.push(
+    { key: "support", label: "Support Center" },
+    { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
+  );
+  return sections;
 }
 
 const pillInput =
@@ -336,7 +347,14 @@ const PASSWORD_RULES = [
 // password, so a wrong current password or any other server-side rejection
 // surfaces as an error instead of a false "Password updated."
 // --------------------------------------------------------------------------
-function PasswordPanel() {
+function PasswordPanel({ user, onSaved }) {
+  // Google sign-up/link accounts start with no password at all (the backend
+  // sets an unusable password for them) — has_password comes from
+  // UserOutSchema.has_usable_password(). Only treat it as "needs a first
+  // password" when the field is explicitly false, so a stale cached user
+  // object (missing the field) falls back to the normal update flow.
+  const needsPassword = user?.has_password === false;
+
   const empty = { current: "", next: "", confirm: "" };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
@@ -360,7 +378,7 @@ function PasswordPanel() {
 
   const handleSave = async () => {
     setSuccess(false);
-    if (!form.current) {
+    if (!needsPassword && !form.current) {
       setError("Enter your current password.");
       return;
     }
@@ -368,7 +386,7 @@ function PasswordPanel() {
       setError("Your new password does not meet all requirements.");
       return;
     }
-    if (form.next === form.current) {
+    if (!needsPassword && form.next === form.current) {
       setError("That's your current password. Please choose a new one.");
       return;
     }
@@ -380,7 +398,14 @@ function PasswordPanel() {
     setError("");
     setSaving(true);
     try {
-      await changePassword(form.current, form.next);
+      if (needsPassword) {
+        await setPassword(form.next);
+        const updatedUser = { ...user, has_password: true };
+        saveUser(updatedUser);
+        onSaved?.(updatedUser);
+      } else {
+        await changePassword(form.current, form.next);
+      }
       setSuccess(true);
       setForm(empty);
     } catch (err) {
@@ -393,27 +418,33 @@ function PasswordPanel() {
   return (
     <div>
       <PanelHeader
-        title="Update password"
-        description="Update your password for enhanced security."
+        title={needsPassword ? "Add a password" : "Update password"}
+        description={
+          needsPassword
+            ? "You signed in with Google — set a password so you can also log in with your email."
+            : "Update your password for enhanced security."
+        }
         onCancel={handleCancel}
         onContinue={handleSave}
         continueLabel={saving ? "Saving..." : "Continue"}
         continueDisabled={saving}
       />
 
-      <div className="mt-4">
-        <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Your password
-        </label>
-        <input
-          type="password"
-          className={softInput}
-          style={{ borderColor: Colors.cardBorder }}
-          placeholder="Current password"
-          value={form.current}
-          onChange={set("current")}
-        />
-      </div>
+      {!needsPassword && (
+        <div className="mt-4">
+          <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>
+            Your password
+          </label>
+          <input
+            type="password"
+            className={softInput}
+            style={{ borderColor: Colors.cardBorder }}
+            placeholder="Current password"
+            value={form.current}
+            onChange={set("current")}
+          />
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
@@ -462,7 +493,7 @@ function PasswordPanel() {
       )}
       {success && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.green }}>
-          Password updated.
+          {needsPassword ? "Password set." : "Password updated."}
         </p>
       )}
 
@@ -482,6 +513,223 @@ function PasswordPanel() {
           {tfaEnabled ? "Disable 2FA" : "Enable 2FA"}
         </button>
       </div>
+    </div>
+  );
+}
+
+const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Landmark };
+
+// --------------------------------------------------------------------------
+// Payment Methods (doctor) — the doctor's preferred payout methods, from
+// GET/PUT /payments/payout-details (a fixed 3-method set: gcash/maya/bank,
+// each independently enable-able with its own account details). Enabling a
+// method here is what makes it selectable (instead of grayed out) on the
+// patient's booking payment step — see PatientBooking.jsx. Earnings totals
+// and history live on the dashboard instead — see DoctorEarningsPanel.jsx.
+// --------------------------------------------------------------------------
+function PaymentMethodsPanel() {
+  const [methods, setMethods] = useState([]);
+  const [originalMethods, setOriginalMethods] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [modal, setModal] = useState({ open: false });
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError("");
+    getPayoutDetails()
+      .then((data) => {
+        if (!active) return;
+        setMethods(data);
+        setOriginalMethods(data);
+      })
+      .catch((err) => {
+        if (active) setLoadError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateMethod = (method, patch) => {
+    setMethods((prev) => prev.map((m) => (m.method === method ? { ...m, ...patch } : m)));
+  };
+
+  const handleCancel = () => setMethods(originalMethods);
+
+  const handleSave = async () => {
+    for (const m of methods) {
+      if (!m.is_enabled) continue;
+      if (!m.account_name?.trim() || !m.account_number?.trim()) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Missing account details",
+          message: `Enter the account name and number for ${m.label} before enabling it.`,
+        });
+        return;
+      }
+      if (m.method === "bank" && !m.bank_name?.trim()) {
+        setModal({ open: true, status: "error", title: "Missing bank name", message: "Enter the bank name before enabling Bank Transfer." });
+        return;
+      }
+    }
+
+    setSaving(true);
+    setModal({ open: true, status: "loading", title: "Saving payment methods…" });
+    try {
+      const updated = await savePayoutDetails(
+        methods.map((m) => ({
+          method: m.method,
+          is_enabled: m.is_enabled,
+          account_name: m.account_name || "",
+          account_number: m.account_number || "",
+          bank_name: m.bank_name || "",
+        }))
+      );
+      setMethods(updated);
+      setOriginalMethods(updated);
+      setModal({
+        open: true,
+        status: "success",
+        title: "Payment methods updated",
+        message: "Patients booking with you will now see these choices.",
+      });
+    } catch (err) {
+      setModal({ open: true, status: "error", title: "Could not save", message: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div>
+        <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+          Payment Methods
+        </h2>
+        <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+          Loading your payment methods…
+        </p>
+      </div>
+    );
+  }
+  if (loadError) {
+    return (
+      <div>
+        <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+          Payment Methods
+        </h2>
+        <p className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
+          {loadError}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PanelHeader
+        title="Payment Methods"
+        description="Enable the methods you accept and fill in your account details. Patients booking with you will only be able to choose from what you enable here — the rest show as unavailable."
+        onCancel={handleCancel}
+        onContinue={handleSave}
+        continueLabel={saving ? "Saving..." : "Save changes"}
+        continueDisabled={saving}
+      />
+
+      <div className="mt-3 space-y-3">
+        {methods.map((m) => {
+          const Icon = METHOD_ICONS[m.method] || Wallet;
+          return (
+            <div key={m.method} className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                    style={{ background: Colors.greenTint, color: Colors.green }}
+                  >
+                    <Icon size={16} />
+                  </span>
+                  <span className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                    {m.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={m.is_enabled}
+                  onClick={() => updateMethod(m.method, { is_enabled: !m.is_enabled })}
+                  className="relative h-6 w-11 shrink-0 rounded-full transition"
+                  style={{ background: m.is_enabled ? Colors.green : "#d1d5db" }}
+                >
+                  <span
+                    className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
+                    style={{ transform: m.is_enabled ? "translateX(1.375rem)" : "translateX(0)" }}
+                  />
+                </button>
+              </div>
+
+              {m.is_enabled && (
+                <div
+                  className="mt-3 grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2"
+                  style={{ borderColor: Colors.cardBorder }}
+                >
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                      Account name
+                    </label>
+                    <input
+                      className={softInput}
+                      style={{ borderColor: Colors.cardBorder }}
+                      value={m.account_name || ""}
+                      onChange={(e) => updateMethod(m.method, { account_name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                      Account number
+                    </label>
+                    <input
+                      className={softInput}
+                      style={{ borderColor: Colors.cardBorder }}
+                      value={m.account_number || ""}
+                      onChange={(e) => updateMethod(m.method, { account_number: e.target.value })}
+                    />
+                  </div>
+                  {m.method === "bank" && (
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                        Bank name
+                      </label>
+                      <input
+                        className={softInput}
+                        style={{ borderColor: Colors.cardBorder }}
+                        value={m.bank_name || ""}
+                        onChange={(e) => updateMethod(m.method, { bank_name: e.target.value })}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <StatusModal
+        open={modal.open}
+        status={modal.status}
+        title={modal.title}
+        message={modal.message}
+        accent={Colors.green}
+        onClose={() => setModal({ open: false })}
+      />
     </div>
   );
 }
@@ -956,7 +1204,8 @@ export default function Settings() {
 
           <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
             {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
-            {section === "password" && <PasswordPanel />}
+            {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
+            {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
             {section === "support" && <SupportPanel />}
           </div>
         </div>

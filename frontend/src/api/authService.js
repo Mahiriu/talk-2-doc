@@ -141,6 +141,16 @@ export async function changePassword(currentPassword, newPassword) {
   return res.data;
 }
 
+// Set a first password for an account that doesn't have one yet (a Google
+// sign-up/link with no password set). No current password to send — the
+// backend rejects this if the account already has a usable password.
+export async function setPassword(newPassword) {
+  const res = await api.post("/accounts/me/set-password", {
+    new_password: newPassword,
+  });
+  return res.data;
+}
+
 // Log in a staff/admin account. Separate endpoint from login() — the backend
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.

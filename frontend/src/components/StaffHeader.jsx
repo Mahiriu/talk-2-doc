@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Bell, Settings as SettingsIcon } from "lucide-react";
+import { Link } from "react-router-dom";
+import { LayoutDashboard, Users, Bell, Settings as SettingsIcon, Banknote, Undo2 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { logout, isAuthenticated } from "../api/authService";
+import { isAuthenticated } from "../api/authService";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
+import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHandler";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -21,8 +22,10 @@ const UNREAD_POLL_MS = 30000;
 const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/staff-dashboard" },
   { key: "users", label: "Doctors", Icon: Users, to: "/staff-verifications" },
-  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
+  { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/staff-earnings" },
+  { key: "refunds", label: "Refunds", Icon: Undo2, to: "/staff-refunds" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
+  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
 ];
 
 function HeaderBadge({ count }) {
@@ -37,7 +40,7 @@ function HeaderBadge({ count }) {
   );
 }
 
-function HeaderNav({ active, unreadCount }) {
+function HeaderNav({ active, unreadCount, refundCount }) {
   return (
     <nav className="hidden items-center gap-1 sm:flex">
       {NAV_ITEMS.map(({ key, label, Icon, to }) => {
@@ -52,6 +55,7 @@ function HeaderNav({ active, unreadCount }) {
             >
               <Icon size={17} />
               {key === "alerts" && <HeaderBadge count={unreadCount} />}
+              {key === "refunds" && <HeaderBadge count={refundCount} />}
             </span>
             <span
               role="tooltip"
@@ -71,8 +75,8 @@ function HeaderNav({ active, unreadCount }) {
 // StaffSettings). Pass `active` (a NAV_ITEMS key) to highlight the current
 // page, mirroring how the patient/doctor Navbar takes an `active` prop.
 export default function StaffHeader({ active }) {
-  const navigate = useNavigate();
   const [unreadCount, setUnreadCount] = useState(0);
+  const [refundCount, setRefundCount] = useState(0);
 
   useEffect(() => {
     if (!isAuthenticated()) return;
@@ -88,10 +92,19 @@ export default function StaffHeader({ active }) {
     };
   }, []);
 
-  const handleLogout = () => {
-    logout();
-    navigate("/staff-login");
-  };
+  useEffect(() => {
+    if (!isAuthenticated()) return;
+    let mounted = true;
+    const poll = () => getPendingRefundCount().then((n) => mounted && setRefundCount(n)).catch(() => {});
+    poll();
+    const id = setInterval(poll, UNREAD_POLL_MS);
+    window.addEventListener(REFUNDS_CHANGED_EVENT, poll);
+    return () => {
+      mounted = false;
+      clearInterval(id);
+      window.removeEventListener(REFUNDS_CHANGED_EVENT, poll);
+    };
+  }, []);
 
   return (
     <header className="border-b" style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}>
@@ -104,16 +117,7 @@ export default function StaffHeader({ active }) {
           </span>
         </Link>
 
-        <div className="flex items-center gap-3">
-          <HeaderNav active={active} unreadCount={unreadCount} />
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-full border border-gray-200 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-gray-50"
-          >
-            Log out
-          </button>
-        </div>
+        <HeaderNav active={active} unreadCount={unreadCount} refundCount={refundCount} />
       </div>
     </header>
   );

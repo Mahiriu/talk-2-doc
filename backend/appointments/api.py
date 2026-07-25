@@ -5,17 +5,19 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Q
 from django.utils import timezone
-from accounts.models import Doctor
+from accounts.models import Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment
+from payments.services import create_refund_request
 from .models import Appointment, AppointmentStatusHistory, Review
-from .services import expire_stale_pending_payment
+from .services import expire_stale_pending_payment, get_patient_cancellation_status
 from .schemas import(
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
-    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, ReviewCreateSchema, ReviewOutSchema, _is_meet_available,
+    AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CallPresenceUpdateSchema, CancellationStatusOutSchema,
+    ReviewCreateSchema, ReviewOutSchema, ScribeConsentUpdateSchema, _is_meet_available,
 )
 
 """
@@ -28,6 +30,8 @@ GET    /{id}                      - view one appointment
 PATCH  /{id}/status                - confirm/cancel/complete an appointment
 PATCH  /{id}/start-meet            - doctor starts the scheduled meet (pending/confirmed -> in_progress)
 PATCH  /{id}/end-meet               - doctor ends the meet (in_progress -> completed)
+PATCH  /{id}/scribe-consent         - patient grants/denies AI Scribe permission for this consultation
+PATCH  /{id}/call-presence          - caller reports whether their own call view is currently open
 GET    /{id}/status-history        - view status change history for an appointment
 POST   /{id}/review                - patient leaves a review for a completed appointment
 GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews
@@ -119,6 +123,12 @@ def create_appointment(request, data: AppointmentCreateSchema):
         # directly.
         raise HttpError(400, "This doctor is not yet available for booking")
 
+    if not doctor.payout_details.filter(is_enabled=True).exists():
+        # Same belt-and-suspenders reasoning as above: the listing already
+        # hides doctors with no enabled payout method, but a stale link
+        # could still point straight at this doctor_id.
+        raise HttpError(400, "This doctor hasn't set up a payment method yet")
+
     rate = doctor.consultation_rates.filter(id=data.consultation_rate_id).first()
     if rate is None:
         raise HttpError(404, "Consultation rate not found for this doctor")
@@ -167,6 +177,13 @@ def list_booked_slots(request, doctor: int, date: date):
     )
 
 
+@router.get("/cancellation-status", response=CancellationStatusOutSchema)
+def get_cancellation_status(request):
+    if request.user.role != "patient":
+        raise HttpError(403, "Only patients have a weekly cancellation limit")
+    return get_patient_cancellation_status(request.user.patient_profile)
+
+
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_appointments(request, patient_id: int = None, search: str = None, status: str = None):
@@ -176,7 +193,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 
     if request.user.role == "doctor":
         # Only paid appointments are visible to the doctor.
-        qs = Appointment.objects.select_related("patient__user").filter(doctor__user=request.user, is_paid=True)
+        qs = Appointment.objects.select_related("patient__user", "refund_request").filter(doctor__user=request.user, is_paid=True)
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
         if search:
@@ -189,7 +206,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
     elif request.user.role != "patient":
         raise HttpError(403, "Only doctors and patients can access appointments")
 
-    qs = Appointment.objects.select_related("patient__user").filter(patient__user=request.user)
+    qs = Appointment.objects.select_related("patient__user", "refund_request").filter(patient__user=request.user)
     if statuses:
         qs = qs.filter(status__in=statuses)
     else:
@@ -236,6 +253,20 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         raise HttpError(403, "Patients can only cancel appointments")
 
     if (
+        new_status == Appointment.Status.CANCELLED
+        and request.user.role == "patient"
+        and old_status != Appointment.Status.PENDING_PAYMENT
+    ):
+        cancellation_status = get_patient_cancellation_status(appointment.patient)
+        if cancellation_status["limit_reached"]:
+            refresh_label = cancellation_status["refreshes_at"].strftime("%B %d, %Y")
+            raise HttpError(
+                403,
+                f"You've used all {cancellation_status['max']} cancellations allowed this week. "
+                f"This limit refreshes on {refresh_label}.",
+            )
+
+    if (
         request.user.role == "doctor"
         and new_status == Appointment.Status.CONFIRMED
         and not appointment.doctor.verification_status
@@ -244,7 +275,18 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
 
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")
-    
+
+    # A patient cancelling a consultation they already paid for must also
+    # explain why they want it refunded — requesting the refund is folded
+    # into this same cancellation step rather than being a separate action.
+    is_patient_cancelling_paid = (
+        new_status == Appointment.Status.CANCELLED
+        and request.user.role == "patient"
+        and appointment.payments.filter(status=Payment.Status.PAID).exists()
+    )
+    if is_patient_cancelling_paid and not data.refund_reason:
+        raise HttpError(400, "A refund reason is required")
+
     appointment.status = new_status
     if new_status == Appointment.Status.CANCELLED:
         appointment.cancellation_reason = data.reason
@@ -252,6 +294,10 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
 
     if new_status == Appointment.Status.CANCELLED:
         appointment.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
+
+    refund_request = None
+    if is_patient_cancelling_paid:
+        refund_request = create_refund_request(appointment, data.refund_reason)
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
@@ -272,6 +318,17 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 link="/appointments",
                 is_urgent=True,
             )
+            if refund_request:
+                fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
+                for staff_user in User.objects.filter(role=User.Role.STAFF):
+                    notify(
+                        recipient=staff_user,
+                        notification_type=Notification.NotificationType.REFUND_REQUESTED,
+                        title="Refund requested",
+                        body=f"{actor_label} requested a {fee_label} refund from Dr. {appointment.doctor.user.get_full_name()}.",
+                        link=f"/staff-refunds/{refund_request.id}",
+                        is_urgent=True,
+                    )
         else:
             actor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
             notify(
@@ -352,6 +409,10 @@ def end_meet(request, id: int):
         raise HttpError(400, "This meeting is not in progress")
 
     appointment.status = Appointment.Status.COMPLETED
+    # The meeting is over for both sides regardless of who was still marked
+    # present, so their call views should read as "not in call" once it ends.
+    appointment.doctor_in_call = False
+    appointment.patient_in_call = False
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
@@ -371,6 +432,67 @@ def end_meet(request, id: int):
         link="/appointments",
     )
     return appointment
+
+@router.patch("/{id}/scribe-consent", response=AppointmentDetailOutSchema)
+def set_scribe_consent(request, id: int, data: ScribeConsentUpdateSchema):
+    if request.user.role != "patient":
+        raise HttpError(403, "Only the patient can grant or deny AI Scribe consent")
+
+    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+
+    if data.consent not in (Appointment.ScribeConsent.ACCEPTED, Appointment.ScribeConsent.DECLINED):
+        raise HttpError(400, "Consent must be 'accepted' or 'declined'")
+
+    appointment.ai_scribe_consent = data.consent
+    appointment.save()
+
+    patient_label = f"{request.user.first_name} {request.user.last_name}".strip()
+    accepted = data.consent == Appointment.ScribeConsent.ACCEPTED
+    notify(
+        recipient=appointment.doctor.user,
+        notification_type=Notification.NotificationType.SCRIBE_CONSENT_RESPONSE,
+        title="AI Scribe permission granted" if accepted else "AI Scribe permission declined",
+        body=(
+            f"{patient_label} allowed AI Scribe for this consultation."
+            if accepted
+            else f"{patient_label} declined AI Scribe for this consultation."
+        ),
+        link=f"/room/{appointment.id}",
+        is_urgent=True,
+    )
+    return appointment
+
+
+@router.patch("/{id}/call-presence", response=AppointmentDetailOutSchema)
+def set_call_presence(request, id: int, data: CallPresenceUpdateSchema):
+    # Each side only ever reports its own presence — a doctor can't flip the
+    # patient's flag and vice versa — so this doubles as a lightweight
+    # heartbeat the other party's poll picks up to show/hide that
+    # participant's call tile.
+    if request.user.role == "doctor":
+        appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
+    elif request.user.role == "patient":
+        appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    else:
+        raise HttpError(403, "Only doctors and patients can report call presence")
+
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+
+    if appointment.status != Appointment.Status.IN_PROGRESS:
+        # Nothing to track once the meet isn't live — avoid a stray flag
+        # lingering true after the meeting has ended or been cancelled.
+        return appointment
+
+    if request.user.role == "doctor":
+        appointment.doctor_in_call = data.in_call
+    else:
+        appointment.patient_in_call = data.in_call
+    appointment.save()
+    return appointment
+
 
 @router.get("/{id}/status-history", response=list[AppointmentStatusHistoryOutSchema])
 def get_status_history(request, id: int):

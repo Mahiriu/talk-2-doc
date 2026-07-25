@@ -1,5 +1,5 @@
 import React from "react";
-import {Routes, Route} from "react-router-dom";
+import {Routes, Route, useLocation} from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
@@ -8,8 +8,11 @@ import PatientRegister from "./pages/PatientRegister";
 import StaffLogIn from "./pages/StaffLogIn";
 import StaffDashboard from "./pages/StaffDashboard";
 import StaffSettings from "./pages/StaffSettings";
+import StaffEarnings from "./pages/StaffEarnings";
 import StaffVerificationList from "./pages/StaffVerificationList";
 import StaffVerificationDetail from "./pages/StaffVerificationDetail";
+import StaffRefunds from "./pages/StaffRefunds";
+import StaffRefundDetail from "./pages/StaffRefundDetail";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
@@ -19,6 +22,7 @@ import PatientProfile from "./pages/PatientProfile";
 import PatientBooking from "./pages/PatientBooking";
 import DoctorInfo from "./pages/DoctorInfo";
 import PatientRecords from "./pages/PatientRecords";
+import EmrForm from "./pages/EmrForm";
 import Appointments from "./pages/Appointments";
 import Room from "./pages/Room";
 import PaymentSuccess from "./pages/PaymentSuccess";
@@ -30,10 +34,23 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import ToS from "./pages/ToS";
 import CookiesPolicy from "./pages/CookiesPolicy";
 
+// Fades/slides each route's content in on navigation — keyed on pathname so
+// React remounts this wrapper (and replays the CSS animation) every time the
+// route actually changes, without needing per-page wiring.
+function PageTransition({ children }) {
+    const { pathname } = useLocation();
+    return (
+        <div key={pathname} className="t2d-page-transition">
+            {children}
+        </div>
+    );
+}
+
 function App  () {
     return (
         <>
         <ScrollToTop/>
+        <PageTransition>
         <Routes>
             <Route path="/" element={<Landing/>}/>
             <Route path="/login" element={<LogIn/>}/>
@@ -42,8 +59,11 @@ function App  () {
             <Route path="/staff-login" element={<StaffLogIn/>}/>
             <Route path="/staff-dashboard" element={<StaffDashboard/>}/>
             <Route path="/staff-settings" element={<StaffSettings/>}/>
+            <Route path="/staff-earnings" element={<StaffEarnings/>}/>
             <Route path="/staff-verifications" element={<StaffVerificationList/>}/>
             <Route path="/staff-verifications/:id" element={<StaffVerificationDetail/>}/>
+            <Route path="/staff-refunds" element={<StaffRefunds/>}/>
+            <Route path="/staff-refunds/:id" element={<StaffRefundDetail/>}/>
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
             <Route path="/doctor-profile" element={<DoctorProfile/>}/>
             <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
@@ -52,6 +72,7 @@ function App  () {
             <Route path="/patient-booking" element={<PatientBooking/>}/>
             <Route path="/doctor-info" element={<DoctorInfo/>}/>
             <Route path="/patient-records" element={<PatientRecords/>}/>
+            <Route path="/emr/:appointmentId" element={<EmrForm/>}/>
             <Route path="/appointments" element={<Appointments/>}/>
             <Route path="/room/:appointmentId" element={<Room/>}/>
             <Route path="/payment/success" element={<PaymentSuccess/>}/>
@@ -64,6 +85,7 @@ function App  () {
             <Route path="ToS" element={<ToS/>}/>
             <Route path="cookies-policy" element={<CookiesPolicy/>}/>
         </Routes>
+        </PageTransition>
         </>
     );
 }

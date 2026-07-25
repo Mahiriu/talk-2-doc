@@ -14,9 +14,9 @@ import {
 
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { bookAppointment, getAvailableSlots } from "../api/patientAppointmentHandler";
-import { startCheckout } from "../api/paymentHandler";
+import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
+import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
 
@@ -36,11 +36,12 @@ const Colors = {
 // Flat platform fee added on top of the doctor's consultation rate.
 const SERVICE_FEE = 150;
 
-const PAYMENT_METHODS = [
-  { id: "gcash", label: "GCash", description: "Pay with GCash", icon: Wallet },
-  { id: "card", label: "Credit / Debit", description: "Pay using your debit and credit card", icon: CreditCard },
-  { id: "paypal", label: "PayPal", description: "Pay with PayPal", icon: Banknote },
-];
+// Icons per backend method key (gcash/maya/bank) — the actual set of
+// methods, labels, and which ones are enabled always comes from
+// getDoctorPaymentMethods(doctorId), since that's per-doctor (configured in
+// their Settings > My Earnings > Preferred Payment Methods). This map is
+// purely cosmetic.
+const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Banknote };
 
 const FALLBACK_PHOTO =
   "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
@@ -60,6 +61,13 @@ const slotKey = (date, time) => `${date}|${time}`;
 const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
+
+function formatLongDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
 
 function formatTime(hhmmss) {
   if (!hhmmss) return "";
@@ -184,6 +192,7 @@ export default function PatientBooking() {
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
   const [rates, setRates] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
   const [loadingDoctor, setLoadingDoctor] = useState(Boolean(doctorId));
   const [loadError, setLoadError] = useState("");
 
@@ -211,6 +220,18 @@ export default function PatientBooking() {
   const [bookError, setBookError] = useState("");
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  // How many of the patient's 3 weekly cancellations (across every doctor)
+  // are left — surfaced as an upfront warning if they've already run out, so
+  // they know cancelling/refunding this booking won't be possible until it
+  // refreshes, but it doesn't block them from booking anyway.
+  const [cancellationStatus, setCancellationStatus] = useState(null);
+  useEffect(() => {
+    getCancellationStatus()
+      .then(setCancellationStatus)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!doctorId) {
@@ -225,12 +246,14 @@ export default function PatientBooking() {
       getDoctorById(doctorId).catch(() => null),
       getDoctorAvailability(doctorId),
       getDoctorRates(doctorId),
+      getDoctorPaymentMethods(doctorId).catch(() => []),
     ])
-      .then(([detail, avail, rts]) => {
+      .then(([detail, avail, rts, methods]) => {
         if (!active) return;
         setDoctorDetail(detail);
         setAvailability(avail ?? []);
         setRates(rts ?? []);
+        setPaymentMethods(methods ?? []);
       })
       .catch((err) => {
         if (active) setLoadError(err.message);
@@ -369,6 +392,37 @@ export default function PatientBooking() {
     }
   };
 
+  // handleBook creates the appointment (status "pending_payment") before the
+  // patient ever pays, so if they back out of the wizard afterwards — e.g.
+  // checkout failed and they retreat instead of retrying — that row must be
+  // cancelled here, or it's left orphaned in the DB with no way for the
+  // patient to see or cancel it themselves (pending_payment is hidden from
+  // "My Appointments"). Every Back button in the wizard routes through this.
+  const goBack = async (leave) => {
+    if (cancelling) return;
+    const appt = confirmedAppointment;
+    if (!appt) {
+      leave();
+      return;
+    }
+    setCancelling(true);
+    setConfirmedAppointment(null);
+    setSelectedPaymentMethod(null);
+    setBookError("");
+    try {
+      await updateAppointmentStatus(appt.id, {
+        status: "cancelled",
+        reason: "Patient went back before completing payment",
+      });
+    } catch {
+      // Already cancelled/expired/paid by the time we got here — nothing
+      // more to do; the important part is we never reuse this appt.id again.
+    } finally {
+      setCancelling(false);
+      leave();
+    }
+  };
+
   if (!doctorId) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
@@ -390,8 +444,9 @@ export default function PatientBooking() {
           {step === 1 && (
             <button
               type="button"
-              onClick={() => navigate(-1)}
-              className="mb-5 inline-flex items-center gap-1 text-sm font-medium"
+              disabled={cancelling}
+              onClick={() => goBack(() => navigate(-1))}
+              className="mb-5 inline-flex items-center gap-1 text-sm font-medium disabled:opacity-40"
               style={{ color: Colors.green }}
             >
               <ArrowLeft size={16} />
@@ -403,6 +458,17 @@ export default function PatientBooking() {
             <p className="mb-4 text-sm" style={{ color: Colors.red }}>
               {loadError}
             </p>
+          )}
+
+          {cancellationStatus?.limit_reached && (
+            <div
+              className="mb-4 rounded-lg px-4 py-3 text-xs sm:text-sm"
+              style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.red }}
+            >
+              You've used all {cancellationStatus.max} cancellations allowed this week. If you proceed with booking
+              this appointment, you won't be able to cancel it or request a refund until your cancellations refresh
+              on {formatLongDate(cancellationStatus.refreshes_at)}.
+            </div>
           )}
 
           {step === 1 && (
@@ -575,8 +641,9 @@ export default function PatientBooking() {
               <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                 <button
                   type="button"
-                  onClick={() => setStep(1)}
-                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(1))}
+                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >
                   <ArrowLeft size={14} />
@@ -704,8 +771,9 @@ export default function PatientBooking() {
               <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
-                  className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(2))}
+                  className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >
                   <ArrowLeft size={14} />
@@ -758,8 +826,8 @@ export default function PatientBooking() {
             <div className="mx-auto max-w-2xl w-full bg-white rounded-2xl shadow-sm p-5 sm:p-8">
               <button
                 type="button"
-                disabled={booking}
-                onClick={() => setStep(3)}
+                disabled={booking || cancelling}
+                onClick={() => goBack(() => setStep(3))}
                 className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                 style={{ color: Colors.green, borderColor: Colors.green }}
               >
@@ -808,30 +876,44 @@ export default function PatientBooking() {
                   This doctor hasn't set a consultation fee yet, so booking isn't available right now.
                 </p>
               )}
+              {cheapestRate && !loadingDoctor && paymentMethods.length > 0 && paymentMethods.every((m) => !m.is_enabled) && (
+                <p className="mb-3 text-sm" style={{ color: Colors.red }}>
+                  This doctor hasn't set up any payment methods yet, so booking isn't available right now.
+                </p>
+              )}
               <div className="space-y-3">
-                {PAYMENT_METHODS.map((method) => {
-                  const Icon = method.icon;
-                  const isActive = booking && selectedPaymentMethod === method.id;
-                  return (
-                    <button
-                      key={method.id}
-                      type="button"
-                      disabled={booking || !cheapestRate}
-                      onClick={() => handleBook(method.id)}
-                      className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50"
-                      style={{ borderColor: Colors.panelBorder }}
-                    >
-                      <Icon size={22} style={{ color: Colors.green }} />
-                      <span className="flex-1">
-                        <span className="block text-sm font-semibold">{method.label}</span>
-                        <span className="block text-xs" style={{ color: Colors.muted }}>
-                          {method.description}
+                {loadingDoctor ? (
+                  <p className="text-sm flex items-center gap-2" style={{ color: Colors.muted }}>
+                    <Loader2 size={14} className="animate-spin" /> Loading payment options…
+                  </p>
+                ) : (
+                  paymentMethods.map((method) => {
+                    const Icon = METHOD_ICONS[method.method] || Wallet;
+                    const isActive = booking && selectedPaymentMethod === method.method;
+                    const disabled = booking || !cheapestRate || !method.is_enabled;
+                    return (
+                      <button
+                        key={method.method}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => handleBook(method.method)}
+                        className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        style={{ borderColor: Colors.panelBorder }}
+                      >
+                        <Icon size={22} style={{ color: method.is_enabled ? Colors.green : Colors.faint }} />
+                        <span className="flex-1">
+                          <span className="block text-sm font-semibold" style={{ color: method.is_enabled ? Colors.ink : Colors.faint }}>
+                            {method.label}
+                          </span>
+                          <span className="block text-xs" style={{ color: method.is_enabled ? Colors.muted : Colors.red }}>
+                            {method.is_enabled ? `Pay with ${method.label}` : "Unavailable for this doctor."}
+                          </span>
                         </span>
-                      </span>
-                      {isActive && <Loader2 size={16} className="animate-spin" style={{ color: Colors.green }} />}
-                    </button>
-                  );
-                })}
+                        {isActive && <Loader2 size={16} className="animate-spin" style={{ color: Colors.green }} />}
+                      </button>
+                    );
+                  })
+                )}
               </div>
 
               {bookError && (

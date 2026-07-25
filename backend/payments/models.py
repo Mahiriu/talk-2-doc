@@ -1,5 +1,6 @@
 from django.db import models
 from appointments.models import Appointment
+from accounts.models import Doctor, Patient, User
 
 class Payment(models.Model):
     class Status(models.TextChoices):
@@ -28,3 +29,118 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"Payment #{self.id} for Appointment #{self.appointment.id} ({self.status})"
+
+    def save(self, *args, **kwargs):
+        # Refunds happen today via Django admin (no dedicated refund endpoint
+        # yet) — flipping status to REFUNDED here is the one place we can
+        # reliably catch it and void the earning it produced, so a refunded
+        # consultation stops counting toward the doctor's totals and can't be
+        # accidentally paid out.
+        is_new = self.pk is None
+        if not is_new:
+            previous_status = Payment.objects.filter(pk=self.pk).values_list("status", flat=True).first()
+        super().save(*args, **kwargs)
+        if not is_new and previous_status != self.status and self.status == Payment.Status.REFUNDED:
+            earning = DoctorEarning.objects.filter(appointment=self.appointment).exclude(
+                status=DoctorEarning.Status.PAID
+            ).first()
+            if earning and earning.status != DoctorEarning.Status.VOID:
+                earning.status = DoctorEarning.Status.VOID
+                earning.save(update_fields=["status"])
+
+class DoctorPayoutDetail(models.Model):
+    class Method(models.TextChoices):
+        GCASH = "gcash", "GCash"
+        MAYA = "maya", "Maya"
+        BANK = "bank", "Bank Transfer"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="payout_details")
+    method = models.CharField(max_length=20, choices=Method.choices)
+    is_enabled = models.BooleanField(default=False)
+    account_name = models.CharField(max_length=255, blank=True)
+    account_number = models.CharField(max_length=255, blank=True)
+    bank_name = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("doctor", "method")
+
+    def __str__(self):
+        return f"Payout details for {self.doctor.user.get_full_name()} ({self.method})"
+
+class Payout(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="payouts")
+    amount = models.DecimalField(max_digits=10, decimal_places=2)  # pesos, sum of the bundled net earnings
+    currency = models.CharField(max_length=10, default="PHP")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.COMPLETED)
+    method = models.CharField(max_length=20, blank=True)
+    account_name = models.CharField(max_length=255, blank=True)
+    account_number = models.CharField(max_length=255, blank=True)
+    reference = models.CharField(max_length=255, blank=True)  # A1: the GCash/bank ref you type in. A2: disbursement id
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="payouts_created")
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Payout #{self.id} to {self.doctor.user.get_full_name()} ({self.amount} {self.currency})"
+
+class DoctorEarning(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"   # owed to the doctor, not yet paid out
+        PAID = "paid", "Paid"            # included in a completed payout
+        VOID = "void", "Void"            # cancelled/refunded, no longer owed
+
+    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="earning")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="earnings")
+    gross_amount = models.DecimalField(max_digits=10, decimal_places=2)    # consultation fee
+    platform_fee = models.DecimalField(max_digits=10, decimal_places=2)     # platform cut (optional)
+    net_amount = models.DecimalField(max_digits=10, decimal_places=2)       # what the doctor is owed
+    currency = models.CharField(max_length=10, default="PHP")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    payout = models.ForeignKey(Payout, on_delete=models.SET_NULL, null=True, blank=True, related_name="earnings")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Earning #{self.id} - {self.doctor.user.get_full_name()} ({self.net_amount} {self.currency})"
+
+
+class RefundRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    # One request per appointment, ever — this is what makes duplicate
+    # refund requests impossible without any extra guard logic.
+    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="refund_request")
+    payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name="refund_requests")
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="refund_requests")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="refund_requests")
+    # Pesos (mirrors Appointment.consultation_fee), not Payment.amount's centavos.
+    amount = models.IntegerField()
+    currency = models.CharField(max_length=10, default="PHP")
+    reason = models.TextField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    staff_notes = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_refund_requests")
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-requested_at"]
+
+    def __str__(self):
+        return f"Refund #{self.id} for Appointment #{self.appointment_id} ({self.status})"

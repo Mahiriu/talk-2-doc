@@ -16,6 +16,9 @@ import {
   FilePlus2,
   Pencil,
   Camera,
+  BadgeCheck,
+  Download,
+  Loader2,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -29,6 +32,7 @@ import {
   updateMyPatientProfile,
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
+import { downloadEmrPdf } from "../utils/emrPdf";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 
@@ -51,7 +55,7 @@ const TABS = [
   { key: "account", label: "Account" },
   { key: "doctor", label: "My Doctor" },
   { key: "prescription", label: "Prescription" },
-  { key: "notes", label: "Other notes" },
+  { key: "notes", label: "Notes" },
 ];
 
 function nicknames(name) {
@@ -235,29 +239,22 @@ function DoctorRow({ doctor, info }) {
 }
 
 function PrescriptionRow({ prescription }) {
-  const meta = [prescription.dosage, prescription.frequency, prescription.duration].filter(Boolean).join(" • ");
   return (
-    <div className="flex flex-col gap-1 p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          {prescription.medication_name}
-        </p>
+    <div className="flex flex-col gap-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 space-y-1">
+          <DetailLine label="Medicine Name" value={prescription.medication_name} />
+          <DetailLine label="Dosage" value={prescription.dosage} />
+          <DetailLine label="Frequency" value={prescription.frequency} />
+          <DetailLine label="Duration" value={prescription.duration} />
+          <DetailLine label="Instructions" value={prescription.instructions} />
+        </div>
         <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
           {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
         </p>
       </div>
-      {meta && (
-        <p className="text-xs" style={{ color: Colors.textMute }}>
-          {meta}
-        </p>
-      )}
-      {prescription.instructions && (
-        <p className="text-xs" style={{ color: Colors.textMute }}>
-          {prescription.instructions}
-        </p>
-      )}
       {prescription.doctor_name && (
-        <p className="mt-1 text-xs font-medium" style={{ color: Colors.blue }}>
+        <p className="text-xs font-medium" style={{ color: Colors.blue }}>
           From: {prescription.doctor_name}
         </p>
       )}
@@ -265,22 +262,117 @@ function PrescriptionRow({ prescription }) {
   );
 }
 
-function NoteRow({ note }) {
+// Detail row used inside the expanded "full record" view — plain label/value
+// pairs so a patient with no medical background can still follow along.
+function DetailLine({ label, value }) {
+  if (!value) return null;
   return (
-    <div className="flex flex-col gap-1 p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>
-          {new Date(note.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-        </p>
-        {note.doctorName && (
-          <p className="shrink-0 text-xs font-medium" style={{ color: Colors.blue }}>
-            From: {note.doctorName}
-          </p>
-        )}
+    <p className="text-xs" style={{ color: Colors.textDark }}>
+      <span className="font-semibold" style={{ color: Colors.textMute }}>{label}: </span>
+      {value}
+    </p>
+  );
+}
+
+// A clean, plain-language summary card per visit — shows only what the
+// patient needs from the record: what was diagnosed, the doctor's notes,
+// and what was prescribed (everything else the doctor captured stays
+// internal to the doctor's own working copy of the EMR).
+function MedicalRecordCard({ record, prescriptions = [] }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+  const dateLabel = new Date(record.date).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      await downloadEmrPdf({ ...record, prescriptions });
+    } catch (err) {
+      setDownloadError(err.message || "Could not generate the PDF. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>{dateLabel}</p>
+          {record.doctor_name && (
+            <p className="text-xs font-medium" style={{ color: Colors.blue }}>{record.doctor_name}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {record.signed_at ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              style={{ background: Colors.greenTint, color: Colors.green }}
+            >
+              <BadgeCheck size={12} />
+              Signed by {record.signed_by_name || record.doctor_name} on{" "}
+              {new Date(record.signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </span>
+          ) : (
+            <span
+              className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              style={{ background: "#fef9c3", color: "#a16207" }}
+            >
+              Draft
+            </span>
+          )}
+          {record.signed_at && (
+            <span className="group relative flex items-center">
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={downloading}
+                aria-label="Download"
+                className="flex items-center justify-center rounded-full p-1.5 transition hover:brightness-95 disabled:cursor-default disabled:opacity-50"
+                style={{ background: Colors.fieldBg, color: Colors.textMute, cursor: downloading ? "default" : "pointer" }}
+              >
+                {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                style={{ background: Colors.textDark }}
+              >
+                Download
+              </span>
+            </span>
+          )}
+        </div>
       </div>
-      <p className="text-sm" style={{ color: Colors.textDark }}>
-        {note.text}
-      </p>
+
+      {downloadError && (
+        <p className="text-[11px]" style={{ color: "#dc2626" }}>{downloadError}</p>
+      )}
+
+      <div className="mt-1 space-y-1.5">
+        <DetailLine label="Diagnosis" value={record.diagnosis} />
+        <DetailLine label="Notes" value={record.notes} />
+      </div>
+
+      {prescriptions.length > 0 && (
+        <div className="mt-2 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+            Prescriptions
+          </p>
+          <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+            {prescriptions.map((rx) => (
+              <div key={rx.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
+                <DetailLine label="Medicine Name" value={rx.medication_name} />
+                <DetailLine label="Dosage" value={rx.dosage} />
+                <DetailLine label="Frequency" value={rx.frequency} />
+                <DetailLine label="Duration" value={rx.duration} />
+                <DetailLine label="Instructions" value={rx.instructions} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -630,11 +722,13 @@ export default function PatientProfile() {
 
   const doctorsLoading = loadingAppt || (doctorSummaries.length > 0 && loadingDoctors);
 
-  const notesList = useMemo(
+  // Every EMR the patient has (not just ones with a free-text note) is a
+  // "medical record" worth showing — the clean summary card renders
+  // whichever fields the doctor actually filled in.
+  const recordsList = useMemo(
     () =>
       emrList
-        .filter((e) => e.notes && e.notes.trim())
-        .map((e) => ({ id: e.id, text: e.notes, date: e.updated_at || e.created_at, doctorName: e.doctor_name }))
+        .map((e) => ({ ...e, date: e.updated_at || e.created_at }))
         .sort((a, b) => new Date(b.date) - new Date(a.date)),
     [emrList]
   );
@@ -649,7 +743,16 @@ export default function PatientProfile() {
   const filteredPrescriptions = prescriptions.filter(
     (p) => !q || `${p.medication_name} ${p.instructions}`.toLowerCase().includes(q)
   );
-  const filteredNotes = notesList.filter((n) => !q || n.text.toLowerCase().includes(q));
+  const filteredRecords = recordsList.filter(
+    (r) => !q || `${r.diagnosis} ${r.notes}`.toLowerCase().includes(q)
+  );
+  const prescriptionsByEmr = useMemo(() => {
+    const map = {};
+    prescriptions.forEach((p) => {
+      (map[p.emr_id] ??= []).push(p);
+    });
+    return map;
+  }, [prescriptions]);
 
   const handleTabChange = (key) => {
     setTab(key);
@@ -848,17 +951,19 @@ export default function PatientProfile() {
 
             {tab === "notes" && (
               <ListPanel
-                title="Other Notes"
+                title="Notes"
                 search={search}
                 onSearch={(e) => setSearch(e.target.value)}
-                isEmpty={!loadingEmr && filteredNotes.length === 0}
+                isEmpty={!loadingEmr && filteredRecords.length === 0}
               >
                 {loadingEmr ? (
                   <PanelLoading />
-                ) : filteredNotes.length ? (
-                  filteredNotes.map((n) => <NoteRow key={n.id} note={n} />)
+                ) : filteredRecords.length ? (
+                  filteredRecords.map((r) => (
+                    <MedicalRecordCard key={r.id} record={r} prescriptions={prescriptionsByEmr[r.id] || []} />
+                  ))
                 ) : (
-                  <EmptyPanelState message="You don't have any notes yet. Consult a doctor first and they'll appear here." />
+                  <EmptyPanelState message="You don't have any medical records yet. Consult a doctor first and they'll appear here." />
                 )}
               </ListPanel>
             )}

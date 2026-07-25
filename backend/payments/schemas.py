@@ -1,3 +1,6 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Optional
 from ninja import Schema
 
 class CheckoutOutSchema(Schema):
@@ -8,3 +11,115 @@ class PaymentStatusOutSchema(Schema):
     appointment_id: int
     is_paid: bool
     status: str
+
+class PayoutMethodInItem(Schema):
+    method: str
+    is_enabled: bool = False
+    account_name: Optional[str] = ""
+    account_number: Optional[str] = ""
+    bank_name: Optional[str] = ""
+
+class PayoutMethodsInSchema(Schema):
+    methods: list[PayoutMethodInItem]
+
+class PayoutMethodSchema(Schema):
+    method: str
+    label: str
+    is_enabled: bool
+    account_name: str
+    account_number: str
+    bank_name: str
+
+class DoctorPaymentMethodOutSchema(Schema):
+    method: str
+    label: str
+    is_enabled: bool
+
+class EarningsSummaryOutSchema(Schema):
+    total_earned: Decimal
+    pending_payout: Decimal
+    paid_out: Decimal
+    currency: str
+    appointment_count: int
+
+class StaffDoctorEarningsSchema(Schema):
+    doctor_id: int
+    doctor_name: str
+    specialization: str
+    profile_picture: Optional[str] = None
+    total_earned: Decimal
+    pending_payout: Decimal
+    paid_out: Decimal
+    currency: str
+    appointment_count: int
+
+class EarningOutSchema(Schema):
+    id: int
+    gross_amount: Decimal
+    platform_fee: Decimal
+    net_amount: Decimal
+    currency: str
+    status: str
+    created_at: datetime
+
+class OwedDoctorSchema(Schema):
+    doctor_id: int
+    doctor_name: str
+    pending_count: int
+    total_owed: Decimal
+    currency: str
+    has_payout_detail: bool
+
+class PayoutCreateSchema(Schema):
+    doctor_id: int
+    reference: Optional[str] = None
+    notes: Optional[str] = None
+
+class PayoutOutSchema(Schema):
+    id: int
+    amount: Decimal
+    currency: str
+    status: str
+    method: str
+    account_name: str
+    account_number: str
+    reference: str
+    paid_at: Optional[datetime] = None
+    created_at: datetime
+
+class RefundRequestOutSchema(Schema):
+    id: int
+    appointment_id: int
+    patient_id: int
+    patient_name: str
+    doctor_id: int
+    doctor_name: str
+    amount: int
+    currency: str
+    reason: str
+    cancellation_reason: str
+    schedule_date: date
+    status: str
+    staff_notes: str
+    requested_at: datetime
+    reviewed_at: Optional[datetime] = None
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        return obj.patient.user.get_full_name()
+
+    @staticmethod
+    def resolve_doctor_name(obj):
+        return obj.doctor.user.get_full_name()
+
+    @staticmethod
+    def resolve_cancellation_reason(obj):
+        return obj.appointment.cancellation_reason
+
+    @staticmethod
+    def resolve_schedule_date(obj):
+        return obj.appointment.schedule_date
+
+class RefundReviewInSchema(Schema):
+    decision: str
+    staff_notes: Optional[str] = ""

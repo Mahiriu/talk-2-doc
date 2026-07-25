@@ -8,7 +8,7 @@ from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
-    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
+    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
@@ -488,14 +488,39 @@ def change_password(request, data: ChangePasswordSchema):
     return {"detail": "Password updated successfully"}
 
 
+# set a first password (doctor or patient who signed up/linked via Google and
+# has no password yet) — no current password to verify, unlike change_password
+# above, so this only proceeds for accounts that are actually password-less.
+@router.post("/me/set-password", auth=JWTAuth())
+def set_password(request, data: SetPasswordSchema):
+    user = request.user
+    if user.has_usable_password():
+        raise HttpError(400, "This account already has a password. Use change password instead.")
+    missing = _password_rule_errors(data.new_password)
+    if missing:
+        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
+
+    user.set_password(data.new_password)
+    user.save()
+    return {"detail": "Password set successfully"}
+
+
 # doctor listing (all)
 @router.get("/doctors", response=list[DoctorOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_doctors(request, search: str = None, specialization: str = None):
-    # Only staff-verified doctors are visible/bookable here — an unverified
-    # doctor is limited to profile setup and shouldn't be discoverable or
-    # bookable by patients yet.
-    qs = Doctor.objects.select_related("user").filter(verification_status=True).order_by("id")
+    # Only staff-verified doctors with at least one enabled payout method are
+    # visible/bookable here — an unverified doctor is limited to profile
+    # setup, and a verified doctor who hasn't set up a payment method yet has
+    # no way to actually get paid for a booking, so neither should be
+    # discoverable by patients yet. distinct() guards against the payout
+    # join duplicating a doctor row when they've enabled more than one method.
+    qs = (
+        Doctor.objects.select_related("user")
+        .filter(verification_status=True, payout_details__is_enabled=True)
+        .distinct()
+        .order_by("id")
+    )
 
     if search:
         qs = qs.filter(
@@ -514,7 +539,12 @@ def list_doctors(request, search: str = None, specialization: str = None):
 
 @router.get("/doctors/{id}", response=DoctorOutSchema)
 def get_doctor(request, id: int):
-    doctor = Doctor.objects.select_related("user").filter(id=id, verification_status=True).first()
+    doctor = (
+        Doctor.objects.select_related("user")
+        .filter(id=id, verification_status=True, payout_details__is_enabled=True)
+        .distinct()
+        .first()
+    )
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor

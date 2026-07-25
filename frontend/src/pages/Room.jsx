@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
+import { getAppointmentDetail, startMeet, endMeet, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -84,7 +84,11 @@ export default function Room() {
         if (active) setMessages(msgs);
         markThreadRead(t.id).catch(() => {}); // best-effort, doesn't block the chat
       } catch (err) {
-        if (active) setError(err.message);
+        // An archived (completed) appointment that never had a conversation
+        // opened during the live consultation has nothing to read — that's
+        // expected, not an error, so leave messages empty instead of
+        // surfacing a scary red banner.
+        if (active && data.status !== "completed") setError(err.message);
       }
     })();
 
@@ -173,6 +177,14 @@ export default function Room() {
     setAppointment(await endMeet(appointmentId));
   };
 
+  const handleScribeConsent = async (consent) => {
+    setAppointment(await setScribeConsent(appointmentId, consent));
+  };
+
+  const handleCallPresence = async (inCall) => {
+    setAppointment(await setCallPresence(appointmentId, inCall));
+  };
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
       <header className="w-full" style={{ background: Colors.headerBg }}>
@@ -211,6 +223,14 @@ export default function Room() {
           consultationFee={appointment.consultation_fee}
           currency={appointment.currency}
           isPaid={appointment.is_paid}
+          appointmentId={appointmentId}
+          scribeConsent={appointment.ai_scribe_consent}
+          onScribeConsent={handleScribeConsent}
+          doctorInCall={appointment.doctor_in_call}
+          patientInCall={appointment.patient_in_call}
+          onCallPresence={handleCallPresence}
+          hasEmr={appointment.has_emr}
+          emrId={appointment.emr_id}
         />
       </main>
     </div>

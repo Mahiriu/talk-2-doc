@@ -2,8 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
-import CallStub from "./CallStub";
+import CallStub, { scribeStorageKey } from "./CallStub";
 import JoinCallModal from "./JoinCallModal";
+import ScribeConsentModal from "./ScribeConsentModal";
+import ScribeNotesModal from "./ScribeNotesModal";
+import Toast from "./Toast";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
 
 const Colors = {
@@ -106,7 +109,8 @@ function DetailRow({ icon: Icon, label, value }) {
 // Reusable "meeting + chat" surface for an appointment (or, later, any other
 // scheduled pairing). Fully controlled — the caller owns data-fetching and
 // polling; this component only owns local, presentation-only state (whether
-// the call overlay is showing).
+// the call overlay is showing, and whether the call session itself is
+// joined — see the showCall/callJoined split below).
 export default function WaitingRoom({
   backTo = "/appointments",
   roomAvailable,
@@ -129,13 +133,75 @@ export default function WaitingRoom({
   consultationFee,
   currency,
   isPaid,
+  appointmentId,
+  scribeConsent = "not_requested",
+  onScribeConsent,
+  doctorInCall = false,
+  patientInCall = false,
+  onCallPresence,
+  hasEmr,
+  emrId,
 }) {
   const [showCall, setShowCall] = useState(false);
+  // showCall is purely visual (is the full-screen call UI on top right now);
+  // callJoined is "have I actually joined this call session" — CallStub stays
+  // mounted (still ticking: elapsed timer, AI Scribe recording, mic/camera
+  // state, presence) whenever callJoined is true, even while showCall is
+  // false. That split is what lets the in-call "back" arrow return to this
+  // waiting-room view without ending anything — only Leave Call / End
+  // Meeting actually flip callJoined back to false.
+  const [callJoined, setCallJoined] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
   const [joinNotice, setJoinNotice] = useState(null);
+  const [showScribeConsent, setShowScribeConsent] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [showScribeNotes, setShowScribeNotes] = useState(false);
+  const [toasts, setToasts] = useState([]);
   const scrollRef = useRef(null);
+  const prevConsentRef = useRef(scribeConsent);
+
+  const pushToast = (toast) => setToasts((list) => [...list, { id: `${Date.now()}-${Math.random()}`, ...toast }]);
+  const dismissToast = (id) => setToasts((list) => list.filter((t) => t.id !== id));
+
+  // Detects the patient's consent decision arriving via the appointment poll
+  // (see Room.jsx) and surfaces it as a toast on the doctor's side only —
+  // the patient already knows what they just picked.
+  useEffect(() => {
+    if (isDoctor && prevConsentRef.current === "not_requested" && scribeConsent !== "not_requested") {
+      if (scribeConsent === "accepted") {
+        pushToast({ title: "AI Scribe allowed", message: `${otherName} agreed to let you use AI Scribe.` });
+      } else if (scribeConsent === "declined") {
+        pushToast({
+          title: "AI Scribe declined",
+          message: `${otherName} declined to be recorded. You can still use AI Scribe for your own notes.`,
+          variant: "error",
+        });
+      }
+    }
+    prevConsentRef.current = scribeConsent;
+  }, [scribeConsent, isDoctor, otherName]);
+
+  // A completed appointment is archived: its history stays viewable, but
+  // sending messages / starting a call is over — the backend already
+  // rejects new messages once status is "completed" (see chats/api.py).
+  const isArchived = status === "completed";
+
+  // Whichever side has joined the call (whether they're currently looking at
+  // it or stepped back to this waiting-room view) needs to be kicked out the
+  // moment the *other* side ends the meeting (or the appointment gets
+  // cancelled from under it) — otherwise a patient who never clicked "Leave"
+  // would be stuck with a call session running in the background forever.
+  // The doctor's own "End Meeting" click already closes their own session
+  // directly (see handleEnd); this effect is what closes it for whoever
+  // didn't click that button.
+  useEffect(() => {
+    if (callJoined && (status === "completed" || status === "cancelled")) {
+      setShowCall(false);
+      setCallJoined(false);
+    }
+  }, [status, callJoined]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -200,6 +266,7 @@ export default function WaitingRoom({
     setMeetError("");
     try {
       await onStartMeet();
+      setCallJoined(true);
       setShowCall(true);
     } catch (err) {
       setMeetError(err.message);
@@ -214,7 +281,26 @@ export default function WaitingRoom({
       setJoinNotice(block);
       return;
     }
+    // Ask permission once per appointment — once the patient has answered,
+    // rejoining (e.g. after a dropped connection) goes straight through.
+    if (scribeConsent === "not_requested") {
+      setShowScribeConsent(true);
+      return;
+    }
+    setCallJoined(true);
     setShowCall(true);
+  };
+
+  const handleScribeDecision = async (consent) => {
+    setConsentBusy(true);
+    try {
+      await onScribeConsent?.(consent);
+    } finally {
+      setConsentBusy(false);
+      setShowScribeConsent(false);
+      setCallJoined(true);
+      setShowCall(true);
+    }
   };
 
   const handleEnd = async () => {
@@ -223,6 +309,17 @@ export default function WaitingRoom({
     try {
       await onEndMeet();
       setShowCall(false);
+      setCallJoined(false);
+      if (isDoctor) {
+        let hasTranscript = false;
+        try {
+          const raw = localStorage.getItem(scribeStorageKey(appointmentId));
+          hasTranscript = !!raw && JSON.parse(raw).length > 0;
+        } catch {
+          hasTranscript = false;
+        }
+        if (hasTranscript) setShowScribeNotes(true);
+      }
     } catch (err) {
       setMeetError(err.message);
     } finally {
@@ -281,6 +378,14 @@ export default function WaitingRoom({
                 </p>
               </div>
             </div>
+            {isArchived && (
+              <span
+                className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium"
+                style={{ background: "#f3f4f6", color: Colors.textMute }}
+              >
+                Archived
+              </span>
+            )}
             {formatFee(consultationFee, currency) && (
               <span
                 className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
@@ -315,22 +420,31 @@ export default function WaitingRoom({
             )}
           </div>
 
-          <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
-            <input
-              value={messageInput}
-              onChange={(e) => setMessageInput(e.target.value)}
-              placeholder="Type a message…"
-              className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={sending || !messageInput.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
-              style={{ background: Colors.teal }}
+          {isArchived ? (
+            <p
+              className="border-t px-4 py-3 text-center text-xs"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
             >
-              <Send size={16} />
-            </button>
-          </form>
+              This conversation is archived — read only.
+            </p>
+          ) : (
+            <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
+              <input
+                value={messageInput}
+                onChange={(e) => setMessageInput(e.target.value)}
+                placeholder="Type a message…"
+                className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sending || !messageInput.trim()}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
+                style={{ background: Colors.teal }}
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          )}
 
           <div className="border-t px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="mb-2.5">
@@ -352,7 +466,10 @@ export default function WaitingRoom({
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowCall(true)}
+                    onClick={() => {
+                      setCallJoined(true);
+                      setShowCall(true);
+                    }}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
                     style={{ background: Colors.teal }}
                   >
@@ -404,15 +521,34 @@ export default function WaitingRoom({
         </div>
       </div>
 
-      {showCall && (
-        <CallStub
-          myName={myName}
-          otherName={otherName}
-          startedAt={meetingStartedAt}
-          isDoctor={isDoctor}
-          onEnd={handleEnd}
-          onLeave={() => setShowCall(false)}
-        />
+      {callJoined && (
+        // Hidden (not unmounted) while showCall is false, so stepping back to
+        // this view via CallStub's back arrow doesn't reset the elapsed
+        // timer, mic/camera state, chat dock, or AI Scribe's recording —
+        // everything just keeps running off-screen until Leave/End actually
+        // tears it down.
+        <div className={showCall ? undefined : "hidden"}>
+          <CallStub
+            myName={myName}
+            otherName={otherName}
+            startedAt={meetingStartedAt}
+            isDoctor={isDoctor}
+            onEnd={handleEnd}
+            onLeave={() => {
+              setShowCall(false);
+              setCallJoined(false);
+            }}
+            onBack={() => setShowCall(false)}
+            messages={messages}
+            onSendMessage={onSendMessage}
+            sending={sending}
+            currentUserId={currentUserId}
+            appointmentId={appointmentId}
+            scribeConsent={scribeConsent}
+            otherInCall={isDoctor ? patientInCall : doctorInCall}
+            onPresenceChange={onCallPresence}
+          />
+        </div>
       )}
 
       <JoinCallModal
@@ -421,6 +557,29 @@ export default function WaitingRoom({
         message={joinNotice?.message}
         onClose={() => setJoinNotice(null)}
       />
+
+      <ScribeConsentModal
+        open={showScribeConsent}
+        doctorName={otherName}
+        busy={consentBusy}
+        onAccept={() => handleScribeDecision("accepted")}
+        onDecline={() => handleScribeDecision("declined")}
+      />
+
+      {isDoctor && (
+        <ScribeNotesModal
+          open={showScribeNotes}
+          onClose={() => setShowScribeNotes(false)}
+          appointmentId={appointmentId}
+          hasEmr={hasEmr}
+          emrId={emrId}
+          myName={myName}
+          otherName={otherName}
+          patientName={patientDetails?.name}
+        />
+      )}
+
+      {isDoctor && <Toast toasts={toasts} onDismiss={dismissToast} />}
     </>
   );
 }

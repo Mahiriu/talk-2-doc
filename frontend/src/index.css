@@ -1,1 +1,79 @@
 @import "tailwindcss";
+
+/* Smooth, app-wide motion. Kept centralized here (rather than per-page)
+   so every screen — staff, doctor, and patient alike — gets the same feel
+   for free, and so prefers-reduced-motion is honored in exactly one place. */
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Layered as "base" (same as Tailwind's own reset) so any component that
+   opts into its own explicit transition-* utility (e.g. duration-300) still
+   wins the cascade — this only fills in a sensible default where a page
+   didn't specify one of its own. */
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    a,
+    button,
+    input,
+    textarea,
+    select,
+    summary,
+    [role="button"] {
+      transition-property: background-color, border-color, color, opacity, box-shadow, transform;
+      transition-duration: 200ms;
+      transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    button:not(:disabled):active,
+    [role="button"]:not([aria-disabled="true"]):active {
+      transform: scale(0.97);
+    }
+  }
+}
+
+@keyframes t2d-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes t2d-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.t2d-page-transition {
+  /* No fill-mode: once the animation ends, `transform` must fully revert to
+     its unset (none) state, not linger at translateY(0) — a lingering
+     non-none transform on this wrapper would create a new containing block
+     and break every `position: fixed` overlay nested inside it (CallStub,
+     JoinCallModal, etc. all use fixed inset-0 to cover the viewport). */
+  animation: t2d-page-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-modal-in {
+  animation: t2d-modal-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t2d-page-transition,
+  .animate-modal-in {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

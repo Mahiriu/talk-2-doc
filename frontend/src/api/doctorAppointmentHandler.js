@@ -100,10 +100,12 @@ export const getAppointmentDetail = async (appointmentId) => {
   }
 };
 
-// PATCH an appointment's status (e.g. cancel with a reason).
-export const updateAppointmentStatus = async (appointmentId, { status, reason = "" }) => {
+// PATCH an appointment's status (e.g. cancel with a reason). refund_reason is
+// only meaningful when cancelling a paid appointment as a patient — it
+// bundles the refund request into the same call.
+export const updateAppointmentStatus = async (appointmentId, { status, reason = "", refund_reason = "" }) => {
   try {
-    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason });
+    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason, refund_reason });
     return data;
   } catch (error) {
     throw new Error(extractError(error));
@@ -124,6 +126,28 @@ export const startMeet = async (appointmentId) => {
 export const endMeet = async (appointmentId) => {
   try {
     const { data } = await api.patch(`/appointments/${appointmentId}/end-meet`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH patient grants/denies AI Scribe permission ("accepted" | "declined")
+// for this consultation. Notifies the doctor of the response.
+export const setScribeConsent = async (appointmentId, consent) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/scribe-consent`, { consent });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH reports whether the caller's own call view is currently open, so the
+// other side's poll can show/hide that participant's tile in CallStub.
+export const setCallPresence = async (appointmentId, inCall) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/call-presence`, { in_call: inCall });
     return data;
   } catch (error) {
     throw new Error(extractError(error));

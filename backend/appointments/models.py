@@ -13,6 +13,11 @@ class Appointment(models.Model):
         CANCELLED = "cancelled", "Cancelled"
         COMPLETED = "completed", "Completed"
 
+    class ScribeConsent(models.TextChoices):
+        NOT_REQUESTED = "not_requested", "Not Requested"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
+
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
     consultation_rate = models.ForeignKey(ConsultationRate, on_delete=models.SET_NULL, null=True, blank=True, related_name="appointments")
@@ -27,6 +32,15 @@ class Appointment(models.Model):
     is_paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)
     meeting_started_at = models.DateTimeField(null=True, blank=True)
+    # Patient's answer to "may the doctor use AI Scribe during this call?" —
+    # asked once per appointment right before the patient joins the meet.
+    ai_scribe_consent = models.CharField(max_length=20, choices=ScribeConsent.choices, default=ScribeConsent.NOT_REQUESTED)
+    # Whether each side currently has the call view open. Set by the
+    # /call-presence endpoint as each party's CallStub mounts/unmounts, and
+    # polled by the other side so a participant's tile can vanish/reappear
+    # as they leave and rejoin without ending the whole meeting.
+    doctor_in_call = models.BooleanField(default=False)
+    patient_in_call = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -43,3 +43,15 @@ export const bookAppointment = async (payload) => {
     throw new Error(extractError(error));
   }
 };
+
+// GET the logged-in patient's weekly cancellation allowance: how many of the
+// 3 weekly cancellations (across every doctor) they've used, how many are
+// left, and the date the count refreshes.
+export const getCancellationStatus = async () => {
+  try {
+    const { data } = await api.get("/appointments/cancellation-status");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

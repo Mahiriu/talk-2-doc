@@ -4,12 +4,55 @@ from appointments.models import Appointment
 
 
 class Emr(models.Model):
+    class PatientType(models.TextChoices):
+        NEW = "new", "New"
+        ESTABLISHED = "established", "Established"
+
     appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="emr")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="emr_records")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="emr_records")
+
+    # Header — mirrors the clinic's paper intake form.
+    patient_type = models.CharField(max_length=20, choices=PatientType.choices, blank=True)
+    facility = models.CharField(max_length=150, blank=True)
+    room = models.CharField(max_length=50, blank=True)
+    pharmacy = models.CharField(max_length=150, blank=True)
+    is_pregnant = models.BooleanField(null=True, blank=True)
+    is_breastfeeding = models.BooleanField(null=True, blank=True)
+    lmp = models.DateField(null=True, blank=True)
+
+    # Chief complaint / history of present illness
+    chief_complaint = models.TextField(blank=True)
+    hpi_onset = models.CharField(max_length=150, blank=True)
+    hpi_description = models.TextField(blank=True)
+    hpi_severity = models.PositiveSmallIntegerField(null=True, blank=True)
+    hpi_worse_when = models.CharField(max_length=150, blank=True)
+    hpi_better_when = models.CharField(max_length=150, blank=True)
+
+    # Allergies
+    allergies = models.TextField(blank=True)
+    nkda = models.BooleanField(default=False)
+
+    # Medications / history
+    past_medical_surgical = models.TextField(blank=True)
+    review_of_systems = models.TextField(blank=True)
+
+    # social_history keys: tobacco_packs_per_day, tobacco_years,
+    # alcohol_drinks_per, alcohol_period ("day"/"month"), drugs
+    social_history = models.JSONField(default=dict, blank=True)
+
+    # Assessment & plan
     diagnosis = models.TextField(blank=True)
-    treatment_plan = models.TextField(blank=True)
     notes = models.TextField(blank=True)
+
+    # Digital signature — the doctor signs once; the same signature is shown
+    # for both "Clinical Staff Signature" and "Provider Signature" on the
+    # rendered form, since this app has no separate clinical-staff role.
+    signature_image = models.ImageField(upload_to="emr_signatures/", blank=True, null=True)
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signed_by_name = models.CharField(max_length=150, blank=True)
+    signed_by_license = models.CharField(max_length=100, blank=True)
+
     current_version = models.IntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

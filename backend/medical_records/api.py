@@ -1,8 +1,10 @@
-from ninja import Router
+from ninja import Router, File
+from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Count, OuterRef, Q, Subquery
+from django.utils import timezone
 from appointments.models import Appointment
 from accounts.models import Patient
 from notifications.models import Notification
@@ -16,6 +18,19 @@ from .schemas import (
     PatientListOutSchema, PatientDetailOutSchema,
     _age_from_dob,
 )
+
+# Fields copied straight across from the create/update schemas onto the Emr
+# model — every SOAP-form field except appointment_id (used to look up the
+# appointment) and social_history (a nested schema, handled separately since
+# it needs .dict() to become plain JSON).
+_DIRECT_EMR_FIELDS = [
+    "patient_type", "facility", "room", "pharmacy",
+    "is_pregnant", "is_breastfeeding", "lmp",
+    "chief_complaint", "hpi_onset", "hpi_description", "hpi_severity",
+    "hpi_worse_when", "hpi_better_when",
+    "allergies", "nkda", "past_medical_surgical",
+    "review_of_systems", "diagnosis", "notes",
+]
 
 """
 API Endpoints
@@ -64,13 +79,16 @@ def create_emr(request, data: EmrCreateSchema):
     if hasattr(appointment, "emr"):
         raise HttpError(409, "This appointment already has an EMR")
 
+    if data.hpi_severity is not None and not (1 <= data.hpi_severity <= 10):
+        raise HttpError(400, "Severity must be between 1 and 10")
+
+    fields = {name: getattr(data, name) for name in _DIRECT_EMR_FIELDS}
     emr = Emr.objects.create(
         appointment=appointment,
         doctor=doctor,
         patient=appointment.patient,
-        diagnosis=data.diagnosis,
-        treatment_plan=data.treatment_plan,
-        notes=data.notes,
+        social_history=data.social_history.dict(),
+        **fields,
     )
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
@@ -103,12 +121,15 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
     if emr is None:
         raise HttpError(404, "EMR not found")
 
-    if data.diagnosis is not None:
-        emr.diagnosis = data.diagnosis
-    if data.treatment_plan is not None:
-        emr.treatment_plan = data.treatment_plan
-    if data.notes is not None:
-        emr.notes = data.notes
+    if data.hpi_severity is not None and not (1 <= data.hpi_severity <= 10):
+        raise HttpError(400, "Severity must be between 1 and 10")
+
+    for name in _DIRECT_EMR_FIELDS:
+        value = getattr(data, name)
+        if value is not None:
+            setattr(emr, name, value)
+    if data.social_history is not None:
+        emr.social_history = data.social_history.dict()
     emr.current_version += 1
     emr.save()
 
@@ -118,6 +139,35 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
         notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
         title="Medical record updated",
         body=f"{doctor_label} updated your medical record.",
+        link="/patient-profile?tab=notes",
+    )
+
+    return emr
+
+@router.post("/emr/{id}/sign", response=EmrOutSchema)
+def sign_emr(request, id: int, signature: UploadedFile = File(...)):
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+
+    if not signature.content_type or not signature.content_type.startswith("image/"):
+        raise HttpError(400, "Signature must be an image")
+
+    license = doctor.licenses.order_by("-created_at").first()
+    emr.signature_image = signature
+    emr.signed_at = timezone.now()
+    emr.signed_by_name = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    emr.signed_by_license = license.license_number if license else ""
+    emr.current_version += 1
+    emr.save()
+
+    doctor_label = emr.signed_by_name
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="Medical record signed",
+        body=f"{doctor_label} signed and finalized your medical record.",
         link="/patient-profile?tab=notes",
     )
 

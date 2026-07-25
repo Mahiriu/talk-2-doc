@@ -40,6 +40,10 @@ def _room_expires_at(obj):
 def _is_room_available(obj):
     if not obj.is_paid or obj.status == "cancelled":
         return False
+    if obj.status == "completed":
+        # Archived rooms stay viewable indefinitely (read-only) instead of
+        # expiring 3 days after the appointment like an active room does.
+        return True
     return date.today() <= _room_expires_at(obj)
 
 
@@ -72,9 +76,12 @@ class AppointmentOutSchema(Schema):
     cancellation_reason: str
     created_at: datetime
     has_emr: bool
+    emr_id: int | None
     patient_first_name: str
     patient_last_name: str
     patient_age: int | None
+    patient_date_of_birth: date | None
+    patient_gender: str
     patient_email: str
     patient_phone: str
     patient_profile_picture: str | None
@@ -82,9 +89,24 @@ class AppointmentOutSchema(Schema):
     patient_user_id: int
     is_paid: bool
     meeting_started_at: datetime | None
+    ai_scribe_consent: str
+    doctor_in_call: bool
+    patient_in_call: bool
     room_available: bool
     room_expires_at: date
     meet_available: bool
+    refund_status: str | None
+    refund_requested_at: datetime | None
+
+    @staticmethod
+    def resolve_refund_status(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.status if refund_request else None
+
+    @staticmethod
+    def resolve_refund_requested_at(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.requested_at if refund_request else None
 
     @staticmethod
     def resolve_doctor_user_id(obj):
@@ -109,6 +131,18 @@ class AppointmentOutSchema(Schema):
     @staticmethod
     def resolve_has_emr(obj):
         return hasattr(obj, "emr")
+
+    @staticmethod
+    def resolve_emr_id(obj):
+        return obj.emr.id if hasattr(obj, "emr") else None
+
+    @staticmethod
+    def resolve_patient_date_of_birth(obj):
+        return obj.patient.user.date_of_birth
+
+    @staticmethod
+    def resolve_patient_gender(obj):
+        return obj.patient.user.gender
 
     @staticmethod
     def resolve_end_date(obj):
@@ -175,6 +209,20 @@ class AppointmentDetailOutSchema(AppointmentOutSchema):
 class AppointmentStatusUpdateSchema(Schema):
     status: str
     reason: str = ""
+    refund_reason: str = ""
+
+class ScribeConsentUpdateSchema(Schema):
+    consent: str
+
+class CallPresenceUpdateSchema(Schema):
+    in_call: bool
+
+class CancellationStatusOutSchema(Schema):
+    used: int
+    max: int
+    remaining: int
+    limit_reached: bool
+    refreshes_at: date
 
 class AppointmentStatusHistoryOutSchema(Schema):
     id: int

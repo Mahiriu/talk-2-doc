@@ -19,6 +19,7 @@ import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
+import DoctorEarningsPanel from "../components/DoctorEarningsPanel";
 
 const DocDash = {
   headerBg: "#d9ebef",
@@ -245,6 +246,12 @@ export default function DoctorDashboard() {
             )}
           </div>
         </div>
+
+        {/* My Earnings — totals, preferred payment methods, and a paginated
+            recent-earnings table. Moved here from Settings so doctors see it
+            alongside their daily appointments; it fetches and saves
+            independently of the rest of this dashboard. */}
+        <DoctorEarningsPanel />
 
         {/* Today's Appointment list */}
         <div className="mt-6 rounded-2xl bg-white p-4 sm:p-6 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
