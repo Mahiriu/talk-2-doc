@@ -12,6 +12,7 @@ from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment
 from payments.services import create_refund_request
+from telehealth.services import delete_room_for_appointment
 from .models import Appointment, AppointmentStatusHistory, Review
 from .services import expire_stale_pending_payment, get_patient_cancellation_status
 from .schemas import(
@@ -294,6 +295,8 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
 
     if new_status == Appointment.Status.CANCELLED:
         appointment.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
+        if old_status == Appointment.Status.IN_PROGRESS:
+            delete_room_for_appointment(appointment)
 
     refund_request = None
     if is_patient_cancelling_paid:
@@ -414,6 +417,7 @@ def end_meet(request, id: int):
     appointment.doctor_in_call = False
     appointment.patient_in_call = False
     appointment.save()
+    delete_room_for_appointment(appointment)
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,

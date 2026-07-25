@@ -153,3 +153,9 @@ FRONTEND_URL = os.getenv("FRONTEND_URL","http://localhost:5173")
 # GOOGLE SIGN-IN
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 
+# DAILY.CO (VIDEO CALLS)
+DAILY_API_KEY = os.getenv("DAILY_API_KEY", "")
+
+# OPENAI (AI SCRIBE)
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+
