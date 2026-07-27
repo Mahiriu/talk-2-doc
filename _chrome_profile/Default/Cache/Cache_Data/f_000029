@@ -1,0 +1,192 @@
+// src/api/authService.js
+// ---------------------------------------------------------------------------
+// THE SERVICE LAYER for everything auth-related.
+//
+// Components never call api.post(...) directly anymore. They call these
+// functions instead, e.g.  await login(email, password).
+//
+// Why bother:
+//   - All endpoint URLs live here (one place to change them).
+//   - The field-name mapping (fName -> first_name) lives here, not scattered
+//     across components.
+//   - Token storage lives here, so components don't touch localStorage.
+//
+// Each function THROWS on failure so the component's try/catch can show an
+// error. Use extractError(err) inside catch to turn it into a clean string.
+// ---------------------------------------------------------------------------
+import api from "/src/api/axios.js";
+// --- Token helpers ---------------------------------------------------------
+// Small wrappers so no component has to remember the localStorage key names.
+export function saveTokens({ access, refresh }) {
+	if (access) localStorage.setItem("access", access);
+	if (refresh) localStorage.setItem("refresh", refresh);
+}
+export function clearTokens() {
+	localStorage.removeItem("access");
+	localStorage.removeItem("refresh");
+	localStorage.removeItem("user");
+}
+export function isAuthenticated() {
+	return Boolean(localStorage.getItem("access"));
+}
+// Stash the logged-in user (first_name, last_name, role, ...) so components
+// can show "Welcome back, <name>" without re-fetching it on every page.
+export function saveUser(user) {
+	if (user) localStorage.setItem("user", JSON.stringify(user));
+}
+export function getCurrentUser() {
+	const raw = localStorage.getItem("user");
+	return raw ? JSON.parse(raw) : null;
+}
+// --- Error helper ----------------------------------------------------------
+// Django REST returns errors in a few shapes. This turns any of them into one
+// readable sentence so the component can just do: setError(extractError(err)).
+export function extractError(err) {
+	const data = err.response?.data;
+	if (!data) {
+		// No response at all usually means the request never reached the server
+		// (often a CORS problem or the backend being offline).
+		return "Could not reach the server. Please try again.";
+	}
+	if (typeof data === "string") return data;
+	if (data.detail) return data.detail;
+	// Field errors like { email: ["already exists"], password: ["too short"] }
+	return Object.values(data).flat().join(" ");
+}
+// --- Auth actions ----------------------------------------------------------
+// Log in, store the returned tokens, and hand the data back to the caller.
+export async function login(email, password) {
+	const res = await api.post("/accounts/login", {
+		email,
+		password
+	});
+	saveTokens(res.data);
+	saveUser(res.data.user);
+	return res.data;
+}
+// Sign in/up with Google. `role` is "patient" or "doctor" for the Register
+// pages (creates the account if the Google email is new); omit it on the
+// Login page, which only signs in to an account that already exists.
+// Response also carries `needs_license` — true for a brand-new doctor
+// account, so the caller can route them to submit their license next.
+export async function googleAuth(credential, role) {
+	const res = await api.post("/accounts/google-auth", {
+		credential,
+		role
+	});
+	saveTokens(res.data);
+	saveUser(res.data.user);
+	return res.data;
+}
+// Log out: there's no server call needed for JWT, just drop the tokens.
+export function logout() {
+	clearTokens();
+}
+// Link Google sign-in to the currently logged-in patient/doctor account (the
+// "Quick Log In" button in Settings). Unlike googleAuth() above, this never
+// touches tokens — the caller is already authenticated — it just returns the
+// updated user so the component can refresh its cached auth_provider.
+export async function linkGoogleAccount(credential) {
+	const res = await api.post("/accounts/me/link-google", { credential });
+	return res.data;
+}
+// Register a doctor. Takes the component's form object and maps its field
+// names onto what the API expects. The component stays unaware of API naming.
+// Sent as multipart (flat fields, not a JSON blob) since django-ninja's
+// Form(...) parses a Schema straight off request.POST, plus the license
+// front/back photos ride along as files in the same request.
+export async function registerDoctor(form, frontFile, backFile) {
+	const body = new FormData();
+	body.append("email", form.email);
+	body.append("password", form.pass);
+	body.append("first_name", form.fName);
+	body.append("last_name", form.lName);
+	body.append("date_of_birth", form.dob);
+	body.append("phone", form.phone);
+	body.append("license_number", form.licenseNumber);
+	body.append("registration_number", form.regNumber);
+	body.append("registration_date", form.regDate);
+	body.append("expiry_date", form.expiryDate);
+	body.append("license_front", frontFile);
+	body.append("license_back", backFile);
+	const res = await api.post("/accounts/register/doctor", body, { headers: { "Content-Type": "multipart/form-data" } });
+	// Registration also returns fresh tokens + the new user, so the doctor
+	// lands on their dashboard already logged in (no separate login step).
+	saveTokens(res.data);
+	saveUser(res.data.user);
+	return res.data;
+}
+// Change the logged-in user's password. Backend re-checks the current
+// password and the 8-15 character rule itself, so a failure here (wrong
+// current password, rule violation) throws and the component surfaces it.
+export async function changePassword(currentPassword, newPassword) {
+	const res = await api.post("/accounts/me/change-password", {
+		current_password: currentPassword,
+		new_password: newPassword
+	});
+	return res.data;
+}
+// Set a first password for an account that doesn't have one yet (a Google
+// sign-up/link with no password set). No current password to send — the
+// backend rejects this if the account already has a usable password.
+export async function setPassword(newPassword) {
+	const res = await api.post("/accounts/me/set-password", { new_password: newPassword });
+	return res.data;
+}
+// Log in a staff/admin account. Separate endpoint from login() — the backend
+// rejects patient/doctor credentials here, and rejects staff credentials
+// on the regular login() endpoint, so the two portals never cross over.
+export async function loginStaff(email, password) {
+	const res = await api.post("/accounts/staff/login", {
+		email,
+		password
+	});
+	saveTokens(res.data);
+	saveUser(res.data.user);
+	return res.data;
+}
+// --- Forgot password (unauthenticated) --------------------------------------
+// Three-step flow: request a code -> verify it -> confirm with a new
+// password. Each step is a real round trip so a wrong/expired code is
+// actually rejected, and the final step really does save the new password
+// (via the backend's user.set_password(), same as changePassword() above).
+// `identifier` is whatever the user typed (email or phone) — the backend
+// looks it up either way. Response may include `debug_otp` in dev, since no
+// email/SMS provider is configured yet.
+export async function requestPasswordReset(identifier) {
+	const res = await api.post("/accounts/forgot-password/request", { identifier });
+	return res.data;
+}
+export async function verifyPasswordResetOtp(identifier, otp) {
+	const res = await api.post("/accounts/forgot-password/verify-otp", {
+		identifier,
+		otp
+	});
+	return res.data;
+}
+export async function confirmPasswordReset(identifier, otp, newPassword) {
+	const res = await api.post("/accounts/forgot-password/confirm", {
+		identifier,
+		otp,
+		new_password: newPassword
+	});
+	return res.data;
+}
+// Register a patient. Note the patient form uses DoB (capital) for the date.
+export async function registerPatient(form) {
+	const res = await api.post("/accounts/register/patient", {
+		email: form.email,
+		password: form.pass,
+		first_name: form.fName,
+		last_name: form.lName,
+		date_of_birth: form.DoB,
+		phone: form.phone
+	});
+	// Registration also returns fresh tokens + the new user, so the patient
+	// lands on their dashboard already logged in (no separate login step).
+	saveTokens(res.data);
+	saveUser(res.data.user);
+	return res.data;
+}
+
+//# sourceMappingURL=data:application/json;base64,eyJtYXBwaW5ncyI6Ijs7Ozs7Ozs7Ozs7Ozs7OztBQWlCQSxPQUFPLFNBQVM7OztBQUtoQixPQUFPLFNBQVMsV0FBVyxFQUFFLFFBQVEsV0FBVztDQUM5QyxJQUFJLFFBQVEsYUFBYSxRQUFRLFVBQVUsTUFBTTtDQUNqRCxJQUFJLFNBQVMsYUFBYSxRQUFRLFdBQVcsT0FBTztBQUN0RDtBQUVBLE9BQU8sU0FBUyxjQUFjO0NBQzVCLGFBQWEsV0FBVyxRQUFRO0NBQ2hDLGFBQWEsV0FBVyxTQUFTO0NBQ2pDLGFBQWEsV0FBVyxNQUFNO0FBQ2hDO0FBRUEsT0FBTyxTQUFTLGtCQUFrQjtDQUNoQyxPQUFPLFFBQVEsYUFBYSxRQUFRLFFBQVEsQ0FBQztBQUMvQzs7O0FBSUEsT0FBTyxTQUFTLFNBQVMsTUFBTTtDQUM3QixJQUFJLE1BQU0sYUFBYSxRQUFRLFFBQVEsS0FBSyxVQUFVLElBQUksQ0FBQztBQUM3RDtBQUVBLE9BQU8sU0FBUyxpQkFBaUI7Q0FDL0IsTUFBTSxNQUFNLGFBQWEsUUFBUSxNQUFNO0NBQ3ZDLE9BQU8sTUFBTSxLQUFLLE1BQU0sR0FBRyxJQUFJO0FBQ2pDOzs7O0FBTUEsT0FBTyxTQUFTLGFBQWEsS0FBSztDQUNoQyxNQUFNLE9BQU8sSUFBSSxVQUFVO0NBQzNCLElBQUksQ0FBQyxNQUFNOzs7RUFHVCxPQUFPO0NBQ1Q7Q0FDQSxJQUFJLE9BQU8sU0FBUyxVQUFVLE9BQU87Q0FDckMsSUFBSSxLQUFLLFFBQVEsT0FBTyxLQUFLOztDQUU3QixPQUFPLE9BQU8sT0FBTyxJQUFJLEVBQUUsS0FBSyxFQUFFLEtBQUssR0FBRztBQUM1Qzs7O0FBS0EsT0FBTyxlQUFlLE1BQU0sT0FBTyxVQUFVO0NBQzNDLE1BQU0sTUFBTSxNQUFNLElBQUksS0FBSyxtQkFBbUI7RUFBRTtFQUFPO0NBQVMsQ0FBQztDQUNqRSxXQUFXLElBQUksSUFBSTtDQUNuQixTQUFTLElBQUksS0FBSyxJQUFJO0NBQ3RCLE9BQU8sSUFBSTtBQUNiOzs7Ozs7QUFPQSxPQUFPLGVBQWUsV0FBVyxZQUFZLE1BQU07Q0FDakQsTUFBTSxNQUFNLE1BQU0sSUFBSSxLQUFLLHlCQUF5QjtFQUFFO0VBQVk7Q0FBSyxDQUFDO0NBQ3hFLFdBQVcsSUFBSSxJQUFJO0NBQ25CLFNBQVMsSUFBSSxLQUFLLElBQUk7Q0FDdEIsT0FBTyxJQUFJO0FBQ2I7O0FBR0EsT0FBTyxTQUFTLFNBQVM7Q0FDdkIsWUFBWTtBQUNkOzs7OztBQU1BLE9BQU8sZUFBZSxrQkFBa0IsWUFBWTtDQUNsRCxNQUFNLE1BQU0sTUFBTSxJQUFJLEtBQUssNEJBQTRCLEVBQUUsV0FBVyxDQUFDO0NBQ3JFLE9BQU8sSUFBSTtBQUNiOzs7Ozs7QUFPQSxPQUFPLGVBQWUsZUFBZSxNQUFNLFdBQVcsVUFBVTtDQUM5RCxNQUFNLE9BQU8sSUFBSSxTQUFTO0NBQzFCLEtBQUssT0FBTyxTQUFTLEtBQUssS0FBSztDQUMvQixLQUFLLE9BQU8sWUFBWSxLQUFLLElBQUk7Q0FDakMsS0FBSyxPQUFPLGNBQWMsS0FBSyxLQUFLO0NBQ3BDLEtBQUssT0FBTyxhQUFhLEtBQUssS0FBSztDQUNuQyxLQUFLLE9BQU8saUJBQWlCLEtBQUssR0FBRztDQUNyQyxLQUFLLE9BQU8sU0FBUyxLQUFLLEtBQUs7Q0FDL0IsS0FBSyxPQUFPLGtCQUFrQixLQUFLLGFBQWE7Q0FDaEQsS0FBSyxPQUFPLHVCQUF1QixLQUFLLFNBQVM7Q0FDakQsS0FBSyxPQUFPLHFCQUFxQixLQUFLLE9BQU87Q0FDN0MsS0FBSyxPQUFPLGVBQWUsS0FBSyxVQUFVO0NBQzFDLEtBQUssT0FBTyxpQkFBaUIsU0FBUztDQUN0QyxLQUFLLE9BQU8sZ0JBQWdCLFFBQVE7Q0FFcEMsTUFBTSxNQUFNLE1BQU0sSUFBSSxLQUFLLDZCQUE2QixNQUFNLEVBQzVELFNBQVMsRUFBRSxnQkFBZ0Isc0JBQXNCLEVBQ25ELENBQUM7OztDQUlELFdBQVcsSUFBSSxJQUFJO0NBQ25CLFNBQVMsSUFBSSxLQUFLLElBQUk7Q0FDdEIsT0FBTyxJQUFJO0FBQ2I7Ozs7QUFLQSxPQUFPLGVBQWUsZUFBZSxpQkFBaUIsYUFBYTtDQUNqRSxNQUFNLE1BQU0sTUFBTSxJQUFJLEtBQUssZ0NBQWdDO0VBQ3pELGtCQUFrQjtFQUNsQixjQUFjO0NBQ2hCLENBQUM7Q0FDRCxPQUFPLElBQUk7QUFDYjs7OztBQUtBLE9BQU8sZUFBZSxZQUFZLGFBQWE7Q0FDN0MsTUFBTSxNQUFNLE1BQU0sSUFBSSxLQUFLLDZCQUE2QixFQUN0RCxjQUFjLFlBQ2hCLENBQUM7Q0FDRCxPQUFPLElBQUk7QUFDYjs7OztBQUtBLE9BQU8sZUFBZSxXQUFXLE9BQU8sVUFBVTtDQUNoRCxNQUFNLE1BQU0sTUFBTSxJQUFJLEtBQUsseUJBQXlCO0VBQUU7RUFBTztDQUFTLENBQUM7Q0FDdkUsV0FBVyxJQUFJLElBQUk7Q0FDbkIsU0FBUyxJQUFJLEtBQUssSUFBSTtDQUN0QixPQUFPLElBQUk7QUFDYjs7Ozs7Ozs7O0FBV0EsT0FBTyxlQUFlLHFCQUFxQixZQUFZO0NBQ3JELE1BQU0sTUFBTSxNQUFNLElBQUksS0FBSyxxQ0FBcUMsRUFBRSxXQUFXLENBQUM7Q0FDOUUsT0FBTyxJQUFJO0FBQ2I7QUFFQSxPQUFPLGVBQWUsdUJBQXVCLFlBQVksS0FBSztDQUM1RCxNQUFNLE1BQU0sTUFBTSxJQUFJLEtBQUssd0NBQXdDO0VBQUU7RUFBWTtDQUFJLENBQUM7Q0FDdEYsT0FBTyxJQUFJO0FBQ2I7QUFFQSxPQUFPLGVBQWUscUJBQXFCLFlBQVksS0FBSyxhQUFhO0NBQ3ZFLE1BQU0sTUFBTSxNQUFNLElBQUksS0FBSyxxQ0FBcUM7RUFDOUQ7RUFDQTtFQUNBLGNBQWM7Q0FDaEIsQ0FBQztDQUNELE9BQU8sSUFBSTtBQUNiOztBQUdBLE9BQU8sZUFBZSxnQkFBZ0IsTUFBTTtDQUMxQyxNQUFNLE1BQU0sTUFBTSxJQUFJLEtBQUssOEJBQThCO0VBQ3ZELE9BQU8sS0FBSztFQUNaLFVBQVUsS0FBSztFQUNmLFlBQVksS0FBSztFQUNqQixXQUFXLEtBQUs7RUFDaEIsZUFBZSxLQUFLO0VBQ3BCLE9BQU8sS0FBSztDQUNkLENBQUM7OztDQUdELFdBQVcsSUFBSSxJQUFJO0NBQ25CLFNBQVMsSUFBSSxLQUFLLElBQUk7Q0FDdEIsT0FBTyxJQUFJO0FBQ2IiLCJuYW1lcyI6W10sInNvdXJjZXMiOlsiYXV0aFNlcnZpY2UuanMiXSwidmVyc2lvbiI6Mywic291cmNlc0NvbnRlbnQiOlsiLy8gc3JjL2FwaS9hdXRoU2VydmljZS5qc1xyXG4vLyAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS1cclxuLy8gVEhFIFNFUlZJQ0UgTEFZRVIgZm9yIGV2ZXJ5dGhpbmcgYXV0aC1yZWxhdGVkLlxyXG4vL1xyXG4vLyBDb21wb25lbnRzIG5ldmVyIGNhbGwgYXBpLnBvc3QoLi4uKSBkaXJlY3RseSBhbnltb3JlLiBUaGV5IGNhbGwgdGhlc2VcclxuLy8gZnVuY3Rpb25zIGluc3RlYWQsIGUuZy4gIGF3YWl0IGxvZ2luKGVtYWlsLCBwYXNzd29yZCkuXHJcbi8vXHJcbi8vIFdoeSBib3RoZXI6XHJcbi8vICAgLSBBbGwgZW5kcG9pbnQgVVJMcyBsaXZlIGhlcmUgKG9uZSBwbGFjZSB0byBjaGFuZ2UgdGhlbSkuXHJcbi8vICAgLSBUaGUgZmllbGQtbmFtZSBtYXBwaW5nIChmTmFtZSAtPiBmaXJzdF9uYW1lKSBsaXZlcyBoZXJlLCBub3Qgc2NhdHRlcmVkXHJcbi8vICAgICBhY3Jvc3MgY29tcG9uZW50cy5cclxuLy8gICAtIFRva2VuIHN0b3JhZ2UgbGl2ZXMgaGVyZSwgc28gY29tcG9uZW50cyBkb24ndCB0b3VjaCBsb2NhbFN0b3JhZ2UuXHJcbi8vXHJcbi8vIEVhY2ggZnVuY3Rpb24gVEhST1dTIG9uIGZhaWx1cmUgc28gdGhlIGNvbXBvbmVudCdzIHRyeS9jYXRjaCBjYW4gc2hvdyBhblxyXG4vLyBlcnJvci4gVXNlIGV4dHJhY3RFcnJvcihlcnIpIGluc2lkZSBjYXRjaCB0byB0dXJuIGl0IGludG8gYSBjbGVhbiBzdHJpbmcuXHJcbi8vIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLVxyXG5cclxuaW1wb3J0IGFwaSBmcm9tIFwiLi9heGlvc1wiO1xyXG5cclxuLy8gLS0tIFRva2VuIGhlbHBlcnMgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tXHJcbi8vIFNtYWxsIHdyYXBwZXJzIHNvIG5vIGNvbXBvbmVudCBoYXMgdG8gcmVtZW1iZXIgdGhlIGxvY2FsU3RvcmFnZSBrZXkgbmFtZXMuXHJcblxyXG5leHBvcnQgZnVuY3Rpb24gc2F2ZVRva2Vucyh7IGFjY2VzcywgcmVmcmVzaCB9KSB7XHJcbiAgaWYgKGFjY2VzcykgbG9jYWxTdG9yYWdlLnNldEl0ZW0oXCJhY2Nlc3NcIiwgYWNjZXNzKTtcclxuICBpZiAocmVmcmVzaCkgbG9jYWxTdG9yYWdlLnNldEl0ZW0oXCJyZWZyZXNoXCIsIHJlZnJlc2gpO1xyXG59XHJcblxyXG5leHBvcnQgZnVuY3Rpb24gY2xlYXJUb2tlbnMoKSB7XHJcbiAgbG9jYWxTdG9yYWdlLnJlbW92ZUl0ZW0oXCJhY2Nlc3NcIik7XHJcbiAgbG9jYWxTdG9yYWdlLnJlbW92ZUl0ZW0oXCJyZWZyZXNoXCIpO1xyXG4gIGxvY2FsU3RvcmFnZS5yZW1vdmVJdGVtKFwidXNlclwiKTtcclxufVxyXG5cclxuZXhwb3J0IGZ1bmN0aW9uIGlzQXV0aGVudGljYXRlZCgpIHtcclxuICByZXR1cm4gQm9vbGVhbihsb2NhbFN0b3JhZ2UuZ2V0SXRlbShcImFjY2Vzc1wiKSk7XHJcbn1cclxuXHJcbi8vIFN0YXNoIHRoZSBsb2dnZWQtaW4gdXNlciAoZmlyc3RfbmFtZSwgbGFzdF9uYW1lLCByb2xlLCAuLi4pIHNvIGNvbXBvbmVudHNcclxuLy8gY2FuIHNob3cgXCJXZWxjb21lIGJhY2ssIDxuYW1lPlwiIHdpdGhvdXQgcmUtZmV0Y2hpbmcgaXQgb24gZXZlcnkgcGFnZS5cclxuZXhwb3J0IGZ1bmN0aW9uIHNhdmVVc2VyKHVzZXIpIHtcclxuICBpZiAodXNlcikgbG9jYWxTdG9yYWdlLnNldEl0ZW0oXCJ1c2VyXCIsIEpTT04uc3RyaW5naWZ5KHVzZXIpKTtcclxufVxyXG5cclxuZXhwb3J0IGZ1bmN0aW9uIGdldEN1cnJlbnRVc2VyKCkge1xyXG4gIGNvbnN0IHJhdyA9IGxvY2FsU3RvcmFnZS5nZXRJdGVtKFwidXNlclwiKTtcclxuICByZXR1cm4gcmF3ID8gSlNPTi5wYXJzZShyYXcpIDogbnVsbDtcclxufVxyXG5cclxuLy8gLS0tIEVycm9yIGhlbHBlciAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tXHJcbi8vIERqYW5nbyBSRVNUIHJldHVybnMgZXJyb3JzIGluIGEgZmV3IHNoYXBlcy4gVGhpcyB0dXJucyBhbnkgb2YgdGhlbSBpbnRvIG9uZVxyXG4vLyByZWFkYWJsZSBzZW50ZW5jZSBzbyB0aGUgY29tcG9uZW50IGNhbiBqdXN0IGRvOiBzZXRFcnJvcihleHRyYWN0RXJyb3IoZXJyKSkuXHJcblxyXG5leHBvcnQgZnVuY3Rpb24gZXh0cmFjdEVycm9yKGVycikge1xyXG4gIGNvbnN0IGRhdGEgPSBlcnIucmVzcG9uc2U/LmRhdGE7XHJcbiAgaWYgKCFkYXRhKSB7XHJcbiAgICAvLyBObyByZXNwb25zZSBhdCBhbGwgdXN1YWxseSBtZWFucyB0aGUgcmVxdWVzdCBuZXZlciByZWFjaGVkIHRoZSBzZXJ2ZXJcclxuICAgIC8vIChvZnRlbiBhIENPUlMgcHJvYmxlbSBvciB0aGUgYmFja2VuZCBiZWluZyBvZmZsaW5lKS5cclxuICAgIHJldHVybiBcIkNvdWxkIG5vdCByZWFjaCB0aGUgc2VydmVyLiBQbGVhc2UgdHJ5IGFnYWluLlwiO1xyXG4gIH1cclxuICBpZiAodHlwZW9mIGRhdGEgPT09IFwic3RyaW5nXCIpIHJldHVybiBkYXRhO1xyXG4gIGlmIChkYXRhLmRldGFpbCkgcmV0dXJuIGRhdGEuZGV0YWlsOyAvLyBjb21tb24gZm9yIGF1dGggZmFpbHVyZXNcclxuICAvLyBGaWVsZCBlcnJvcnMgbGlrZSB7IGVtYWlsOiBbXCJhbHJlYWR5IGV4aXN0c1wiXSwgcGFzc3dvcmQ6IFtcInRvbyBzaG9ydFwiXSB9XHJcbiAgcmV0dXJuIE9iamVjdC52YWx1ZXMoZGF0YSkuZmxhdCgpLmpvaW4oXCIgXCIpO1xyXG59XHJcblxyXG4vLyAtLS0gQXV0aCBhY3Rpb25zIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS1cclxuXHJcbi8vIExvZyBpbiwgc3RvcmUgdGhlIHJldHVybmVkIHRva2VucywgYW5kIGhhbmQgdGhlIGRhdGEgYmFjayB0byB0aGUgY2FsbGVyLlxyXG5leHBvcnQgYXN5bmMgZnVuY3Rpb24gbG9naW4oZW1haWwsIHBhc3N3b3JkKSB7XHJcbiAgY29uc3QgcmVzID0gYXdhaXQgYXBpLnBvc3QoXCIvYWNjb3VudHMvbG9naW5cIiwgeyBlbWFpbCwgcGFzc3dvcmQgfSk7XHJcbiAgc2F2ZVRva2VucyhyZXMuZGF0YSk7IC8vIGFzc3VtZXMgdGhlIEFQSSByZXR1cm5zIHsgYWNjZXNzLCByZWZyZXNoIH1cclxuICBzYXZlVXNlcihyZXMuZGF0YS51c2VyKTsgLy8gc28gY29tcG9uZW50cyBjYW4gc2hvdyB0aGUgcGF0aWVudC9kb2N0b3IncyBuYW1lXHJcbiAgcmV0dXJuIHJlcy5kYXRhO1xyXG59XHJcblxyXG4vLyBTaWduIGluL3VwIHdpdGggR29vZ2xlLiBgcm9sZWAgaXMgXCJwYXRpZW50XCIgb3IgXCJkb2N0b3JcIiBmb3IgdGhlIFJlZ2lzdGVyXHJcbi8vIHBhZ2VzIChjcmVhdGVzIHRoZSBhY2NvdW50IGlmIHRoZSBHb29nbGUgZW1haWwgaXMgbmV3KTsgb21pdCBpdCBvbiB0aGVcclxuLy8gTG9naW4gcGFnZSwgd2hpY2ggb25seSBzaWducyBpbiB0byBhbiBhY2NvdW50IHRoYXQgYWxyZWFkeSBleGlzdHMuXHJcbi8vIFJlc3BvbnNlIGFsc28gY2FycmllcyBgbmVlZHNfbGljZW5zZWAg4oCUIHRydWUgZm9yIGEgYnJhbmQtbmV3IGRvY3RvclxyXG4vLyBhY2NvdW50LCBzbyB0aGUgY2FsbGVyIGNhbiByb3V0ZSB0aGVtIHRvIHN1Ym1pdCB0aGVpciBsaWNlbnNlIG5leHQuXHJcbmV4cG9ydCBhc3luYyBmdW5jdGlvbiBnb29nbGVBdXRoKGNyZWRlbnRpYWwsIHJvbGUpIHtcclxuICBjb25zdCByZXMgPSBhd2FpdCBhcGkucG9zdChcIi9hY2NvdW50cy9nb29nbGUtYXV0aFwiLCB7IGNyZWRlbnRpYWwsIHJvbGUgfSk7XHJcbiAgc2F2ZVRva2VucyhyZXMuZGF0YSk7XHJcbiAgc2F2ZVVzZXIocmVzLmRhdGEudXNlcik7XHJcbiAgcmV0dXJuIHJlcy5kYXRhO1xyXG59XHJcblxyXG4vLyBMb2cgb3V0OiB0aGVyZSdzIG5vIHNlcnZlciBjYWxsIG5lZWRlZCBmb3IgSldULCBqdXN0IGRyb3AgdGhlIHRva2Vucy5cclxuZXhwb3J0IGZ1bmN0aW9uIGxvZ291dCgpIHtcclxuICBjbGVhclRva2VucygpO1xyXG59XHJcblxyXG4vLyBMaW5rIEdvb2dsZSBzaWduLWluIHRvIHRoZSBjdXJyZW50bHkgbG9nZ2VkLWluIHBhdGllbnQvZG9jdG9yIGFjY291bnQgKHRoZVxyXG4vLyBcIlF1aWNrIExvZyBJblwiIGJ1dHRvbiBpbiBTZXR0aW5ncykuIFVubGlrZSBnb29nbGVBdXRoKCkgYWJvdmUsIHRoaXMgbmV2ZXJcclxuLy8gdG91Y2hlcyB0b2tlbnMg4oCUIHRoZSBjYWxsZXIgaXMgYWxyZWFkeSBhdXRoZW50aWNhdGVkIOKAlCBpdCBqdXN0IHJldHVybnMgdGhlXHJcbi8vIHVwZGF0ZWQgdXNlciBzbyB0aGUgY29tcG9uZW50IGNhbiByZWZyZXNoIGl0cyBjYWNoZWQgYXV0aF9wcm92aWRlci5cclxuZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIGxpbmtHb29nbGVBY2NvdW50KGNyZWRlbnRpYWwpIHtcclxuICBjb25zdCByZXMgPSBhd2FpdCBhcGkucG9zdChcIi9hY2NvdW50cy9tZS9saW5rLWdvb2dsZVwiLCB7IGNyZWRlbnRpYWwgfSk7XHJcbiAgcmV0dXJuIHJlcy5kYXRhO1xyXG59XHJcblxyXG4vLyBSZWdpc3RlciBhIGRvY3Rvci4gVGFrZXMgdGhlIGNvbXBvbmVudCdzIGZvcm0gb2JqZWN0IGFuZCBtYXBzIGl0cyBmaWVsZFxyXG4vLyBuYW1lcyBvbnRvIHdoYXQgdGhlIEFQSSBleHBlY3RzLiBUaGUgY29tcG9uZW50IHN0YXlzIHVuYXdhcmUgb2YgQVBJIG5hbWluZy5cclxuLy8gU2VudCBhcyBtdWx0aXBhcnQgKGZsYXQgZmllbGRzLCBub3QgYSBKU09OIGJsb2IpIHNpbmNlIGRqYW5nby1uaW5qYSdzXHJcbi8vIEZvcm0oLi4uKSBwYXJzZXMgYSBTY2hlbWEgc3RyYWlnaHQgb2ZmIHJlcXVlc3QuUE9TVCwgcGx1cyB0aGUgbGljZW5zZVxyXG4vLyBmcm9udC9iYWNrIHBob3RvcyByaWRlIGFsb25nIGFzIGZpbGVzIGluIHRoZSBzYW1lIHJlcXVlc3QuXHJcbmV4cG9ydCBhc3luYyBmdW5jdGlvbiByZWdpc3RlckRvY3Rvcihmb3JtLCBmcm9udEZpbGUsIGJhY2tGaWxlKSB7XHJcbiAgY29uc3QgYm9keSA9IG5ldyBGb3JtRGF0YSgpO1xyXG4gIGJvZHkuYXBwZW5kKFwiZW1haWxcIiwgZm9ybS5lbWFpbCk7XHJcbiAgYm9keS5hcHBlbmQoXCJwYXNzd29yZFwiLCBmb3JtLnBhc3MpO1xyXG4gIGJvZHkuYXBwZW5kKFwiZmlyc3RfbmFtZVwiLCBmb3JtLmZOYW1lKTtcclxuICBib2R5LmFwcGVuZChcImxhc3RfbmFtZVwiLCBmb3JtLmxOYW1lKTtcclxuICBib2R5LmFwcGVuZChcImRhdGVfb2ZfYmlydGhcIiwgZm9ybS5kb2IpOyAvLyA8aW5wdXQgdHlwZT1cImRhdGVcIj4gYWxyZWFkeSBnaXZlcyBZWVlZLU1NLUREXHJcbiAgYm9keS5hcHBlbmQoXCJwaG9uZVwiLCBmb3JtLnBob25lKTtcclxuICBib2R5LmFwcGVuZChcImxpY2Vuc2VfbnVtYmVyXCIsIGZvcm0ubGljZW5zZU51bWJlcik7XHJcbiAgYm9keS5hcHBlbmQoXCJyZWdpc3RyYXRpb25fbnVtYmVyXCIsIGZvcm0ucmVnTnVtYmVyKTtcclxuICBib2R5LmFwcGVuZChcInJlZ2lzdHJhdGlvbl9kYXRlXCIsIGZvcm0ucmVnRGF0ZSk7XHJcbiAgYm9keS5hcHBlbmQoXCJleHBpcnlfZGF0ZVwiLCBmb3JtLmV4cGlyeURhdGUpO1xyXG4gIGJvZHkuYXBwZW5kKFwibGljZW5zZV9mcm9udFwiLCBmcm9udEZpbGUpO1xyXG4gIGJvZHkuYXBwZW5kKFwibGljZW5zZV9iYWNrXCIsIGJhY2tGaWxlKTtcclxuXHJcbiAgY29uc3QgcmVzID0gYXdhaXQgYXBpLnBvc3QoXCIvYWNjb3VudHMvcmVnaXN0ZXIvZG9jdG9yXCIsIGJvZHksIHtcclxuICAgIGhlYWRlcnM6IHsgXCJDb250ZW50LVR5cGVcIjogXCJtdWx0aXBhcnQvZm9ybS1kYXRhXCIgfSxcclxuICB9KTtcclxuXHJcbiAgLy8gUmVnaXN0cmF0aW9uIGFsc28gcmV0dXJucyBmcmVzaCB0b2tlbnMgKyB0aGUgbmV3IHVzZXIsIHNvIHRoZSBkb2N0b3JcclxuICAvLyBsYW5kcyBvbiB0aGVpciBkYXNoYm9hcmQgYWxyZWFkeSBsb2dnZWQgaW4gKG5vIHNlcGFyYXRlIGxvZ2luIHN0ZXApLlxyXG4gIHNhdmVUb2tlbnMocmVzLmRhdGEpO1xyXG4gIHNhdmVVc2VyKHJlcy5kYXRhLnVzZXIpO1xyXG4gIHJldHVybiByZXMuZGF0YTtcclxufVxyXG5cclxuLy8gQ2hhbmdlIHRoZSBsb2dnZWQtaW4gdXNlcidzIHBhc3N3b3JkLiBCYWNrZW5kIHJlLWNoZWNrcyB0aGUgY3VycmVudFxyXG4vLyBwYXNzd29yZCBhbmQgdGhlIDgtMTUgY2hhcmFjdGVyIHJ1bGUgaXRzZWxmLCBzbyBhIGZhaWx1cmUgaGVyZSAod3JvbmdcclxuLy8gY3VycmVudCBwYXNzd29yZCwgcnVsZSB2aW9sYXRpb24pIHRocm93cyBhbmQgdGhlIGNvbXBvbmVudCBzdXJmYWNlcyBpdC5cclxuZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIGNoYW5nZVBhc3N3b3JkKGN1cnJlbnRQYXNzd29yZCwgbmV3UGFzc3dvcmQpIHtcclxuICBjb25zdCByZXMgPSBhd2FpdCBhcGkucG9zdChcIi9hY2NvdW50cy9tZS9jaGFuZ2UtcGFzc3dvcmRcIiwge1xyXG4gICAgY3VycmVudF9wYXNzd29yZDogY3VycmVudFBhc3N3b3JkLFxyXG4gICAgbmV3X3Bhc3N3b3JkOiBuZXdQYXNzd29yZCxcclxuICB9KTtcclxuICByZXR1cm4gcmVzLmRhdGE7XHJcbn1cclxuXHJcbi8vIFNldCBhIGZpcnN0IHBhc3N3b3JkIGZvciBhbiBhY2NvdW50IHRoYXQgZG9lc24ndCBoYXZlIG9uZSB5ZXQgKGEgR29vZ2xlXHJcbi8vIHNpZ24tdXAvbGluayB3aXRoIG5vIHBhc3N3b3JkIHNldCkuIE5vIGN1cnJlbnQgcGFzc3dvcmQgdG8gc2VuZCDigJQgdGhlXHJcbi8vIGJhY2tlbmQgcmVqZWN0cyB0aGlzIGlmIHRoZSBhY2NvdW50IGFscmVhZHkgaGFzIGEgdXNhYmxlIHBhc3N3b3JkLlxyXG5leHBvcnQgYXN5bmMgZnVuY3Rpb24gc2V0UGFzc3dvcmQobmV3UGFzc3dvcmQpIHtcclxuICBjb25zdCByZXMgPSBhd2FpdCBhcGkucG9zdChcIi9hY2NvdW50cy9tZS9zZXQtcGFzc3dvcmRcIiwge1xyXG4gICAgbmV3X3Bhc3N3b3JkOiBuZXdQYXNzd29yZCxcclxuICB9KTtcclxuICByZXR1cm4gcmVzLmRhdGE7XHJcbn1cclxuXHJcbi8vIExvZyBpbiBhIHN0YWZmL2FkbWluIGFjY291bnQuIFNlcGFyYXRlIGVuZHBvaW50IGZyb20gbG9naW4oKSDigJQgdGhlIGJhY2tlbmRcclxuLy8gcmVqZWN0cyBwYXRpZW50L2RvY3RvciBjcmVkZW50aWFscyBoZXJlLCBhbmQgcmVqZWN0cyBzdGFmZiBjcmVkZW50aWFsc1xyXG4vLyBvbiB0aGUgcmVndWxhciBsb2dpbigpIGVuZHBvaW50LCBzbyB0aGUgdHdvIHBvcnRhbHMgbmV2ZXIgY3Jvc3Mgb3Zlci5cclxuZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIGxvZ2luU3RhZmYoZW1haWwsIHBhc3N3b3JkKSB7XHJcbiAgY29uc3QgcmVzID0gYXdhaXQgYXBpLnBvc3QoXCIvYWNjb3VudHMvc3RhZmYvbG9naW5cIiwgeyBlbWFpbCwgcGFzc3dvcmQgfSk7XHJcbiAgc2F2ZVRva2VucyhyZXMuZGF0YSk7XHJcbiAgc2F2ZVVzZXIocmVzLmRhdGEudXNlcik7XHJcbiAgcmV0dXJuIHJlcy5kYXRhO1xyXG59XHJcblxyXG4vLyAtLS0gRm9yZ290IHBhc3N3b3JkICh1bmF1dGhlbnRpY2F0ZWQpIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tXHJcbi8vIFRocmVlLXN0ZXAgZmxvdzogcmVxdWVzdCBhIGNvZGUgLT4gdmVyaWZ5IGl0IC0+IGNvbmZpcm0gd2l0aCBhIG5ld1xyXG4vLyBwYXNzd29yZC4gRWFjaCBzdGVwIGlzIGEgcmVhbCByb3VuZCB0cmlwIHNvIGEgd3JvbmcvZXhwaXJlZCBjb2RlIGlzXHJcbi8vIGFjdHVhbGx5IHJlamVjdGVkLCBhbmQgdGhlIGZpbmFsIHN0ZXAgcmVhbGx5IGRvZXMgc2F2ZSB0aGUgbmV3IHBhc3N3b3JkXHJcbi8vICh2aWEgdGhlIGJhY2tlbmQncyB1c2VyLnNldF9wYXNzd29yZCgpLCBzYW1lIGFzIGNoYW5nZVBhc3N3b3JkKCkgYWJvdmUpLlxyXG5cclxuLy8gYGlkZW50aWZpZXJgIGlzIHdoYXRldmVyIHRoZSB1c2VyIHR5cGVkIChlbWFpbCBvciBwaG9uZSkg4oCUIHRoZSBiYWNrZW5kXHJcbi8vIGxvb2tzIGl0IHVwIGVpdGhlciB3YXkuIFJlc3BvbnNlIG1heSBpbmNsdWRlIGBkZWJ1Z19vdHBgIGluIGRldiwgc2luY2Ugbm9cclxuLy8gZW1haWwvU01TIHByb3ZpZGVyIGlzIGNvbmZpZ3VyZWQgeWV0LlxyXG5leHBvcnQgYXN5bmMgZnVuY3Rpb24gcmVxdWVzdFBhc3N3b3JkUmVzZXQoaWRlbnRpZmllcikge1xyXG4gIGNvbnN0IHJlcyA9IGF3YWl0IGFwaS5wb3N0KFwiL2FjY291bnRzL2ZvcmdvdC1wYXNzd29yZC9yZXF1ZXN0XCIsIHsgaWRlbnRpZmllciB9KTtcclxuICByZXR1cm4gcmVzLmRhdGE7XHJcbn1cclxuXHJcbmV4cG9ydCBhc3luYyBmdW5jdGlvbiB2ZXJpZnlQYXNzd29yZFJlc2V0T3RwKGlkZW50aWZpZXIsIG90cCkge1xyXG4gIGNvbnN0IHJlcyA9IGF3YWl0IGFwaS5wb3N0KFwiL2FjY291bnRzL2ZvcmdvdC1wYXNzd29yZC92ZXJpZnktb3RwXCIsIHsgaWRlbnRpZmllciwgb3RwIH0pO1xyXG4gIHJldHVybiByZXMuZGF0YTtcclxufVxyXG5cclxuZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIGNvbmZpcm1QYXNzd29yZFJlc2V0KGlkZW50aWZpZXIsIG90cCwgbmV3UGFzc3dvcmQpIHtcclxuICBjb25zdCByZXMgPSBhd2FpdCBhcGkucG9zdChcIi9hY2NvdW50cy9mb3Jnb3QtcGFzc3dvcmQvY29uZmlybVwiLCB7XHJcbiAgICBpZGVudGlmaWVyLFxyXG4gICAgb3RwLFxyXG4gICAgbmV3X3Bhc3N3b3JkOiBuZXdQYXNzd29yZCxcclxuICB9KTtcclxuICByZXR1cm4gcmVzLmRhdGE7XHJcbn1cclxuXHJcbi8vIFJlZ2lzdGVyIGEgcGF0aWVudC4gTm90ZSB0aGUgcGF0aWVudCBmb3JtIHVzZXMgRG9CIChjYXBpdGFsKSBmb3IgdGhlIGRhdGUuXHJcbmV4cG9ydCBhc3luYyBmdW5jdGlvbiByZWdpc3RlclBhdGllbnQoZm9ybSkge1xyXG4gIGNvbnN0IHJlcyA9IGF3YWl0IGFwaS5wb3N0KFwiL2FjY291bnRzL3JlZ2lzdGVyL3BhdGllbnRcIiwge1xyXG4gICAgZW1haWw6IGZvcm0uZW1haWwsXHJcbiAgICBwYXNzd29yZDogZm9ybS5wYXNzLCAgICAgICAgLy8gc2VlIG5vdGUgaW4gUGF0aWVudFJlZ2lzdGVyIGFib3V0IHRoaXNcclxuICAgIGZpcnN0X25hbWU6IGZvcm0uZk5hbWUsXHJcbiAgICBsYXN0X25hbWU6IGZvcm0ubE5hbWUsXHJcbiAgICBkYXRlX29mX2JpcnRoOiBmb3JtLkRvQixcclxuICAgIHBob25lOiBmb3JtLnBob25lLFxyXG4gIH0pO1xyXG4gIC8vIFJlZ2lzdHJhdGlvbiBhbHNvIHJldHVybnMgZnJlc2ggdG9rZW5zICsgdGhlIG5ldyB1c2VyLCBzbyB0aGUgcGF0aWVudFxyXG4gIC8vIGxhbmRzIG9uIHRoZWlyIGRhc2hib2FyZCBhbHJlYWR5IGxvZ2dlZCBpbiAobm8gc2VwYXJhdGUgbG9naW4gc3RlcCkuXHJcbiAgc2F2ZVRva2VucyhyZXMuZGF0YSk7XHJcbiAgc2F2ZVVzZXIocmVzLmRhdGEudXNlcik7XHJcbiAgcmV0dXJuIHJlcy5kYXRhO1xyXG59Il19

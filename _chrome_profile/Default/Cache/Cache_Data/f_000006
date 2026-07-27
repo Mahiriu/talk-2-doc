@@ -1,0 +1,490 @@
+import { createHotContext as __vite__createHotContext } from "/@vite/client";import.meta.hot = __vite__createHotContext("/src/App.jsx");const React = __vite__cjsImport0_react;const _jsxDEV = __vite__cjsImport35_react_jsxDevRuntime["jsxDEV"]; const _Fragment = __vite__cjsImport35_react_jsxDevRuntime["Fragment"];import __vite__cjsImport0_react from "/node_modules/.vite/deps/react.js?v=911ebd52";
+import { Routes, Route, useLocation } from "/node_modules/.vite/deps/react-router-dom.js?v=83b96f81";
+import ScrollToTop from "/src/components/ScrollToTop.jsx";
+import Landing from "/src/pages/Landing.jsx";
+import LogIn from "/src/pages/LogIn.jsx";
+import DoctorRegister from "/src/pages/DoctorRegister.jsx";
+import PatientRegister from "/src/pages/PatientRegister.jsx";
+import StaffLogIn from "/src/pages/StaffLogIn.jsx";
+import StaffDashboard from "/src/pages/StaffDashboard.jsx";
+import StaffSettings from "/src/pages/StaffSettings.jsx";
+import StaffEarnings from "/src/pages/StaffEarnings.jsx";
+import StaffVerificationList from "/src/pages/StaffVerificationList.jsx";
+import StaffVerificationDetail from "/src/pages/StaffVerificationDetail.jsx";
+import StaffRefunds from "/src/pages/StaffRefunds.jsx";
+import StaffRefundDetail from "/src/pages/StaffRefundDetail.jsx";
+import DoctorDashboard from "/src/pages/DoctorDashboard.jsx";
+import DoctorProfile from "/src/pages/DoctorProfile.jsx";
+import DoctorSchedule from "/src/pages/DoctorSchedule.jsx";
+import PatientOverview from "/src/pages/PatientOverview.jsx";
+import PatientDashboard from "/src/pages/PatientDashboard.jsx";
+import PatientProfile from "/src/pages/PatientProfile.jsx";
+import PatientBooking from "/src/pages/PatientBooking.jsx";
+import DoctorInfo from "/src/pages/DoctorInfo.jsx";
+import PatientRecords from "/src/pages/PatientRecords.jsx";
+import EmrForm from "/src/pages/EmrForm.jsx";
+import Appointments from "/src/pages/Appointments.jsx";
+import Room from "/src/pages/Room.jsx";
+import PaymentSuccess from "/src/pages/PaymentSuccess.jsx";
+import PaymentCancel from "/src/pages/PaymentCancel.jsx";
+import Notifications from "/src/pages/Notifications.jsx";
+import Settings from "/src/pages/Settings.jsx";
+import ContactUs from "/src/pages/ContactUs.jsx";
+import PrivacyPolicy from "/src/pages/PrivacyPolicy.jsx";
+import ToS from "/src/pages/ToS.jsx";
+import CookiesPolicy from "/src/pages/CookiesPolicy.jsx";
+var _jsxFileName = "C:/talk-2-doc-repo/frontend/src/App.jsx";
+import __vite__cjsImport35_react_jsxDevRuntime from "/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=911ebd52";
+var _s = $RefreshSig$();
+// Fades/slides each route's content in on navigation — keyed on pathname so
+// React remounts this wrapper (and replays the CSS animation) every time the
+// route actually changes, without needing per-page wiring.
+function PageTransition({ children }) {
+	_s();
+	const { pathname } = useLocation();
+	return /* @__PURE__ */ _jsxDEV("div", {
+		className: "t2d-page-transition",
+		children
+	}, pathname, false, {
+		fileName: _jsxFileName,
+		lineNumber: 43,
+		columnNumber: 9
+	}, this);
+}
+_s(PageTransition, "qVMqkCpYCjknUqSjfMln5RFSkbo=", false, function() {
+	return [useLocation];
+});
+_c = PageTransition;
+function App() {
+	return /* @__PURE__ */ _jsxDEV(_Fragment, { children: [/* @__PURE__ */ _jsxDEV(ScrollToTop, {}, void 0, false, {
+		fileName: _jsxFileName,
+		lineNumber: 52,
+		columnNumber: 9
+	}, this), /* @__PURE__ */ _jsxDEV(PageTransition, { children: /* @__PURE__ */ _jsxDEV(Routes, { children: [
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/",
+			element: /* @__PURE__ */ _jsxDEV(Landing, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 55,
+				columnNumber: 38
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 55,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/login",
+			element: /* @__PURE__ */ _jsxDEV(LogIn, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 56,
+				columnNumber: 43
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 56,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/doctor-register",
+			element: /* @__PURE__ */ _jsxDEV(DoctorRegister, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 57,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 57,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/patient-register",
+			element: /* @__PURE__ */ _jsxDEV(PatientRegister, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 58,
+				columnNumber: 54
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 58,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-login",
+			element: /* @__PURE__ */ _jsxDEV(StaffLogIn, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 59,
+				columnNumber: 49
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 59,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-dashboard",
+			element: /* @__PURE__ */ _jsxDEV(StaffDashboard, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 60,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 60,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-settings",
+			element: /* @__PURE__ */ _jsxDEV(StaffSettings, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 61,
+				columnNumber: 52
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 61,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-earnings",
+			element: /* @__PURE__ */ _jsxDEV(StaffEarnings, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 62,
+				columnNumber: 52
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 62,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-verifications",
+			element: /* @__PURE__ */ _jsxDEV(StaffVerificationList, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 63,
+				columnNumber: 57
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 63,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-verifications/:id",
+			element: /* @__PURE__ */ _jsxDEV(StaffVerificationDetail, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 64,
+				columnNumber: 61
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 64,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-refunds",
+			element: /* @__PURE__ */ _jsxDEV(StaffRefunds, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 65,
+				columnNumber: 51
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 65,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/staff-refunds/:id",
+			element: /* @__PURE__ */ _jsxDEV(StaffRefundDetail, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 66,
+				columnNumber: 55
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 66,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/doctor-dashboard",
+			element: /* @__PURE__ */ _jsxDEV(DoctorDashboard, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 67,
+				columnNumber: 54
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 67,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/doctor-profile",
+			element: /* @__PURE__ */ _jsxDEV(DoctorProfile, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 68,
+				columnNumber: 52
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 68,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/doctor-schedule",
+			element: /* @__PURE__ */ _jsxDEV(DoctorSchedule, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 69,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 69,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/patient-dashboard",
+			element: /* @__PURE__ */ _jsxDEV(PatientDashboard, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 70,
+				columnNumber: 55
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 70,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/patient-profile",
+			element: /* @__PURE__ */ _jsxDEV(PatientProfile, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 71,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 71,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/patient-booking",
+			element: /* @__PURE__ */ _jsxDEV(PatientBooking, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 72,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 72,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/doctor-info",
+			element: /* @__PURE__ */ _jsxDEV(DoctorInfo, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 73,
+				columnNumber: 49
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 73,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/patient-records",
+			element: /* @__PURE__ */ _jsxDEV(PatientRecords, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 74,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 74,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/emr/:appointmentId",
+			element: /* @__PURE__ */ _jsxDEV(EmrForm, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 75,
+				columnNumber: 56
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 75,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/appointments",
+			element: /* @__PURE__ */ _jsxDEV(Appointments, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 76,
+				columnNumber: 50
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 76,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/room/:appointmentId",
+			element: /* @__PURE__ */ _jsxDEV(Room, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 77,
+				columnNumber: 57
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 77,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/payment/success",
+			element: /* @__PURE__ */ _jsxDEV(PaymentSuccess, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 78,
+				columnNumber: 53
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 78,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/payment/cancel",
+			element: /* @__PURE__ */ _jsxDEV(PaymentCancel, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 79,
+				columnNumber: 52
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 79,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/notifications",
+			element: /* @__PURE__ */ _jsxDEV(Notifications, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 80,
+				columnNumber: 51
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 80,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/patient-overview",
+			element: /* @__PURE__ */ _jsxDEV(PatientOverview, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 81,
+				columnNumber: 54
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 81,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/settings",
+			element: /* @__PURE__ */ _jsxDEV(Settings, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 82,
+				columnNumber: 46
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 82,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "/contact-us",
+			element: /* @__PURE__ */ _jsxDEV(ContactUs, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 83,
+				columnNumber: 48
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 83,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "privacy-policy",
+			element: /* @__PURE__ */ _jsxDEV(PrivacyPolicy, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 84,
+				columnNumber: 51
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 84,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "ToS",
+			element: /* @__PURE__ */ _jsxDEV(ToS, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 85,
+				columnNumber: 40
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 85,
+			columnNumber: 13
+		}, this),
+		/* @__PURE__ */ _jsxDEV(Route, {
+			path: "cookies-policy",
+			element: /* @__PURE__ */ _jsxDEV(CookiesPolicy, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 86,
+				columnNumber: 51
+			}, this)
+		}, void 0, false, {
+			fileName: _jsxFileName,
+			lineNumber: 86,
+			columnNumber: 13
+		}, this)
+	] }, void 0, true, {
+		fileName: _jsxFileName,
+		lineNumber: 54,
+		columnNumber: 9
+	}, this) }, void 0, false, {
+		fileName: _jsxFileName,
+		lineNumber: 53,
+		columnNumber: 9
+	}, this)] }, void 0, true, {
+		fileName: _jsxFileName,
+		lineNumber: 51,
+		columnNumber: 9
+	}, this);
+}
+_c2 = App;
+export default App;
+var _c, _c2;
+$RefreshReg$(_c, "PageTransition");
+$RefreshReg$(_c2, "App");
+import * as RefreshRuntime from "/@react-refresh";
+const inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
+import * as __vite_react_currentExports from "/src/App.jsx";
+if (import.meta.hot && !inWebWorker) {
+  if (!window.$RefreshReg$) {
+    throw new Error(
+      "@vitejs/plugin-react can't detect preamble. Something is wrong."
+    );
+  }
+
+  const currentExports = __vite_react_currentExports;
+  queueMicrotask(() => {
+    RefreshRuntime.registerExportsForReactRefresh("C:/talk-2-doc-repo/frontend/src/App.jsx", currentExports);
+    import.meta.hot.accept((nextExports) => {
+      if (!nextExports) return;
+      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate("C:/talk-2-doc-repo/frontend/src/App.jsx", currentExports, nextExports);
+      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);
+    });
+  });
+}
+function $RefreshReg$(type, id) { return RefreshRuntime.register(type, "C:/talk-2-doc-repo/frontend/src/App.jsx" + ' ' + id); }
+function $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }
+
+//# sourceMappingURL=data:application/json;base64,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QUs7R0FBWSxTQUFTLHdCQUFDLFVBQUQsQ0FBVTs7Ozs7RUFBRzs7Ozs7RUFDOUMsd0JBQUMsT0FBRDtHQUFPLE1BQUs7R0FBYyxTQUFTLHdCQUFDLFdBQUQsQ0FBVzs7Ozs7RUFBRzs7Ozs7RUFDakQsd0JBQUMsT0FBRDtHQUFPLE1BQUs7R0FBaUIsU0FBUyx3QkFBQyxlQUFELENBQWU7Ozs7O0VBQUc7Ozs7O0VBQ3hELHdCQUFDLE9BQUQ7R0FBTyxNQUFLO0dBQU0sU0FBUyx3QkFBQyxLQUFELENBQUs7Ozs7O0VBQUc7Ozs7O0VBQ25DLHdCQUFDLE9BQUQ7R0FBTyxNQUFLO0dBQWlCLFNBQVMsd0JBQUMsZUFBRCxDQUFlOzs7OztFQUFHOzs7OztDQUNwRDs7OztVQUNROzs7O1NBQ2Q7Ozs7O0FBRVY7O0FBRUEsZUFBZSIsIm5hbWVzIjpbXSwic291cmNlcyI6WyJBcHAuanN4Il0sInZlcnNpb24iOjMsInNvdXJjZXNDb250ZW50IjpbImltcG9ydCBSZWFjdCBmcm9tIFwicmVhY3RcIjtcclxuaW1wb3J0IHtSb3V0ZXMsIFJvdXRlLCB1c2VMb2NhdGlvbn0gZnJvbSBcInJlYWN0LXJvdXRlci1kb21cIjtcclxuaW1wb3J0IFNjcm9sbFRvVG9wIGZyb20gXCIuL2NvbXBvbmVudHMvU2Nyb2xsVG9Ub3BcIjtcclxuaW1wb3J0IExhbmRpbmcgZnJvbSBcIi4vcGFnZXMvTGFuZGluZ1wiO1xyXG5pbXBvcnQgTG9nSW4gZnJvbSBcIi4vcGFnZXMvTG9nSW5cIjtcclxuaW1wb3J0IERvY3RvclJlZ2lzdGVyIGZyb20gXCIuL3BhZ2VzL0RvY3RvclJlZ2lzdGVyXCI7XHJcbmltcG9ydCBQYXRpZW50UmVnaXN0ZXIgZnJvbSBcIi4vcGFnZXMvUGF0aWVudFJlZ2lzdGVyXCI7XHJcbmltcG9ydCBTdGFmZkxvZ0luIGZyb20gXCIuL3BhZ2VzL1N0YWZmTG9nSW5cIjtcclxuaW1wb3J0IFN0YWZmRGFzaGJvYXJkIGZyb20gXCIuL3BhZ2VzL1N0YWZmRGFzaGJvYXJkXCI7XHJcbmltcG9ydCBTdGFmZlNldHRpbmdzIGZyb20gXCIuL3BhZ2VzL1N0YWZmU2V0dGluZ3NcIjtcclxuaW1wb3J0IFN0YWZmRWFybmluZ3MgZnJvbSBcIi4vcGFnZXMvU3RhZmZFYXJuaW5nc1wiO1xyXG5pbXBvcnQgU3RhZmZWZXJpZmljYXRpb25MaXN0IGZyb20gXCIuL3BhZ2VzL1N0YWZmVmVyaWZpY2F0aW9uTGlzdFwiO1xyXG5pbXBvcnQgU3RhZmZWZXJpZmljYXRpb25EZXRhaWwgZnJvbSBcIi4vcGFnZXMvU3RhZmZWZXJpZmljYXRpb25EZXRhaWxcIjtcclxuaW1wb3J0IFN0YWZmUmVmdW5kcyBmcm9tIFwiLi9wYWdlcy9TdGFmZlJlZnVuZHNcIjtcclxuaW1wb3J0IFN0YWZmUmVmdW5kRGV0YWlsIGZyb20gXCIuL3BhZ2VzL1N0YWZmUmVmdW5kRGV0YWlsXCI7XHJcbmltcG9ydCBEb2N0b3JEYXNoYm9hcmQgZnJvbSBcIi4vcGFnZXMvRG9jdG9yRGFzaGJvYXJkXCI7XHJcbmltcG9ydCBEb2N0b3JQcm9maWxlIGZyb20gXCIuL3BhZ2VzL0RvY3RvclByb2ZpbGVcIjtcclxuaW1wb3J0IERvY3RvclNjaGVkdWxlIGZyb20gXCIuL3BhZ2VzL0RvY3RvclNjaGVkdWxlXCI7XHJcbmltcG9ydCBQYXRpZW50T3ZlcnZpZXcgZnJvbSBcIi4vcGFnZXMvUGF0aWVudE92ZXJ2aWV3XCI7XHJcbmltcG9ydCBQYXRpZW50RGFzaGJvYXJkIGZyb20gXCIuL3BhZ2VzL1BhdGllbnREYXNoYm9hcmRcIjtcclxuaW1wb3J0IFBhdGllbnRQcm9maWxlIGZyb20gXCIuL3BhZ2VzL1BhdGllbnRQcm9maWxlXCI7XHJcbmltcG9ydCBQYXRpZW50Qm9va2luZyBmcm9tIFwiLi9wYWdlcy9QYXRpZW50Qm9va2luZ1wiO1xyXG5pbXBvcnQgRG9jdG9ySW5mbyBmcm9tIFwiLi9wYWdlcy9Eb2N0b3JJbmZvXCI7XHJcbmltcG9ydCBQYXRpZW50UmVjb3JkcyBmcm9tIFwiLi9wYWdlcy9QYXRpZW50UmVjb3Jkc1wiO1xyXG5pbXBvcnQgRW1yRm9ybSBmcm9tIFwiLi9wYWdlcy9FbXJGb3JtXCI7XHJcbmltcG9ydCBBcHBvaW50bWVudHMgZnJvbSBcIi4vcGFnZXMvQXBwb2ludG1lbnRzXCI7XHJcbmltcG9ydCBSb29tIGZyb20gXCIuL3BhZ2VzL1Jvb21cIjtcclxuaW1wb3J0IFBheW1lbnRTdWNjZXNzIGZyb20gXCIuL3BhZ2VzL1BheW1lbnRTdWNjZXNzXCI7XHJcbmltcG9ydCBQYXltZW50Q2FuY2VsIGZyb20gXCIuL3BhZ2VzL1BheW1lbnRDYW5jZWxcIjtcclxuaW1wb3J0IE5vdGlmaWNhdGlvbnMgZnJvbSBcIi4vcGFnZXMvTm90aWZpY2F0aW9uc1wiO1xyXG5pbXBvcnQgU2V0dGluZ3MgZnJvbSBcIi4vcGFnZXMvU2V0dGluZ3NcIjtcclxuaW1wb3J0IENvbnRhY3RVcyBmcm9tIFwiLi9wYWdlcy9Db250YWN0VXNcIjtcclxuaW1wb3J0IFByaXZhY3lQb2xpY3kgZnJvbSBcIi4vcGFnZXMvUHJpdmFjeVBvbGljeVwiO1xyXG5pbXBvcnQgVG9TIGZyb20gXCIuL3BhZ2VzL1RvU1wiO1xyXG5pbXBvcnQgQ29va2llc1BvbGljeSBmcm9tIFwiLi9wYWdlcy9Db29raWVzUG9saWN5XCI7XHJcblxyXG4vLyBGYWRlcy9zbGlkZXMgZWFjaCByb3V0ZSdzIGNvbnRlbnQgaW4gb24gbmF2aWdhdGlvbiDigJQga2V5ZWQgb24gcGF0aG5hbWUgc29cclxuLy8gUmVhY3QgcmVtb3VudHMgdGhpcyB3cmFwcGVyIChhbmQgcmVwbGF5cyB0aGUgQ1NTIGFuaW1hdGlvbikgZXZlcnkgdGltZSB0aGVcclxuLy8gcm91dGUgYWN0dWFsbHkgY2hhbmdlcywgd2l0aG91dCBuZWVkaW5nIHBlci1wYWdlIHdpcmluZy5cclxuZnVuY3Rpb24gUGFnZVRyYW5zaXRpb24oeyBjaGlsZHJlbiB9KSB7XHJcbiAgICBjb25zdCB7IHBhdGhuYW1lIH0gPSB1c2VMb2NhdGlvbigpO1xyXG4gICAgcmV0dXJuIChcclxuICAgICAgICA8ZGl2IGtleT17cGF0aG5hbWV9IGNsYXNzTmFtZT1cInQyZC1wYWdlLXRyYW5zaXRpb25cIj5cclxuICAgICAgICAgICAge2NoaWxkcmVufVxyXG4gICAgICAgIDwvZGl2PlxyXG4gICAgKTtcclxufVxyXG5cclxuZnVuY3Rpb24gQXBwICAoKSB7XHJcbiAgICByZXR1cm4gKFxyXG4gICAgICAgIDw+XHJcbiAgICAgICAgPFNjcm9sbFRvVG9wLz5cclxuICAgICAgICA8UGFnZVRyYW5zaXRpb24+XHJcbiAgICAgICAgPFJvdXRlcz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvXCIgZWxlbWVudD17PExhbmRpbmcvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9sb2dpblwiIGVsZW1lbnQ9ezxMb2dJbi8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL2RvY3Rvci1yZWdpc3RlclwiIGVsZW1lbnQ9ezxEb2N0b3JSZWdpc3Rlci8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3BhdGllbnQtcmVnaXN0ZXJcIiBlbGVtZW50PXs8UGF0aWVudFJlZ2lzdGVyLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvc3RhZmYtbG9naW5cIiBlbGVtZW50PXs8U3RhZmZMb2dJbi8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3N0YWZmLWRhc2hib2FyZFwiIGVsZW1lbnQ9ezxTdGFmZkRhc2hib2FyZC8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3N0YWZmLXNldHRpbmdzXCIgZWxlbWVudD17PFN0YWZmU2V0dGluZ3MvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9zdGFmZi1lYXJuaW5nc1wiIGVsZW1lbnQ9ezxTdGFmZkVhcm5pbmdzLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvc3RhZmYtdmVyaWZpY2F0aW9uc1wiIGVsZW1lbnQ9ezxTdGFmZlZlcmlmaWNhdGlvbkxpc3QvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9zdGFmZi12ZXJpZmljYXRpb25zLzppZFwiIGVsZW1lbnQ9ezxTdGFmZlZlcmlmaWNhdGlvbkRldGFpbC8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3N0YWZmLXJlZnVuZHNcIiBlbGVtZW50PXs8U3RhZmZSZWZ1bmRzLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvc3RhZmYtcmVmdW5kcy86aWRcIiBlbGVtZW50PXs8U3RhZmZSZWZ1bmREZXRhaWwvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9kb2N0b3ItZGFzaGJvYXJkXCIgZWxlbWVudD17PERvY3RvckRhc2hib2FyZC8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL2RvY3Rvci1wcm9maWxlXCIgZWxlbWVudD17PERvY3RvclByb2ZpbGUvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9kb2N0b3Itc2NoZWR1bGVcIiBlbGVtZW50PXs8RG9jdG9yU2NoZWR1bGUvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9wYXRpZW50LWRhc2hib2FyZFwiIGVsZW1lbnQ9ezxQYXRpZW50RGFzaGJvYXJkLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvcGF0aWVudC1wcm9maWxlXCIgZWxlbWVudD17PFBhdGllbnRQcm9maWxlLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvcGF0aWVudC1ib29raW5nXCIgZWxlbWVudD17PFBhdGllbnRCb29raW5nLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvZG9jdG9yLWluZm9cIiBlbGVtZW50PXs8RG9jdG9ySW5mby8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3BhdGllbnQtcmVjb3Jkc1wiIGVsZW1lbnQ9ezxQYXRpZW50UmVjb3Jkcy8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL2Vtci86YXBwb2ludG1lbnRJZFwiIGVsZW1lbnQ9ezxFbXJGb3JtLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvYXBwb2ludG1lbnRzXCIgZWxlbWVudD17PEFwcG9pbnRtZW50cy8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3Jvb20vOmFwcG9pbnRtZW50SWRcIiBlbGVtZW50PXs8Um9vbS8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3BheW1lbnQvc3VjY2Vzc1wiIGVsZW1lbnQ9ezxQYXltZW50U3VjY2Vzcy8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3BheW1lbnQvY2FuY2VsXCIgZWxlbWVudD17PFBheW1lbnRDYW5jZWwvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9ub3RpZmljYXRpb25zXCIgZWxlbWVudD17PE5vdGlmaWNhdGlvbnMvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9wYXRpZW50LW92ZXJ2aWV3XCIgZWxlbWVudD17PFBhdGllbnRPdmVydmlldy8+fS8+XHJcbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3NldHRpbmdzXCIgZWxlbWVudD17PFNldHRpbmdzLz59Lz5cclxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvY29udGFjdC11c1wiIGVsZW1lbnQ9ezxDb250YWN0VXMvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cInByaXZhY3ktcG9saWN5XCIgZWxlbWVudD17PFByaXZhY3lQb2xpY3kvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIlRvU1wiIGVsZW1lbnQ9ezxUb1MvPn0vPlxyXG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cImNvb2tpZXMtcG9saWN5XCIgZWxlbWVudD17PENvb2tpZXNQb2xpY3kvPn0vPlxyXG4gICAgICAgIDwvUm91dGVzPlxyXG4gICAgICAgIDwvUGFnZVRyYW5zaXRpb24+XHJcbiAgICAgICAgPC8+XHJcbiAgICApO1xyXG59XHJcblxyXG5leHBvcnQgZGVmYXVsdCBBcHA7Il19

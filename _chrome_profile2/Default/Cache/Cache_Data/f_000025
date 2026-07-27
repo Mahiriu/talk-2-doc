@@ -1,0 +1,176 @@
+import { createHotContext as __vite__createHotContext } from "/@vite/client";import.meta.hot = __vite__createHotContext("/src/pages/ToS.jsx");const _jsxDEV = __vite__cjsImport4_react_jsxDevRuntime["jsxDEV"];import { useNavigate } from "/node_modules/.vite/deps/react-router-dom.js?v=83b96f81";
+import { X } from "/node_modules/.vite/deps/lucide-react.js?v=0dc37143";
+import Footer from "/src/components/Footer.jsx";
+import Navbar from "/src/components/Navbar.jsx";
+var _jsxFileName = "C:/talk-2-doc-repo/frontend/src/pages/ToS.jsx";
+import __vite__cjsImport4_react_jsxDevRuntime from "/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=911ebd52";
+var _s = $RefreshSig$();
+const sections = [
+	{
+		title: "1. Conditions of use",
+		body: "By accessing and using this online consultation platform, you acknowledge that you have read, understood, and agreed to comply with these Terms & Conditions. This platform is designed to provide users with access to licensed physicians for online medical consultation, guidance, and related healthcare services.\n\nUsers are expected to use the platform responsibly, ethically, and strictly for legitimate health-related concerns. Any form of misuse, including providing false health information, abusing consultation services, or using the platform for unlawful purposes, is strictly prohibited. Users must also comply with all applicable healthcare regulations, telemedicine laws, and local government policies while using the services.\n\nWe reserve the right to modify or update these Terms & Conditions at any time to ensure compliance with legal and medical standards. Continued use of the platform after changes have been made indicates acceptance of the revised terms. Violation of these conditions may result in restricted access, suspension, or permanent termination of the user's account."
+	},
+	{
+		title: "2. Privacy Policy",
+		body: "Before continuing to use our services, users are strongly encouraged to review our Privacy Policy, which explains how personal and medical information is collected, used, stored, and protected. Because this platform involves online medical consultations, we prioritize the confidentiality and security of patient health information.\n\nAll personal data and medical details shared during consultations are treated with strict confidentiality and are only accessible to authorized medical professionals involved in providing care. We implement appropriate security measures to protect your information against unauthorized access, disclosure, or misuse.\n\nHowever, users also play an important role in maintaining privacy by ensuring that their account credentials are kept secure and not shared with others. By using this platform, you consent to the collection and use of your information in accordance with our Privacy Policy."
+	},
+	{
+		title: "3. User Responsibilities",
+		body: "Users are responsible for maintaining the confidentiality of their account information, including login credentials, and ensuring that all personal and medical information provided is accurate, complete, and up to date. Accurate information is essential for physicians to provide safe and appropriate medical advice.\n\nUsers must understand that online consultations are not a replacement for emergency medical services. In case of life-threatening conditions or emergencies, users should immediately seek in-person medical attention or contact emergency services.\n\nAny misuse of the platform, including impersonation, harassment of medical professionals, misuse of consultation services, or provision of misleading health information, may result in restricted access, suspension, or permanent termination of the account."
+	},
+	{
+		title: "4. Intellectual property",
+		body: "All content, materials, features, design elements, logos, consultation systems, and services provided on this platform are the intellectual property of the application and its respective owners, unless otherwise stated. This includes medical interface designs, system functionalities, and informational content.\n\nUnauthorized copying, reproduction, distribution, modification, or commercial use of any part of the platform is strictly prohibited without prior written consent. All medical content provided by physicians during consultations is intended solely for the personal use of the patient and must not be redistributed or published without permission.\n\nRespecting intellectual property ensures the continued development, safety, and reliability of this online medical consultation service."
+	}
+];
+export default function ToS() {
+	_s();
+	const navigate = useNavigate();
+	const closeHandler = () => navigate("/");
+	return /* @__PURE__ */ _jsxDEV("div", {
+		className: "min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700",
+		children: [
+			/* @__PURE__ */ _jsxDEV(Navbar, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 32,
+				columnNumber: 7
+			}, this),
+			/* @__PURE__ */ _jsxDEV("main", {
+				className: "mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14",
+				children: [
+					/* @__PURE__ */ _jsxDEV("div", {
+						className: "flex justify-start gap-3",
+						children: /* @__PURE__ */ _jsxDEV("button", {
+							type: "button",
+							onClick: closeHandler,
+							"aria-label": "Close",
+							className: "grid mb-10 h-6 w-6 place-items-center rounded-lg bg-white cursor-pointer text-slate-600 transition-all duration-300 hover:bg-teal-400 hover:text-white",
+							children: /* @__PURE__ */ _jsxDEV(X, { className: "h-5 w-5" }, void 0, false, {
+								fileName: _jsxFileName,
+								lineNumber: 42,
+								columnNumber: 13
+							}, this)
+						}, void 0, false, {
+							fileName: _jsxFileName,
+							lineNumber: 36,
+							columnNumber: 11
+						}, this)
+					}, void 0, false, {
+						fileName: _jsxFileName,
+						lineNumber: 35,
+						columnNumber: 9
+					}, this),
+					/* @__PURE__ */ _jsxDEV("section", {
+						className: "max-w-3xl",
+						children: [
+							/* @__PURE__ */ _jsxDEV("h1", {
+								className: "text-3xl font-extrabold leading-tight text-teal-500 sm:text-4xl md:text-5xl",
+								children: "Terms of Service"
+							}, void 0, false, {
+								fileName: _jsxFileName,
+								lineNumber: 47,
+								columnNumber: 11
+							}, this),
+							/* @__PURE__ */ _jsxDEV("p", {
+								className: "mt-5 text-sm leading-relaxed text-slate-500 sm:text-base",
+								children: "Please read these Terms of Service carefully before using the platform, as they outline your rights, responsibilities, and the rules governing the use of our services."
+							}, void 0, false, {
+								fileName: _jsxFileName,
+								lineNumber: 50,
+								columnNumber: 11
+							}, this),
+							/* @__PURE__ */ _jsxDEV("p", {
+								className: "mt-4 text-xs font-medium text-slate-400 sm:text-sm",
+								children: "Updated May 2026"
+							}, void 0, false, {
+								fileName: _jsxFileName,
+								lineNumber: 55,
+								columnNumber: 11
+							}, this)
+						]
+					}, void 0, true, {
+						fileName: _jsxFileName,
+						lineNumber: 46,
+						columnNumber: 9
+					}, this),
+					/* @__PURE__ */ _jsxDEV("div", {
+						className: "mt-12 space-y-12 sm:mt-16",
+						children: sections.map((section) => /* @__PURE__ */ _jsxDEV("section", { children: [/* @__PURE__ */ _jsxDEV("h2", {
+							className: "text-2xl font-bold text-slate-800 sm:text-3xl",
+							children: section.title
+						}, void 0, false, {
+							fileName: _jsxFileName,
+							lineNumber: 63,
+							columnNumber: 15
+						}, this), /* @__PURE__ */ _jsxDEV("div", {
+							className: "mt-4 space-y-4",
+							children: section.body.split("\n\n").map((paragraph, i) => /* @__PURE__ */ _jsxDEV("p", {
+								className: "text-sm leading-relaxed text-slate-500 sm:text-[15px]",
+								children: paragraph
+							}, i, false, {
+								fileName: _jsxFileName,
+								lineNumber: 66,
+								columnNumber: 19
+							}, this))
+						}, void 0, false, {
+							fileName: _jsxFileName,
+							lineNumber: 64,
+							columnNumber: 15
+						}, this)] }, section.title, true, {
+							fileName: _jsxFileName,
+							lineNumber: 62,
+							columnNumber: 13
+						}, this))
+					}, void 0, false, {
+						fileName: _jsxFileName,
+						lineNumber: 60,
+						columnNumber: 9
+					}, this)
+				]
+			}, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 34,
+				columnNumber: 7
+			}, this),
+			/* @__PURE__ */ _jsxDEV(Footer, {}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 76,
+				columnNumber: 7
+			}, this)
+		]
+	}, void 0, true, {
+		fileName: _jsxFileName,
+		lineNumber: 31,
+		columnNumber: 5
+	}, this);
+}
+_s(ToS, "CzcTeTziyjMsSrAVmHuCCb6+Bfg=", false, function() {
+	return [useNavigate];
+});
+_c = ToS;
+var _c;
+$RefreshReg$(_c, "ToS");
+import * as RefreshRuntime from "/@react-refresh";
+const inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
+import * as __vite_react_currentExports from "/src/pages/ToS.jsx";
+if (import.meta.hot && !inWebWorker) {
+  if (!window.$RefreshReg$) {
+    throw new Error(
+      "@vitejs/plugin-react can't detect preamble. Something is wrong."
+    );
+  }
+
+  const currentExports = __vite_react_currentExports;
+  queueMicrotask(() => {
+    RefreshRuntime.registerExportsForReactRefresh("C:/talk-2-doc-repo/frontend/src/pages/ToS.jsx", currentExports);
+    import.meta.hot.accept((nextExports) => {
+      if (!nextExports) return;
+      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate("C:/talk-2-doc-repo/frontend/src/pages/ToS.jsx", currentExports, nextExports);
+      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);
+    });
+  });
+}
+function $RefreshReg$(type, id) { return RefreshRuntime.register(type, "C:/talk-2-doc-repo/frontend/src/pages/ToS.jsx" + ' ' + id); }
+function $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }
+
+//# sourceMappingURL=data:application/json;base64,eyJtYXBwaW5ncyI6IkFBQUEsU0FBUyxtQkFBbUI7QUFDNUIsU0FBUyxTQUFTO0FBQ2xCLE9BQU8sWUFBWTtBQUNuQixPQUFPLFlBQVk7Ozs7QUFFbkIsTUFBTSxXQUFXO0NBQ1o7RUFDRCxPQUFPO0VBQ1AsTUFBTTtDQUNSO0NBQ0E7RUFDRSxPQUFPO0VBQ1AsTUFBTTtDQUNSO0NBQ0E7RUFDRSxPQUFPO0VBQ1AsTUFBTTtDQUNSO0NBQ0E7RUFDRSxPQUFPO0VBQ1AsTUFBTTtDQUNSO0FBQ0Y7QUFFQSxlQUFlLFNBQVMsTUFBTTs7Q0FDMUIsTUFBTSxXQUFXLFlBQVk7Q0FFN0IsTUFBTSxxQkFBcUIsU0FBUyxHQUFHO0NBRXRDLE9BQ0Qsd0JBQUMsT0FBRDtFQUFLLFdBQVU7WUFBZjtHQUNFLHdCQUFDLFFBQUQsQ0FBUzs7Ozs7R0FFVCx3QkFBQyxRQUFEO0lBQU0sV0FBVTtjQUFoQjtLQUNFLHdCQUFDLE9BQUQ7TUFBSyxXQUFVO2dCQUNiLHdCQUFDLFVBQUQ7T0FDRSxNQUFLO09BQ0wsU0FBUztPQUNULGNBQVc7T0FDWCxXQUFVO2lCQUVWLHdCQUFDLEdBQUQsRUFBRyxXQUFVLFVBQVc7Ozs7O01BQ2xCOzs7OztLQUNMOzs7OztLQUVMLHdCQUFDLFdBQUQ7TUFBUyxXQUFVO2dCQUFuQjtPQUNFLHdCQUFDLE1BQUQ7UUFBSSxXQUFVO2tCQUE4RTtPQUV4Rjs7Ozs7T0FDSix3QkFBQyxLQUFEO1FBQUcsV0FBVTtrQkFBMkQ7T0FJckU7Ozs7O09BQ0gsd0JBQUMsS0FBRDtRQUFHLFdBQVU7a0JBQXFEO09BRS9EOzs7OztNQUNJOzs7Ozs7S0FFVCx3QkFBQyxPQUFEO01BQUssV0FBVTtnQkFDWixTQUFTLEtBQUssWUFDYix3QkFBQyxXQUFELGFBQ0Usd0JBQUMsTUFBRDtPQUFJLFdBQVU7aUJBQWlELFFBQVE7TUFBVTs7OztnQkFDakYsd0JBQUMsT0FBRDtPQUFLLFdBQVU7aUJBQ1osUUFBUSxLQUFLLE1BQU0sTUFBTSxFQUFFLEtBQUssV0FBVyxNQUMxQyx3QkFBQyxLQUFEO1FBQVcsV0FBVTtrQkFDbEI7T0FDQSxHQUZLOzs7O2NBRUwsQ0FDSjtNQUNFOzs7O2NBQ0UsS0FUSyxRQUFROzs7O2FBU2IsQ0FDVjtLQUNFOzs7OztJQUNEOzs7Ozs7R0FFTix3QkFBQyxRQUFELENBQVM7Ozs7O0VBQ047Ozs7OztBQUVUIiwibmFtZXMiOltdLCJzb3VyY2VzIjpbIlRvUy5qc3giXSwidmVyc2lvbiI6Mywic291cmNlc0NvbnRlbnQiOlsiaW1wb3J0IHsgdXNlTmF2aWdhdGUgfSBmcm9tIFwicmVhY3Qtcm91dGVyLWRvbVwiO1xyXG5pbXBvcnQgeyBYIH0gZnJvbSBcImx1Y2lkZS1yZWFjdFwiO1xyXG5pbXBvcnQgRm9vdGVyIGZyb20gXCIuLi9jb21wb25lbnRzL0Zvb3RlclwiO1xyXG5pbXBvcnQgTmF2YmFyIGZyb20gXCIuLi9jb21wb25lbnRzL05hdmJhclwiO1xyXG5cclxuY29uc3Qgc2VjdGlvbnMgPSBbXHJcbiAgICAge1xyXG4gICAgdGl0bGU6IFwiMS4gQ29uZGl0aW9ucyBvZiB1c2VcIixcclxuICAgIGJvZHk6IFwiQnkgYWNjZXNzaW5nIGFuZCB1c2luZyB0aGlzIG9ubGluZSBjb25zdWx0YXRpb24gcGxhdGZvcm0sIHlvdSBhY2tub3dsZWRnZSB0aGF0IHlvdSBoYXZlIHJlYWQsIHVuZGVyc3Rvb2QsIGFuZCBhZ3JlZWQgdG8gY29tcGx5IHdpdGggdGhlc2UgVGVybXMgJiBDb25kaXRpb25zLiBUaGlzIHBsYXRmb3JtIGlzIGRlc2lnbmVkIHRvIHByb3ZpZGUgdXNlcnMgd2l0aCBhY2Nlc3MgdG8gbGljZW5zZWQgcGh5c2ljaWFucyBmb3Igb25saW5lIG1lZGljYWwgY29uc3VsdGF0aW9uLCBndWlkYW5jZSwgYW5kIHJlbGF0ZWQgaGVhbHRoY2FyZSBzZXJ2aWNlcy5cXG5cXG5Vc2VycyBhcmUgZXhwZWN0ZWQgdG8gdXNlIHRoZSBwbGF0Zm9ybSByZXNwb25zaWJseSwgZXRoaWNhbGx5LCBhbmQgc3RyaWN0bHkgZm9yIGxlZ2l0aW1hdGUgaGVhbHRoLXJlbGF0ZWQgY29uY2VybnMuIEFueSBmb3JtIG9mIG1pc3VzZSwgaW5jbHVkaW5nIHByb3ZpZGluZyBmYWxzZSBoZWFsdGggaW5mb3JtYXRpb24sIGFidXNpbmcgY29uc3VsdGF0aW9uIHNlcnZpY2VzLCBvciB1c2luZyB0aGUgcGxhdGZvcm0gZm9yIHVubGF3ZnVsIHB1cnBvc2VzLCBpcyBzdHJpY3RseSBwcm9oaWJpdGVkLiBVc2VycyBtdXN0IGFsc28gY29tcGx5IHdpdGggYWxsIGFwcGxpY2FibGUgaGVhbHRoY2FyZSByZWd1bGF0aW9ucywgdGVsZW1lZGljaW5lIGxhd3MsIGFuZCBsb2NhbCBnb3Zlcm5tZW50IHBvbGljaWVzIHdoaWxlIHVzaW5nIHRoZSBzZXJ2aWNlcy5cXG5cXG5XZSByZXNlcnZlIHRoZSByaWdodCB0byBtb2RpZnkgb3IgdXBkYXRlIHRoZXNlIFRlcm1zICYgQ29uZGl0aW9ucyBhdCBhbnkgdGltZSB0byBlbnN1cmUgY29tcGxpYW5jZSB3aXRoIGxlZ2FsIGFuZCBtZWRpY2FsIHN0YW5kYXJkcy4gQ29udGludWVkIHVzZSBvZiB0aGUgcGxhdGZvcm0gYWZ0ZXIgY2hhbmdlcyBoYXZlIGJlZW4gbWFkZSBpbmRpY2F0ZXMgYWNjZXB0YW5jZSBvZiB0aGUgcmV2aXNlZCB0ZXJtcy4gVmlvbGF0aW9uIG9mIHRoZXNlIGNvbmRpdGlvbnMgbWF5IHJlc3VsdCBpbiByZXN0cmljdGVkIGFjY2Vzcywgc3VzcGVuc2lvbiwgb3IgcGVybWFuZW50IHRlcm1pbmF0aW9uIG9mIHRoZSB1c2VyJ3MgYWNjb3VudC5cIixcclxuICB9LFxyXG4gIHtcclxuICAgIHRpdGxlOiBcIjIuIFByaXZhY3kgUG9saWN5XCIsXHJcbiAgICBib2R5OiBcIkJlZm9yZSBjb250aW51aW5nIHRvIHVzZSBvdXIgc2VydmljZXMsIHVzZXJzIGFyZSBzdHJvbmdseSBlbmNvdXJhZ2VkIHRvIHJldmlldyBvdXIgUHJpdmFjeSBQb2xpY3ksIHdoaWNoIGV4cGxhaW5zIGhvdyBwZXJzb25hbCBhbmQgbWVkaWNhbCBpbmZvcm1hdGlvbiBpcyBjb2xsZWN0ZWQsIHVzZWQsIHN0b3JlZCwgYW5kIHByb3RlY3RlZC4gQmVjYXVzZSB0aGlzIHBsYXRmb3JtIGludm9sdmVzIG9ubGluZSBtZWRpY2FsIGNvbnN1bHRhdGlvbnMsIHdlIHByaW9yaXRpemUgdGhlIGNvbmZpZGVudGlhbGl0eSBhbmQgc2VjdXJpdHkgb2YgcGF0aWVudCBoZWFsdGggaW5mb3JtYXRpb24uXFxuXFxuQWxsIHBlcnNvbmFsIGRhdGEgYW5kIG1lZGljYWwgZGV0YWlscyBzaGFyZWQgZHVyaW5nIGNvbnN1bHRhdGlvbnMgYXJlIHRyZWF0ZWQgd2l0aCBzdHJpY3QgY29uZmlkZW50aWFsaXR5IGFuZCBhcmUgb25seSBhY2Nlc3NpYmxlIHRvIGF1dGhvcml6ZWQgbWVkaWNhbCBwcm9mZXNzaW9uYWxzIGludm9sdmVkIGluIHByb3ZpZGluZyBjYXJlLiBXZSBpbXBsZW1lbnQgYXBwcm9wcmlhdGUgc2VjdXJpdHkgbWVhc3VyZXMgdG8gcHJvdGVjdCB5b3VyIGluZm9ybWF0aW9uIGFnYWluc3QgdW5hdXRob3JpemVkIGFjY2VzcywgZGlzY2xvc3VyZSwgb3IgbWlzdXNlLlxcblxcbkhvd2V2ZXIsIHVzZXJzIGFsc28gcGxheSBhbiBpbXBvcnRhbnQgcm9sZSBpbiBtYWludGFpbmluZyBwcml2YWN5IGJ5IGVuc3VyaW5nIHRoYXQgdGhlaXIgYWNjb3VudCBjcmVkZW50aWFscyBhcmUga2VwdCBzZWN1cmUgYW5kIG5vdCBzaGFyZWQgd2l0aCBvdGhlcnMuIEJ5IHVzaW5nIHRoaXMgcGxhdGZvcm0sIHlvdSBjb25zZW50IHRvIHRoZSBjb2xsZWN0aW9uIGFuZCB1c2Ugb2YgeW91ciBpbmZvcm1hdGlvbiBpbiBhY2NvcmRhbmNlIHdpdGggb3VyIFByaXZhY3kgUG9saWN5LlwiLFxyXG4gIH0sXHJcbiAge1xyXG4gICAgdGl0bGU6IFwiMy4gVXNlciBSZXNwb25zaWJpbGl0aWVzXCIsXHJcbiAgICBib2R5OiBcIlVzZXJzIGFyZSByZXNwb25zaWJsZSBmb3IgbWFpbnRhaW5pbmcgdGhlIGNvbmZpZGVudGlhbGl0eSBvZiB0aGVpciBhY2NvdW50IGluZm9ybWF0aW9uLCBpbmNsdWRpbmcgbG9naW4gY3JlZGVudGlhbHMsIGFuZCBlbnN1cmluZyB0aGF0IGFsbCBwZXJzb25hbCBhbmQgbWVkaWNhbCBpbmZvcm1hdGlvbiBwcm92aWRlZCBpcyBhY2N1cmF0ZSwgY29tcGxldGUsIGFuZCB1cCB0byBkYXRlLiBBY2N1cmF0ZSBpbmZvcm1hdGlvbiBpcyBlc3NlbnRpYWwgZm9yIHBoeXNpY2lhbnMgdG8gcHJvdmlkZSBzYWZlIGFuZCBhcHByb3ByaWF0ZSBtZWRpY2FsIGFkdmljZS5cXG5cXG5Vc2VycyBtdXN0IHVuZGVyc3RhbmQgdGhhdCBvbmxpbmUgY29uc3VsdGF0aW9ucyBhcmUgbm90IGEgcmVwbGFjZW1lbnQgZm9yIGVtZXJnZW5jeSBtZWRpY2FsIHNlcnZpY2VzLiBJbiBjYXNlIG9mIGxpZmUtdGhyZWF0ZW5pbmcgY29uZGl0aW9ucyBvciBlbWVyZ2VuY2llcywgdXNlcnMgc2hvdWxkIGltbWVkaWF0ZWx5IHNlZWsgaW4tcGVyc29uIG1lZGljYWwgYXR0ZW50aW9uIG9yIGNvbnRhY3QgZW1lcmdlbmN5IHNlcnZpY2VzLlxcblxcbkFueSBtaXN1c2Ugb2YgdGhlIHBsYXRmb3JtLCBpbmNsdWRpbmcgaW1wZXJzb25hdGlvbiwgaGFyYXNzbWVudCBvZiBtZWRpY2FsIHByb2Zlc3Npb25hbHMsIG1pc3VzZSBvZiBjb25zdWx0YXRpb24gc2VydmljZXMsIG9yIHByb3Zpc2lvbiBvZiBtaXNsZWFkaW5nIGhlYWx0aCBpbmZvcm1hdGlvbiwgbWF5IHJlc3VsdCBpbiByZXN0cmljdGVkIGFjY2Vzcywgc3VzcGVuc2lvbiwgb3IgcGVybWFuZW50IHRlcm1pbmF0aW9uIG9mIHRoZSBhY2NvdW50LlwiLFxyXG4gIH0sXHJcbiAge1xyXG4gICAgdGl0bGU6IFwiNC4gSW50ZWxsZWN0dWFsIHByb3BlcnR5XCIsXHJcbiAgICBib2R5OiBcIkFsbCBjb250ZW50LCBtYXRlcmlhbHMsIGZlYXR1cmVzLCBkZXNpZ24gZWxlbWVudHMsIGxvZ29zLCBjb25zdWx0YXRpb24gc3lzdGVtcywgYW5kIHNlcnZpY2VzIHByb3ZpZGVkIG9uIHRoaXMgcGxhdGZvcm0gYXJlIHRoZSBpbnRlbGxlY3R1YWwgcHJvcGVydHkgb2YgdGhlIGFwcGxpY2F0aW9uIGFuZCBpdHMgcmVzcGVjdGl2ZSBvd25lcnMsIHVubGVzcyBvdGhlcndpc2Ugc3RhdGVkLiBUaGlzIGluY2x1ZGVzIG1lZGljYWwgaW50ZXJmYWNlIGRlc2lnbnMsIHN5c3RlbSBmdW5jdGlvbmFsaXRpZXMsIGFuZCBpbmZvcm1hdGlvbmFsIGNvbnRlbnQuXFxuXFxuVW5hdXRob3JpemVkIGNvcHlpbmcsIHJlcHJvZHVjdGlvbiwgZGlzdHJpYnV0aW9uLCBtb2RpZmljYXRpb24sIG9yIGNvbW1lcmNpYWwgdXNlIG9mIGFueSBwYXJ0IG9mIHRoZSBwbGF0Zm9ybSBpcyBzdHJpY3RseSBwcm9oaWJpdGVkIHdpdGhvdXQgcHJpb3Igd3JpdHRlbiBjb25zZW50LiBBbGwgbWVkaWNhbCBjb250ZW50IHByb3ZpZGVkIGJ5IHBoeXNpY2lhbnMgZHVyaW5nIGNvbnN1bHRhdGlvbnMgaXMgaW50ZW5kZWQgc29sZWx5IGZvciB0aGUgcGVyc29uYWwgdXNlIG9mIHRoZSBwYXRpZW50IGFuZCBtdXN0IG5vdCBiZSByZWRpc3RyaWJ1dGVkIG9yIHB1Ymxpc2hlZCB3aXRob3V0IHBlcm1pc3Npb24uXFxuXFxuUmVzcGVjdGluZyBpbnRlbGxlY3R1YWwgcHJvcGVydHkgZW5zdXJlcyB0aGUgY29udGludWVkIGRldmVsb3BtZW50LCBzYWZldHksIGFuZCByZWxpYWJpbGl0eSBvZiB0aGlzIG9ubGluZSBtZWRpY2FsIGNvbnN1bHRhdGlvbiBzZXJ2aWNlLlwiLFxyXG4gIH0sXHJcbl07XHJcblxyXG5leHBvcnQgZGVmYXVsdCBmdW5jdGlvbiBUb1MoKSB7XHJcbiAgICBjb25zdCBuYXZpZ2F0ZSA9IHVzZU5hdmlnYXRlKCk7XHJcblxyXG4gICAgY29uc3QgY2xvc2VIYW5kbGVyID0gKCkgPT4gbmF2aWdhdGUoXCIvXCIpO1xyXG5cclxuICAgICByZXR1cm4gKFxyXG4gICAgPGRpdiBjbGFzc05hbWU9XCJtaW4taC1zY3JlZW4gYmctZ3JhZGllbnQtdG8tYnIgZnJvbS13aGl0ZSB2aWEtd2hpdGUgdG8tdGVhbC0yMDAvOTAgdGV4dC1zbGF0ZS03MDBcIj5cclxuICAgICAgPE5hdmJhciAvPlxyXG5cclxuICAgICAgPG1haW4gY2xhc3NOYW1lPVwibXgtYXV0byBtYXgtdy02eGwgcHgtNSBwYi0yMCBwdC0xMCBzbTpweC04IHNtOnB0LTE0XCI+XHJcbiAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGp1c3RpZnktc3RhcnQgZ2FwLTNcIj5cclxuICAgICAgICAgIDxidXR0b25cclxuICAgICAgICAgICAgdHlwZT1cImJ1dHRvblwiXHJcbiAgICAgICAgICAgIG9uQ2xpY2s9e2Nsb3NlSGFuZGxlcn1cclxuICAgICAgICAgICAgYXJpYS1sYWJlbD1cIkNsb3NlXCJcclxuICAgICAgICAgICAgY2xhc3NOYW1lPVwiZ3JpZCBtYi0xMCBoLTYgdy02IHBsYWNlLWl0ZW1zLWNlbnRlciByb3VuZGVkLWxnIGJnLXdoaXRlIGN1cnNvci1wb2ludGVyIHRleHQtc2xhdGUtNjAwIHRyYW5zaXRpb24tYWxsIGR1cmF0aW9uLTMwMCBob3ZlcjpiZy10ZWFsLTQwMCBob3Zlcjp0ZXh0LXdoaXRlXCJcclxuICAgICAgICAgID5cclxuICAgICAgICAgICAgPFggY2xhc3NOYW1lPVwiaC01IHctNVwiIC8+XHJcbiAgICAgICAgICA8L2J1dHRvbj5cclxuICAgICAgICA8L2Rpdj5cclxuXHJcbiAgICAgICAgPHNlY3Rpb24gY2xhc3NOYW1lPVwibWF4LXctM3hsXCI+XHJcbiAgICAgICAgICA8aDEgY2xhc3NOYW1lPVwidGV4dC0zeGwgZm9udC1leHRyYWJvbGQgbGVhZGluZy10aWdodCB0ZXh0LXRlYWwtNTAwIHNtOnRleHQtNHhsIG1kOnRleHQtNXhsXCI+XHJcbiAgICAgICAgICAgIFRlcm1zIG9mIFNlcnZpY2VcclxuICAgICAgICAgIDwvaDE+XHJcbiAgICAgICAgICA8cCBjbGFzc05hbWU9XCJtdC01IHRleHQtc20gbGVhZGluZy1yZWxheGVkIHRleHQtc2xhdGUtNTAwIHNtOnRleHQtYmFzZVwiPlxyXG4gICAgICAgICAgICBQbGVhc2UgcmVhZCB0aGVzZSBUZXJtcyBvZiBTZXJ2aWNlIGNhcmVmdWxseSBiZWZvcmUgdXNpbmcgdGhlIHBsYXRmb3JtLCBhcyB0aGV5XHJcbiAgICAgICAgICAgIG91dGxpbmUgeW91ciByaWdodHMsIHJlc3BvbnNpYmlsaXRpZXMsIGFuZCB0aGUgcnVsZXMgZ292ZXJuaW5nIHRoZSB1c2Ugb2Ygb3VyXHJcbiAgICAgICAgICAgIHNlcnZpY2VzLlxyXG4gICAgICAgICAgPC9wPlxyXG4gICAgICAgICAgPHAgY2xhc3NOYW1lPVwibXQtNCB0ZXh0LXhzIGZvbnQtbWVkaXVtIHRleHQtc2xhdGUtNDAwIHNtOnRleHQtc21cIj5cclxuICAgICAgICAgICAgVXBkYXRlZCBNYXkgMjAyNlxyXG4gICAgICAgICAgPC9wPlxyXG4gICAgICAgIDwvc2VjdGlvbj5cclxuXHJcbiAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJtdC0xMiBzcGFjZS15LTEyIHNtOm10LTE2XCI+XHJcbiAgICAgICAgICB7c2VjdGlvbnMubWFwKChzZWN0aW9uKSA9PiAoXHJcbiAgICAgICAgICAgIDxzZWN0aW9uIGtleT17c2VjdGlvbi50aXRsZX0+XHJcbiAgICAgICAgICAgICAgPGgyIGNsYXNzTmFtZT1cInRleHQtMnhsIGZvbnQtYm9sZCB0ZXh0LXNsYXRlLTgwMCBzbTp0ZXh0LTN4bFwiPntzZWN0aW9uLnRpdGxlfTwvaDI+XHJcbiAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJtdC00IHNwYWNlLXktNFwiPlxyXG4gICAgICAgICAgICAgICAge3NlY3Rpb24uYm9keS5zcGxpdChcIlxcblxcblwiKS5tYXAoKHBhcmFncmFwaCwgaSkgPT4gKFxyXG4gICAgICAgICAgICAgICAgICA8cCBrZXk9e2l9IGNsYXNzTmFtZT1cInRleHQtc20gbGVhZGluZy1yZWxheGVkIHRleHQtc2xhdGUtNTAwIHNtOnRleHQtWzE1cHhdXCI+XHJcbiAgICAgICAgICAgICAgICAgICAge3BhcmFncmFwaH1cclxuICAgICAgICAgICAgICAgICAgPC9wPlxyXG4gICAgICAgICAgICAgICAgKSl9XHJcbiAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgIDwvc2VjdGlvbj5cclxuICAgICAgICAgICkpfVxyXG4gICAgICAgIDwvZGl2PlxyXG4gICAgICA8L21haW4+XHJcblxyXG4gICAgICA8Rm9vdGVyIC8+XHJcbiAgICA8L2Rpdj5cclxuICApO1xyXG59Il19
