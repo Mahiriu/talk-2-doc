@@ -563,7 +563,6 @@ export default function WaitingRoom({
             sending={sending}
             currentUserId={currentUserId}
             appointmentId={appointmentId}
-            scribeConsent={scribeConsent}
             otherInCall={isDoctor ? patientInCall : doctorInCall}
             onPresenceChange={onCallPresence}
           />

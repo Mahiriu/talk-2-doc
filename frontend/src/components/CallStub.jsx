@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import DailyIframe from "@daily-co/daily-js";
+import ZoomVideo, { VideoQuality } from "@zoom/videosdk";
 import {
   Mic,
   MicOff,
@@ -137,171 +137,241 @@ function ChatPanel({ otherName, messages, currentUserId, onSendMessage, sending,
   );
 }
 
-// Daily.co only allows one DailyIframe/call-object instance to exist on the
-// page at a time — creating a second one before the first has finished its
-// async destroy() throws "Duplicate DailyIframe instances are not allowed".
-// React StrictMode's dev-mode double-invoke (mount -> cleanup -> mount) does
-// exactly that: the remount's createCallObject() call races the first
-// mount's teardown. Module-level (not per-instance) so every CallStub mount,
-// StrictMode-driven or not, waits its turn behind whatever the previous one
-// is still tearing down.
-let dailyTeardown = Promise.resolve();
+// Zoom Video SDK keeps a single client instance per page (createClient()
+// itself returns the same instance on repeat calls, and init() should only
+// run once) — created lazily here and reused across every CallStub mount
+// instead of per-instance, mirroring how the SDK's own examples set it up.
+let zoomClientPromise = null;
+function getZoomClient() {
+  if (!zoomClientPromise) {
+    const client = ZoomVideo.createClient();
+    zoomClientPromise = client
+      .init("en-US", "Global", {
+        patchJsMedia: true,
+        stayAwake: true,
+        // Renders video via <video-player> elements instead of the
+        // SharedArrayBuffer/canvas pipeline, so this works on a plain dev
+        // server without COOP/COEP headers (which would otherwise also
+        // break the unrelated Google Sign-In iframe used elsewhere in the app).
+        enforceMultipleVideos: true,
+      })
+      .then(() => client);
+  }
+  return zoomClientPromise;
+}
 
-// Owns the real Daily.co call: fetches a room token from the backend
-// (telehealth.getCallToken), joins the room as a "call object" (no prebuilt
-// Daily UI — we render our own tiles/controls from the raw tracks), and
-// exposes local/remote tracks plus mic/camera setters. One call object per
-// CallStub mount; torn down on unmount.
-function useDailyCall(appointmentId) {
-  const callRef = useRef(null);
+// A session can only be joined once per client at a time — joining again
+// before a previous leave() has resolved throws "duplicated operation".
+// React StrictMode's dev-mode double-invoke (mount -> cleanup -> mount) does
+// exactly that, so every useZoomCall mount waits its turn behind whatever
+// the previous one is still leaving (same pattern the old Daily.co
+// integration used with its own teardown gate).
+let zoomLeaveGate = Promise.resolve();
+
+// Owns the real Zoom Video SDK session: fetches a session token from the
+// backend (telehealth.getCallToken), joins as a plain client (no prebuilt
+// Zoom UI — video is rendered into our own tiles via attachVideo), and
+// exposes mic/camera state plus the other participant's presence. One join
+// per CallStub mount; left on unmount.
+function useZoomCall(appointmentId) {
   const [status, setStatus] = useState("connecting"); // connecting | joined | error
   const [error, setError] = useState("");
-  const [localTracks, setLocalTracks] = useState({ video: null, audio: null });
-  const [remote, setRemote] = useState({ sessionId: null, name: "", video: null, audio: null });
+  const [micOn, setMicOn] = useState(true);
+  const [cameraOn, setCameraOn] = useState(true);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [localUserId, setLocalUserId] = useState(null);
+  const [remote, setRemote] = useState({ userId: null, videoOn: false });
+  // Exposed to callers via state (not just the ref) because render needs its
+  // current value for the returned object below — reading ref.current
+  // directly during render doesn't reliably reflect updates.
+  const [stream, setStream] = useState(null);
+  const streamRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
-    let call = null;
+    let client = null;
+    let joined = false;
 
-    const upsertTrack = ({ participant, track, type }) => {
-      if (type !== "video" && type !== "audio") return;
-      if (participant?.local) {
-        setLocalTracks((prev) => ({ ...prev, [type]: track }));
-      } else {
-        setRemote((prev) => ({
-          ...prev,
-          sessionId: participant?.session_id ?? prev.sessionId,
-          name: participant?.user_name || prev.name,
-          [type]: track,
-        }));
-      }
+    const updateRemote = () => {
+      if (!client) return;
+      const me = client.getCurrentUserInfo();
+      const other = client.getAllUser().find((u) => u.userId !== me.userId);
+      setRemote(other ? { userId: other.userId, videoOn: !!other.bVideoOn } : { userId: null, videoOn: false });
     };
-
-    const dropTrack = ({ participant, type }) => {
-      if (type !== "video" && type !== "audio") return;
-      if (participant?.local) {
-        setLocalTracks((prev) => ({ ...prev, [type]: null }));
-      } else {
-        setRemote((prev) => (prev.sessionId === participant?.session_id ? { ...prev, [type]: null } : prev));
-      }
-    };
-
-    const handleLeft = ({ participant }) => {
-      setRemote((prev) =>
-        prev.sessionId === participant?.session_id ? { sessionId: null, name: "", video: null, audio: null } : prev
-      );
-    };
-
-    const handleError = (ev) => {
+    const onRosterChange = () => updateRemote();
+    const onPeerVideoStateChange = () => updateRemote();
+    const onConnectionChange = (payload) => {
       if (cancelled) return;
-      setError(ev?.errorMsg || "The video call connection failed.");
-      setStatus("error");
+      if (payload.state === "Fail") {
+        setError("The video call connection failed.");
+        setStatus("error");
+      } else if (payload.state === "Closed" && payload.reason && payload.reason !== "ended by host") {
+        setError("You were removed from the call.");
+        setStatus("error");
+      }
+    };
+    const onAudioBlocked = () => {
+      if (!cancelled) setAudioBlocked(true);
     };
 
     (async () => {
-      // Wait for any in-flight teardown from a previous instance (e.g. the
-      // StrictMode double-mount's first pass) before creating a new one.
-      await dailyTeardown;
+      await zoomLeaveGate;
       if (cancelled) return;
 
-      call = DailyIframe.createCallObject();
-      callRef.current = call;
-
-      call.on("track-started", upsertTrack);
-      call.on("track-stopped", dropTrack);
-      call.on("participant-left", handleLeft);
-      call.on("error", handleError);
-      call.on("camera-error", handleError);
-
       try {
-        const { room_url, token } = await getCallToken(appointmentId);
+        client = await getZoomClient();
         if (cancelled) return;
-        await call.join({ url: room_url, token });
+
+        const { session_name, token, user_identity } = await getCallToken(appointmentId);
+        if (cancelled) return;
+
+        client.on("user-added", onRosterChange);
+        client.on("user-updated", onRosterChange);
+        client.on("user-removed", onRosterChange);
+        client.on("peer-video-state-change", onPeerVideoStateChange);
+        client.on("connection-change", onConnectionChange);
+        client.on("auto-play-audio-failed", onAudioBlocked);
+
+        await client.join(session_name, token, user_identity);
+        joined = true;
+        if (cancelled) return;
+
+        const stream = client.getMediaStream();
+        streamRef.current = stream;
+        setStream(stream);
+        setLocalUserId(client.getCurrentUserInfo().userId);
+        updateRemote();
+
+        try {
+          await stream.startAudio();
+        } catch {
+          setMicOn(false);
+        }
+        try {
+          await stream.startVideo();
+        } catch {
+          setCameraOn(false);
+        }
+
         if (cancelled) return;
         setStatus("joined");
       } catch (err) {
         if (cancelled) return;
-        setError(err.message || "Could not join the call.");
+        setError(err?.reason || err?.message || "Could not join the call.");
         setStatus("error");
       }
     })();
 
     return () => {
       cancelled = true;
-      if (!call) return;
-      const toTearDown = call;
-      toTearDown.off("track-started", upsertTrack);
-      toTearDown.off("track-stopped", dropTrack);
-      toTearDown.off("participant-left", handleLeft);
-      toTearDown.off("error", handleError);
-      toTearDown.off("camera-error", handleError);
-      dailyTeardown = toTearDown
-        .leave()
-        .catch(() => {})
-        .finally(() => toTearDown.destroy().catch(() => {}));
-      callRef.current = null;
+      const c = client;
+      zoomLeaveGate = (async () => {
+        if (!c) return;
+        c.off("user-added", onRosterChange);
+        c.off("user-updated", onRosterChange);
+        c.off("user-removed", onRosterChange);
+        c.off("peer-video-state-change", onPeerVideoStateChange);
+        c.off("connection-change", onConnectionChange);
+        c.off("auto-play-audio-failed", onAudioBlocked);
+        if (!joined) return;
+        try {
+          await c.leave();
+        } catch {
+          // already ended/kicked — nothing left to tear down
+        }
+      })();
+      streamRef.current = null;
+      setStream(null);
     };
   }, [appointmentId]);
 
-  const setLocalAudio = useCallback((on) => callRef.current?.setLocalAudio(on), []);
-  const setLocalVideo = useCallback((on) => callRef.current?.setLocalVideo(on), []);
+  const toggleMic = useCallback(() => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    setMicOn((prev) => {
+      const next = !prev;
+      (next ? stream.unmuteAudio() : stream.muteAudio()).catch(() => {});
+      return next;
+    });
+  }, []);
 
-  return { status, error, localTracks, remote, setLocalAudio, setLocalVideo };
+  const toggleCamera = useCallback(() => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    setCameraOn((prev) => {
+      const next = !prev;
+      (next ? stream.startVideo() : stream.stopVideo()).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const retryAudio = useCallback(() => {
+    streamRef.current
+      ?.startAudio()
+      .then(() => setAudioBlocked(false))
+      .catch(() => {});
+  }, []);
+
+  return {
+    status,
+    error,
+    micOn,
+    cameraOn,
+    toggleMic,
+    toggleCamera,
+    audioBlocked,
+    retryAudio,
+    stream,
+    localUserId,
+    remoteUserId: remote.userId,
+    remoteVideoOn: remote.videoOn,
+  };
 }
 
-// Records the real call audio for AI Scribe: the doctor's own mic always,
-// plus the patient's remote mic mixed in (via Web Audio API) only when
-// scribeConsent is "accepted" — mirrors the consent copy shown in the panel
-// ("transcribing with {otherName}" vs "your notes only"). Starts once when
+// Records the doctor's own microphone for AI Scribe. Captured independently
+// of the Zoom session (a separate getUserMedia call, not routed through
+// Zoom's media pipeline) because the Video SDK's web client doesn't expose a
+// raw MediaStreamTrack for either side — only whichever audio the browser
+// itself can capture locally. That means the transcript only ever covers the
+// doctor's own remarks, never the patient's side, regardless of the AI
+// Scribe consent the patient gave (see ScribePanel below). Starts once when
 // `active` first turns true and stays running (pause/resume only stop/start
 // the MediaRecorder) until `stop()` is called when the meeting ends, which
 // resolves the final audio Blob handed to the backend transcription endpoint.
-function useScribeRecording({ active, scribeConsent, localAudioTrack, remoteAudioTrack }) {
-  const supported = typeof window !== "undefined" && !!window.MediaRecorder;
+function useScribeRecording({ active }) {
+  const supported =
+    typeof window !== "undefined" && !!window.MediaRecorder && !!navigator.mediaDevices?.getUserMedia;
   const [recording, setRecording] = useState(false);
-  const audioCtxRef = useRef(null);
-  const destRef = useRef(null);
+  const micStreamRef = useRef(null);
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
-  const remoteConnectedRef = useRef(false);
   const startedRef = useRef(false);
 
   useEffect(() => {
-    if (!supported || !active || startedRef.current || !localAudioTrack) return;
+    if (!supported || !active || startedRef.current) return;
     startedRef.current = true;
 
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const audioCtx = new AudioCtx();
-    const dest = audioCtx.createMediaStreamDestination();
-    audioCtx.createMediaStreamSource(new MediaStream([localAudioTrack])).connect(dest);
-    if (scribeConsent === "accepted" && remoteAudioTrack) {
-      audioCtx.createMediaStreamSource(new MediaStream([remoteAudioTrack])).connect(dest);
-      remoteConnectedRef.current = true;
-    }
-    audioCtxRef.current = audioCtx;
-    destRef.current = dest;
+    (async () => {
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStreamRef.current = micStream;
 
-    const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(
-      (t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)
-    );
-    const recorder = new MediaRecorder(dest.stream, mimeType ? { mimeType } : undefined);
-    recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-    };
-    recorderRef.current = recorder;
-    recorder.start(1000);
-    setRecording(true);
-  }, [supported, active, localAudioTrack, remoteAudioTrack, scribeConsent]);
-
-  // If AI Scribe was opened before the patient's remote audio track arrived,
-  // splice it into the mix as soon as it shows up (consent permitting).
-  useEffect(() => {
-    if (!startedRef.current || remoteConnectedRef.current) return;
-    if (scribeConsent === "accepted" && remoteAudioTrack && audioCtxRef.current && destRef.current) {
-      audioCtxRef.current.createMediaStreamSource(new MediaStream([remoteAudioTrack])).connect(destRef.current);
-      remoteConnectedRef.current = true;
-    }
-  }, [remoteAudioTrack, scribeConsent]);
+        const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(
+          (t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)
+        );
+        const recorder = new MediaRecorder(micStream, mimeType ? { mimeType } : undefined);
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+        };
+        recorderRef.current = recorder;
+        recorder.start(1000);
+        setRecording(true);
+      } catch {
+        // mic permission denied/unavailable — leave `recording` false so the
+        // panel shows nothing is being captured instead of a silent no-op.
+      }
+    })();
+  }, [supported, active]);
 
   const togglePause = () => {
     const recorder = recorderRef.current;
@@ -315,14 +385,14 @@ function useScribeRecording({ active, scribeConsent, localAudioTrack, remoteAudi
     }
   };
 
-  // Stops the recorder (if any) and resolves the final Blob, tearing down the
-  // AudioContext. Resolves null when AI Scribe was never started or nothing
-  // was captured, so the caller knows not to bother uploading anything.
+  // Stops the recorder (if any) and resolves the final Blob, releasing the
+  // mic. Resolves null when AI Scribe was never started or nothing was
+  // captured, so the caller knows not to bother uploading anything.
   const stop = () =>
     new Promise((resolve) => {
       const recorder = recorderRef.current;
       const finish = () => {
-        audioCtxRef.current?.close().catch(() => {});
+        micStreamRef.current?.getTracks().forEach((t) => t.stop());
         resolve(chunksRef.current.length ? new Blob(chunksRef.current, { type: recorder?.mimeType || "audio/webm" }) : null);
       };
       if (!recorder || recorder.state === "inactive") {
@@ -342,17 +412,13 @@ function useScribeRecording({ active, scribeConsent, localAudioTrack, remoteAudi
 // useScribeRecording) and only transcribed by the backend after the meeting
 // ends — this panel just reflects recording status, it has no live
 // transcript of its own anymore.
-function ScribePanel({ otherName, onClose, scribeConsent, recording, supported, onTogglePause }) {
-  const patientCaptured = scribeConsent === "accepted";
-
+function ScribePanel({ onClose, recording, supported, onTogglePause }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
         <div>
           <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>AI Scribe</p>
-          <p className="text-xs" style={{ color: Colors.textMute }}>
-            {patientCaptured ? `Recording your conversation with ${otherName}` : `Recording your remarks only — ${otherName} hasn't consented`}
-          </p>
+          <p className="text-xs" style={{ color: Colors.textMute }}>Recording your remarks only</p>
         </div>
         <div className="flex items-center gap-2">
           {recording && (
@@ -382,11 +448,7 @@ function ScribePanel({ otherName, onClose, scribeConsent, recording, supported, 
           <>
             <Captions size={28} style={{ color: Colors.indigo }} />
             <p className="text-xs" style={{ color: Colors.textMute }}>
-              {recording
-                ? patientCaptured
-                  ? "Listening to the conversation…"
-                  : "Listening for your remarks only…"
-                : "Recording paused."}
+              {recording ? "Listening for your remarks…" : "Recording paused."}
             </p>
             <p className="mt-1 max-w-[220px] text-[11px]" style={{ color: Colors.textMute }}>
               Notes are transcribed and drafted automatically once you end the meeting.
@@ -396,11 +458,6 @@ function ScribePanel({ otherName, onClose, scribeConsent, recording, supported, 
       </div>
 
       <div className="border-t px-4 py-2.5 text-center" style={{ borderColor: Colors.cardBorder }}>
-        {!patientCaptured && (
-          <p className="mb-1.5 text-[11px]" style={{ color: Colors.textMute }}>
-            {otherName}'s side isn't being recorded — only your own remarks are.
-          </p>
-        )}
         {supported && (
           <button
             type="button"
@@ -416,29 +473,47 @@ function ScribePanel({ otherName, onClose, scribeConsent, recording, supported, 
   );
 }
 
-// Renders a participant's real video track when present (and their camera is
-// on), falling back to the initials avatar otherwise — same look as before,
-// now backed by an actual <video> element bound to the Daily track.
-function ParticipantTile({ name, videoTrack, muted = false }) {
-  const videoRef = useRef(null);
-  const showVideo = !!videoTrack;
+// Renders a participant's Zoom video into its own tile via attachVideo, or
+// falls back to the initials avatar when their camera is off. attachVideo
+// hands back a <video-player> element that must live inside a
+// <video-player-container> (both custom elements the SDK registers itself),
+// so this wraps a plain sized <div> around a ref'd container and lets the
+// effect imperatively attach/detach on it rather than binding a MediaStream
+// the way a raw <video> tag would.
+function ZoomVideoTile({ name, stream, userId, videoOn }) {
+  const containerRef = useRef(null);
 
   useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    el.srcObject = showVideo ? new MediaStream([videoTrack]) : null;
-  }, [videoTrack, showVideo]);
+    if (!stream || userId == null || !videoOn) return;
+    let cancelled = false;
+    let attachedEl = null;
+
+    (async () => {
+      try {
+        const el = await stream.attachVideo(userId, VideoQuality.Video_360P);
+        if (cancelled) {
+          stream.detachVideo(userId, el).catch(() => {});
+          return;
+        }
+        attachedEl = el;
+        containerRef.current?.appendChild(el);
+      } catch {
+        // camera likely toggled off again before this resolved — nothing to attach
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (attachedEl) stream.detachVideo(userId, attachedEl).catch(() => {});
+    };
+  }, [stream, userId, videoOn]);
 
   return (
     <div className="relative flex flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl bg-white/5 p-6">
-      {showVideo ? (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted={muted}
-          className="absolute inset-0 h-full w-full object-cover"
-        />
+      {videoOn ? (
+        <div className="absolute inset-0 h-full w-full [&_video-player]:h-full [&_video-player]:w-full [&_video-player]:object-cover">
+          <video-player-container ref={containerRef} style={{ width: "100%", height: "100%" }} />
+        </div>
       ) : (
         <span
           className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28"
@@ -449,24 +524,12 @@ function ParticipantTile({ name, videoTrack, muted = false }) {
       )}
       <p
         className="relative text-sm font-medium text-white"
-        style={showVideo ? { background: "rgba(0,0,0,0.45)", padding: "2px 10px", borderRadius: 9999 } : undefined}
+        style={videoOn ? { background: "rgba(0,0,0,0.45)", padding: "2px 10px", borderRadius: 9999 } : undefined}
       >
         {name}
       </p>
     </div>
   );
-}
-
-// Plays back the remote participant's real audio track (call-object mode
-// gives raw tracks and doesn't auto-play anything, unlike Daily's prebuilt
-// UI). Hidden — the local participant's own mic is never played back to
-// avoid feeding it into their own speakers.
-function RemoteAudio({ track }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (ref.current) ref.current.srcObject = new MediaStream([track]);
-  }, [track]);
-  return <audio ref={ref} autoPlay playsInline className="hidden" />;
 }
 
 // Wraps the other participant's tile so it fades/scales out the moment they
@@ -478,7 +541,7 @@ function RemoteAudio({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, videoTrack }) {
+function PresenceTile({ name, present, stream, userId, videoOn }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -510,16 +573,16 @@ function PresenceTile({ name, present, videoTrack }) {
             visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <ParticipantTile name={name} videoTrack={videoTrack} />
+          <ZoomVideoTile name={name} stream={stream} userId={userId} videoOn={videoOn} />
         </div>
       )}
     </div>
   );
 }
 
-// Real video call, backed by Daily.co: joins the appointment's Daily room as
-// a call object (see useDailyCall) and renders our own tiles/controls from
-// the raw local/remote tracks instead of Daily's prebuilt UI, so the call
+// Real video call, backed by the Zoom Video SDK: joins the appointment's
+// Zoom session as a plain client (see useZoomCall) and renders our own
+// tiles/controls via attachVideo instead of Zoom's prebuilt UI, so the call
 // keeps the same look as the rest of the app.
 export default function CallStub({
   myName,
@@ -534,14 +597,11 @@ export default function CallStub({
   sending,
   currentUserId,
   appointmentId,
-  scribeConsent = "not_requested",
   otherInCall = false,
   onPresenceChange,
 }) {
-  const dailyCall = useDailyCall(appointmentId);
+  const zoomCall = useZoomCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
-  const [micOn, setMicOn] = useState(true);
-  const [cameraOn, setCameraOn] = useState(true);
   // *Open is the logical state (drives the toggle button/badge and the
   // in-dock flex share); *Mounted keeps the panel in the DOM slightly
   // longer so its close transition can play before it's removed. Chat and
@@ -557,12 +617,7 @@ export default function CallStub({
   // panel) never restarts or interrupts an in-progress recording.
   const [scribeStarted, setScribeStarted] = useState(false);
   const [ending, setEnding] = useState(false);
-  const scribeRecording = useScribeRecording({
-    active: isDoctor && scribeStarted,
-    scribeConsent,
-    localAudioTrack: dailyCall.localTracks.audio,
-    remoteAudioTrack: dailyCall.remote.audio,
-  });
+  const scribeRecording = useScribeRecording({ active: isDoctor && scribeStarted });
   const [seenCount, setSeenCount] = useState(messages.length);
   const chatCloseTimeoutRef = useRef(null);
   const scribeCloseTimeoutRef = useRef(null);
@@ -617,27 +672,11 @@ export default function CallStub({
     scribeCloseTimeoutRef.current = setTimeout(() => setScribeMounted(false), 300);
   };
 
-  const toggleMic = () => {
-    setMicOn((v) => {
-      const next = !v;
-      dailyCall.setLocalAudio(next);
-      return next;
-    });
-  };
-
-  const toggleCamera = () => {
-    setCameraOn((v) => {
-      const next = !v;
-      dailyCall.setLocalVideo(next);
-      return next;
-    });
-  };
-
   // Doctor's "End Meeting": stops the AI Scribe recording (if any) first so
   // we can hand the finished audio Blob up to WaitingRoom, which uploads it
   // for transcription once onEndMeet has flipped the appointment to
-  // completed. Daily itself is torn down by useDailyCall's unmount cleanup
-  // once callJoined flips false in the parent.
+  // completed. The Zoom session itself is torn down by useZoomCall's
+  // unmount cleanup once callJoined flips false in the parent.
   const handleEnd = async () => {
     setEnding(true);
     try {
@@ -667,12 +706,12 @@ export default function CallStub({
           >
             <ArrowLeft size={18} />
           </button>
-          {dailyCall.status === "joined" ? (
+          {zoomCall.status === "joined" ? (
             <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Connected
             </span>
-          ) : dailyCall.status === "error" ? (
+          ) : zoomCall.status === "error" ? (
             <span className="flex items-center gap-1.5 rounded-full bg-red-500/20 px-3 py-1 text-xs font-medium text-red-200">
               <AlertTriangle size={12} />
               Connection failed
@@ -683,16 +722,26 @@ export default function CallStub({
               Connecting…
             </span>
           )}
+          {zoomCall.audioBlocked && (
+            <button
+              type="button"
+              onClick={zoomCall.retryAudio}
+              className="flex items-center gap-1.5 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-semibold"
+            >
+              <AlertTriangle size={12} />
+              Click to enable audio
+            </button>
+          )}
         </div>
         <span className="font-mono text-sm">{formatElapsed(elapsed)}</span>
       </div>
 
       <div className="flex min-h-0 flex-1">
         <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
-          {dailyCall.status === "error" ? (
+          {zoomCall.status === "error" ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white/5 p-6 text-center">
               <AlertTriangle size={28} className="text-red-400" />
-              <p className="max-w-sm text-sm text-white/80">{dailyCall.error}</p>
+              <p className="max-w-sm text-sm text-white/80">{zoomCall.error}</p>
               <button
                 type="button"
                 onClick={onBack}
@@ -704,8 +753,19 @@ export default function CallStub({
             </div>
           ) : (
             <>
-              <PresenceTile name={otherName} present={otherInCall} videoTrack={dailyCall.remote.video} />
-              <ParticipantTile name={`${myName} (You)`} videoTrack={cameraOn ? dailyCall.localTracks.video : null} muted />
+              <PresenceTile
+                name={otherName}
+                present={otherInCall}
+                stream={zoomCall.stream}
+                userId={zoomCall.remoteUserId}
+                videoOn={zoomCall.remoteVideoOn}
+              />
+              <ZoomVideoTile
+                name={`${myName} (You)`}
+                stream={zoomCall.stream}
+                userId={zoomCall.localUserId}
+                videoOn={zoomCall.cameraOn}
+              />
             </>
           )}
         </div>
@@ -742,9 +802,7 @@ export default function CallStub({
                 style={{ flex: scribeOpen ? 1 : 0, opacity: scribeOpen ? 1 : 0 }}
               >
                 <ScribePanel
-                  otherName={otherName}
                   onClose={closeScribe}
-                  scribeConsent={scribeConsent}
                   recording={scribeRecording.recording}
                   supported={scribeRecording.supported}
                   onTogglePause={scribeRecording.togglePause}
@@ -754,8 +812,6 @@ export default function CallStub({
           </div>
         )}
       </div>
-
-      {dailyCall.remote.audio && <RemoteAudio track={dailyCall.remote.audio} />}
 
       <div className="flex items-center justify-center gap-3 px-4 pb-8 pt-2 sm:px-6">
         <button
@@ -778,43 +834,37 @@ export default function CallStub({
 
         <button
           type="button"
-          onClick={toggleMic}
-          aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
+          onClick={zoomCall.toggleMic}
+          aria-label={zoomCall.micOn ? "Mute microphone" : "Unmute microphone"}
           className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
+          style={{ background: zoomCall.micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
-          {micOn ? <Mic size={20} /> : <MicOff size={20} />}
+          {zoomCall.micOn ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
 
         <button
           type="button"
-          onClick={toggleCamera}
-          aria-label={cameraOn ? "Turn camera off" : "Turn camera on"}
+          onClick={zoomCall.toggleCamera}
+          aria-label={zoomCall.cameraOn ? "Turn camera off" : "Turn camera on"}
           className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
+          style={{ background: zoomCall.cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
-          {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+          {zoomCall.cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
         </button>
 
         {isDoctor && (() => {
           // AI Scribe is a doctor-side note-taking aid — it stays available
-          // to the doctor regardless of what the patient answered in the
-          // consent modal (declined/pending/accepted). The consent answer is
-          // only surfaced here as a title/tooltip so the doctor knows where
-          // things stand; it no longer disables the button.
-          // Recording keeps running in the background once started, even
-          // with the dock closed (see useScribeRecording/scribeStarted) —
-          // this dot is the only cue that it's still going when the panel
-          // itself isn't visible to show the REC badge.
+          // to the doctor throughout the call. Recording keeps running in
+          // the background once started, even with the dock closed (see
+          // useScribeRecording/scribeStarted) — this dot is the only cue
+          // that it's still going when the panel itself isn't visible to
+          // show the REC badge.
           const stillRecording = scribeStarted && !scribeOpen && scribeRecording.recording;
-          const title =
-            scribeConsent === "declined"
-              ? `${otherName || "The patient"} declined AI Scribe — ${scribeOpen ? "close" : "open"} it for your own notes`
-              : scribeOpen
-              ? "Close AI scribe"
-              : stillRecording
-              ? "AI scribe is still recording — open to view or pause"
-              : "Open AI scribe";
+          const title = scribeOpen
+            ? "Close AI scribe"
+            : stillRecording
+            ? "AI scribe is still recording — open to view or pause"
+            : "Open AI scribe";
           return (
             <button
               type="button"

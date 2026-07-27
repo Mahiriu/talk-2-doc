@@ -5,8 +5,9 @@ const extractError = (error) =>
   error.response?.data?.message ||
   "Something went wrong. Please try again.";
 
-// POST get a Daily.co room URL + meeting token to join this appointment's
-// call. Appointment must be in_progress (backend enforces this).
+// POST get a Zoom Video SDK session token (session_name/token/user_identity/
+// is_owner) to join this appointment's call. Appointment must be in_progress
+// (backend enforces this).
 export const getCallToken = async (appointmentId) => {
   try {
     const { data } = await api.post(`/telehealth/appointments/${appointmentId}/token`);
