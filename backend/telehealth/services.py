@@ -20,6 +20,8 @@ def create_session_token(session_name, user_identity, is_owner):
     signature itself (app_key + tpc + role_type, HS256-signed with the SDK
     secret) is what the client SDK checks when joining, and the session comes
     into existence the moment the first signed participant joins it."""
+    if not settings.ZOOM_VIDEO_SDK_KEY or not settings.ZOOM_VIDEO_SDK_SECRET:
+        raise RuntimeError("Zoom Video SDK credentials are not configured")
     now = int(time.time())
     payload = {
         "app_key": settings.ZOOM_VIDEO_SDK_KEY,
