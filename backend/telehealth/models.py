@@ -3,13 +3,14 @@ from appointments.models import Appointment
 
 
 class TelehealthRoom(models.Model):
-    # One Daily.co room per appointment, created lazily on the first
+    # One Zoom Video SDK session per appointment, created lazily on the first
     # /token request (by whichever side joins first) and torn down when
     # the meet ends (see telehealth.services.delete_room_for_appointment,
-    # called from appointments.api end_meet / update_status).
+    # called from appointments.api end_meet / update_status). room_name is
+    # the Zoom session's `tpc` — both participants' tokens must carry the
+    # same value to land in the same session.
     appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="telehealth_room")
     room_name = models.CharField(max_length=100, unique=True)
-    room_url = models.URLField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

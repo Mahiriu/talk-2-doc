@@ -12,6 +12,7 @@ django-ninja-extra = "*"
 email-validator = "*"
 pillow = "*"
 google-auth = "*"
+pyjwt = "*"
 
 requests = "*"
 python-dotenv = "*"

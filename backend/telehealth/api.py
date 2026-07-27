@@ -7,12 +7,12 @@ from appointments.models import Appointment
 from .models import ScribeTranscript
 from .openai_client import synthesize_notes, transcribe_audio
 from .schemas import RoomTokenOutSchema, ScribeTranscriptOutSchema
-from .services import create_meeting_token, get_or_create_room_for_appointment
+from .services import create_session_token, get_or_create_room_for_appointment
 
 """
 API Endpoints
 
-POST   /appointments/{id}/token             - get a Daily.co room URL + meeting token to join this appointment's call
+POST   /appointments/{id}/token             - get a Zoom Video SDK session token to join this appointment's call
 POST   /appointments/{id}/scribe/transcript  - doctor uploads the recorded call audio, gets it transcribed
 POST   /appointments/{id}/scribe/notes       - doctor generates a clinical note draft from the stored transcript
 GET    /appointments/{id}/scribe             - doctor fetches the stored transcript/notes for this appointment
@@ -43,12 +43,12 @@ def get_call_token(request, id: int):
 
     room = get_or_create_room_for_appointment(appointment)
     user_name = f"{user.first_name} {user.last_name}".strip() or user.email
-    token = create_meeting_token(room.room_name, user_name, is_doctor)
+    token = create_session_token(room.room_name, user_name, is_doctor)
 
     return {
-        "room_url": room.room_url,
-        "room_name": room.room_name,
+        "session_name": room.room_name,
         "token": token,
+        "user_identity": user_name,
         "is_owner": is_doctor,
     }
 

@@ -1,7 +1,8 @@
 import json
 from unittest.mock import MagicMock, patch
 
-import requests as real_requests
+import jwt
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
@@ -12,7 +13,11 @@ from appointments.models import Appointment
 
 from .models import ScribeTranscript, TelehealthRoom
 
-ROOM_URL = "https://t2d.daily.co/t2d-appt-1"
+SESSION_NAME = "t2d-appt-1"
+
+
+def _decode(token):
+    return jwt.decode(token, settings.ZOOM_VIDEO_SDK_SECRET, algorithms=["HS256"])
 
 
 def _auth_header(user):
@@ -51,14 +56,7 @@ class CallTokenEndpointTests(TestCase):
             status=Appointment.Status.IN_PROGRESS,
         )
 
-    @patch("telehealth.services.requests")
-    def test_doctor_gets_room_token_and_creates_room(self, mock_requests):
-        mock_requests.get.return_value = MagicMock(status_code=404)
-        mock_requests.post.side_effect = [
-            MagicMock(json=lambda: {"name": "t2d-appt-1", "url": ROOM_URL}, raise_for_status=lambda: None),
-            MagicMock(json=lambda: {"token": "fake-doctor-token"}, raise_for_status=lambda: None),
-        ]
-
+    def test_doctor_gets_room_token_and_creates_room(self):
         resp = self.client.post(
             f"/api/telehealth/appointments/{self.appointment.id}/token",
             **_auth_header(self.doctor_user),
@@ -66,16 +64,19 @@ class CallTokenEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["room_url"], ROOM_URL)
-        self.assertEqual(data["room_name"], "t2d-appt-1")
-        self.assertEqual(data["token"], "fake-doctor-token")
+        self.assertEqual(data["session_name"], SESSION_NAME)
+        self.assertEqual(data["user_identity"], "Ada Lovelace")
         self.assertTrue(data["is_owner"])
         self.assertTrue(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
 
-    @patch("telehealth.services.requests")
-    def test_patient_reuses_room_the_doctor_already_created(self, mock_requests):
-        TelehealthRoom.objects.create(appointment=self.appointment, room_name="t2d-appt-1", room_url=ROOM_URL)
-        mock_requests.post.return_value = MagicMock(json=lambda: {"token": "fake-patient-token"}, raise_for_status=lambda: None)
+        claims = _decode(data["token"])
+        self.assertEqual(claims["app_key"], settings.ZOOM_VIDEO_SDK_KEY)
+        self.assertEqual(claims["tpc"], SESSION_NAME)
+        self.assertEqual(claims["role_type"], 1)
+        self.assertEqual(claims["user_identity"], "Ada Lovelace")
+
+    def test_patient_reuses_room_the_doctor_already_created(self):
+        TelehealthRoom.objects.create(appointment=self.appointment, room_name=SESSION_NAME)
 
         resp = self.client.post(
             f"/api/telehealth/appointments/{self.appointment.id}/token",
@@ -84,12 +85,15 @@ class CallTokenEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["room_url"], ROOM_URL)
-        self.assertEqual(data["room_name"], "t2d-appt-1")
+        self.assertEqual(data["session_name"], SESSION_NAME)
         self.assertFalse(data["is_owner"])
-        # Room already had a URL cached, so no Daily lookup/creation call was needed.
-        mock_requests.get.assert_not_called()
-        mock_requests.post.assert_called_once()
+        # Still exactly one room row — the patient reused the doctor's, rather
+        # than creating a second one with a different session name.
+        self.assertEqual(TelehealthRoom.objects.filter(appointment=self.appointment).count(), 1)
+
+        claims = _decode(data["token"])
+        self.assertEqual(claims["tpc"], SESSION_NAME)
+        self.assertEqual(claims["role_type"], 0)
 
     def test_stranger_cannot_get_a_token(self):
         resp = self.client.post(
@@ -112,25 +116,8 @@ class CallTokenEndpointTests(TestCase):
         resp = self.client.post(f"/api/telehealth/appointments/{self.appointment.id}/token")
         self.assertEqual(resp.status_code, 401)
 
-    @patch("telehealth.services.requests")
-    def test_end_meet_deletes_the_daily_room(self, mock_requests):
-        TelehealthRoom.objects.create(appointment=self.appointment, room_name="t2d-appt-1", room_url=ROOM_URL)
-        mock_requests.delete.return_value = MagicMock(status_code=200)
-
-        resp = self.client.patch(
-            f"/api/appointments/{self.appointment.id}/end-meet",
-            **_auth_header(self.doctor_user),
-        )
-
-        self.assertEqual(resp.status_code, 200)
-        mock_requests.delete.assert_called_once()
-        self.assertFalse(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
-
-    @patch("telehealth.services.requests")
-    def test_end_meet_still_succeeds_if_daily_delete_fails(self, mock_requests):
-        TelehealthRoom.objects.create(appointment=self.appointment, room_name="t2d-appt-1", room_url=ROOM_URL)
-        mock_requests.RequestException = real_requests.RequestException
-        mock_requests.delete.side_effect = real_requests.RequestException("network down")
+    def test_end_meet_deletes_the_room(self):
+        TelehealthRoom.objects.create(appointment=self.appointment, room_name=SESSION_NAME)
 
         resp = self.client.patch(
             f"/api/appointments/{self.appointment.id}/end-meet",
@@ -140,10 +127,8 @@ class CallTokenEndpointTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
 
-    @patch("telehealth.services.requests")
-    def test_cancelling_an_in_progress_appointment_deletes_the_daily_room(self, mock_requests):
-        TelehealthRoom.objects.create(appointment=self.appointment, room_name="t2d-appt-1", room_url=ROOM_URL)
-        mock_requests.delete.return_value = MagicMock(status_code=200)
+    def test_cancelling_an_in_progress_appointment_deletes_the_room(self):
+        TelehealthRoom.objects.create(appointment=self.appointment, room_name=SESSION_NAME)
 
         resp = self.client.patch(
             f"/api/appointments/{self.appointment.id}/status",
@@ -153,7 +138,6 @@ class CallTokenEndpointTests(TestCase):
         )
 
         self.assertEqual(resp.status_code, 200)
-        mock_requests.delete.assert_called_once()
         self.assertFalse(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
 
 
