@@ -4,9 +4,9 @@ from ninja import Schema
 
 
 class RoomTokenOutSchema(Schema):
-    room_url: str
-    room_name: str
+    session_name: str
     token: str
+    user_identity: str
     is_owner: bool
 
 
