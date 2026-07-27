@@ -43,7 +43,10 @@ def get_call_token(request, id: int):
 
     room = get_or_create_room_for_appointment(appointment)
     user_name = f"{user.first_name} {user.last_name}".strip() or user.email
-    token = create_session_token(room.room_name, user_name, is_doctor)
+    try:
+        token = create_session_token(room.room_name, user_name, is_doctor)
+    except RuntimeError:
+        raise HttpError(503, "Video calling is temporarily unavailable")
 
     return {
         "session_name": room.room_name,
