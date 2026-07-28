@@ -2,12 +2,13 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
-import CallStub, { scribeStorageKey } from "./CallStub";
+import CallStub from "./CallStub";
 import JoinCallModal from "./JoinCallModal";
 import ScribeConsentModal from "./ScribeConsentModal";
 import ScribeNotesModal from "./ScribeNotesModal";
 import Toast from "./Toast";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
+import { uploadScribeAudio, generateScribeNotes } from "../api/telehealthHandler";
 
 const Colors = {
   green: "#16a34a",
@@ -158,6 +159,12 @@ export default function WaitingRoom({
   const [showScribeConsent, setShowScribeConsent] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
   const [showScribeNotes, setShowScribeNotes] = useState(false);
+  // idle -> uploading (transcribing the recorded call audio) -> generating
+  // (drafting the clinical note from that transcript) -> ready, or error at
+  // either step. lastBlobRef keeps the recorded audio around so a failed
+  // upload/generate step can be retried without re-recording anything.
+  const [scribeState, setScribeState] = useState({ status: "idle", transcript: "", notes: "", error: "" });
+  const lastScribeBlobRef = useRef(null);
   const [toasts, setToasts] = useState([]);
   const scrollRef = useRef(null);
   const prevConsentRef = useRef(scribeConsent);
@@ -303,22 +310,34 @@ export default function WaitingRoom({
     }
   };
 
-  const handleEnd = async () => {
+  // Runs the actual AI Scribe pipeline against the backend: upload the
+  // recorded call audio for transcription, then draft a clinical note from
+  // that transcript. Split into two awaited calls (rather than one) so the
+  // modal can show which step is in flight — transcription alone can take
+  // up to ~2 minutes for a long call.
+  const runScribePipeline = async (audioBlob) => {
+    setScribeState({ status: "uploading", transcript: "", notes: "", error: "" });
+    try {
+      const transcriptResult = await uploadScribeAudio(appointmentId, audioBlob);
+      setScribeState((s) => ({ ...s, status: "generating", transcript: transcriptResult.transcript_text }));
+      const notesResult = await generateScribeNotes(appointmentId);
+      setScribeState({ status: "ready", transcript: notesResult.transcript_text, notes: notesResult.notes_text, error: "" });
+    } catch (err) {
+      setScribeState((s) => ({ ...s, status: "error", error: err.message }));
+    }
+  };
+
+  const handleEnd = async (audioBlob) => {
     setMeetBusy(true);
     setMeetError("");
     try {
       await onEndMeet();
       setShowCall(false);
       setCallJoined(false);
-      if (isDoctor) {
-        let hasTranscript = false;
-        try {
-          const raw = localStorage.getItem(scribeStorageKey(appointmentId));
-          hasTranscript = !!raw && JSON.parse(raw).length > 0;
-        } catch {
-          hasTranscript = false;
-        }
-        if (hasTranscript) setShowScribeNotes(true);
+      if (isDoctor && audioBlob && audioBlob.size > 0) {
+        lastScribeBlobRef.current = audioBlob;
+        setShowScribeNotes(true);
+        runScribePipeline(audioBlob);
       }
     } catch (err) {
       setMeetError(err.message);
@@ -544,7 +563,6 @@ export default function WaitingRoom({
             sending={sending}
             currentUserId={currentUserId}
             appointmentId={appointmentId}
-            scribeConsent={scribeConsent}
             otherInCall={isDoctor ? patientInCall : doctorInCall}
             onPresenceChange={onCallPresence}
           />
@@ -573,9 +591,12 @@ export default function WaitingRoom({
           appointmentId={appointmentId}
           hasEmr={hasEmr}
           emrId={emrId}
-          myName={myName}
-          otherName={otherName}
           patientName={patientDetails?.name}
+          status={scribeState.status}
+          transcript={scribeState.transcript}
+          notes={scribeState.notes}
+          scribeError={scribeState.error}
+          onRetry={() => lastScribeBlobRef.current && runScribePipeline(lastScribeBlobRef.current)}
         />
       )}
 

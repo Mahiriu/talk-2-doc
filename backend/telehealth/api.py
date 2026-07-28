@@ -1,3 +1,6 @@
+import logging
+
+import requests
 from django.conf import settings
 from ninja import File, Router
 from ninja.errors import HttpError
@@ -9,6 +12,8 @@ from .models import ScribeTranscript
 from .openai_client import synthesize_notes, transcribe_audio
 from .schemas import RoomTokenOutSchema, ScribeTranscriptOutSchema
 from .services import create_room_token, get_or_create_room_for_appointment
+
+logger = logging.getLogger(__name__)
 
 """
 API Endpoints
@@ -74,7 +79,12 @@ def upload_scribe_audio(request, id: int, file: UploadedFile = File(...)):
     if appointment.status not in (Appointment.Status.IN_PROGRESS, Appointment.Status.COMPLETED):
         raise HttpError(400, "AI Scribe is only available during or after the meet")
 
-    transcript_text = transcribe_audio(file.read(), file.name, file.content_type)
+    try:
+        transcript_text = transcribe_audio(file.read(), file.name, file.content_type)
+    except requests.RequestException:
+        logger.exception("AI Scribe transcription failed for appointment %s", appointment.id)
+        raise HttpError(502, "Couldn't transcribe the call audio right now. Please try again.")
+
     transcript, _created = ScribeTranscript.objects.update_or_create(
         appointment=appointment,
         defaults={"transcript_text": transcript_text},
@@ -90,7 +100,11 @@ def generate_scribe_notes(request, id: int):
     if transcript is None or not transcript.transcript_text:
         raise HttpError(400, "No transcript available yet — upload the call audio first")
 
-    transcript.notes_text = synthesize_notes(transcript.transcript_text)
+    try:
+        transcript.notes_text = synthesize_notes(transcript.transcript_text)
+    except requests.RequestException:
+        logger.exception("AI Scribe note generation failed for appointment %s", appointment.id)
+        raise HttpError(502, "Couldn't draft clinical notes right now. Please try again.")
     transcript.save(update_fields=["notes_text", "updated_at"])
     return transcript
 

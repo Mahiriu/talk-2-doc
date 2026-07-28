@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { FileText, X, Loader2, CheckCircle2 } from "lucide-react";
+import { useState } from "react";
+import { FileText, X, Loader2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { createEmr, updateEmr, getEmr } from "../api/emrHandler";
-import { scribeStorageKey } from "./CallStub";
 
 const Colors = {
   teal: "#14b8a6",
@@ -13,82 +12,62 @@ const Colors = {
   green: "#16a34a",
 };
 
-// Turns the raw (mock) AI Scribe transcript into rough, grouped bullet
-// points a doctor can quickly scan — not a real summarization, just the
-// transcript sorted into "what the patient said" vs "what the doctor said"
-// so it reads like scratch notes rather than a script.
-function buildScribeNotes(entries) {
-  if (!entries?.length) return "";
-  const bullets = (speaker) =>
-    entries.filter((e) => e.speaker === speaker).map((e) => `- ${e.text}`).join("\n");
-
-  const patientBullets = bullets("patient");
-  const doctorBullets = bullets("doctor");
-  const sections = [];
-  if (patientBullets) sections.push(`Patient reported:\n${patientBullets}`);
-  if (doctorBullets) sections.push(`Doctor's remarks:\n${doctorBullets}`);
-
-  const stamp = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  return `— AI Scribe notes (auto-captured, review before saving) · ${stamp} —\n${sections.join("\n\n")}`;
-}
-
-// Shown to the doctor right after a call ends — previews the bulleted notes
-// drafted from this call's AI Scribe transcript and, on confirmation, writes
-// them straight into the patient's EMR (creating a draft record if this
-// appointment doesn't have one yet). Doctor-only; the patient never sees this.
+// Shown to the doctor right after a call ends. The real recorded call audio
+// (see CallStub's useScribeRecording) has already been handed off to
+// WaitingRoom, which uploads it for transcription and then asks the backend
+// to draft a clinical note from that transcript — this modal just reflects
+// that pipeline's status (status/transcript/notes/scribeError, all owned by
+// WaitingRoom) and, once ready, writes the drafted note straight into the
+// patient's EMR (creating a draft record if this appointment doesn't have
+// one yet). Doctor-only; the patient never sees this.
 export default function ScribeNotesModal({
   open,
   onClose,
   appointmentId,
   hasEmr,
   emrId,
-  myName,
-  otherName,
   patientName,
+  status,
+  transcript,
+  notes,
+  scribeError,
+  onRetry,
 }) {
-  const [entries, setEntries] = useState([]);
   const [inserting, setInserting] = useState(false);
-  const [error, setError] = useState("");
+  const [insertError, setInsertError] = useState("");
   const [inserted, setInserted] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setInserted(false);
-    setError("");
-    try {
-      const raw = localStorage.getItem(scribeStorageKey(appointmentId));
-      setEntries(raw ? JSON.parse(raw) : []);
-    } catch {
-      setEntries([]);
-    }
-  }, [open, appointmentId]);
+  const [showTranscript, setShowTranscript] = useState(false);
 
   if (!open) return null;
 
   const handleInsert = async () => {
-    const scribeNotes = buildScribeNotes(entries);
-    if (!scribeNotes) return;
+    const notesText = notes?.trim();
+    if (!notesText) return;
     setInserting(true);
-    setError("");
+    setInsertError("");
     try {
       if (hasEmr && emrId) {
         const existing = await getEmr(emrId);
         await updateEmr(emrId, {
-          notes: existing.notes ? `${existing.notes}\n\n${scribeNotes}` : scribeNotes,
+          notes: existing.notes ? `${existing.notes}\n\n${notesText}` : notesText,
         });
       } else {
-        await createEmr({ appointment_id: Number(appointmentId), notes: scribeNotes });
+        await createEmr({ appointment_id: Number(appointmentId), notes: notesText });
       }
       setInserted(true);
     } catch (err) {
-      setError(err.message);
+      setInsertError(err.message);
     } finally {
       setInserting(false);
     }
   };
 
-  const patientEntries = entries.filter((e) => e.speaker === "patient");
-  const doctorEntries = entries.filter((e) => e.speaker === "doctor");
+  const statusLabel =
+    status === "uploading"
+      ? "Transcribing the call audio…"
+      : status === "generating"
+      ? "Drafting clinical notes…"
+      : "";
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4 py-6">
@@ -118,64 +97,81 @@ export default function ScribeNotesModal({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6">
-          {entries.length === 0 ? (
-            <p className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
-              No AI Scribe transcript was captured for this call.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="min-w-0">
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
-                  {patientName || otherName || "Patient"} said
-                </p>
-                {patientEntries.length ? (
-                  <ul className="space-y-1.5">
-                    {patientEntries.map((e, i) => (
-                      <li key={i} className="flex gap-2 text-sm" style={{ color: Colors.textDark }}>
-                        <span aria-hidden="true" style={{ color: Colors.textMute }}>•</span>
-                        <span className="min-w-0 break-words">{e.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs" style={{ color: Colors.textMute }}>Nothing captured.</p>
-                )}
-              </div>
-              <div className="min-w-0">
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
-                  {myName || "Doctor"}&apos;s remarks
-                </p>
-                {doctorEntries.length ? (
-                  <ul className="space-y-1.5">
-                    {doctorEntries.map((e, i) => (
-                      <li key={i} className="flex gap-2 text-sm" style={{ color: Colors.textDark }}>
-                        <span aria-hidden="true" style={{ color: Colors.indigo }}>•</span>
-                        <span className="min-w-0 break-words">{e.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs" style={{ color: Colors.textMute }}>Nothing captured.</p>
-                )}
-              </div>
+          {(status === "uploading" || status === "generating") && (
+            <div className="flex flex-col items-center gap-3 py-10 text-center">
+              <Loader2 size={24} className="animate-spin" style={{ color: Colors.indigo }} />
+              <p className="text-sm font-medium" style={{ color: Colors.textDark }}>{statusLabel}</p>
+              <p className="text-xs" style={{ color: Colors.textMute }}>This can take a minute or two for longer calls.</p>
             </div>
           )}
 
-          {error && <p className="mt-3 text-xs" style={{ color: Colors.danger }}>{error}</p>}
-          {inserted && (
-            <p className="mt-3 flex items-center gap-1.5 text-xs font-medium" style={{ color: Colors.green }}>
-              <CheckCircle2 size={14} />
-              Added to the patient&apos;s record.
-            </p>
+          {status === "error" && (
+            <div className="flex flex-col items-center gap-3 py-10 text-center">
+              <AlertTriangle size={24} style={{ color: Colors.danger }} />
+              <p className="text-sm font-medium" style={{ color: Colors.textDark }}>Couldn't generate AI Scribe notes.</p>
+              <p className="max-w-sm text-xs" style={{ color: Colors.textMute }}>{scribeError}</p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
+                style={{ background: Colors.teal }}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {status === "ready" && (
+            <div className="space-y-3">
+              {notes?.trim() ? (
+                <div className="rounded-xl p-3.5 text-sm whitespace-pre-wrap" style={{ background: "#f8fafc", color: Colors.textDark }}>
+                  {notes}
+                </div>
+              ) : (
+                <p className="py-6 text-center text-sm" style={{ color: Colors.textMute }}>
+                  No notes could be drafted from this call's transcript.
+                </p>
+              )}
+
+              {transcript?.trim() && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTranscript((v) => !v)}
+                    className="flex items-center gap-1 text-xs font-semibold"
+                    style={{ color: Colors.indigo }}
+                  >
+                    {showTranscript ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    {showTranscript ? "Hide raw transcript" : "View raw transcript"}
+                  </button>
+                  {showTranscript && (
+                    <div
+                      className="mt-2 max-h-40 overflow-y-auto rounded-xl p-3 text-xs whitespace-pre-wrap"
+                      style={{ background: "#f8fafc", color: Colors.textMute, border: `1px solid ${Colors.cardBorder}` }}
+                    >
+                      {transcript}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {insertError && <p className="text-xs" style={{ color: Colors.danger }}>{insertError}</p>}
+              {inserted && (
+                <p className="flex items-center gap-1.5 text-xs font-medium" style={{ color: Colors.green }}>
+                  <CheckCircle2 size={14} />
+                  Added to the patient&apos;s record.
+                </p>
+              )}
+            </div>
           )}
         </div>
 
         <div className="flex flex-col gap-2 border-t px-5 py-4 sm:flex-row-reverse sm:px-6" style={{ borderColor: Colors.cardBorder }}>
-          {!inserted && (
+          {status === "ready" && !inserted && (
             <button
               type="button"
               onClick={handleInsert}
-              disabled={inserting || entries.length === 0}
+              disabled={inserting || !notes?.trim()}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
               style={{ background: Colors.teal }}
             >

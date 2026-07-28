@@ -33,9 +33,6 @@ const Colors = {
   panelBorder: "#eef0f2",
 };
 
-// Flat platform fee added on top of the doctor's consultation rate.
-const SERVICE_FEE = 150;
-
 // Icons per backend method key (gcash/maya/bank) — the actual set of
 // methods, labels, and which ones are enabled always comes from
 // getDoctorPaymentMethods(doctorId), since that's per-doctor (configured in
@@ -348,7 +345,6 @@ export default function PatientBooking() {
   }, [doctorId, scheduleDate]);
 
   const bookingFee = cheapestRate?.rate_amount ?? 0;
-  const totalFee = bookingFee + SERVICE_FEE;
 
   const handleBook = async (paymentMethod) => {
     if (booking) return;
@@ -790,16 +786,9 @@ export default function PatientBooking() {
                     <span>Booking Fees</span>
                     <span>{formatPeso(bookingFee)}</span>
                   </div>
-                  <div
-                    className="flex items-center justify-between px-4 py-3 text-sm border-b"
-                    style={{ borderColor: Colors.panelBorder }}
-                  >
-                    <span>Service fees</span>
-                    <span>{formatPeso(SERVICE_FEE)}</span>
-                  </div>
                   <div className="flex items-center justify-between px-4 py-3 text-base font-bold">
                     <span>Total :</span>
-                    <span>{formatPeso(totalFee)}</span>
+                    <span>{formatPeso(bookingFee)}</span>
                   </div>
                 </div>
 
@@ -853,20 +842,16 @@ export default function PatientBooking() {
                 <p className="text-xs font-semibold mb-3" style={{ color: Colors.muted }}>
                   Billing summary
                 </p>
-                <div className="flex items-center justify-between text-sm mb-2">
-                  <span>Booking Fees</span>
-                  <span>{formatPeso(bookingFee)}</span>
-                </div>
                 <div
                   className="flex items-center justify-between text-sm pb-3 mb-3 border-b"
                   style={{ borderColor: Colors.panelBorder }}
                 >
-                  <span>Service fees</span>
-                  <span>{formatPeso(SERVICE_FEE)}</span>
+                  <span>Booking Fees</span>
+                  <span>{formatPeso(bookingFee)}</span>
                 </div>
                 <div className="flex items-center justify-between text-base font-bold">
                   <span>Total :</span>
-                  <span>{formatPeso(totalFee)}</span>
+                  <span>{formatPeso(bookingFee)}</span>
                 </div>
               </div>
 
