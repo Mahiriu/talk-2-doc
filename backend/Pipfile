@@ -13,6 +13,7 @@ email-validator = "*"
 pillow = "*"
 google-auth = "*"
 pyjwt = "*"
+livekit-api = "*"
 
 requests = "*"
 python-dotenv = "*"

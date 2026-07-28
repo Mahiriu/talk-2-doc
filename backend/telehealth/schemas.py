@@ -4,9 +4,10 @@ from ninja import Schema
 
 
 class RoomTokenOutSchema(Schema):
-    session_name: str
+    livekit_url: str
+    room_name: str
     token: str
-    user_identity: str
+    identity: str
     is_owner: bool
 
 

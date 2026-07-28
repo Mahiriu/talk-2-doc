@@ -17,7 +17,7 @@ SESSION_NAME = "t2d-appt-1"
 
 
 def _decode(token):
-    return jwt.decode(token, settings.ZOOM_VIDEO_SDK_SECRET, algorithms=["HS256"])
+    return jwt.decode(token, settings.LIVEKIT_API_SECRET, algorithms=["HS256"])
 
 
 def _auth_header(user):
@@ -64,16 +64,18 @@ class CallTokenEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["session_name"], SESSION_NAME)
-        self.assertEqual(data["user_identity"], "Ada Lovelace")
+        self.assertEqual(data["room_name"], SESSION_NAME)
+        self.assertEqual(data["livekit_url"], settings.LIVEKIT_URL)
+        self.assertEqual(data["identity"], "Ada Lovelace")
         self.assertTrue(data["is_owner"])
         self.assertTrue(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
 
         claims = _decode(data["token"])
-        self.assertEqual(claims["app_key"], settings.ZOOM_VIDEO_SDK_KEY)
-        self.assertEqual(claims["tpc"], SESSION_NAME)
-        self.assertEqual(claims["role_type"], 1)
-        self.assertEqual(claims["user_identity"], "Ada Lovelace")
+        self.assertEqual(claims["iss"], settings.LIVEKIT_API_KEY)
+        self.assertEqual(claims["sub"], "Ada Lovelace")
+        self.assertEqual(claims["video"]["room"], SESSION_NAME)
+        self.assertTrue(claims["video"]["roomJoin"])
+        self.assertTrue(claims["video"]["roomAdmin"])
 
     def test_patient_reuses_room_the_doctor_already_created(self):
         TelehealthRoom.objects.create(appointment=self.appointment, room_name=SESSION_NAME)
@@ -85,15 +87,15 @@ class CallTokenEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["session_name"], SESSION_NAME)
+        self.assertEqual(data["room_name"], SESSION_NAME)
         self.assertFalse(data["is_owner"])
         # Still exactly one room row — the patient reused the doctor's, rather
         # than creating a second one with a different session name.
         self.assertEqual(TelehealthRoom.objects.filter(appointment=self.appointment).count(), 1)
 
         claims = _decode(data["token"])
-        self.assertEqual(claims["tpc"], SESSION_NAME)
-        self.assertEqual(claims["role_type"], 0)
+        self.assertEqual(claims["video"]["room"], SESSION_NAME)
+        self.assertFalse(claims["video"]["roomAdmin"])
 
     def test_stranger_cannot_get_a_token(self):
         resp = self.client.post(
@@ -115,6 +117,17 @@ class CallTokenEndpointTests(TestCase):
     def test_unauthenticated_request_is_rejected(self):
         resp = self.client.post(f"/api/telehealth/appointments/{self.appointment.id}/token")
         self.assertEqual(resp.status_code, 401)
+
+    @patch("telehealth.services.settings.LIVEKIT_API_SECRET", "")
+    def test_token_endpoint_fails_gracefully_when_livekit_is_unconfigured(self):
+        resp = self.client.post(
+            f"/api/telehealth/appointments/{self.appointment.id}/token",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 503)
+        # Room row creation is idempotent and happens before signing, so a
+        # failed/retried token request doesn't leave things inconsistent.
+        self.assertTrue(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
 
     def test_end_meet_deletes_the_room(self):
         TelehealthRoom.objects.create(appointment=self.appointment, room_name=SESSION_NAME)
