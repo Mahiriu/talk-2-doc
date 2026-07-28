@@ -57,6 +57,10 @@ yarn-error.log*
 Thumbs.db
 desktop.ini
 
+# ----- Accidental local browser-automation artifacts -----
+_chrome_profile/
+_chrome_dom.html
+
 # ==========================================
 #  NOT ignored on purpose (must be committed):
 #  - .env.example files
