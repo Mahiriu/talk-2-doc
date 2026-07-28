@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import ZoomVideo, { VideoQuality } from "@zoom/videosdk";
+import { Room, RoomEvent, Track } from "livekit-client";
 import {
   Mic,
   MicOff,
@@ -137,118 +137,81 @@ function ChatPanel({ otherName, messages, currentUserId, onSendMessage, sending,
   );
 }
 
-// Zoom Video SDK keeps a single client instance per page (createClient()
-// itself returns the same instance on repeat calls, and init() should only
-// run once) — created lazily here and reused across every CallStub mount
-// instead of per-instance, mirroring how the SDK's own examples set it up.
-let zoomClientPromise = null;
-function getZoomClient() {
-  if (!zoomClientPromise) {
-    const client = ZoomVideo.createClient();
-    zoomClientPromise = client
-      .init("en-US", "Global", {
-        patchJsMedia: true,
-        stayAwake: true,
-        // Renders video via <video-player> elements instead of the
-        // SharedArrayBuffer/canvas pipeline, so this works on a plain dev
-        // server without COOP/COEP headers (which would otherwise also
-        // break the unrelated Google Sign-In iframe used elsewhere in the app).
-        enforceMultipleVideos: true,
-      })
-      .then(() => client);
-  }
-  return zoomClientPromise;
-}
-
-// A session can only be joined once per client at a time — joining again
-// before a previous leave() has resolved throws "duplicated operation".
-// React StrictMode's dev-mode double-invoke (mount -> cleanup -> mount) does
-// exactly that, so every useZoomCall mount waits its turn behind whatever
-// the previous one is still leaving (same pattern the old Daily.co
-// integration used with its own teardown gate).
-let zoomLeaveGate = Promise.resolve();
-
-// Owns the real Zoom Video SDK session: fetches a session token from the
-// backend (telehealth.getCallToken), joins as a plain client (no prebuilt
-// Zoom UI — video is rendered into our own tiles via attachVideo), and
-// exposes mic/camera state plus the other participant's presence. One join
-// per CallStub mount; left on unmount.
-function useZoomCall(appointmentId) {
+// Owns the real LiveKit room connection: fetches an access token from the
+// backend (telehealth.getCallToken), connects as a plain client (no prebuilt
+// LiveKit UI — video is rendered into our own tiles via Track.attach()), and
+// exposes mic/camera state plus the remote participant's tracks. Unlike
+// Zoom's or Daily's client, a LiveKit Room is a lightweight per-connection
+// object (not a page-wide singleton), so it's created fresh in the effect
+// and disconnected on cleanup — no cross-mount teardown gate needed.
+function useLiveKitCall(appointmentId) {
   const [status, setStatus] = useState("connecting"); // connecting | joined | error
   const [error, setError] = useState("");
   const [micOn, setMicOn] = useState(true);
   const [cameraOn, setCameraOn] = useState(true);
   const [audioBlocked, setAudioBlocked] = useState(false);
-  const [localUserId, setLocalUserId] = useState(null);
-  const [remote, setRemote] = useState({ userId: null, videoOn: false });
-  // Exposed to callers via state (not just the ref) because render needs its
-  // current value for the returned object below — reading ref.current
-  // directly during render doesn't reliably reflect updates.
-  const [stream, setStream] = useState(null);
-  const streamRef = useRef(null);
+  const [localVideoTrack, setLocalVideoTrack] = useState(null);
+  const [remote, setRemote] = useState({ videoTrack: null, audioTrack: null });
+  const roomRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
-    let client = null;
-    let joined = false;
+    // Distinguishes a disconnect we asked for (unmount, or bailing out of a
+    // connect that resolved after the component already unmounted) from one
+    // LiveKit itself initiated (kicked, room closed, network failure) — only
+    // the latter should surface as an error to the user.
+    let selfInitiated = false;
+    const room = new Room({ adaptiveStream: true, dynacast: true });
+    roomRef.current = room;
 
-    const updateRemote = () => {
-      if (!client) return;
-      const me = client.getCurrentUserInfo();
-      const other = client.getAllUser().find((u) => u.userId !== me.userId);
-      setRemote(other ? { userId: other.userId, videoOn: !!other.bVideoOn } : { userId: null, videoOn: false });
-    };
-    const onRosterChange = () => updateRemote();
-    const onPeerVideoStateChange = () => updateRemote();
-    const onConnectionChange = (payload) => {
-      if (cancelled) return;
-      if (payload.state === "Fail") {
-        setError("The video call connection failed.");
-        setStatus("error");
-      } else if (payload.state === "Closed" && payload.reason && payload.reason !== "ended by host") {
-        setError("You were removed from the call.");
-        setStatus("error");
+    const onTrackSubscribed = (track) => {
+      if (track.source === Track.Source.Camera) {
+        setRemote((prev) => ({ ...prev, videoTrack: track }));
+      } else if (track.source === Track.Source.Microphone) {
+        setRemote((prev) => ({ ...prev, audioTrack: track }));
       }
     };
-    const onAudioBlocked = () => {
-      if (!cancelled) setAudioBlocked(true);
+    const onTrackUnsubscribed = (track) => {
+      if (track.source === Track.Source.Camera) {
+        setRemote((prev) => (prev.videoTrack === track ? { ...prev, videoTrack: null } : prev));
+      } else if (track.source === Track.Source.Microphone) {
+        setRemote((prev) => (prev.audioTrack === track ? { ...prev, audioTrack: null } : prev));
+      }
     };
+    const onDisconnected = () => {
+      if (cancelled || selfInitiated) return;
+      setError("The video call connection ended unexpectedly.");
+      setStatus("error");
+    };
+    const onAudioPlaybackChanged = () => setAudioBlocked(!room.canPlaybackAudio);
+
+    room.on(RoomEvent.TrackSubscribed, onTrackSubscribed);
+    room.on(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+    room.on(RoomEvent.Disconnected, onDisconnected);
+    room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
 
     (async () => {
-      await zoomLeaveGate;
-      if (cancelled) return;
-
       try {
-        client = await getZoomClient();
+        const { livekit_url, token } = await getCallToken(appointmentId);
         if (cancelled) return;
 
-        const { session_name, token, user_identity } = await getCallToken(appointmentId);
-        if (cancelled) return;
-
-        client.on("user-added", onRosterChange);
-        client.on("user-updated", onRosterChange);
-        client.on("user-removed", onRosterChange);
-        client.on("peer-video-state-change", onPeerVideoStateChange);
-        client.on("connection-change", onConnectionChange);
-        client.on("auto-play-audio-failed", onAudioBlocked);
-
-        await client.join(session_name, token, user_identity);
-        joined = true;
-        if (cancelled) return;
-
-        const stream = client.getMediaStream();
-        streamRef.current = stream;
-        setStream(stream);
-        setLocalUserId(client.getCurrentUserInfo().userId);
-        updateRemote();
+        await room.connect(livekit_url, token);
+        if (cancelled) {
+          selfInitiated = true;
+          await room.disconnect();
+          return;
+        }
 
         try {
-          await stream.startAudio();
+          const pub = await room.localParticipant.setMicrophoneEnabled(true);
+          if (!pub) setMicOn(false);
         } catch {
           setMicOn(false);
         }
         try {
-          await stream.startVideo();
+          const pub = await room.localParticipant.setCameraEnabled(true);
+          setLocalVideoTrack(pub?.track ?? null);
+          if (!pub) setCameraOn(false);
         } catch {
           setCameraOn(false);
         }
@@ -257,56 +220,48 @@ function useZoomCall(appointmentId) {
         setStatus("joined");
       } catch (err) {
         if (cancelled) return;
-        setError(err?.reason || err?.message || "Could not join the call.");
+        setError(err?.message || "Could not join the call.");
         setStatus("error");
       }
     })();
 
     return () => {
       cancelled = true;
-      const c = client;
-      zoomLeaveGate = (async () => {
-        if (!c) return;
-        c.off("user-added", onRosterChange);
-        c.off("user-updated", onRosterChange);
-        c.off("user-removed", onRosterChange);
-        c.off("peer-video-state-change", onPeerVideoStateChange);
-        c.off("connection-change", onConnectionChange);
-        c.off("auto-play-audio-failed", onAudioBlocked);
-        if (!joined) return;
-        try {
-          await c.leave();
-        } catch {
-          // already ended/kicked — nothing left to tear down
-        }
-      })();
-      streamRef.current = null;
-      setStream(null);
+      selfInitiated = true;
+      room.off(RoomEvent.TrackSubscribed, onTrackSubscribed);
+      room.off(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+      room.off(RoomEvent.Disconnected, onDisconnected);
+      room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
+      room.disconnect().catch(() => {});
+      roomRef.current = null;
     };
   }, [appointmentId]);
 
   const toggleMic = useCallback(() => {
-    const stream = streamRef.current;
-    if (!stream) return;
+    const room = roomRef.current;
+    if (!room) return;
     setMicOn((prev) => {
       const next = !prev;
-      (next ? stream.unmuteAudio() : stream.muteAudio()).catch(() => {});
+      room.localParticipant.setMicrophoneEnabled(next).catch(() => {});
       return next;
     });
   }, []);
 
   const toggleCamera = useCallback(() => {
-    const stream = streamRef.current;
-    if (!stream) return;
+    const room = roomRef.current;
+    if (!room) return;
     setCameraOn((prev) => {
       const next = !prev;
-      (next ? stream.startVideo() : stream.stopVideo()).catch(() => {});
+      room.localParticipant
+        .setCameraEnabled(next)
+        .then((pub) => setLocalVideoTrack(next ? pub?.track ?? null : null))
+        .catch(() => {});
       return next;
     });
   }, []);
 
   const retryAudio = useCallback(() => {
-    streamRef.current
+    roomRef.current
       ?.startAudio()
       .then(() => setAudioBlocked(false))
       .catch(() => {});
@@ -321,23 +276,23 @@ function useZoomCall(appointmentId) {
     toggleCamera,
     audioBlocked,
     retryAudio,
-    stream,
-    localUserId,
-    remoteUserId: remote.userId,
-    remoteVideoOn: remote.videoOn,
+    localVideoTrack,
+    remoteVideoTrack: remote.videoTrack,
+    remoteAudioTrack: remote.audioTrack,
   };
 }
 
 // Records the doctor's own microphone for AI Scribe. Captured independently
-// of the Zoom session (a separate getUserMedia call, not routed through
-// Zoom's media pipeline) because the Video SDK's web client doesn't expose a
-// raw MediaStreamTrack for either side — only whichever audio the browser
-// itself can capture locally. That means the transcript only ever covers the
-// doctor's own remarks, never the patient's side, regardless of the AI
-// Scribe consent the patient gave (see ScribePanel below). Starts once when
-// `active` first turns true and stays running (pause/resume only stop/start
-// the MediaRecorder) until `stop()` is called when the meeting ends, which
-// resolves the final audio Blob handed to the backend transcription endpoint.
+// of the LiveKit room (a separate getUserMedia call, not routed through
+// LiveKit's publish pipeline) because there's no reliable way to capture the
+// *remote* participant's audio client-side — only whichever audio the
+// browser itself can capture locally. That means the transcript only ever
+// covers the doctor's own remarks, never the patient's side, regardless of
+// the AI Scribe consent the patient gave (see ScribePanel below). Starts
+// once when `active` first turns true and stays running (pause/resume only
+// stop/start the MediaRecorder) until `stop()` is called when the meeting
+// ends, which resolves the final audio Blob handed to the backend
+// transcription endpoint.
 function useScribeRecording({ active }) {
   const supported =
     typeof window !== "undefined" && !!window.MediaRecorder && !!navigator.mediaDevices?.getUserMedia;
@@ -473,47 +428,34 @@ function ScribePanel({ onClose, recording, supported, onTogglePause }) {
   );
 }
 
-// Renders a participant's Zoom video into its own tile via attachVideo, or
-// falls back to the initials avatar when their camera is off. attachVideo
-// hands back a <video-player> element that must live inside a
-// <video-player-container> (both custom elements the SDK registers itself),
-// so this wraps a plain sized <div> around a ref'd container and lets the
-// effect imperatively attach/detach on it rather than binding a MediaStream
-// the way a raw <video> tag would.
-function ZoomVideoTile({ name, stream, userId, videoOn }) {
+// Renders a participant's LiveKit video into its own tile: Track.attach()
+// hands back a plain <video> element wired straight to the track's
+// MediaStream, which this just sizes and appends into a ref'd container —
+// much simpler than a canvas/web-component pipeline since LiveKit's client
+// SDK gives real, directly attachable media elements. Falls back to the
+// initials avatar when the track is absent (camera off, or not yet
+// subscribed).
+function LiveKitVideoTile({ name, track }) {
   const containerRef = useRef(null);
 
   useEffect(() => {
-    if (!stream || userId == null || !videoOn) return;
-    let cancelled = false;
-    let attachedEl = null;
-
-    (async () => {
-      try {
-        const el = await stream.attachVideo(userId, VideoQuality.Video_360P);
-        if (cancelled) {
-          stream.detachVideo(userId, el).catch(() => {});
-          return;
-        }
-        attachedEl = el;
-        containerRef.current?.appendChild(el);
-      } catch {
-        // camera likely toggled off again before this resolved — nothing to attach
-      }
-    })();
-
+    if (!track) return;
+    const el = track.attach();
+    el.style.width = "100%";
+    el.style.height = "100%";
+    el.style.objectFit = "cover";
+    containerRef.current?.appendChild(el);
     return () => {
-      cancelled = true;
-      if (attachedEl) stream.detachVideo(userId, attachedEl).catch(() => {});
+      track.detach(el);
     };
-  }, [stream, userId, videoOn]);
+  }, [track]);
+
+  const showVideo = !!track;
 
   return (
     <div className="relative flex flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl bg-white/5 p-6">
-      {videoOn ? (
-        <div className="absolute inset-0 h-full w-full [&_video-player]:h-full [&_video-player]:w-full [&_video-player]:object-cover">
-          <video-player-container ref={containerRef} style={{ width: "100%", height: "100%" }} />
-        </div>
+      {showVideo ? (
+        <div ref={containerRef} className="absolute inset-0 h-full w-full" />
       ) : (
         <span
           className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28"
@@ -524,12 +466,32 @@ function ZoomVideoTile({ name, stream, userId, videoOn }) {
       )}
       <p
         className="relative text-sm font-medium text-white"
-        style={videoOn ? { background: "rgba(0,0,0,0.45)", padding: "2px 10px", borderRadius: 9999 } : undefined}
+        style={showVideo ? { background: "rgba(0,0,0,0.45)", padding: "2px 10px", borderRadius: 9999 } : undefined}
       >
         {name}
       </p>
     </div>
   );
+}
+
+// Plays back the remote participant's audio. LiveKit doesn't auto-play
+// subscribed audio tracks on its own — Track.attach() is what actually
+// creates the (hidden, audible) <audio> element and starts playback, same
+// as it does for video. Rendered once per CallStub mount, independent of
+// whichever tile is currently showing the remote video.
+function RemoteAudioTrack({ track }) {
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!track) return;
+    const el = track.attach();
+    containerRef.current?.appendChild(el);
+    return () => {
+      track.detach(el);
+    };
+  }, [track]);
+
+  return <div ref={containerRef} className="hidden" />;
 }
 
 // Wraps the other participant's tile so it fades/scales out the moment they
@@ -541,7 +503,7 @@ function ZoomVideoTile({ name, stream, userId, videoOn }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, stream, userId, videoOn }) {
+function PresenceTile({ name, present, track }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -573,17 +535,17 @@ function PresenceTile({ name, present, stream, userId, videoOn }) {
             visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <ZoomVideoTile name={name} stream={stream} userId={userId} videoOn={videoOn} />
+          <LiveKitVideoTile name={name} track={track} />
         </div>
       )}
     </div>
   );
 }
 
-// Real video call, backed by the Zoom Video SDK: joins the appointment's
-// Zoom session as a plain client (see useZoomCall) and renders our own
-// tiles/controls via attachVideo instead of Zoom's prebuilt UI, so the call
-// keeps the same look as the rest of the app.
+// Real video call, backed by LiveKit Cloud: connects to the appointment's
+// LiveKit room as a plain client (see useLiveKitCall) and renders our own
+// tiles/controls via Track.attach() instead of LiveKit's prebuilt UI, so the
+// call keeps the same look as the rest of the app.
 export default function CallStub({
   myName,
   otherName,
@@ -600,7 +562,7 @@ export default function CallStub({
   otherInCall = false,
   onPresenceChange,
 }) {
-  const zoomCall = useZoomCall(appointmentId);
+  const call = useLiveKitCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
   // *Open is the logical state (drives the toggle button/badge and the
   // in-dock flex share); *Mounted keeps the panel in the DOM slightly
@@ -675,7 +637,7 @@ export default function CallStub({
   // Doctor's "End Meeting": stops the AI Scribe recording (if any) first so
   // we can hand the finished audio Blob up to WaitingRoom, which uploads it
   // for transcription once onEndMeet has flipped the appointment to
-  // completed. The Zoom session itself is torn down by useZoomCall's
+  // completed. The LiveKit room itself is torn down by useLiveKitCall's
   // unmount cleanup once callJoined flips false in the parent.
   const handleEnd = async () => {
     setEnding(true);
@@ -706,12 +668,12 @@ export default function CallStub({
           >
             <ArrowLeft size={18} />
           </button>
-          {zoomCall.status === "joined" ? (
+          {call.status === "joined" ? (
             <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Connected
             </span>
-          ) : zoomCall.status === "error" ? (
+          ) : call.status === "error" ? (
             <span className="flex items-center gap-1.5 rounded-full bg-red-500/20 px-3 py-1 text-xs font-medium text-red-200">
               <AlertTriangle size={12} />
               Connection failed
@@ -722,10 +684,10 @@ export default function CallStub({
               Connecting…
             </span>
           )}
-          {zoomCall.audioBlocked && (
+          {call.audioBlocked && (
             <button
               type="button"
-              onClick={zoomCall.retryAudio}
+              onClick={call.retryAudio}
               className="flex items-center gap-1.5 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-semibold"
             >
               <AlertTriangle size={12} />
@@ -738,10 +700,10 @@ export default function CallStub({
 
       <div className="flex min-h-0 flex-1">
         <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
-          {zoomCall.status === "error" ? (
+          {call.status === "error" ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white/5 p-6 text-center">
               <AlertTriangle size={28} className="text-red-400" />
-              <p className="max-w-sm text-sm text-white/80">{zoomCall.error}</p>
+              <p className="max-w-sm text-sm text-white/80">{call.error}</p>
               <button
                 type="button"
                 onClick={onBack}
@@ -753,19 +715,8 @@ export default function CallStub({
             </div>
           ) : (
             <>
-              <PresenceTile
-                name={otherName}
-                present={otherInCall}
-                stream={zoomCall.stream}
-                userId={zoomCall.remoteUserId}
-                videoOn={zoomCall.remoteVideoOn}
-              />
-              <ZoomVideoTile
-                name={`${myName} (You)`}
-                stream={zoomCall.stream}
-                userId={zoomCall.localUserId}
-                videoOn={zoomCall.cameraOn}
-              />
+              <PresenceTile name={otherName} present={otherInCall} track={call.remoteVideoTrack} />
+              <LiveKitVideoTile name={`${myName} (You)`} track={call.cameraOn ? call.localVideoTrack : null} />
             </>
           )}
         </div>
@@ -813,6 +764,8 @@ export default function CallStub({
         )}
       </div>
 
+      {call.remoteAudioTrack && <RemoteAudioTrack track={call.remoteAudioTrack} />}
+
       <div className="flex items-center justify-center gap-3 px-4 pb-8 pt-2 sm:px-6">
         <button
           type="button"
@@ -834,22 +787,22 @@ export default function CallStub({
 
         <button
           type="button"
-          onClick={zoomCall.toggleMic}
-          aria-label={zoomCall.micOn ? "Mute microphone" : "Unmute microphone"}
+          onClick={call.toggleMic}
+          aria-label={call.micOn ? "Mute microphone" : "Unmute microphone"}
           className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: zoomCall.micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
+          style={{ background: call.micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
-          {zoomCall.micOn ? <Mic size={20} /> : <MicOff size={20} />}
+          {call.micOn ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
 
         <button
           type="button"
-          onClick={zoomCall.toggleCamera}
-          aria-label={zoomCall.cameraOn ? "Turn camera off" : "Turn camera on"}
+          onClick={call.toggleCamera}
+          aria-label={call.cameraOn ? "Turn camera off" : "Turn camera on"}
           className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: zoomCall.cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
+          style={{ background: call.cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
-          {zoomCall.cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+          {call.cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
         </button>
 
         {isDoctor && (() => {

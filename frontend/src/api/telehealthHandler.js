@@ -5,7 +5,7 @@ const extractError = (error) =>
   error.response?.data?.message ||
   "Something went wrong. Please try again.";
 
-// POST get a Zoom Video SDK session token (session_name/token/user_identity/
+// POST get a LiveKit access token (livekit_url/room_name/token/identity/
 // is_owner) to join this appointment's call. Appointment must be in_progress
 // (backend enforces this).
 export const getCallToken = async (appointmentId) => {
