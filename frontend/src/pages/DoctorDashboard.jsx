@@ -247,12 +247,6 @@ export default function DoctorDashboard() {
           </div>
         </div>
 
-        {/* My Earnings — totals, preferred payment methods, and a paginated
-            recent-earnings table. Moved here from Settings so doctors see it
-            alongside their daily appointments; it fetches and saves
-            independently of the rest of this dashboard. */}
-        <DoctorEarningsPanel />
-
         {/* Today's Appointment list */}
         <div className="mt-6 rounded-2xl bg-white p-4 sm:p-6 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
           <h2 className="mb-4 text-base sm:text-lg font-semibold" style={{ color: DocDash.textDark }}>
@@ -314,6 +308,12 @@ export default function DoctorDashboard() {
             )}
           </div>
         </div>
+
+        {/* My Earnings — totals, preferred payment methods, and a paginated
+            recent-earnings table. Moved here from Settings so doctors see it
+            alongside their daily appointments; it fetches and saves
+            independently of the rest of this dashboard. */}
+        <DoctorEarningsPanel />
       </main>
     </div>
   );

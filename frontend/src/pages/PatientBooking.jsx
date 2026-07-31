@@ -323,6 +323,13 @@ export default function PatientBooking() {
 
   const scheduleDate = selectedDay ? `${viewYear}-${pad(viewMonth + 1)}-${pad(selectedDay)}` : null;
 
+  // Only matters when the selected day is today — any other day is either
+  // fully in the future (nothing to gray out) or already blocked by
+  // isPastDay on the calendar itself.
+  const todayDateStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const nowTimeStr = `${pad(today.getHours())}:${pad(today.getMinutes())}:${pad(today.getSeconds())}`;
+  const isPastSlot = (slot) => scheduleDate === todayDateStr && slot.start <= nowTimeStr;
+
   // Proactively marks slots already taken for this doctor on this date, so
   // they show as "Already booked" before the patient ever tries to book one
   // (the 409-catch path below still adds to this set as a fallback).
@@ -587,12 +594,14 @@ export default function PatientBooking() {
                       ) : (
                         slotsForSelectedDay.map((slot) => {
                           const isTaken = takenSlots.has(slotKey(scheduleDate, slot.start));
+                          const isPast = !isTaken && isPastSlot(slot);
+                          const isDisabled = isTaken || isPast;
                           const isChecked = selectedSlot?.start === slot.start;
                           return (
                             <label
                               key={slot.start}
                               className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
-                                isTaken ? "cursor-not-allowed" : "cursor-pointer"
+                                isDisabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
                               }`}
                               style={{ border: `1px solid ${Colors.panelBorder}` }}
                             >
@@ -600,14 +609,14 @@ export default function PatientBooking() {
                                 <input
                                   type="radio"
                                   name="timeslot"
-                                  disabled={isTaken}
+                                  disabled={isDisabled}
                                   checked={isChecked}
                                   onChange={() => setSelectedSlot(slot)}
                                 />
                                 {slot.label}
                               </span>
-                              <span style={{ color: isTaken ? Colors.red : Colors.green }}>
-                                {isTaken ? "Already booked" : "Available"}
+                              <span style={{ color: isDisabled ? Colors.red : Colors.green }}>
+                                {isTaken ? "Already booked" : isPast ? "Schedule Time Passed" : "Available"}
                               </span>
                             </label>
                           );

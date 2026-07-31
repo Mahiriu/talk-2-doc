@@ -151,14 +151,25 @@ return (
 </section>
 
 <section id="services" className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
-  <h3 className="text-2xl sm:text-3xl font-bold"> Top
-  <span className="text-emerald-400"> Specialties</span>
-  </h3>
-  <p className="text-sm text-slate-500 mt-2 mb-8">
-    People have been looking for these specialties.
-  </p>
+  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <div>
+      <h3 className="text-2xl sm:text-3xl font-bold"> Top
+      <span className="text-emerald-400"> Specialties</span>
+      </h3>
+      <p className="text-sm text-slate-500 mt-2">
+        People have been looking for these specialties.
+      </p>
+    </div>
+    <button
+      type="button"
+      onClick={() => navigate("/patient-overview")}
+      className="self-end shrink-0 rounded-full border border-teal-200 bg-teal-50 px-4 py-2 text-xs sm:text-sm font-semibold text-teal-600 hover:cursor-pointer hover:bg-teal-100 transition-all duration-300 sm:self-auto"
+    >
+      View All
+    </button>
+  </div>
 
-<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
+<div className="grid grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6 sm:gap-x-5 mt-8">
   {[
     {name:"General Medicine", icon:Spec1},
     {name:"Pediatrics", icon:Spec2},
@@ -170,10 +181,10 @@ return (
     {name:"Neurology", icon:Spec8},
     {name:"Diabetes", icon:Spec9},
   ].map((spec)=> (<div key={spec.name} className="flex flex-col items-center">
-    <div className="w-full h-50 bg-white rounded-2xl shadow-sm aspect-[4/3] flex items-center justify-center p-8">
-    <img src={spec.icon} alt="" className="h-60 w-full object-contain"/>
+    <div className="w-full aspect-[4/3] bg-white rounded-2xl shadow-sm flex items-center justify-center p-5 sm:p-8">
+    <img src={spec.icon} alt="" className="h-full w-full object-contain"/>
     </div>
-    <p className="mt-3 text-md font-bold text-slate-600 text-center">{spec.name}</p>
+    <p className="mt-3 text-sm sm:text-base font-bold text-slate-600 text-center">{spec.name}</p>
   </div>))}
 </div>
 </section>
@@ -186,7 +197,7 @@ return (
     Easily access doctors treating these conditions.
   </p>
 
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-6">
+  <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6 sm:gap-x-5">
     {[
       {name: "Hypertension", image:Concerns1},
       {name: "Back Pain", image:Concerns2},
@@ -198,10 +209,10 @@ return (
       {name: "Pancreas Inflamation", image:Concerns8},
       {name: "Allergic Rhinitis", image:Concerns9},
     ].map((concerns) => (<div key={concerns.name} className="flex flex-col">
-      <div className="w-full h-50 bg-white rounded-2xl shadow-sm overflow-hidden aspect-[4/3]">
+      <div className="w-full aspect-[4/3] bg-white rounded-2xl shadow-sm overflow-hidden">
       <img src={concerns.image} alt="" className="h-full w-full object-cover"/>
       </div>
-      <p className="mt-3 text-md font-bold text-slate-600 text-center">{concerns.name}</p>
+      <p className="mt-3 text-sm sm:text-base font-bold text-slate-600 text-center">{concerns.name}</p>
     </div>))}
   </div>
 </section>

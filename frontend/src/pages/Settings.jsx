@@ -95,7 +95,7 @@ function SettingsRow({ label, children }) {
 
 function PanelHeader({ title, description, onCancel, onContinue, continueLabel = "Continue", continueDisabled = false }) {
   return (
-    <div className="mb-2 flex items-start justify-between gap-4">
+    <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div>
         <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
           {title}
@@ -105,7 +105,7 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
         </p>
       </div>
       {(onCancel || onContinue) && (
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-2 self-end sm:self-auto">
           <button
             type="button"
             onClick={onCancel}
@@ -1148,6 +1148,10 @@ export default function Settings() {
   const [user, setUser] = useState(() => getCurrentUser());
   const [section, setSection] = useState("account");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  // On mobile each section is its own full-screen view (list, then detail);
+  // on md+ screens the list and detail panel always show side by side, so
+  // this flag only ever matters below the md breakpoint.
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
 
   // Single source of truth for the role gate: every role-specific label,
   // dataset, and action below reads from this, not from `user.role`
@@ -1164,7 +1168,7 @@ export default function Settings() {
   };
 
   if (section === "audit") {
-    return <AuditLogsPage role={role} onBack={() => setSection("account")} />;
+    return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
   }
 
   return (
@@ -1172,20 +1176,29 @@ export default function Settings() {
       <Navbar />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        <button type="button" onClick={() => navigate(-1)} className="mb-5 text-sm text-slate-500 transition hover:text-slate-700">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-5 text-sm text-slate-500 transition hover:text-slate-700`}
+        >
           ← Back
         </button>
 
-        <h1 className="mb-6 text-xl font-bold sm:text-2xl">Settings</h1>
+        <h1 className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-6 text-xl font-bold sm:text-2xl`} style={{ color: Colors.green }}>
+          Settings
+        </h1>
 
         <div className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm md:flex-row" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <nav className="flex gap-1 overflow-x-auto border-b p-3 sm:p-4 md:w-56 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:p-5" style={{ borderColor: Colors.cardBorder }}>
+          <nav
+            className={`${mobileDetailOpen ? "hidden md:flex" : "flex"} flex-col gap-0.5 border-b p-2 sm:p-3 md:w-56 md:shrink-0 md:border-b-0 md:border-r md:p-5`}
+            style={{ borderColor: Colors.cardBorder }}
+          >
             {sections.map(({ key, label }) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setSection(key)}
-                className="shrink-0 rounded-lg px-3 py-2 text-left text-sm font-semibold transition hover:bg-slate-50 md:w-full"
+                onClick={() => { setSection(key); setMobileDetailOpen(true); }}
+                className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-slate-50 md:px-3 md:py-2 md:text-sm"
                 style={{ color: section === key ? Colors.green : Colors.textDark }}
               >
                 {label}
@@ -1195,14 +1208,24 @@ export default function Settings() {
             <button
               type="button"
               onClick={() => setShowLogoutConfirm(true)}
-              className="shrink-0 rounded-lg px-3 py-2 text-left text-sm font-semibold transition hover:bg-red-50 md:w-full"
+              className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-red-50 md:px-3 md:py-2 md:text-sm"
               style={{ color: Colors.danger }}
             >
               Log Out
             </button>
           </nav>
 
-          <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+          <div className={`${mobileDetailOpen ? "block" : "hidden md:block"} min-w-0 flex-1 p-4 sm:p-6 lg:p-8`}>
+            <button
+              type="button"
+              onClick={() => setMobileDetailOpen(false)}
+              className="mb-4 flex items-center gap-1 text-sm font-semibold md:hidden"
+              style={{ color: Colors.textDark }}
+            >
+              <ChevronLeft size={18} />
+              Back to Settings
+            </button>
+
             {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
             {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
