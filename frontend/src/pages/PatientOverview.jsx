@@ -23,67 +23,155 @@ import Navbar from "../components/Navbar";
 const blue_book = "#7c8ae0";
 
 // Common medical specializations offered by doctors on the platform. Doctors
-// enter their own specialization as free text on their profile, so this list
-// is used as the filter's option set and matched against that text
-// (case-insensitive, backend-side) rather than as an enforced enum.
+// enter their own specialization as free text on their profile (e.g.
+// "Cardiologist" or "Pediatrics, Neonatal care"), so exact/substring matching
+// against the canonical label misses many real entries. Each option instead
+// carries alternate keywords and is matched client-side the same way as
+// PH_REGIONS below.
+// Keywords are matched as word-start prefixes (see specialtyMatchesSpecialization)
+// so a stem like "cardiolog" also catches "Cardiologist" — except entries
+// ending in "$", which are short/ambiguous whole words (e.g. "ent") that
+// need a full word-boundary match to avoid matching inside unrelated words
+// like "entrance".
 const SPECIALIZATIONS = [
-  "General Medicine",
-  "Family Medicine",
-  "Internal Medicine",
-  "Pediatrics",
-  "Obstetrics & Gynecology",
-  "Cardiology",
-  "Dermatology",
-  "Psychiatry",
-  "Neurology",
-  "Orthopedics",
-  "Ophthalmology",
-  "ENT (Otorhinolaryngology)",
-  "Pulmonology",
-  "Endocrinology",
-  "Gastroenterology",
-  "Nephrology",
-  "Oncology",
-  "Urology",
-  "General Surgery",
-  "Infectious Disease",
-  "Allergy & Immunology",
-  "Rheumatology",
+  { label: "General Medicine", keywords: ["general medicine", "general practice", "general practitioner", "gp$"] },
+  { label: "Family Medicine", keywords: ["family medicine", "family doctor", "family physician"] },
+  { label: "Internal Medicine", keywords: ["internal medicine", "internist"] },
+  { label: "Pediatrics", keywords: ["pediatric", "paediatric"] },
+  { label: "Obstetrics & Gynecology", keywords: ["obstetric", "gynecolog", "gynaecolog", "ob-gyn", "obgyn", "ob gyn"] },
+  { label: "Cardiology", keywords: ["cardiolog", "cardiac"] },
+  { label: "Dermatology", keywords: ["dermatolog"] },
+  { label: "Psychiatry", keywords: ["psychiatr"] },
+  { label: "Neurology", keywords: ["neurolog"] },
+  { label: "Orthopedics", keywords: ["orthoped", "orthopaed"] },
+  { label: "Ophthalmology", keywords: ["ophthalmolog"] },
+  { label: "ENT (Otorhinolaryngology)", keywords: ["ent$", "otorhinolaryngolog", "otolaryngolog"] },
+  { label: "Pulmonology", keywords: ["pulmonolog", "chest medicine"] },
+  { label: "Endocrinology", keywords: ["endocrinolog"] },
+  { label: "Gastroenterology", keywords: ["gastroenterolog"] },
+  { label: "Nephrology", keywords: ["nephrolog"] },
+  { label: "Oncology", keywords: ["oncolog"] },
+  { label: "Urology", keywords: ["urolog"] },
+  { label: "General Surgery", keywords: ["general surgery", "surgeon", "surgery"] },
+  { label: "Infectious Disease", keywords: ["infectious disease"] },
+  { label: "Allergy & Immunology", keywords: ["allerg", "immunolog"] },
+  { label: "Rheumatology", keywords: ["rheumatolog"] },
 ];
 
 // The Philippines' 17 official administrative regions. Practice location is
-// also free text (e.g. "Angeles City, Pampanga (Region III)"), so each
-// region carries a few alternate keywords that are matched against a
-// doctor's location on the client, word-bounded so "Region I" doesn't also
-// match "Region II"/"Region IX"/etc.
+// free text (e.g. "Angeles City, Pampanga" or just "Pampanga"), so each
+// region also carries the provinces/major cities that belong to it — not
+// just its own name — since doctors far more often type a province than the
+// region it's part of. Matched word-bounded on the client so "Region I"
+// doesn't also match "Region II"/"Region IX"/etc., and short/ambiguous
+// province names (e.g. "Leyte" vs "Southern Leyte") don't collide across
+// regions.
 const PH_REGIONS = [
-  { label: "National Capital Region (NCR)", keywords: ["ncr", "metro manila", "national capital region"] },
-  { label: "Cordillera Administrative Region (CAR)", keywords: ["car", "cordillera"] },
-  { label: "Region I – Ilocos Region", keywords: ["region i", "ilocos"] },
-  { label: "Region II – Cagayan Valley", keywords: ["region ii", "cagayan valley"] },
-  { label: "Region III – Central Luzon", keywords: ["region iii", "central luzon"] },
-  { label: "Region IV-A – CALABARZON", keywords: ["region iv-a", "calabarzon"] },
-  { label: "MIMAROPA Region", keywords: ["mimaropa", "region iv-b"] },
-  { label: "Region V – Bicol Region", keywords: ["region v", "bicol"] },
-  { label: "Region VI – Western Visayas", keywords: ["region vi", "western visayas"] },
-  { label: "Region VII – Central Visayas", keywords: ["region vii", "central visayas", "cebu"] },
-  { label: "Region VIII – Eastern Visayas", keywords: ["region viii", "eastern visayas"] },
-  { label: "Region IX – Zamboanga Peninsula", keywords: ["region ix", "zamboanga peninsula"] },
-  { label: "Region X – Northern Mindanao", keywords: ["region x", "northern mindanao"] },
-  { label: "Region XI – Davao Region", keywords: ["region xi", "davao"] },
-  { label: "Region XII – SOCCSKSARGEN", keywords: ["region xii", "soccsksargen"] },
-  { label: "Region XIII – Caraga", keywords: ["region xiii", "caraga"] },
-  { label: "Bangsamoro Autonomous Region (BARMM)", keywords: ["barmm", "bangsamoro"] },
+  {
+    label: "National Capital Region (NCR)",
+    keywords: [
+      "ncr", "metro manila", "national capital region",
+      "manila", "quezon city", "makati", "pasig", "taguig", "mandaluyong",
+      "marikina", "pasay", "parañaque", "paranaque", "las piñas", "las pinas", "muntinlupa",
+      "caloocan", "malabon", "navotas", "valenzuela", "pateros",
+    ],
+  },
+  {
+    label: "Cordillera Administrative Region (CAR)",
+    keywords: ["car", "cordillera", "abra", "apayao", "benguet", "ifugao", "kalinga", "mountain province", "baguio"],
+  },
+  {
+    label: "Region I – Ilocos Region",
+    keywords: ["region i", "ilocos", "ilocos norte", "ilocos sur", "la union", "pangasinan"],
+  },
+  {
+    label: "Region II – Cagayan Valley",
+    keywords: ["region ii", "cagayan valley", "batanes", "isabela", "nueva vizcaya", "quirino"],
+  },
+  {
+    label: "Region III – Central Luzon",
+    keywords: [
+      "region iii", "central luzon", "aurora", "bataan", "bulacan",
+      "nueva ecija", "pampanga", "tarlac", "zambales", "angeles city",
+    ],
+  },
+  {
+    label: "Region IV-A – CALABARZON",
+    keywords: ["region iv-a", "calabarzon", "batangas", "cavite", "laguna", "quezon province", "rizal"],
+  },
+  {
+    label: "MIMAROPA Region",
+    keywords: ["mimaropa", "region iv-b", "marinduque", "occidental mindoro", "oriental mindoro", "mindoro", "palawan", "romblon"],
+  },
+  {
+    label: "Region V – Bicol Region",
+    keywords: ["region v", "bicol", "albay", "camarines norte", "camarines sur", "catanduanes", "masbate", "sorsogon"],
+  },
+  {
+    label: "Region VI – Western Visayas",
+    keywords: ["region vi", "western visayas", "aklan", "antique", "capiz", "guimaras", "iloilo", "negros occidental"],
+  },
+  {
+    label: "Region VII – Central Visayas",
+    keywords: ["region vii", "central visayas", "bohol", "cebu", "negros oriental", "siquijor"],
+  },
+  {
+    label: "Region VIII – Eastern Visayas",
+    keywords: ["region viii", "eastern visayas", "biliran", "eastern samar", "leyte", "southern leyte", "northern samar", "samar"],
+  },
+  {
+    label: "Region IX – Zamboanga Peninsula",
+    keywords: ["region ix", "zamboanga peninsula", "zamboanga del norte", "zamboanga del sur", "zamboanga sibugay"],
+  },
+  {
+    label: "Region X – Northern Mindanao",
+    keywords: ["region x", "northern mindanao", "bukidnon", "camiguin", "lanao del norte", "misamis occidental", "misamis oriental", "cagayan de oro"],
+  },
+  {
+    label: "Region XI – Davao Region",
+    keywords: ["region xi", "davao", "compostela valley"],
+  },
+  {
+    label: "Region XII – SOCCSKSARGEN",
+    keywords: ["region xii", "soccsksargen", "cotabato", "sarangani", "south cotabato", "sultan kudarat"],
+  },
+  {
+    label: "Region XIII – Caraga",
+    keywords: ["region xiii", "caraga", "agusan del norte", "agusan del sur", "dinagat islands", "surigao del norte", "surigao del sur"],
+  },
+  {
+    label: "Bangsamoro Autonomous Region (BARMM)",
+    keywords: ["barmm", "bangsamoro", "basilan", "lanao del sur", "maguindanao", "sulu", "tawi-tawi"],
+  },
 ];
 
 function escapeRegExp(s) {
   return s.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
 }
 
+// Region keywords are complete words/phrases (province and city names), so
+// both ends are word-bounded — otherwise a short one like "car" would also
+// match inside "Carmen" or "Cardiology".
 function locationMatchesRegion(location, region) {
   if (!location) return false;
   const text = location.toLowerCase();
   return region.keywords.some((kw) => new RegExp(`\\b${escapeRegExp(kw)}\\b`, "i").test(text));
+}
+
+// Specialization keywords are deliberately word-start stems (e.g. "cardiolog"
+// so it also catches "Cardiologist"), so only the leading edge is
+// word-bounded — except entries ending in "$", which mark a short/ambiguous
+// whole word (e.g. "ent", "gp") that needs both ends bounded so it doesn't
+// also match inside unrelated words like "entrance".
+function specialtyMatchesSpecialization(specialty, spec) {
+  if (!specialty) return false;
+  const text = specialty.toLowerCase();
+  return spec.keywords.some((kw) => {
+    const whole = kw.endsWith("$");
+    const stem = whole ? kw.slice(0, -1) : kw;
+    const pattern = whole ? `\\b${escapeRegExp(stem)}\\b` : `\\b${escapeRegExp(stem)}`;
+    return new RegExp(pattern, "i").test(text);
+  });
 }
 
 function Avatar({ doctors }) {
@@ -247,9 +335,9 @@ export default function PatientOverview() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Specialization is sent to the backend and re-fetches; region has no
-  // backend field to filter on (practice_location is free text), so it's
-  // applied client-side against the already-fetched list.
+  // Neither specialization nor region has a reliable backend field to filter
+  // on (both are free text on the doctor's profile), so both are applied
+  // client-side against the already-fetched list via keyword matching.
   const [specialization, setSpecialization] = useState("");
   const [region, setRegion] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -272,13 +360,17 @@ export default function PatientOverview() {
   // `location` is sent to the backend as its `search` param, which matches
   // doctor name, practice location, AND specialization — so this one box
   // covers "search doctors by name" as well as "search by specialty".
-  const runSearch = async (q, spec) => {
+  // Specialization/region are never sent to the backend — both are free text
+  // on the doctor's profile, so they're matched client-side (see
+  // specialtyMatchesSpecialization/locationMatchesRegion) against every
+  // fetched doctor instead.
+  const runSearch = async (q) => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError("");
 
     try {
-      const data = await searchDoctors({ location: q, specialization: spec });
+      const data = await searchDoctors({ location: q });
       if (requestIdRef.current !== requestId) return;
       // Expected shape: { items: [...], count: <number> }.
       const items = data.items ?? [];
@@ -312,10 +404,10 @@ export default function PatientOverview() {
 
   // Load every registered doctor on first render.
   useEffect(() => {
-    runSearch("", "");
+    runSearch("");
   }, []);
 
-  const handleSearch = () => runSearch(query, specialization);
+  const handleSearch = () => runSearch(query);
 
   const handleSearchKeyDown = (e) => {
     if (e.key === "Enter") {
@@ -325,10 +417,8 @@ export default function PatientOverview() {
   };
 
   const handleSelectSpecialization = (value) => {
-    const next = value === specialization ? "" : value;
-    setSpecialization(next);
+    setSpecialization((prev) => (value === prev ? "" : value));
     setFiltersOpen(false);
-    runSearch(query, next);
   };
 
   const handleSelectRegion = (value) => {
@@ -336,16 +426,16 @@ export default function PatientOverview() {
     setLocationOpen(false);
   };
 
-  const clearSpecialization = () => {
-    setSpecialization("");
-    runSearch(query, "");
-  };
+  const clearSpecialization = () => setSpecialization("");
 
   const clearRegion = () => setRegion("");
 
-  // Region has no backend field, so it's applied on the already-fetched list.
+  // Neither has a backend field, so both are applied on the already-fetched list.
   const regionObj = PH_REGIONS.find((r) => r.label === region);
-  const visibleDocs = regionObj ? docs.filter((d) => locationMatchesRegion(d.location, regionObj)) : docs;
+  const specObj = SPECIALIZATIONS.find((s) => s.label === specialization);
+  const visibleDocs = docs
+    .filter((d) => !regionObj || locationMatchesRegion(d.location, regionObj))
+    .filter((d) => !specObj || specialtyMatchesSpecialization(d.specialty, specObj));
   const activeFilterCount = (specialization ? 1 : 0) + (region ? 1 : 0);
 
   return (
@@ -386,7 +476,7 @@ export default function PatientOverview() {
                   setFiltersOpen(false);
                 }}
                 aria-expanded={locationOpen}
-                className={`flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
+                className={`flex w-full items-center justify-center gap-2 rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
                   region
                     ? "border-teal-400 bg-teal-300 text-white"
                     : "border-gray-200 text-gray-600 hover:bg-teal-300 hover:text-white"
@@ -397,8 +487,8 @@ export default function PatientOverview() {
               </button>
 
               {locationOpen && (
-                <div className="absolute right-0 top-full z-20 mt-2 w-72 max-h-80 overflow-y-auto rounded-xl border border-gray-100 bg-white p-2 shadow-lg">
-                  <div className="flex items-center justify-between px-2 py-1">
+                <div className="absolute left-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-md border border-gray-100 bg-white p-2 shadow-lg md:left-auto md:right-0">
+                  <div className="flex items-center justify-between px-2 py-1.5">
                     <span className="text-xs font-semibold text-gray-500">Region (Philippines)</span>
                     {region && (
                       <button
@@ -410,17 +500,19 @@ export default function PatientOverview() {
                       </button>
                     )}
                   </div>
-                  {PH_REGIONS.map((r) => (
-                    <button
-                      key={r.label}
-                      type="button"
-                      onClick={() => handleSelectRegion(r.label)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
-                    >
-                      {r.label}
-                      {region === r.label && <Check size={14} className="shrink-0 text-teal-500" />}
-                    </button>
-                  ))}
+                  <div className="mt-1 flex flex-col gap-0.5 border-t border-gray-100 pt-1">
+                    {PH_REGIONS.map((r) => (
+                      <button
+                        key={r.label}
+                        type="button"
+                        onClick={() => handleSelectRegion(r.label)}
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
+                      >
+                        {r.label}
+                        {region === r.label && <Check size={14} className="shrink-0 text-teal-500" />}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -433,7 +525,7 @@ export default function PatientOverview() {
                   setLocationOpen(false);
                 }}
                 aria-expanded={filtersOpen}
-                className={`flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
+                className={`flex w-full items-center justify-center gap-2 rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
                   specialization
                     ? "border-teal-400 bg-teal-300 text-white"
                     : "border-teal-400 text-teal-600 hover:bg-teal-300 hover:text-white"
@@ -444,8 +536,8 @@ export default function PatientOverview() {
               </button>
 
               {filtersOpen && (
-                <div className="absolute right-0 top-full z-20 mt-2 w-72 max-h-80 overflow-y-auto rounded-xl border border-gray-100 bg-white p-2 shadow-lg">
-                  <div className="flex items-center justify-between px-2 py-1">
+                <div className="absolute right-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-md border border-gray-100 bg-white p-2 shadow-lg">
+                  <div className="flex items-center justify-between px-2 py-1.5">
                     <span className="text-xs font-semibold text-gray-500">Specialization</span>
                     {specialization && (
                       <button
@@ -457,17 +549,19 @@ export default function PatientOverview() {
                       </button>
                     )}
                   </div>
-                  {SPECIALIZATIONS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => handleSelectSpecialization(s)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
-                    >
-                      {s}
-                      {specialization === s && <Check size={14} className="shrink-0 text-teal-500" />}
-                    </button>
-                  ))}
+                  <div className="mt-1 flex flex-col gap-0.5 border-t border-gray-100 pt-1">
+                    {SPECIALIZATIONS.map((s) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => handleSelectSpecialization(s.label)}
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
+                      >
+                        {s.label}
+                        {specialization === s.label && <Check size={14} className="shrink-0 text-teal-500" />}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -477,7 +571,7 @@ export default function PatientOverview() {
         {activeFilterCount > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {specialization && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
                 {specialization}
                 <button type="button" onClick={clearSpecialization} aria-label="Remove specialization filter">
                   <X size={12} />
@@ -485,7 +579,7 @@ export default function PatientOverview() {
               </span>
             )}
             {region && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
                 {region}
                 <button type="button" onClick={clearRegion} aria-label="Remove region filter">
                   <X size={12} />

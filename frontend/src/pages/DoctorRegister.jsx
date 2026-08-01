@@ -120,6 +120,14 @@ function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
         <Field label="Email" className="sm:col-span-2" required>
           <input className={pill} placeholder="your@gmail.com" type="email" value={form.email} onChange={set("email")} />
         </Field>
+        <Field label="Practice Location" className="sm:col-span-2" required>
+          <input
+            className={pill}
+            placeholder="City / Province, e.g. Quezon City, Metro Manila"
+            value={form.location}
+            onChange={set("location")}
+          />
+        </Field>
       </div>
 
       <p className="mt-6 text-center text-sm text-gray-400">
@@ -390,7 +398,7 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSu
 const defaultDoctorSession = {
   step: 1,
   form: {
-    fName: "", mName: "", lName: "", suffix: "", dob: "", phone: "", email: "",
+    fName: "", mName: "", lName: "", suffix: "", dob: "", phone: "", email: "", location: "",
     licenseNumber: "", regNumber: "", regDate: "", expiryDate: "",
     pass: "", confirm: "",
   },
@@ -430,7 +438,7 @@ export default function DoctorRegister() {
   ];
 
   const validateStep1 = () => {
-    if (!form.fName || !form.mName || !form.lName || !form.dob || !form.phone || !form.email) {
+    if (!form.fName || !form.mName || !form.lName || !form.dob || !form.phone || !form.email || !form.location.trim()) {
       setError("Please fill in all required fields before continuing.");
       return false;
     }

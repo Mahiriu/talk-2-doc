@@ -10,10 +10,12 @@ import {
   CreditCard,
   Wallet,
   Banknote,
+  User,
 } from "lucide-react";
 
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
@@ -39,9 +41,6 @@ const Colors = {
 // their Settings > My Earnings > Preferred Payment Methods). This map is
 // purely cosmetic.
 const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Banknote };
-
-const FALLBACK_PHOTO =
-  "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
 
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
@@ -125,14 +124,33 @@ function summarizeAvailability(availability) {
   return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
 }
 
+// Doctors without a profile picture (or whose photo URL fails to load) get a
+// generic person icon instead of a photo; object-contain (rather than cover)
+// keeps a real photo from being cropped inside the fixed-size box.
+function DoctorPhoto({ photo, name }) {
+  const [errored, setErrored] = useState(false);
+  const showIcon = !photo || errored;
+
+  return (
+    <div className="w-full h-48 sm:h-56 flex items-center justify-center rounded-xl bg-slate-100 mb-4 overflow-hidden">
+      {showIcon ? (
+        <User size={48} className="text-slate-400" />
+      ) : (
+        <img
+          src={photo}
+          alt={name}
+          onError={() => setErrored(true)}
+          className="w-full h-full object-contain"
+        />
+      )}
+    </div>
+  );
+}
+
 function DoctorCard({ doctor }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
-      <img
-        src={doctor.photo}
-        alt={doctor.name}
-        className="w-full h-48 sm:h-56 object-cover rounded-xl mb-4"
-      />
+      <DoctorPhoto photo={doctor.photo} name={doctor.name} />
       <h1 className="text-lg font-bold">{doctor.name}</h1>
       <p className="text-sm font-semibold mb-4" style={{ color: Colors.muted }}>
         {doctor.credentials}
@@ -272,7 +290,9 @@ export default function PatientBooking() {
       specialty: doctorDetail?.specialization || passedDoctor?.specialty || "General Medicine",
       subspecialty: passedDoctor?.subspecialty || "",
       experience: doctorDetail?.work_experience_years ?? passedDoctor?.experience ?? null,
-      photo: passedDoctor?.photo || FALLBACK_PHOTO,
+      photo: doctorDetail?.profile_picture
+        ? resolveMediaUrl(doctorDetail.profile_picture)
+        : passedDoctor?.photo || "",
     }),
     [doctorDetail, passedDoctor, doctorId]
   );

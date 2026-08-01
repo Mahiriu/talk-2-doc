@@ -190,9 +190,9 @@ function AccountPanel({ user, role, onSaved }) {
     try {
       let updatedUser;
       if (role === "doctor") {
+        // Name is deliberately omitted — doctors can't change it once
+        // registered, so there's nothing for this call to send for it.
         const updated = await updateMyDoctorProfile({
-          first_name: form.firstName.trim(),
-          last_name: form.lastName.trim(),
           email: form.email.trim(),
         });
         updatedUser = {
@@ -231,20 +231,31 @@ function AccountPanel({ user, role, onSaved }) {
 
       <div className="divide-y divide-[#eef0f2]">
         <SettingsRow label="Name">
-          <div className="grid grid-cols-2 gap-3">
+          {role === "doctor" ? (
             <div>
-              <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                First name
-              </label>
-              <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.firstName} onChange={set("firstName")} />
+              <p className="text-sm font-medium" style={{ color: Colors.textDark }}>
+                {form.firstName} {form.lastName}
+              </p>
+              <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+                Your name was set during registration and can't be changed.
+              </p>
             </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                Last name
-              </label>
-              <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.lastName} onChange={set("lastName")} />
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                  First name
+                </label>
+                <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.firstName} onChange={set("firstName")} />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                  Last name
+                </label>
+                <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.lastName} onChange={set("lastName")} />
+              </div>
             </div>
-          </div>
+          )}
         </SettingsRow>
 
         <SettingsRow label="Email address">

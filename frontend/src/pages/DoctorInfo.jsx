@@ -7,6 +7,7 @@ import {
   GraduationCap,
   ClipboardList,
   Loader2,
+  User,
 } from "lucide-react";
 
 import Footer from "../components/Footer";
@@ -28,9 +29,6 @@ const Colors = {
   muted: "#6b7280",
   faint: "#9ca3af",
 };
-
-const FALLBACK_PHOTO =
-  "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
 
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
@@ -74,6 +72,29 @@ function summarizeAvailability(availability) {
   const minStart = [...availability.map((a) => a.start_time)].sort()[0];
   const maxEnd = [...availability.map((a) => a.end_time)].sort().slice(-1)[0];
   return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
+}
+
+// Doctors without a profile picture (or whose photo URL fails to load) get a
+// generic person icon instead of a photo; object-contain (rather than cover)
+// keeps a real photo from being cropped inside the fixed-size box.
+function DoctorPhoto({ photo, name }) {
+  const [errored, setErrored] = useState(false);
+  const showIcon = !photo || errored;
+
+  return (
+    <div className="w-full h-56 sm:w-36 sm:h-40 flex items-center justify-center rounded-xl bg-slate-100 flex-shrink-0 overflow-hidden">
+      {showIcon ? (
+        <User size={40} className="text-slate-400" />
+      ) : (
+        <img
+          src={photo}
+          alt={name}
+          onError={() => setErrored(true)}
+          className="w-full h-full object-contain"
+        />
+      )}
+    </div>
+  );
 }
 
 function CardsHeading({ icon: Icon, children }) {
@@ -149,7 +170,7 @@ export default function DoctorInfo() {
       practiceLocation: doctorDetail?.practice_location || "",
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
-        : passedDoctor?.photo || FALLBACK_PHOTO,
+        : passedDoctor?.photo || "",
     }),
     [doctorDetail, passedDoctor, doctorId]
   );
@@ -198,11 +219,7 @@ export default function DoctorInfo() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
               <div className="flex flex-col sm:flex-row gap-5">
-                <img
-                  src={doctor.photo}
-                  alt={doctor.name}
-                  className="w-full h-auto max-h-80 sm:w-36 sm:h-40 sm:max-h-none object-cover rounded-xl flex-shrink-0"
-                />
+                <DoctorPhoto photo={doctor.photo} name={doctor.name} />
 
                 <div className="flex-1">
                   <h1 className="text-xl font-bold">{doctor.name}</h1>

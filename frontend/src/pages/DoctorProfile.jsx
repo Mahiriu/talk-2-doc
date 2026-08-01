@@ -224,8 +224,8 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const handleSave = async () => {
-    if (!form.first_name.trim() || !form.last_name.trim() || !form.email.trim()) {
-      setError("First name, last name, and email are required.");
+    if (!form.email.trim()) {
+      setError("Email is required.");
       return;
     }
     setSaving(true);
@@ -234,9 +234,9 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       if (photoFile) {
         await uploadMyDoctorPhoto(photoFile);
       }
+      // Name is deliberately omitted — doctors can't change it once
+      // registered, so there's nothing for this call to send for it.
       const updated = await updateMyDoctorProfile({
-        first_name: form.first_name.trim(),
-        last_name: form.last_name.trim(),
         email: form.email.trim(),
         gender: form.gender,
         address: form.address,
@@ -326,15 +326,17 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           />
         )}
 
+        <div className="mb-4">
+          <label className={labelClass}>Name</label>
+          <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>
+            {form.first_name} {form.last_name}
+          </p>
+          <p className="mt-0.5 text-xs" style={{ color: DocDash.textMute }}>
+            Your name was set during registration and can't be changed.
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-          <div>
-            <label className={labelClass}>First Name</label>
-            <input className={inputClass} value={form.first_name} onChange={set("first_name")} />
-          </div>
-          <div>
-            <label className={labelClass}>Last Name</label>
-            <input className={inputClass} value={form.last_name} onChange={set("last_name")} />
-          </div>
           <div className="sm:col-span-2">
             <label className={labelClass}>Email</label>
             <input type="email" className={inputClass} value={form.email} onChange={set("email")} />

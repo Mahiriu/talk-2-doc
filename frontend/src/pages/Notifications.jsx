@@ -95,15 +95,15 @@ function StatCard({ filter, count, active, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-1 items-center gap-3 rounded-xl border bg-white p-4 text-left transition"
+      className="flex flex-col items-center gap-1.5 rounded-xl border bg-white p-3 text-center transition sm:flex-1 sm:flex-row sm:gap-3 sm:p-4 sm:text-left"
       style={{ borderColor: active ? color : Colors.cardBorder, boxShadow: active ? `0 0 0 1px ${color}` : "none" }}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: bg, color }}>
-        <Icon size={18} />
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9" style={{ background: bg, color }}>
+        <Icon size={16} />
       </span>
       <div className="min-w-0">
-        <p className="text-xs" style={{ color: Colors.textMute }}>{label}</p>
-        <p className="text-lg font-bold" style={{ color: Colors.textDark }}>{count}</p>
+        <p className="truncate text-[11px] sm:text-xs" style={{ color: Colors.textMute }}>{label}</p>
+        <p className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>{count}</p>
       </div>
     </button>
   );
@@ -249,7 +249,7 @@ export default function Notifications() {
           )}
         </div>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-6 grid grid-cols-3 gap-2 sm:flex sm:flex-row sm:gap-3">
           {FILTERS.map((f) => (
             <StatCard
               key={f.key}

@@ -57,7 +57,7 @@ return (
       <p className="text-teal-600 text-sm font-medium mb-2"> Talk to a Doctor Online</p>
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
     <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center">
-      <div className="flex flex-row gap-3 md:contents">
+      <div className="flex flex-col gap-3 md:contents">
       <select className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
       <option>What do you need help with?</option>
       <option>General consultation</option>

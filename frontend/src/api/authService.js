@@ -112,6 +112,7 @@ export async function registerDoctor(form, frontFile, backFile) {
   body.append("last_name", form.lName);
   body.append("date_of_birth", form.dob); // <input type="date"> already gives YYYY-MM-DD
   body.append("phone", form.phone);
+  body.append("practice_location", form.location);
   body.append("license_number", form.licenseNumber);
   body.append("registration_number", form.regNumber);
   body.append("registration_date", form.regDate);

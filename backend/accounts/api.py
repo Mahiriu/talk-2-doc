@@ -149,7 +149,7 @@ def register_doctor(
             phone=data.phone,
             role=User.Role.DOCTOR,
         )
-        doctor = Doctor.objects.create(user=user)
+        doctor = Doctor.objects.create(user=user, practice_location=data.practice_location)
         DoctorLicense.objects.create(
             doctor=doctor,
             license_number=data.license_number,
