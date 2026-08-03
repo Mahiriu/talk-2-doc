@@ -1,5 +1,6 @@
 from ninja import Schema
 from datetime import date, time, datetime, timedelta
+from django.utils import timezone
 
 
 def _age_from_dob(dob):
@@ -19,7 +20,8 @@ def _is_within_meet_window(obj):
     start = datetime.combine(obj.schedule_date, obj.schedule_time)
     end = start + timedelta(minutes=obj.duration_minutes)
     early = start - timedelta(minutes=MEET_EARLY_JOIN_MINUTES)
-    return early <= datetime.now() <= end
+    now = timezone.localtime(timezone.now()).replace(tzinfo=None)
+    return early <= now <= end
 
 
 def _is_meet_available(obj):

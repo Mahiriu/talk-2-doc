@@ -39,8 +39,8 @@ def _reminder_items(user):
     # real row at the right moment, so "starting soon" reminders are computed
     # fresh on every request instead. They always render as already-read
     # (there's no row to mark read) — matches _is_meet_available's convention
-    # of comparing naive datetime.now() against the naive schedule_date/
-    # schedule_time fields (OS-local wall clock), not timezone.now().
+    # of comparing local wall-clock time against the naive schedule_date/
+    # schedule_time fields (Asia/Manila), not the server OS's own timezone.
     if user.role == "doctor":
         profile = getattr(user, "doctor_profile", None)
     elif user.role == "patient":
@@ -50,7 +50,7 @@ def _reminder_items(user):
     if profile is None:
         return []
 
-    now = datetime.now()
+    now = timezone.localtime(timezone.now()).replace(tzinfo=None)
     soon = now + timedelta(minutes=REMINDER_WINDOW_MINUTES)
     candidates = profile.appointments.filter(
         status__in=["pending", "confirmed"],
