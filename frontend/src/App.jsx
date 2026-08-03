@@ -1,6 +1,7 @@
 import React from "react";
 import {Routes, Route, useLocation} from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
+import ToastNotifications from "./components/ToastNotifications";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
@@ -50,6 +51,7 @@ function App  () {
     return (
         <>
         <ScrollToTop/>
+        <ToastNotifications/>
         <PageTransition>
         <Routes>
             <Route path="/" element={<Landing/>}/>

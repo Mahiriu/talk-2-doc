@@ -8,10 +8,13 @@ import {
   ClipboardList,
   Loader2,
   User,
+  Star,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 import Footer from "../components/Footer";
-import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
 import { resolveMediaUrl } from "../api/axios";
 import { getCurrentUser } from "../api/authService";
 import Navbar from "../components/Navbar";
@@ -36,9 +39,28 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 const WEEKDAY_ORDER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+const REVIEWS_PAGE_SIZE = 5;
+const STAR_FILTERS = [0, 5, 4, 3, 2, 1];
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
+
+function formatReviewDate(dateStr) {
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
+function nicknNames(name) {
+  return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+}
+
+function avatarColor(name) {
+  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
+  let a = 0;
+  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
+  return colors[Math.abs(a) % colors.length];
+}
 
 function formatTime(hhmmss) {
   if (!hhmmss) return "";
@@ -97,6 +119,38 @@ function DoctorPhoto({ photo, name }) {
   );
 }
 
+function ReviewAvatar({ name, src }) {
+  const [errored, setErrored] = useState(false);
+  if (!src || errored) {
+    return (
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+        style={{ background: avatarColor(name || "?"), color: "#374151" }}
+      >
+        {nicknNames(name || "?")}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={name}
+      onError={() => setErrored(true)}
+      className="h-10 w-10 shrink-0 rounded-full object-cover"
+    />
+  );
+}
+
+function StarRow({ rating, size = 14 }) {
+  return (
+    <div className="flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} size={size} fill={n <= rating ? "#f59e0b" : "none"} style={{ color: n <= rating ? "#f59e0b" : "#d1d5db" }} />
+      ))}
+    </div>
+  );
+}
+
 function CardsHeading({ icon: Icon, children }) {
   return (
     <div className="flex items-center gap-2 mb-5">
@@ -118,6 +172,13 @@ export default function DoctorInfo() {
   const [rates, setRates] = useState([]);
   const [loading, setLoading] = useState(Boolean(doctorId));
   const [loadError, setLoadError] = useState("");
+
+  const [reviews, setReviews] = useState([]);
+  const [reviewsCount, setReviewsCount] = useState(0);
+  const [reviewsPage, setReviewsPage] = useState(1);
+  const [ratingFilter, setRatingFilter] = useState(0);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsError, setReviewsError] = useState("");
 
   const today = new Date();
   const viewYear = today.getFullYear();
@@ -155,6 +216,38 @@ export default function DoctorInfo() {
       active = false;
     };
   }, [doctorId]);
+
+  // Resets to page 1 whenever the star filter (or doctor) changes, so a
+  // filter switch never leaves the view stranded on a now out-of-range page.
+  useEffect(() => {
+    setReviewsPage(1);
+  }, [ratingFilter, doctorId]);
+
+  useEffect(() => {
+    if (!doctorId) return;
+    let active = true;
+    setReviewsLoading(true);
+    setReviewsError("");
+
+    getDoctorReviews(doctorId, { page: reviewsPage, rating: ratingFilter || undefined })
+      .then((data) => {
+        if (!active) return;
+        setReviews(data.items ?? []);
+        setReviewsCount(data.count ?? 0);
+      })
+      .catch((err) => {
+        if (active) setReviewsError(err.message);
+      })
+      .finally(() => {
+        if (active) setReviewsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [doctorId, reviewsPage, ratingFilter]);
+
+  const reviewsTotalPages = Math.max(1, Math.ceil(reviewsCount / REVIEWS_PAGE_SIZE));
 
   const doctor = useMemo(
     () => ({
@@ -369,6 +462,119 @@ export default function DoctorInfo() {
               <p className="text-xs tracking-wide pl-6" style={{ color: Colors.muted }}>
                 {doctor.education || "Not provided yet."}
               </p>
+            </div>
+          </section>
+
+          {/* Reviews */}
+          <section className="mt-10">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Star size={20} style={{ color: Colors.green }} strokeWidth={2.2} />
+                <h2 className="text-lg sm:text-xl font-semibold text-black">Reviews</h2>
+              </div>
+              {doctorDetail?.review_count > 0 && (
+                <div className="flex items-center gap-1.5 text-sm">
+                  <Star size={16} fill="#f59e0b" style={{ color: "#f59e0b" }} />
+                  <span className="font-semibold">{doctorDetail.review_average?.toFixed(1)}</span>
+                  <span className="text-slate-400">
+                    ({doctorDetail.review_count} review{doctorDetail.review_count === 1 ? "" : "s"})
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
+              <div className="mb-5 flex flex-wrap gap-2">
+                {STAR_FILTERS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRatingFilter(n)}
+                    className="rounded-full border px-3 py-1.5 text-xs font-medium transition"
+                    style={
+                      ratingFilter === n
+                        ? { background: Colors.green, borderColor: Colors.green, color: "white" }
+                        : { borderColor: "#e2e8f0", color: Colors.muted }
+                    }
+                  >
+                    {n === 0 ? "All" : `${n} ★`}
+                  </button>
+                ))}
+              </div>
+
+              {reviewsError && (
+                <p className="mb-4 text-sm" style={{ color: "#e23d3d" }}>
+                  {reviewsError}
+                </p>
+              )}
+
+              {reviewsLoading ? (
+                <p className="py-8 text-center text-sm" style={{ color: Colors.muted }}>
+                  Loading reviews…
+                </p>
+              ) : reviews.length ? (
+                <div className="divide-y divide-slate-100">
+                  {reviews.map((r) => (
+                    <div key={r.id} className="py-4 first:pt-0 last:pb-0">
+                      <div className="flex items-start gap-3">
+                        <ReviewAvatar
+                          name={r.patient_name}
+                          src={r.patient_profile_picture ? resolveMediaUrl(r.patient_profile_picture) : null}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <p className="truncate text-sm font-semibold">{r.patient_name}</p>
+                            <p className="shrink-0 text-xs text-slate-400">{formatReviewDate(r.created_at)}</p>
+                          </div>
+                          <StarRow rating={r.rating} />
+                          {r.comment ? (
+                            <p className="mt-1.5 text-sm leading-relaxed" style={{ color: Colors.muted }}>
+                              {r.comment}
+                            </p>
+                          ) : (
+                            <p className="mt-1.5 text-sm italic" style={{ color: Colors.faint }}>
+                              No comment left.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="py-8 text-center text-sm" style={{ color: Colors.muted }}>
+                  {ratingFilter ? `No ${ratingFilter}-star reviews yet.` : "No reviews yet."}
+                </p>
+              )}
+
+              {reviewsCount > REVIEWS_PAGE_SIZE && (
+                <div
+                  className="mt-5 flex items-center justify-between border-t pt-4 text-sm"
+                  style={{ color: Colors.muted, borderColor: "#eef0f2" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setReviewsPage((p) => Math.max(1, p - 1))}
+                    disabled={reviewsPage <= 1}
+                    className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 disabled:opacity-40"
+                  >
+                    <ChevronLeft size={16} />
+                    Prev
+                  </button>
+                  <span>
+                    Page {reviewsPage} of {reviewsTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReviewsPage((p) => Math.min(reviewsTotalPages, p + 1))}
+                    disabled={reviewsPage >= reviewsTotalPages}
+                    className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         </div>

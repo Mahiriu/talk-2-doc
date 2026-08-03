@@ -77,6 +77,7 @@ class AppointmentOutSchema(Schema):
     created_at: datetime
     has_emr: bool
     emr_id: int | None
+    has_review: bool
     patient_first_name: str
     patient_last_name: str
     patient_age: int | None
@@ -131,6 +132,10 @@ class AppointmentOutSchema(Schema):
     @staticmethod
     def resolve_has_emr(obj):
         return hasattr(obj, "emr")
+
+    @staticmethod
+    def resolve_has_review(obj):
+        return hasattr(obj, "review")
 
     @staticmethod
     def resolve_emr_id(obj):
@@ -242,6 +247,16 @@ class ReviewOutSchema(Schema):
     appointment_id: int
     patient_id: int
     doctor_id: int
+    patient_name: str
+    patient_profile_picture: str | None
     rating: int
     comment: str
     created_at: datetime
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        return f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip()
+
+    @staticmethod
+    def resolve_patient_profile_picture(obj):
+        return obj.patient.user.profile_picture.url if obj.patient.user.profile_picture else None

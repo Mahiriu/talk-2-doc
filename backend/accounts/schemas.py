@@ -1,6 +1,7 @@
 from ninja import Schema
 from datetime import date
 from pydantic import EmailStr
+from django.db.models import Avg
 
 class PatientRegisterSchema(Schema):
     email: EmailStr
@@ -210,6 +211,8 @@ class DoctorOutSchema(Schema):
     education: str
     practice_location: str
     profile_picture: str | None
+    review_average: float | None
+    review_count: int
 
     @staticmethod
     def resolve_first_name(obj):
@@ -222,5 +225,14 @@ class DoctorOutSchema(Schema):
     @staticmethod
     def resolve_profile_picture(obj):
         return obj.user.profile_picture.url if obj.user.profile_picture else None
+
+    @staticmethod
+    def resolve_review_average(obj):
+        avg = obj.reviews_received.aggregate(v=Avg("rating"))["v"]
+        return round(avg, 1) if avg is not None else None
+
+    @staticmethod
+    def resolve_review_count(obj):
+        return obj.reviews_received.count()
 
 

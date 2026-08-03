@@ -71,6 +71,20 @@ export const getDoctorRates = async (doctorId) => {
   }
 };
 
+// GET a paginated, optionally star-filtered list of a doctor's reviews
+// (public, used by DoctorInfo's Reviews section). Backend page size is 5.
+// Returns the raw ninja-pagination shape: { items: [...], count: <number> }.
+export const getDoctorReviews = async (doctorId, { page = 1, rating } = {}) => {
+  try {
+    const { data } = await api.get(`/appointments/doctors/${doctorId}/reviews`, {
+      params: { page, rating: rating || undefined },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET a paginated, filterable list of the logged-in doctor's appointments
 // (search by patient name, filter by status). Returns the raw ninja-pagination
 // shape: { items: [...], count: <number> }.

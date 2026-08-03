@@ -27,6 +27,10 @@ const Colors = {
   danger: "#dc2626",
 };
 
+// How long to hold a "left the call" presence report before actually sending
+// it, so an immediate remount (see the presence effect below) can cancel it.
+const PRESENCE_LEAVE_DEBOUNCE_MS = 300;
+
 function pad(n) {
   return String(n).padStart(2, "0");
 }
@@ -583,6 +587,7 @@ export default function CallStub({
   const [seenCount, setSeenCount] = useState(messages.length);
   const chatCloseTimeoutRef = useRef(null);
   const scribeCloseTimeoutRef = useRef(null);
+  const presenceLeaveTimerRef = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -595,9 +600,23 @@ export default function CallStub({
   // is a fresh function each time the parent re-renders (every ~2s poll
   // tick), and re-firing on that would spam the backend with redundant
   // "still in call" writes instead of reporting a real join/leave.
+  //
+  // The "left" report is delayed and cancellable rather than fired straight
+  // from the cleanup, because React 18 StrictMode's dev-only mount -> cleanup
+  // -> mount cycle would otherwise send true, then false, then true again as
+  // three independent fire-and-forget PATCHes racing each other — whichever
+  // the server happens to process last wins, so the false write frequently
+  // landed last and stuck the flag at "not in call" even though this side
+  // never actually left. Cancelling the pending false report when the very
+  // next mount fires (i.e. within presenceLeaveMs) makes the pair a no-op, so
+  // only a genuine unmount (Leave/back/End Meeting, which has nothing left to
+  // remount and cancel it) actually reports "left".
   useEffect(() => {
+    clearTimeout(presenceLeaveTimerRef.current);
     onPresenceChange?.(true);
-    return () => onPresenceChange?.(false);
+    return () => {
+      presenceLeaveTimerRef.current = setTimeout(() => onPresenceChange?.(false), PRESENCE_LEAVE_DEBOUNCE_MS);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

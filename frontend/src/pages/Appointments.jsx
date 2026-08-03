@@ -13,6 +13,7 @@ import {
   Archive,
   FileText,
   FilePlus2,
+  Star,
 } from "lucide-react";
 import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
@@ -21,6 +22,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
+import RateAppointmentModal from "../components/RateAppointmentModal";
 import Navbar from "../components/Navbar";
 import RefundRequestFields from "../components/RefundRequestFields";
 import RefundStatusBadge from "../components/RefundStatusBadge";
@@ -169,6 +171,7 @@ export default function Appointments() {
   const [cancelSaving, setCancelSaving] = useState(false);
 
   const [roomNotice, setRoomNotice] = useState(null);
+  const [ratingAppointment, setRatingAppointment] = useState(null);
 
   // Patient-only: how many of the 3 weekly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
@@ -541,6 +544,27 @@ export default function Appointments() {
                         {a.has_emr ? "View/Edit EMR" : "Create EMR"}
                       </Link>
                     )}
+                    {view === "archive" && !isDoctor && a.status === "completed" && (
+                      a.has_review ? (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium"
+                          style={{ background: Colors.greenTint, color: Colors.green }}
+                        >
+                          <Star size={13} fill="currentColor" />
+                          Reviewed
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRatingAppointment(a)}
+                          className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
+                          style={{ background: "#f59e0b" }}
+                        >
+                          <Star size={13} />
+                          Rate Doctor
+                        </button>
+                      )
+                    )}
                   </div>
 
                   {isCancelling && (
@@ -629,6 +653,23 @@ export default function Appointments() {
         title={roomNotice?.title}
         message={roomNotice?.message}
         onClose={() => setRoomNotice(null)}
+      />
+
+      <RateAppointmentModal
+        open={!!ratingAppointment}
+        appointmentId={ratingAppointment?.id}
+        doctorName={
+          ratingAppointment && doctorsById[ratingAppointment.doctor_id]
+            ? `Dr. ${doctorsById[ratingAppointment.doctor_id].first_name} ${doctorsById[ratingAppointment.doctor_id].last_name}`.trim()
+            : ""
+        }
+        onClose={() => setRatingAppointment(null)}
+        onSubmitted={(review) => {
+          setAppointments((list) =>
+            list.map((a) => (a.id === review.appointment_id ? { ...a, has_review: true } : a))
+          );
+          setRatingAppointment(null);
+        }}
       />
     </div>
   );

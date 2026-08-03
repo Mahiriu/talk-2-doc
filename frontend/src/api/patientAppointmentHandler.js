@@ -55,3 +55,15 @@ export const getCancellationStatus = async () => {
     throw new Error(extractError(error));
   }
 };
+
+// POST a review for a completed appointment. Rating (1-5) is required by the
+// backend; comment is optional. Fails with 409 if this appointment already
+// has a review, or 400 if it isn't completed yet.
+export const createReview = async (appointmentId, { rating, comment = "" }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/review`, { rating, comment });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

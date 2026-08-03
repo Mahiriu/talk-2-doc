@@ -10,7 +10,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
-from payments.models import Payment
+from payments.models import Payment, RefundRequest
 from payments.services import create_refund_request
 from telehealth.services import delete_room_for_appointment
 from .models import Appointment, AppointmentStatusHistory, Review
@@ -35,7 +35,7 @@ PATCH  /{id}/scribe-consent         - patient grants/denies AI Scribe permission
 PATCH  /{id}/call-presence          - caller reports whether their own call view is currently open
 GET    /{id}/status-history        - view status change history for an appointment
 POST   /{id}/review                - patient leaves a review for a completed appointment
-GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews
+GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews (paginated, optional ?rating= filter)
 
 """
 
@@ -185,6 +185,22 @@ def get_cancellation_status(request):
     return get_patient_cancellation_status(request.user.patient_profile)
 
 
+# A cancelled appointment whose refund was approved this long ago is
+# considered fully settled and drops out of both the active list and the
+# Archive entirely (not just moved) — there's nothing left for either side to
+# act on, and the record still exists in the DB for anyone with a direct link.
+REFUND_HIDE_GRACE = timedelta(days=2)
+
+
+def _hide_settled_cancellations(qs):
+    cutoff = timezone.now() - REFUND_HIDE_GRACE
+    return qs.exclude(
+        status=Appointment.Status.CANCELLED,
+        refund_request__status=RefundRequest.Status.APPROVED,
+        refund_request__reviewed_at__lt=cutoff,
+    )
+
+
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_appointments(request, patient_id: int = None, search: str = None, status: str = None):
@@ -195,6 +211,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
     if request.user.role == "doctor":
         # Only paid appointments are visible to the doctor.
         qs = Appointment.objects.select_related("patient__user", "refund_request").filter(doctor__user=request.user, is_paid=True)
+        qs = _hide_settled_cancellations(qs)
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
         if search:
@@ -203,19 +220,26 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             )
         if statuses:
             qs = qs.filter(status__in=statuses)
+        else:
+            # Completed consultations live exclusively in the Archive view
+            # (which asks for status="completed" explicitly, bypassing this
+            # branch), so the default "All Status" list shouldn't surface them.
+            qs = qs.exclude(status=Appointment.Status.COMPLETED)
         return qs.order_by("-schedule_date", "-schedule_time")
     elif request.user.role != "patient":
         raise HttpError(403, "Only doctors and patients can access appointments")
 
-    qs = Appointment.objects.select_related("patient__user", "refund_request").filter(patient__user=request.user)
+    qs = Appointment.objects.select_related("patient__user", "refund_request", "review").filter(patient__user=request.user)
+    qs = _hide_settled_cancellations(qs)
     if statuses:
         qs = qs.filter(status__in=statuses)
     else:
         # Unpaid bookings are limbo until the PayMongo webhook confirms them
         # (or the 15-min expiry cancels them), so a failed/abandoned payment
         # shouldn't surface as a real appointment. An explicit status filter can
-        # still request them (e.g. a payment-status view).
-        qs = qs.exclude(status=Appointment.Status.PENDING_PAYMENT)
+        # still request them (e.g. a payment-status view). Completed ones are
+        # excluded here too — see the doctor branch's comment above.
+        qs = qs.exclude(status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.COMPLETED])
     return qs.order_by("-schedule_date", "-schedule_time")
 
 
@@ -524,6 +548,9 @@ def create_review(request, id: int, data: ReviewCreateSchema):
     if hasattr(appointment,"review"):
         raise HttpError(409, "This appointment has already been reviewed")
 
+    if not (1 <= data.rating <= 5):
+        raise HttpError(400, "Rating must be between 1 and 5")
+
     review = Review.objects.create(
         appointment=appointment,
         patient=appointment.patient,
@@ -544,5 +571,9 @@ def create_review(request, id: int, data: ReviewCreateSchema):
     return review
 
 @router.get("/doctors/{doctor_id}/reviews", response=list[ReviewOutSchema], auth=None)
-def list_doctor_reviews(request, doctor_id: int):
-    return Review.objects.filter(doctor_id=doctor_id).order_by("-created_at")
+@paginate(PageNumberPagination, page_size=5)
+def list_doctor_reviews(request, doctor_id: int, rating: int = None):
+    qs = Review.objects.select_related("patient__user").filter(doctor_id=doctor_id)
+    if rating is not None:
+        qs = qs.filter(rating=rating)
+    return qs.order_by("-created_at")
