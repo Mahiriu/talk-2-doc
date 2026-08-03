@@ -58,7 +58,11 @@ export function extractError(err) {
     return "Could not reach the server. Please try again.";
   }
   if (typeof data === "string") return data;
-  if (data.detail) return data.detail; // common for auth failures
+  if (typeof data.detail === "string") return data.detail; // common for auth failures
+  if (Array.isArray(data.detail)) {
+    // Django Ninja validation errors: [{ type, loc, msg }, ...]
+    return data.detail.map((e) => e.msg || JSON.stringify(e)).join(" ");
+  }
   // Field errors like { email: ["already exists"], password: ["too short"] }
   return Object.values(data).flat().join(" ");
 }
