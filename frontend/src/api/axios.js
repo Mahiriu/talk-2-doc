@@ -12,8 +12,9 @@ import axios from "axios";
 
 // Your Django backend's address. The "/api" is included here so every call
 // you write is just the part after it, e.g. api.post("/accounts/login").
-// If you deploy later, change this one line (or read it from an env var).
-const BACKEND_ORIGIN = "http://localhost:8000";
+// Set VITE_API_URL in .env (or the Render dashboard) to point at a deployed
+// backend; falls back to the local dev server when it's unset.
+const BACKEND_ORIGIN = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const api = axios.create({
   baseURL: `${BACKEND_ORIGIN}/api`,
@@ -62,7 +63,7 @@ api.interceptors.response.use(
         // NOTE: we use plain `axios` here, not `api`, on purpose.
         // Using `api` would re-attach the EXPIRED token and could loop.
         const res = await axios.post(
-          "http://localhost:8000/api/token/refresh",
+          `${BACKEND_ORIGIN}/api/token/refresh`,
           { refresh }
         );
 

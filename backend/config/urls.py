@@ -32,5 +32,8 @@ urlpatterns = [
     path('api/', api.urls)
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+# Served directly by Django regardless of DEBUG since no S3/CDN is configured.
+# NOTE: on Render's free tier this disk is ephemeral, so uploaded files are
+# lost on every redeploy/restart - fine for testing, not for real production.
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

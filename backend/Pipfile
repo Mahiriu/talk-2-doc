@@ -17,6 +17,10 @@ livekit-api = "*"
 
 requests = "*"
 python-dotenv = "*"
+gunicorn = "*"
+whitenoise = "*"
+dj-database-url = "*"
+psycopg = {extras = ["binary"], version = "*"}
 
 [dev-packages]
 
