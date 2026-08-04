@@ -16,10 +16,13 @@ import {
   Cell,
 } from "recharts";
 import { getDoctorDashboard } from "../api/doctorAppointmentHandler";
+import { getMyLicenses, getMyVerificationDocuments, getMyVerificationHistory } from "../api/doctorProfileHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { getVerificationSteps } from "../utils/verificationSteps";
 import Navbar from "../components/Navbar";
 import DoctorEarningsPanel from "../components/DoctorEarningsPanel";
+import VerificationStepsSummary from "../components/VerificationStepsSummary";
 
 const DocDash = {
   headerBg: "#d9ebef",
@@ -164,6 +167,7 @@ export default function DoctorDashboard() {
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [verificationSteps, setVerificationSteps] = useState(null);
 
   useEffect(() => {
     let active = true; // guard against setting state after unmount
@@ -185,6 +189,30 @@ export default function DoctorDashboard() {
     };
 
     load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Non-critical: drives the "Verification Steps" summary widget below. If
+  // any of these fail the widget just doesn't render, same as the rest of
+  // this dashboard's optional data.
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getMyLicenses().catch(() => []),
+      getMyVerificationDocuments().catch(() => []),
+      getMyVerificationHistory().catch(() => []),
+    ]).then(([licenses, docs, history]) => {
+      if (!active) return;
+      setVerificationSteps(
+        getVerificationSteps({
+          license: licenses?.[0] || null,
+          docs: docs || [],
+          latestVerification: history?.[0] || null,
+        })
+      );
+    });
     return () => {
       active = false;
     };
@@ -212,6 +240,14 @@ export default function DoctorDashboard() {
           >
             {error}
           </div>
+        )}
+
+        {verificationSteps && (
+          <VerificationStepsSummary
+            steps={verificationSteps.steps}
+            completedCount={verificationSteps.completedCount}
+            total={verificationSteps.total}
+          />
         )}
 
         {/* Stat cards — stacked on mobile, 3 across from sm and up */}

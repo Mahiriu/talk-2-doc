@@ -46,6 +46,17 @@ export const isDateAfter = (laterValue, earlierValue) => {
 // 10-year license and a 1-year license each get a proportional warning period.
 const EXPIRING_WINDOW_RATIO = 0.1;
 
+// Whole years elapsed since dobValue, or null if dobValue isn't a valid date.
+export const calculateAge = (dobValue) => {
+  if (!isValidDate(dobValue)) return null;
+  const dob = new Date(dobValue);
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+  return age;
+};
+
 export const getLicenseStatus = (regDateValue, expiryDateValue) => {
   if (!isValidDate(regDateValue) || !isValidDate(expiryDateValue)) return null;
 

@@ -1,5 +1,5 @@
 from ninja import Schema
-from datetime import date
+from datetime import date, datetime
 from pydantic import EmailStr
 from django.db.models import Avg
 
@@ -199,6 +199,30 @@ class PatientProfileUpdateSchema(Schema):
     address: str | None = None
     phone: str | None = None
     date_of_birth: date | None = None
+
+class ParentalConsentSchema(Schema):
+    guardian_name: str
+    family_role: str
+    id_type: str
+    consent_given: bool
+
+class ParentalConsentOutSchema(Schema):
+    id: int
+    guardian_name: str
+    family_role: str
+    id_type: str
+    id_image_front: str | None
+    id_image_back: str | None
+    consent_given: bool
+    created_at: datetime
+
+    @staticmethod
+    def resolve_id_image_front(obj):
+        return obj.id_image_front.url if obj.id_image_front else None
+
+    @staticmethod
+    def resolve_id_image_back(obj):
+        return obj.id_image_back.url if obj.id_image_back else None
 
 class DoctorOutSchema(Schema):
     id: int

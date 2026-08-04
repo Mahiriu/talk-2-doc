@@ -12,8 +12,9 @@ from .schemas import (
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
+    ParentalConsentSchema, ParentalConsentOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -83,9 +84,10 @@ POST  /staff/login       - staff/admin login (separate portal, never patients/do
 GET   /staff/dashboard   - staff/admin dashboard stats
 PATCH /staff/me/profile  - staff updates own editable fields
 
-GET   /patients/me/profile        - patient views own profile
-PATCH /patients/me/profile        - patient updates own editable fields
-POST  /patients/me/profile/photo  - patient uploads/replaces profile picture
+GET   /patients/me/profile             - patient views own profile
+PATCH /patients/me/profile             - patient updates own editable fields
+POST  /patients/me/profile/photo       - patient uploads/replaces profile picture
+POST  /patients/me/parental-consent    - patient (minor) submits guardian consent + ID
 
 POST  /me/change-password         - doctor or patient changes their own password
 
@@ -590,3 +592,36 @@ def upload_patient_profile_photo(request, file: UploadedFile = File(...)):
     patient.user.save()
     log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile photo", ActivityLog.Status.WARNING)
     return patient
+
+
+# Parental consent (minor patients) — submitted right after registration, while
+# the patient is still briefly authenticated (see register_patient()). Re-submitting
+# replaces the existing record rather than erroring, so a failed upload can be retried.
+@router.post("/patients/me/parental-consent", response=ParentalConsentOutSchema, auth=JWTAuth())
+def submit_parental_consent(
+    request,
+    data: ParentalConsentSchema = Form(...),
+    id_front: UploadedFile = File(...),
+    id_back: UploadedFile = File(...),
+):
+    patient = _require_patient(request)
+    if data.family_role not in ParentalConsent.FamilyRole.values:
+        raise HttpError(400, "Invalid family role")
+    if data.id_type not in ParentalConsent.IdType.values:
+        raise HttpError(400, "Invalid ID type")
+    if not data.consent_given:
+        raise HttpError(400, "Consent is required")
+
+    consent, _ = ParentalConsent.objects.update_or_create(
+        patient=patient,
+        defaults=dict(
+            guardian_name=data.guardian_name.strip(),
+            family_role=data.family_role,
+            id_type=data.id_type,
+            id_image_front=id_front,
+            id_image_back=id_back,
+            consent_given=True,
+        ),
+    )
+    log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Submitted parental consent", ActivityLog.Status.WARNING)
+    return consent

@@ -32,7 +32,10 @@ import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import RenewLicenseModal from "../components/RenewLicenseModal";
 import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
 import ImageLightboxModal from "../components/ImageLightboxModal";
+import VerificationStepsCard from "../components/VerificationStepsCard";
+import SubmittedToast from "../components/SubmittedToast";
 import { ID_DOCUMENT_TYPES } from "../constants/verification";
+import { getVerificationSteps } from "../utils/verificationSteps";
 
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const isImageFile = (name) => Boolean(name && IMAGE_EXTENSIONS.test(name));
@@ -415,7 +418,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 // shared with WhatYouCanDoCard, so a renewal/upload made in either card is
 // reflected in both — call `onUpdated` after any change instead of refetching
 // locally.
-function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUpdated }) {
+function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUpdated, onSubmitted }) {
   const [idType, setIdType] = useState(ID_DOCUMENT_TYPES[0].key);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -439,6 +442,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
     try {
       await submitForVerification();
       onUpdated();
+      onSubmitted?.();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -647,6 +651,7 @@ export default function DoctorProfile() {
   const [latestVerification, setLatestVerification] = useState(null);
   const [license, setLicense] = useState(null);
   const [verificationDocs, setVerificationDocs] = useState([]);
+  const [showSubmittedToast, setShowSubmittedToast] = useState(false);
 
   // Single source of truth for license/verification-document/status data,
   // shared by WhatYouCanDoCard and VerificationDocumentsCard so an action in
@@ -693,6 +698,7 @@ export default function DoctorProfile() {
 
   const displayName = profile ? `Dr. ${profile.first_name} ${profile.last_name}`.trim() : "Doctor";
   const photoUrl = resolveMediaUrl(profile?.profile_picture);
+  const verificationSteps = getVerificationSteps({ license, docs: verificationDocs, latestVerification });
 
   return (
     <div className="min-h-screen w-full" style={{ background: DocDash.page, color: DocDash.textDark }}>
@@ -818,12 +824,21 @@ export default function DoctorProfile() {
                 </div>
               </div>
 
+              {!verificationSteps.allComplete && (
+                <VerificationStepsCard
+                  steps={verificationSteps.steps}
+                  completedCount={verificationSteps.completedCount}
+                  total={verificationSteps.total}
+                />
+              )}
+
               <VerificationDocumentsCard
                 license={license}
                 docs={verificationDocs}
                 verified={profile.verification_status}
                 latestStatus={latestVerification?.status}
                 onUpdated={refreshVerificationData}
+                onSubmitted={() => setShowSubmittedToast(true)}
               />
             </div>
 
@@ -861,6 +876,8 @@ export default function DoctorProfile() {
           }}
         />
       )}
+
+      <SubmittedToast show={showSubmittedToast} onDone={() => setShowSubmittedToast(false)} />
     </div>
   );
 }

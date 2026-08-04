@@ -41,6 +41,35 @@ class Patient(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="patient_profile")
 
 
+class ParentalConsent(models.Model):
+    class FamilyRole(models.TextChoices):
+        PARENT = "parent", "Parent"
+        LEGAL_GUARDIAN = "legal_guardian", "Legal Guardian"
+        GRANDPARENT = "grandparent", "Grandparent"
+        SIBLING = "sibling", "Sibling"
+        OTHER_RELATIVE = "other_relative", "Other Relative"
+
+    class IdType(models.TextChoices):
+        NATIONAL_ID = "national_id", "National ID (PhilSys)"
+        PASSPORT = "passport", "Passport"
+        DRIVERS_LICENSE = "drivers_license", "Driver's License"
+        VOTERS_ID = "voters_id", "Voter's ID"
+        UMID = "umid", "UMID"
+        POSTAL_ID = "postal_id", "Postal ID"
+
+    patient = models.OneToOneField(Patient, on_delete=models.CASCADE, related_name="parental_consent")
+    guardian_name = models.CharField(max_length=150)
+    family_role = models.CharField(max_length=20, choices=FamilyRole.choices)
+    id_type = models.CharField(max_length=20, choices=IdType.choices)
+    id_image_front = models.FileField(upload_to="parental_consents/")
+    id_image_back = models.FileField(upload_to="parental_consents/")
+    consent_given = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Parental consent for {self.patient.user.get_full_name()} ({self.guardian_name})"
+
+
 class Staff(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="staff_profile")
 

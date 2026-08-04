@@ -2,11 +2,12 @@ import {useState, useEffect} from "react";
 import {Eye, EyeOff} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerPatient, googleAuth, extractError, logout } from "../api/authService"; // <-- service
-import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate } from "../utils/validators";
+import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
+import ParentalConsentModal from "../components/ParentalConsentModal";
 
 const SESSION_KEY = "t2d_patient_register";
 
@@ -53,6 +54,7 @@ export default function PatientRegister() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [agree, setAgree] = useState(saved.agree);
+    const [needsConsent, setNeedsConsent] = useState(false);
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -117,13 +119,21 @@ export default function PatientRegister() {
         setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
         try {
             await registerPatient({ ...form, pass }); // merge password into payload
-            logout();         // registration auto-issues tokens; drop them so the patient has to log in
-            clearSession(SESSION_KEY);
-            setStatusModal({
-                status: "success",
-                title: "Account created!",
-                message: `Welcome to Talk2Doc, ${form.fName || "there"}! Please log in to continue.`,
-            });
+            const age = calculateAge(form.DoB);
+            if (age !== null && age < 18) {
+                // Tokens are already saved by registerPatient() — stay logged in
+                // (don't clear session yet either) until consent is submitted.
+                setStatusModal(null);
+                setNeedsConsent(true);
+            } else {
+                logout();         // registration auto-issues tokens; drop them so the patient has to log in
+                clearSession(SESSION_KEY);
+                setStatusModal({
+                    status: "success",
+                    title: "Account created!",
+                    message: `Welcome to Talk2Doc, ${form.fName || "there"}! Please log in to continue.`,
+                });
+            }
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));
@@ -214,6 +224,9 @@ export default function PatientRegister() {
                     </Field>
                     <Field label="Date of Birth">
                         <input className={inputBox} placeholder="mm/dd/yyyy" value = {form.DoB} onChange={set("DoB")} type="date" />
+                        {form.DoB && calculateAge(form.DoB) !== null && (
+                            <p className="mt-1 text-xs text-gray-500">Age: {calculateAge(form.DoB)} years old</p>
+                        )}
                     </Field>
                     <Field label="Phone Number">
                         <input className={inputBox} placeholder="09XXXXXXXXX" value = {form.phone} onChange={set("phone")}/>
@@ -353,6 +366,20 @@ export default function PatientRegister() {
         message={statusModal?.message}
         accent={accent}
         onClose={statusModal?.status === "success" ? () => navigate("/login") : undefined}
+      />
+
+      <ParentalConsentModal
+        open={needsConsent}
+        onSubmitted={() => {
+            logout();
+            clearSession(SESSION_KEY);
+            setNeedsConsent(false);
+            setStatusModal({
+                status: "success",
+                title: "Account created!",
+                message: `Welcome to Talk2Doc, ${form.fName || "there"}! Please log in to continue.`,
+            });
+        }}
       />
         </div>
     )
