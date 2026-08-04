@@ -1,3 +1,4 @@
+import logging
 import random
 import re
 from datetime import timedelta
@@ -20,6 +21,7 @@ from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
 from django.conf import settings
 from django.contrib.auth.hashers import make_password, check_password as verify_hashed_value
+from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q, Count
 from django.utils import timezone
@@ -29,6 +31,8 @@ from core.models import ActivityLog
 from core.services import log_activity
 
 router = Router()
+
+logger = logging.getLogger(__name__)
 
 # Mirrors the strong-password checklist shown on Settings/PatientRegister/
 # DoctorRegister, so a request that bypasses the frontend (or a stale client)
@@ -50,6 +54,27 @@ OTP_TTL_MINUTES = 10
 
 def _generate_otp():
     return f"{random.randint(0, 10 ** OTP_LENGTH - 1):0{OTP_LENGTH}d}"
+
+def _send_otp_email(user, code):
+    message = (
+        f"Hi {user.first_name or 'there'},\n\n"
+        f"Your Talk2Doc password reset code is: {code}\n\n"
+        f"This code expires in {OTP_TTL_MINUTES} minutes. If you didn't request a "
+        "password reset, you can ignore this email — your password won't change.\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Your Talk2Doc password reset code",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Failed to send password reset email to user %s", user.id)
+        return False
 
 def _find_user_by_identifier(identifier):
     identifier = identifier.strip()
@@ -341,11 +366,10 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
         expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
     )
 
+    if not _send_otp_email(user, code) and not settings.DEBUG:
+        raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
+
     response = {"detail": "Verification code sent."}
-    # No email/SMS provider is wired up yet, so the only way to deliver the
-    # code in this environment is to surface it directly — same "demo mode"
-    # tradeoff the frontend previously made, but the code itself is now real
-    # and actually verified server-side.
     if settings.DEBUG:
         response["debug_otp"] = code
     return response
