@@ -5,7 +5,11 @@ services:
     rootDir: backend
     plan: free
     buildCommand: "pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate && python manage.py ensure_superuser"
-    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT"
+    # gthread + threads matters on the free plan: the default single sync
+    # worker serves one request at a time, so any IO wait (Supabase queries,
+    # Brevo SMTP, PayMongo/OpenAI/LiveKit calls) blocks the whole backend.
+    # 2 workers x 4 threads fits in 512MB and gives 8 concurrent requests.
+    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --worker-class gthread --timeout 120"
     envVars:
       - key: PYTHON_VERSION
         value: "3.14.6"
@@ -52,6 +56,26 @@ services:
       - key: LIVEKIT_API_SECRET
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+      # Email/OTP delivery via Brevo. Render blocks outbound SMTP on ports
+      # 25/465/587, so Gmail SMTP hangs until EMAIL_TIMEOUT and the OTP never
+      # arrives. Brevo's 2525 is not blocked.
+      - key: EMAIL_HOST
+        value: smtp-relay.brevo.com
+      - key: EMAIL_PORT
+        value: "2525"
+      # The Brevo *login* (like <id>@smtp-brevo.com) and the SMTP key
+      # (xsmtpsib-...), NOT the REST API key (xkeysib-...). If EMAIL_HOST_USER
+      # is unset or misspelled, settings.py silently falls back to the console
+      # email backend - send_mail "succeeds" and no mail is ever sent.
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      # Must be set explicitly: it defaults to EMAIL_HOST_USER, which under
+      # Brevo is the login rather than a real mailbox, and Brevo rejects mail
+      # From an address that is not a verified sender.
+      - key: DEFAULT_FROM_EMAIL
         sync: false
 
   - type: web
