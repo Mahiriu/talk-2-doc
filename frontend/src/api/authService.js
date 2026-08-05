@@ -172,22 +172,21 @@ export async function loginStaff(email, password) {
 // actually rejected, and the final step really does save the new password
 // (via the backend's user.set_password(), same as changePassword() above).
 
-// `identifier` is whatever the user typed (email or phone) — the backend
-// looks it up either way. Response may include `debug_otp` in dev, since no
-// email/SMS provider is configured yet.
-export async function requestPasswordReset(identifier) {
-  const res = await api.post("/accounts/forgot-password/request", { identifier });
+// Response may include `debug_otp` in dev, since no email provider is
+// configured yet (falls back to Django's console email backend).
+export async function requestPasswordReset(email) {
+  const res = await api.post("/accounts/forgot-password/request", { email });
   return res.data;
 }
 
-export async function verifyPasswordResetOtp(identifier, otp) {
-  const res = await api.post("/accounts/forgot-password/verify-otp", { identifier, otp });
+export async function verifyPasswordResetOtp(email, otp) {
+  const res = await api.post("/accounts/forgot-password/verify-otp", { email, otp });
   return res.data;
 }
 
-export async function confirmPasswordReset(identifier, otp, newPassword) {
+export async function confirmPasswordReset(email, otp, newPassword) {
   const res = await api.post("/accounts/forgot-password/confirm", {
-    identifier,
+    email,
     otp,
     new_password: newPassword,
   });

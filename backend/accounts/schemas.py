@@ -180,14 +180,14 @@ class SetPasswordSchema(Schema):
 
 # Forgot Password (unauthenticated: request code -> verify code -> set new password)
 class ForgotPasswordRequestSchema(Schema):
-    identifier: str  # email or phone
+    email: EmailStr
 
 class VerifyResetOtpSchema(Schema):
-    identifier: str
+    email: EmailStr
     otp: str
 
 class ForgotPasswordConfirmSchema(Schema):
-    identifier: str
+    email: EmailStr
     otp: str
     new_password: str
 

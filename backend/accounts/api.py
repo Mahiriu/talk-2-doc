@@ -76,9 +76,8 @@ def _send_otp_email(user, code):
         logger.exception("Failed to send password reset email to user %s", user.id)
         return False
 
-def _find_user_by_identifier(identifier):
-    identifier = identifier.strip()
-    return User.objects.filter(email__iexact=identifier).first() or User.objects.filter(phone=identifier).first()
+def _find_user_by_email(email):
+    return User.objects.filter(email__iexact=email.strip()).first()
 
 def _active_otp_for(user):
     if user is None:
@@ -101,7 +100,7 @@ POST /login             - doctor and patient login
 POST /google-auth       - Google sign-in/sign-up for patients and doctors
 POST /me/link-google    - link Google sign-in to the caller's already-authenticated account
 
-POST /forgot-password/request     - request a password-reset code (email or phone)
+POST /forgot-password/request     - request a password-reset code by email
 POST /forgot-password/verify-otp  - check a reset code without consuming it
 POST /forgot-password/confirm     - verify the reset code and set a new password
 
@@ -353,9 +352,9 @@ def login_staff(request, data: StaffLoginSchema):
 # previous frontend-only mock that discarded the new password entirely.
 @router.post("/forgot-password/request")
 def request_password_reset(request, data: ForgotPasswordRequestSchema):
-    user = _find_user_by_identifier(data.identifier)
+    user = _find_user_by_email(data.email)
     if user is None:
-        raise HttpError(404, "No account found with that email or phone number.")
+        raise HttpError(404, "No account found with that email address.")
 
     # Only the most recently requested code should ever work.
     PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
@@ -370,14 +369,17 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
         raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
 
     response = {"detail": "Verification code sent."}
-    if settings.DEBUG:
+    # Only surface the code directly when there's no real mail provider behind
+    # it (console backend) - once EMAIL_HOST_USER is set, codes only ever go
+    # out via the actual email, same as production.
+    if settings.DEBUG and settings.EMAIL_BACKEND.endswith("console.EmailBackend"):
         response["debug_otp"] = code
     return response
 
 
 @router.post("/forgot-password/verify-otp")
 def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
-    user = _find_user_by_identifier(data.identifier)
+    user = _find_user_by_email(data.email)
     otp = _active_otp_for(user)
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
@@ -386,7 +388,7 @@ def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
 
 @router.post("/forgot-password/confirm")
 def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
-    user = _find_user_by_identifier(data.identifier)
+    user = _find_user_by_email(data.email)
     otp = _active_otp_for(user)
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
