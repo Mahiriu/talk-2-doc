@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, Eye, EyeOff } from "lucide-react";
+import { Camera, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerDoctor, googleAuth, extractError, logout } from "../api/authService"; // <-- service
 import {
@@ -14,6 +14,7 @@ import {
   getLicenseStatus,
 } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
+import { PH_REGIONS } from "../utils/phRegions";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
@@ -102,7 +103,7 @@ function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
         <Field label="First Name" required>
           <input className={pill} placeholder="Enter you first name" value={form.fName} onChange={set("fName")} />
         </Field>
-        <Field label="Middle Name" required>
+        <Field label="Middle Name">
           <input className={pill} placeholder="Enter your middle name" value={form.mName} onChange={set("mName")} />
         </Field>
         <Field label="Last Name" required>
@@ -120,13 +121,27 @@ function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
         <Field label="Email" className="sm:col-span-2" required>
           <input className={pill} placeholder="your@gmail.com" type="email" value={form.email} onChange={set("email")} />
         </Field>
-        <Field label="Practice Location" className="sm:col-span-2" required>
-          <input
-            className={pill}
-            placeholder="City / Province, e.g. Quezon City, Metro Manila"
-            value={form.location}
-            onChange={set("location")}
-          />
+        <Field label="Location" className="sm:col-span-2" required>
+          <div className="relative w-full">
+            <select
+              className={pill + " appearance-none pr-9"}
+              value={form.location}
+              onChange={set("location")}
+            >
+              <option value="" disabled>
+                Select your region
+              </option>
+              {PH_REGIONS.map((r) => (
+                <option key={r.label} value={r.label}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={16}
+              className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-gray-400"
+            />
+          </div>
         </Field>
       </div>
 
@@ -438,11 +453,11 @@ export default function DoctorRegister() {
   ];
 
   const validateStep1 = () => {
-    if (!form.fName || !form.mName || !form.lName || !form.dob || !form.phone || !form.email || !form.location.trim()) {
+    if (!form.fName || !form.lName || !form.dob || !form.phone || !form.email || !form.location.trim()) {
       setError("Please fill in all required fields before continuing.");
       return false;
     }
-    if (!isValidName(form.fName) || !isValidName(form.mName) || !isValidName(form.lName)) {
+    if (!isValidName(form.fName) || !isValidName(form.lName) || (form.mName && !isValidName(form.mName))) {
       setError("Names can only contain letters, spaces, hyphens, and apostrophes.");
       return false;
     }
