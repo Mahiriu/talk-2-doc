@@ -77,6 +77,21 @@ services:
       # From an address that is not a verified sender.
       - key: DEFAULT_FROM_EMAIL
         sync: false
+      # Uploaded IDs/licences go to Supabase Storage over its S3-compatible
+      # API. Required here: Render's disk is ephemeral, so files written
+      # locally disappear on the next redeploy or spin-down. Credentials come
+      # from Supabase > Project Settings > Storage > S3 access keys. Keep the
+      # bucket PRIVATE - Django hands out short-lived signed URLs.
+      - key: SUPABASE_S3_ENDPOINT
+        sync: false
+      - key: SUPABASE_S3_REGION
+        sync: false
+      - key: SUPABASE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: media
 
   - type: web
     name: talk2doc-frontend

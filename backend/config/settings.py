@@ -143,17 +143,68 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+# --- Uploaded files (IDs, licences, profile pictures) ------------------------
+# Two modes, chosen by whether Supabase Storage credentials are present.
+#
+#   Supabase Storage (deployed): required on Render, whose disk is ephemeral -
+#   anything written locally is lost on the next redeploy or spin-down, and the
+#   free plan spins down after 15 minutes idle. Supabase Storage speaks the S3
+#   API, so django-storages talks to it with no extra vendor.
+#
+#   FileSystemStorage (local dev): the fallback, so nobody needs credentials to
+#   work on the app. Note that Django only serves MEDIA_URL itself while
+#   DEBUG=True (see config/urls.py), which is exactly this mode.
+SUPABASE_S3_ENDPOINT = os.getenv("SUPABASE_S3_ENDPOINT", "")
+SUPABASE_S3_ACCESS_KEY_ID = os.getenv("SUPABASE_S3_ACCESS_KEY_ID", "")
+SUPABASE_S3_SECRET_ACCESS_KEY = os.getenv("SUPABASE_S3_SECRET_ACCESS_KEY", "")
+SUPABASE_S3_REGION = os.getenv("SUPABASE_S3_REGION", "")
+SUPABASE_STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "media")
+# How long a signed file URL stays valid. Long enough to load a page, short
+# enough that a leaked link stops working.
+SUPABASE_URL_EXPIRE_SECONDS = int(os.getenv("SUPABASE_URL_EXPIRE_SECONDS", "3600"))
+
+USE_SUPABASE_STORAGE = bool(
+    SUPABASE_S3_ENDPOINT and SUPABASE_S3_ACCESS_KEY_ID and SUPABASE_S3_SECRET_ACCESS_KEY
+)
+
+if USE_SUPABASE_STORAGE:
+    _default_storage = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": SUPABASE_STORAGE_BUCKET,
+            "endpoint_url": SUPABASE_S3_ENDPOINT,
+            "region_name": SUPABASE_S3_REGION,
+            "access_key": SUPABASE_S3_ACCESS_KEY_ID,
+            "secret_key": SUPABASE_S3_SECRET_ACCESS_KEY,
+            # Supabase's S3 gateway only supports path-style addressing and
+            # SigV4; the AWS defaults (virtual-host style) fail against it.
+            "addressing_style": "path",
+            "signature_version": "s3v4",
+            # Supabase has no ACL concept - sending one rejects the upload.
+            # Keep the bucket private instead and hand out signed URLs below.
+            "default_acl": None,
+            # These files are national IDs and medical licences, so .url must
+            # return a short-lived signed link rather than a public address
+            # anyone could guess or forward.
+            "querystring_auth": True,
+            "querystring_expire": SUPABASE_URL_EXPIRE_SECONDS,
+            # Two people uploading "id.jpg" must not overwrite each other.
+            "file_overwrite": False,
+        },
+    }
+else:
+    _default_storage = {"BACKEND": "django.core.files.storage.FileSystemStorage"}
+
 STORAGES = {
-    "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-    },
+    "default": _default_storage,
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
-
-MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
 
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',

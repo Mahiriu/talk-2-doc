@@ -33,7 +33,9 @@ urlpatterns = [
 ]
 
 
-# Served directly by Django regardless of DEBUG since no S3/CDN is configured.
-# NOTE: on Render's free tier this disk is ephemeral, so uploaded files are
-# lost on every redeploy/restart - fine for testing, not for real production.
+# Local development only. django.conf.urls.static.static() returns [] whenever
+# DEBUG is False, so this adds no route in production - do not rely on it to
+# serve uploads on Render. Deployed environments set the Supabase Storage
+# credentials instead (see config/settings.py), and .url then returns a signed
+# Supabase link that never touches this host.
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
