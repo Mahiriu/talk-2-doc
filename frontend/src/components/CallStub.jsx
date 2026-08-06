@@ -156,6 +156,16 @@ function useLiveKitCall(appointmentId) {
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [localVideoTrack, setLocalVideoTrack] = useState(null);
   const [remote, setRemote] = useState({ videoTrack: null, audioTrack: null });
+  // Whether the *other* participant's mic/camera are currently muted, kept
+  // separate from track presence above: LiveKit mutes the microphone in
+  // place (the publication stays subscribed, only its `.isMuted` flag
+  // flips) rather than unpublishing it, so `remote.audioTrack` alone never
+  // changes when the other side toggles their mic — only TrackMuted/
+  // TrackUnmuted fire for that. Camera does fully unpublish on toggle, so
+  // `!remote.videoTrack` already reflects it, but these are OR'd in below
+  // too in case that ever changes.
+  const [remoteMicMuted, setRemoteMicMuted] = useState(false);
+  const [remoteCameraMuted, setRemoteCameraMuted] = useState(false);
   const roomRef = useRef(null);
 
   useEffect(() => {
@@ -168,11 +178,16 @@ function useLiveKitCall(appointmentId) {
     const room = new Room({ adaptiveStream: true, dynacast: true });
     roomRef.current = room;
 
-    const onTrackSubscribed = (track) => {
+    // publication.isMuted reflects current state at the moment we subscribe —
+    // covers a participant who joined (or the other side's page refreshed)
+    // already muted/camera-off, not just live toggles from here on.
+    const onTrackSubscribed = (track, publication) => {
       if (track.source === Track.Source.Camera) {
         setRemote((prev) => ({ ...prev, videoTrack: track }));
+        setRemoteCameraMuted(publication.isMuted);
       } else if (track.source === Track.Source.Microphone) {
         setRemote((prev) => ({ ...prev, audioTrack: track }));
+        setRemoteMicMuted(publication.isMuted);
       }
     };
     const onTrackUnsubscribed = (track) => {
@@ -181,6 +196,21 @@ function useLiveKitCall(appointmentId) {
       } else if (track.source === Track.Source.Microphone) {
         setRemote((prev) => (prev.audioTrack === track ? { ...prev, audioTrack: null } : prev));
       }
+    };
+    // The actual live signal for "did the other side just mute/unmute" —
+    // fires immediately over the LiveKit room's own signaling connection
+    // (not polling), for both mic-mute-in-place and camera-unpublish alike.
+    // Ignore events for our own local participant — our own mic/camera
+    // state is already tracked directly via micOn/cameraOn below.
+    const onTrackMuted = (publication, participant) => {
+      if (participant.isLocal) return;
+      if (publication.source === Track.Source.Camera) setRemoteCameraMuted(true);
+      else if (publication.source === Track.Source.Microphone) setRemoteMicMuted(true);
+    };
+    const onTrackUnmuted = (publication, participant) => {
+      if (participant.isLocal) return;
+      if (publication.source === Track.Source.Camera) setRemoteCameraMuted(false);
+      else if (publication.source === Track.Source.Microphone) setRemoteMicMuted(false);
     };
     const onDisconnected = () => {
       if (cancelled || selfInitiated) return;
@@ -191,6 +221,8 @@ function useLiveKitCall(appointmentId) {
 
     room.on(RoomEvent.TrackSubscribed, onTrackSubscribed);
     room.on(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+    room.on(RoomEvent.TrackMuted, onTrackMuted);
+    room.on(RoomEvent.TrackUnmuted, onTrackUnmuted);
     room.on(RoomEvent.Disconnected, onDisconnected);
     room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
 
@@ -234,6 +266,8 @@ function useLiveKitCall(appointmentId) {
       selfInitiated = true;
       room.off(RoomEvent.TrackSubscribed, onTrackSubscribed);
       room.off(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+      room.off(RoomEvent.TrackMuted, onTrackMuted);
+      room.off(RoomEvent.TrackUnmuted, onTrackUnmuted);
       room.off(RoomEvent.Disconnected, onDisconnected);
       room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
       room.disconnect().catch(() => {});
@@ -283,6 +317,10 @@ function useLiveKitCall(appointmentId) {
     localVideoTrack,
     remoteVideoTrack: remote.videoTrack,
     remoteAudioTrack: remote.audioTrack,
+    // OR'd with track presence so a fully unpublished track (no publication
+    // to read .isMuted from at all) still counts as "off".
+    remoteCameraOff: !remote.videoTrack || remoteCameraMuted,
+    remoteMicOff: !remote.audioTrack || remoteMicMuted,
   };
 }
 
@@ -766,8 +804,8 @@ export default function CallStub({
               <PresenceTile
                 name={otherName}
                 present={otherInCall}
-                track={call.remoteVideoTrack}
-                micOff={!call.remoteAudioTrack}
+                track={call.remoteCameraOff ? null : call.remoteVideoTrack}
+                micOff={call.remoteMicOff}
               />
               <LiveKitVideoTile
                 name={`${myName} (You)`}

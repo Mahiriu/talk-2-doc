@@ -56,10 +56,19 @@ api.interceptors.response.use(
     // (the `_retry` flag prevents an infinite loop).
     if (error.response?.status === 401 && !original._retry) {
       original._retry = true;
+      const refresh = localStorage.getItem("refresh");
+
+      // No refresh token means this was never a logged-in session to begin
+      // with — a guest hitting a protected endpoint from a page that's also
+      // reachable while logged out (e.g. a background cancellation-status
+      // or notification-count check firing on a booking/search page). There
+      // is nothing to refresh and nothing to log out of, so just let the
+      // caller's own .catch() handle it instead of falling through below.
+      if (!refresh) {
+        return Promise.reject(error);
+      }
 
       try {
-        const refresh = localStorage.getItem("refresh");
-
         // NOTE: we use plain `axios` here, not `api`, on purpose.
         // Using `api` would re-attach the EXPIRED token and could loop.
         const res = await axios.post(
@@ -72,14 +81,21 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${res.data.access}`;
         return api(original);
       } catch (refreshError) {
-        // Refresh token is also dead -> log the user out cleanly and send
-        // them back to login instead of leaving them stuck on a page where
-        // every request will now fail with a generic error.
+        // Refresh token is also dead — the session is genuinely over. Clear
+        // it out, but don't force-navigate the whole app to /login: this
+        // interceptor has no idea whether the page on screen is one a guest
+        // is allowed to be on (e.g. doctor search, or a booking flow that's
+        // mid-redirect to the register page). A hard `window.location.href`
+        // here used to fire from stray background requests and stomp on
+        // whatever in-app navigation was already happening — e.g. a guest
+        // clicking "Book Now" would briefly flash the login page as this
+        // raced against react-router's redirect to the register page.
+        // Each protected page's own useRoleGuard already re-checks auth on
+        // mount and redirects appropriately — that's the one place page
+        // access decisions should be made.
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
-        if (window.location.pathname !== "/login") {
-          window.location.href = "/login";
-        }
+        localStorage.removeItem("user");
         return Promise.reject(refreshError);
       }
     }
