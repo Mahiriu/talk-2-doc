@@ -13,12 +13,14 @@ import {
   User,
 } from "lucide-react";
 
-import { getCurrentUser } from "../api/authService";
+import { getCurrentUser, saveUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
+import { updateMyPatientProfile } from "../api/patientProfileHandler";
+import { isValidPhone } from "../utils/validators";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
 
@@ -192,7 +194,9 @@ function useFilePreview(file) {
 }
 
 export default function PatientBooking() {
-  useRoleGuard(["patient"]);
+  // Guests can browse doctors freely, but booking requires an account —
+  // send a logged-out visitor to register instead of the generic login page.
+  useRoleGuard(["patient"], "/login", { guestRedirectTo: "/patient-register" });
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
@@ -226,10 +230,16 @@ export default function PatientBooking() {
   const fileInputRef = useRef(null);
   const attachmentPreview = useFilePreview(attachment);
 
-  // Date of birth/sex pre-fill from the patient's profile when available,
-  // but stay editable here since the profile may not have them on file yet.
+  // Date of birth/sex/phone pre-fill from the patient's profile when
+  // available, but stay editable here since the profile may not have them
+  // on file yet. Phone is required — GCash/GrabPay/Maya on PayMongo's
+  // checkout page all need one to complete payment, and until now nothing
+  // in this app actually enforced having one on file.
   const [dob, setDob] = useState(user?.date_of_birth || "");
   const [sex, setSex] = useState(user?.gender || "");
+  const [phone, setPhone] = useState(user?.phone || "");
+  const [phoneError, setPhoneError] = useState("");
+  const [savingDetails, setSavingDetails] = useState(false);
 
   const [booking, setBooking] = useState(false);
   const [bookError, setBookError] = useState("");
@@ -370,6 +380,31 @@ export default function PatientBooking() {
       active = false;
     };
   }, [doctorId, scheduleDate]);
+
+  // Only writes back to the profile when the number actually changed, so
+  // re-opening this step repeatedly doesn't spam PATCH requests. The saved
+  // phone is what start_checkout() later reads to fill in PayMongo's
+  // billing.phone, so this has to land before payment, not just locally.
+  const handleContinueFromDetails = async () => {
+    if (!isValidPhone(phone)) {
+      setPhoneError("Please enter a valid phone number (e.g. 09123456789).");
+      return;
+    }
+    setPhoneError("");
+    if (phone.trim() !== (user?.phone || "").trim()) {
+      setSavingDetails(true);
+      try {
+        const updated = await updateMyPatientProfile({ phone: phone.trim() });
+        saveUser({ ...user, phone: updated.phone });
+      } catch (err) {
+        setPhoneError(err.message);
+        setSavingDetails(false);
+        return;
+      }
+      setSavingDetails(false);
+    }
+    setStep(3);
+  };
 
   const bookingFee = cheapestRate?.rate_amount ?? 0;
 
@@ -728,7 +763,24 @@ export default function PatientBooking() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                     <p><span className="font-medium">Name:</span> {displayName}</p>
                     <p><span className="font-medium">Email:</span> {user?.email || "—"}</p>
-                    <p><span className="font-medium">Phone:</span> {user?.phone || "—"}</p>
+
+                    <label className="block">
+                      <span className="block font-medium mb-1">Phone</span>
+                      <input
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          setPhoneError("");
+                        }}
+                        placeholder="09XXXXXXXXX"
+                        required
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                      />
+                      <span className="mt-1 block text-xs" style={{ color: Colors.muted }}>
+                        Required — GCash, GrabPay, and Maya need this to complete payment.
+                      </span>
+                    </label>
 
                     <label className="block">
                       <span className="block font-medium mb-1">Date of Birth</span>
@@ -774,15 +826,22 @@ export default function PatientBooking() {
                   .
                 </label>
 
+                {phoneError && (
+                  <p className="mt-3 text-sm" style={{ color: Colors.red }}>
+                    {phoneError}
+                  </p>
+                )}
+
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={!agree || !dob || !sex || !concern.trim()}
-                    onClick={() => setStep(3)}
+                    disabled={!agree || !dob || !sex || !concern.trim() || !phone.trim() || savingDetails}
+                    onClick={handleContinueFromDetails}
                     className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                     style={{ backgroundColor: Colors.blue }}
                   >
-                    Continue
+                    {savingDetails && <Loader2 size={14} className="animate-spin" />}
+                    {savingDetails ? "Saving…" : "Continue"}
                   </button>
                 </div>
               </div>

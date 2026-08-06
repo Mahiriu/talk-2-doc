@@ -432,14 +432,31 @@ function ScribePanel({ onClose, recording, supported, onTogglePause }) {
   );
 }
 
+// Small red-and-white pill used for both the camera-off and mic-off
+// indicators — mirrors the familiar Zoom/Meet convention of a colored icon
+// badge over a participant's tile. Purely a function of already-live state
+// (track presence / call.micOn), so it updates the instant LiveKit fires the
+// underlying track(un)subscribed event — no polling involved.
+function StatusBadge({ icon: Icon }) {
+  return (
+    <span
+      className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white shadow-sm sm:h-8 sm:w-8"
+      style={{ background: Colors.danger, color: "#fff" }}
+    >
+      <Icon size={14} />
+    </span>
+  );
+}
+
 // Renders a participant's LiveKit video into its own tile: Track.attach()
 // hands back a plain <video> element wired straight to the track's
 // MediaStream, which this just sizes and appends into a ref'd container —
 // much simpler than a canvas/web-component pipeline since LiveKit's client
 // SDK gives real, directly attachable media elements. Falls back to the
-// initials avatar when the track is absent (camera off, or not yet
-// subscribed).
-function LiveKitVideoTile({ name, track }) {
+// initials avatar when the camera track is absent (camera off, or not yet
+// subscribed). `micOff` is passed in separately (rather than derived here)
+// since it comes from the audio track, not the video track this tile renders.
+function LiveKitVideoTile({ name, track, micOff = false }) {
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -455,9 +472,10 @@ function LiveKitVideoTile({ name, track }) {
   }, [track]);
 
   const showVideo = !!track;
+  const cameraOff = !showVideo;
 
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl bg-white/5 p-6">
+    <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6">
       {showVideo ? (
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
       ) : (
@@ -468,12 +486,23 @@ function LiveKitVideoTile({ name, track }) {
           {nicknNames(name || "?")}
         </span>
       )}
+
+      {/* Name tag, upper-left corner — same spot Zoom/Meet use. */}
       <p
-        className="relative text-sm font-medium text-white"
-        style={showVideo ? { background: "rgba(0,0,0,0.45)", padding: "2px 10px", borderRadius: 9999 } : undefined}
+        className="absolute left-3 top-3 max-w-[calc(100%-1.5rem)] truncate rounded-full px-2.5 py-1 text-xs font-medium text-white sm:text-sm"
+        style={{ background: "rgba(0,0,0,0.45)" }}
       >
         {name}
       </p>
+
+      {/* Mic/camera status badges, upper-right corner so they never collide
+          with the name tag. */}
+      {(cameraOff || micOff) && (
+        <div className="absolute right-3 top-3 flex gap-1.5">
+          {micOff && <StatusBadge icon={MicOff} />}
+          {cameraOff && <StatusBadge icon={VideoOff} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -507,7 +536,7 @@ function RemoteAudioTrack({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, track }) {
+function PresenceTile({ name, present, track, micOff }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -539,7 +568,7 @@ function PresenceTile({ name, present, track }) {
             visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <LiveKitVideoTile name={name} track={track} />
+          <LiveKitVideoTile name={name} track={track} micOff={micOff} />
         </div>
       )}
     </div>
@@ -734,8 +763,17 @@ export default function CallStub({
             </div>
           ) : (
             <>
-              <PresenceTile name={otherName} present={otherInCall} track={call.remoteVideoTrack} />
-              <LiveKitVideoTile name={`${myName} (You)`} track={call.cameraOn ? call.localVideoTrack : null} />
+              <PresenceTile
+                name={otherName}
+                present={otherInCall}
+                track={call.remoteVideoTrack}
+                micOff={!call.remoteAudioTrack}
+              />
+              <LiveKitVideoTile
+                name={`${myName} (You)`}
+                track={call.cameraOn ? call.localVideoTrack : null}
+                micOff={!call.micOn}
+              />
             </>
           )}
         </div>

@@ -65,7 +65,9 @@ def start_checkout(request, appointment_id: int):
         raise HttpError(400, "This appointment was cancelled")
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
-    
+    if not (appointment.patient.user.phone or "").strip():
+        raise HttpError(400, "Please add a phone number to your profile before paying — GCash, GrabPay, and Maya all require one.")
+
     recent_cutoff = timezone.now() - timedelta(minutes=UNPAID_TTL_MINUTES)
     payment = (
         appointment.payments.filter(status=Payment.Status.PENDING, created_at__gte=recent_cutoff)
@@ -79,6 +81,7 @@ def start_checkout(request, appointment_id: int):
     
     amount_centavos = appointment.consultation_fee * 100
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
+    patient_user = appointment.patient.user
 
     payment = Payment.objects.create(
         appointment=appointment,
@@ -96,6 +99,11 @@ def start_checkout(request, appointment_id: int):
             reference_number=f"appt-{appointment_id}-pay-{payment.id}",
             success_url=f"{settings.FRONTEND_URL}/payment/success?appointment={appointment_id}",
             cancel_url=f"{settings.FRONTEND_URL}/payment/cancel?appointment={appointment_id}",
+            billing={
+                "name": f"{patient_user.first_name} {patient_user.last_name}".strip(),
+                "email": patient_user.email,
+                "phone": patient_user.phone,
+            },
         )
     except Exception:
         payment.status = Payment.Status.FAILED

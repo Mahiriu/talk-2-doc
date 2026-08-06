@@ -11,13 +11,18 @@ import { getCurrentUser, isAuthenticated } from "../api/authService";
 // visitors (e.g. public doctor search) — a guest is left alone, but a
 // logged-in user whose role isn't in `allowedRoles` (e.g. staff) is still
 // redirected away.
-export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest = false } = {}) {
+//
+// `guestRedirectTo` lets a page send an unauthenticated visitor somewhere
+// different from a wrong-role logged-in user — e.g. PatientBooking sends a
+// guest who clicked "Book Now" to /patient-register (they need an account
+// first), but still sends a logged-in doctor who wandered in to /login.
+export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest = false, guestRedirectTo } = {}) {
   const navigate = useNavigate();
 
   useEffect(() => {
     const user = isAuthenticated() ? getCurrentUser() : null;
     if (!user) {
-      if (!allowGuest) navigate(redirectTo);
+      if (!allowGuest) navigate(guestRedirectTo ?? redirectTo);
       return;
     }
     if (!allowedRoles.includes(user.role)) {
