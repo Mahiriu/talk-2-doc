@@ -4,6 +4,7 @@ import CookiesModal from "./CookiesModal";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import Hero from "../assets/hero-pic.png";
+import { PH_REGIONS } from "../utils/phRegions";
 
 import Feat1 from "../assets/feat-card-1.png";
 import Feat2 from "../assets/feat-card-2.png";
@@ -42,6 +43,7 @@ const ImagePlaceholder = ({label, className=""}) => (
 
 const Landing = () => {
   const [openFaq, setOpenFaq] = useState(0);
+  const [region, setRegion] = useState("");
   const navigate = useNavigate();
 
 return (
@@ -65,15 +67,18 @@ return (
       <option>Lab results review</option>
       </select>
 
-      <select className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
-      <option>Select Region (optional)</option>
-      <option>Luzon</option>
-      <option>Visayas</option>
-      <option>Mindanao</option>
+      <select
+      value={region}
+      onChange={(e) => setRegion(e.target.value)}
+      className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
+      <option value="">Select Region (optional)</option>
+      {PH_REGIONS.map((r) => (
+        <option key={r.label} value={r.label}>{r.label}</option>
+      ))}
       </select>
       </div>
-    <button 
-    onClick={()=> navigate("/patient-overview")}
+    <button
+    onClick={()=> navigate("/patient-overview", { state: { region } })}
     className="mx-auto md:mx-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
     </div>
     </div>

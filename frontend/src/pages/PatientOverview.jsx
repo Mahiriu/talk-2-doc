@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
@@ -230,6 +230,10 @@ export default function PatientOverview() {
   // so a guest is left alone; only a wrong-role logged-in user (e.g. staff)
   // gets redirected away.
   useRoleGuard(["patient", "doctor"], "/login", { allowGuest: true });
+  // Landing's own region dropdown (same PH_REGIONS list) hands its pick
+  // through here via navigate state, so "Search" from the homepage lands
+  // with that region filter already applied instead of a blank slate.
+  const location = useLocation();
   // Search + results state (replaces the sampleDocs constant)
   const [query, setQuery] = useState("");
   const [docs, setDocs] = useState([]);
@@ -240,7 +244,7 @@ export default function PatientOverview() {
   // on (both are free text on the doctor's profile), so both are applied
   // client-side against the already-fetched list via keyword matching.
   const [specialization, setSpecialization] = useState("");
-  const [region, setRegion] = useState("");
+  const [region, setRegion] = useState(location.state?.region || "");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const filtersRef = useRef(null);
