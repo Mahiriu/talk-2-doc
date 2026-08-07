@@ -2,7 +2,7 @@ import requests
 from django.conf import settings
 
 OPENAI_API_BASE = "https://api.openai.com/v1"
-TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
+TRANSCRIPTION_MODEL = "gpt-4o-transcribe-diarize"
 NOTES_MODEL = "gpt-4o"
 
 NOTES_SYSTEM_PROMPT = (
