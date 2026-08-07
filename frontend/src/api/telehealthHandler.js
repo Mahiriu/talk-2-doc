@@ -18,13 +18,18 @@ export const getCallToken = async (appointmentId) => {
 };
 
 // POST the recorded call audio (a Blob) for transcription. Doctor-only.
+//
+// Deliberately does NOT set a Content-Type header: axios/the browser auto-
+// generates "multipart/form-data; boundary=..." for a FormData body, and the
+// boundary is required. Forcing the header to the bare "multipart/form-data"
+// string (no boundary) makes Django's multipart parser reject the request
+// outright with "Invalid boundary in multipart: None" before it ever reaches
+// the view — which is why every upload was failing.
 export const uploadScribeAudio = async (appointmentId, audioBlob, filename = "call-audio.webm") => {
   try {
     const formData = new FormData();
     formData.append("file", audioBlob, filename);
-    const { data } = await api.post(`/telehealth/appointments/${appointmentId}/scribe/transcript`, formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    const { data } = await api.post(`/telehealth/appointments/${appointmentId}/scribe/transcript`, formData);
     return data;
   } catch (error) {
     throw new Error(extractError(error));
