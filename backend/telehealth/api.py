@@ -1,3 +1,4 @@
+import requests
 from django.conf import settings
 from ninja import File, Router
 from ninja.errors import HttpError
@@ -74,7 +75,10 @@ def upload_scribe_audio(request, id: int, file: UploadedFile = File(...)):
     if appointment.status not in (Appointment.Status.IN_PROGRESS, Appointment.Status.COMPLETED):
         raise HttpError(400, "AI Scribe is only available during or after the meet")
 
-    transcript_text = transcribe_audio(file.read(), file.name, file.content_type)
+    try:
+        transcript_text = transcribe_audio(file.read(), file.name, file.content_type)
+    except requests.RequestException as exc:
+        raise HttpError(502, f"Transcription failed: {exc}")
     transcript, _created = ScribeTranscript.objects.update_or_create(
         appointment=appointment,
         defaults={"transcript_text": transcript_text},
@@ -90,7 +94,10 @@ def generate_scribe_notes(request, id: int):
     if transcript is None or not transcript.transcript_text:
         raise HttpError(400, "No transcript available yet — upload the call audio first")
 
-    transcript.notes_text = synthesize_notes(transcript.transcript_text)
+    try:
+        transcript.notes_text = synthesize_notes(transcript.transcript_text)
+    except requests.RequestException as exc:
+        raise HttpError(502, f"Note generation failed: {exc}")
     transcript.save(update_fields=["notes_text", "updated_at"])
     return transcript
 

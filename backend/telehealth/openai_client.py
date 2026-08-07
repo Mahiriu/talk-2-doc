@@ -2,7 +2,7 @@ import requests
 from django.conf import settings
 
 OPENAI_API_BASE = "https://api.openai.com/v1"
-TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
+TRANSCRIPTION_MODEL = "gpt-4o-transcribe-diarize"
 NOTES_MODEL = "gpt-4o"
 
 NOTES_SYSTEM_PROMPT = (
@@ -22,7 +22,15 @@ def _auth_headers():
 
 def transcribe_audio(file_bytes, filename, content_type):
     files = {"file": (filename, file_bytes, content_type or "application/octet-stream")}
-    data = {"model": TRANSCRIPTION_MODEL}
+    # gpt-4o-transcribe-diarize requires chunking_strategy (rejects the
+    # request without it) and only labels speakers when response_format is
+    # diarized_json — it returns a "segments" array instead of a top-level
+    # "text" field.
+    data = {
+        "model": TRANSCRIPTION_MODEL,
+        "response_format": "diarized_json",
+        "chunking_strategy": "auto",
+    }
     resp = requests.post(
         f"{OPENAI_API_BASE}/audio/transcriptions",
         headers=_auth_headers(),
@@ -30,8 +38,10 @@ def transcribe_audio(file_bytes, filename, content_type):
         data=data,
         timeout=120,
     )
-    resp.raise_for_status()
-    return resp.json()["text"]
+    if not resp.ok:
+        raise requests.HTTPError(f"{resp.status_code}: {resp.text}", response=resp)
+    segments = resp.json()["segments"]
+    return "\n".join(f"{segment['speaker']}: {segment['text']}" for segment in segments)
 
 
 def synthesize_notes(transcript_text):
@@ -48,5 +58,6 @@ def synthesize_notes(transcript_text):
         json=payload,
         timeout=60,
     )
-    resp.raise_for_status()
+    if not resp.ok:
+        raise requests.HTTPError(f"{resp.status_code}: {resp.text}", response=resp)
     return resp.json()["choices"][0]["message"]["content"]

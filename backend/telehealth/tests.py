@@ -185,8 +185,8 @@ class ScribeEndpointTests(TestCase):
     @patch("telehealth.openai_client.requests")
     def test_doctor_uploads_audio_and_gets_transcript(self, mock_requests):
         mock_requests.post.return_value = MagicMock(
-            json=lambda: {"text": "Patient says they feel better."},
-            raise_for_status=lambda: None,
+            ok=True,
+            json=lambda: {"segments": [{"speaker": "A", "text": "Patient says they feel better."}]},
         )
 
         resp = self.client.post(
@@ -197,16 +197,17 @@ class ScribeEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["transcript_text"], "Patient says they feel better.")
+        self.assertEqual(data["transcript_text"], "A: Patient says they feel better.")
         self.assertEqual(data["notes_text"], "")
         transcript = ScribeTranscript.objects.get(appointment=self.appointment)
-        self.assertEqual(transcript.transcript_text, "Patient says they feel better.")
+        self.assertEqual(transcript.transcript_text, "A: Patient says they feel better.")
 
     @patch("telehealth.openai_client.requests")
     def test_reuploading_audio_replaces_the_transcript(self, mock_requests):
         ScribeTranscript.objects.create(appointment=self.appointment, transcript_text="old transcript")
         mock_requests.post.return_value = MagicMock(
-            json=lambda: {"text": "new transcript"}, raise_for_status=lambda: None,
+            ok=True,
+            json=lambda: {"segments": [{"speaker": "A", "text": "new transcript"}]},
         )
 
         resp = self.client.post(
@@ -217,7 +218,7 @@ class ScribeEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(ScribeTranscript.objects.count(), 1)
-        self.assertEqual(resp.json()["transcript_text"], "new transcript")
+        self.assertEqual(resp.json()["transcript_text"], "A: new transcript")
 
     def test_upload_rejected_before_meet_started(self):
         self.appointment.status = Appointment.Status.CONFIRMED
@@ -244,8 +245,8 @@ class ScribeEndpointTests(TestCase):
             appointment=self.appointment, transcript_text="Doctor: how are you feeling?"
         )
         mock_requests.post.return_value = MagicMock(
+            ok=True,
             json=lambda: {"choices": [{"message": {"content": "Patient reported:\n- feeling fine"}}]},
-            raise_for_status=lambda: None,
         )
 
         resp = self.client.post(
