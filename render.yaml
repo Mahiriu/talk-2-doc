@@ -55,7 +55,7 @@ services:
         sync: false
       - key: LIVEKIT_API_SECRET
         sync: false
-      - key: OPENAI_API_KEY
+      - key: TALK2DOC_TRANSCRIBE_DIARIZE
         sync: false
       # Email/OTP delivery via Brevo. Render blocks outbound SMTP on ports
       # 25/465/587, so Gmail SMTP hangs until EMAIL_TIMEOUT and the OTP never

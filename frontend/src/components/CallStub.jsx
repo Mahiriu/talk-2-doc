@@ -324,25 +324,56 @@ function useLiveKitCall(appointmentId) {
   };
 }
 
-// Records the doctor's own microphone for AI Scribe. Captured independently
-// of the LiveKit room (a separate getUserMedia call, not routed through
-// LiveKit's publish pipeline) because there's no reliable way to capture the
-// *remote* participant's audio client-side — only whichever audio the
-// browser itself can capture locally. That means the transcript only ever
-// covers the doctor's own remarks, never the patient's side, regardless of
-// the AI Scribe consent the patient gave (see ScribePanel below). Starts
+// Records both sides of the conversation for AI Scribe: the doctor's own
+// microphone (a separate getUserMedia call, not routed through LiveKit's
+// publish pipeline) mixed live with the remote (patient) participant's
+// subscribed LiveKit audio track. Mixing happens via the Web Audio API — a
+// MediaStreamAudioDestinationNode fed by two source nodes (local mic +
+// remote track) — rather than concatenating two separate recordings, so the
+// resulting stream always reflects whoever is speaking at that instant with
+// no post-processing delay. The remote source is attached/detached live as
+// `remoteAudioTrack` subscribes, unsubscribes, or changes (e.g. patient
+// leaves/rejoins), so the mix stays correct through the whole call without
+// restarting the recorder. If the patient never publishes audio (e.g. denied
+// mic permission), the mix simply falls back to doctor-only audio. Starts
 // once when `active` first turns true and stays running (pause/resume only
 // stop/start the MediaRecorder) until `stop()` is called when the meeting
 // ends, which resolves the final audio Blob handed to the backend
 // transcription endpoint.
-function useScribeRecording({ active }) {
+function useScribeRecording({ active, remoteAudioTrack }) {
   const supported =
-    typeof window !== "undefined" && !!window.MediaRecorder && !!navigator.mediaDevices?.getUserMedia;
+    typeof window !== "undefined" &&
+    !!window.MediaRecorder &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    !!(window.AudioContext || window.webkitAudioContext);
   const [recording, setRecording] = useState(false);
   const micStreamRef = useRef(null);
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
   const startedRef = useRef(false);
+  const audioCtxRef = useRef(null);
+  const destRef = useRef(null);
+  const localSourceRef = useRef(null);
+  const remoteSourceRef = useRef(null);
+  const remoteAudioTrackRef = useRef(remoteAudioTrack);
+  remoteAudioTrackRef.current = remoteAudioTrack;
+
+  // (Re)connects the remote participant's current audio track into the mix.
+  // Safe to call before recording has started (no-ops until the AudioContext
+  // exists) and safe to call repeatedly as the track changes.
+  const attachRemoteTrack = (track) => {
+    const ctx = audioCtxRef.current;
+    const dest = destRef.current;
+    if (!ctx || !dest) return;
+    remoteSourceRef.current?.disconnect();
+    remoteSourceRef.current = null;
+    if (track?.mediaStreamTrack) {
+      const stream = new MediaStream([track.mediaStreamTrack]);
+      const source = ctx.createMediaStreamSource(stream);
+      source.connect(dest);
+      remoteSourceRef.current = source;
+    }
+  };
 
   useEffect(() => {
     if (!supported || !active || startedRef.current) return;
@@ -353,10 +384,22 @@ function useScribeRecording({ active }) {
         const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         micStreamRef.current = micStream;
 
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioContextClass();
+        audioCtxRef.current = ctx;
+        const dest = ctx.createMediaStreamDestination();
+        destRef.current = dest;
+
+        const localSource = ctx.createMediaStreamSource(micStream);
+        localSource.connect(dest);
+        localSourceRef.current = localSource;
+
+        attachRemoteTrack(remoteAudioTrackRef.current);
+
         const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(
           (t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)
         );
-        const recorder = new MediaRecorder(micStream, mimeType ? { mimeType } : undefined);
+        const recorder = new MediaRecorder(dest.stream, mimeType ? { mimeType } : undefined);
         recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
         };
@@ -368,7 +411,15 @@ function useScribeRecording({ active }) {
         // panel shows nothing is being captured instead of a silent no-op.
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supported, active]);
+
+  // Keeps the remote source wired to whichever audio track is currently
+  // subscribed, live, for the whole call — not just at recording start.
+  useEffect(() => {
+    attachRemoteTrack(remoteAudioTrack);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteAudioTrack]);
 
   const togglePause = () => {
     const recorder = recorderRef.current;
@@ -383,13 +434,17 @@ function useScribeRecording({ active }) {
   };
 
   // Stops the recorder (if any) and resolves the final Blob, releasing the
-  // mic. Resolves null when AI Scribe was never started or nothing was
-  // captured, so the caller knows not to bother uploading anything.
+  // mic and tearing down the mixing graph. Resolves null when AI Scribe was
+  // never started or nothing was captured, so the caller knows not to
+  // bother uploading anything.
   const stop = () =>
     new Promise((resolve) => {
       const recorder = recorderRef.current;
       const finish = () => {
         micStreamRef.current?.getTracks().forEach((t) => t.stop());
+        localSourceRef.current?.disconnect();
+        remoteSourceRef.current?.disconnect();
+        audioCtxRef.current?.close().catch(() => {});
         resolve(chunksRef.current.length ? new Blob(chunksRef.current, { type: recorder?.mimeType || "audio/webm" }) : null);
       };
       if (!recorder || recorder.state === "inactive") {
@@ -405,17 +460,17 @@ function useScribeRecording({ active }) {
 
 // AI Scribe panel content, doctor-only. Shares the same dock as ChatPanel
 // (see CallStub) so the two can sit side by side when both are open. The
-// actual conversation audio is recorded in the background (see
-// useScribeRecording) and only transcribed by the backend after the meeting
-// ends — this panel just reflects recording status, it has no live
-// transcript of its own anymore.
+// actual conversation audio (doctor mic + patient's LiveKit audio track,
+// mixed live) is recorded in the background (see useScribeRecording) and
+// only transcribed by the backend after the meeting ends — this panel just
+// reflects recording status, it has no live transcript of its own anymore.
 function ScribePanel({ onClose, recording, supported, onTogglePause }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
         <div>
           <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>AI Scribe</p>
-          <p className="text-xs" style={{ color: Colors.textMute }}>Recording your remarks only</p>
+          <p className="text-xs" style={{ color: Colors.textMute }}>Recording both sides of the call</p>
         </div>
         <div className="flex items-center gap-2">
           {recording && (
@@ -445,7 +500,7 @@ function ScribePanel({ onClose, recording, supported, onTogglePause }) {
           <>
             <Captions size={28} style={{ color: Colors.indigo }} />
             <p className="text-xs" style={{ color: Colors.textMute }}>
-              {recording ? "Listening for your remarks…" : "Recording paused."}
+              {recording ? "Listening to the conversation…" : "Recording paused."}
             </p>
             <p className="mt-1 max-w-[220px] text-[11px]" style={{ color: Colors.textMute }}>
               Notes are transcribed and drafted automatically once you end the meeting.
@@ -650,7 +705,10 @@ export default function CallStub({
   // panel) never restarts or interrupts an in-progress recording.
   const [scribeStarted, setScribeStarted] = useState(false);
   const [ending, setEnding] = useState(false);
-  const scribeRecording = useScribeRecording({ active: isDoctor && scribeStarted });
+  const scribeRecording = useScribeRecording({
+    active: isDoctor && scribeStarted,
+    remoteAudioTrack: call.remoteAudioTrack,
+  });
   const [seenCount, setSeenCount] = useState(messages.length);
   const chatCloseTimeoutRef = useRef(null);
   const scribeCloseTimeoutRef = useRef(null);
