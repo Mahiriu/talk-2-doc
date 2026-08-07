@@ -210,7 +210,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 
     if request.user.role == "doctor":
         # Only paid appointments are visible to the doctor.
-        qs = Appointment.objects.select_related("patient__user", "refund_request").filter(doctor__user=request.user, is_paid=True)
+        qs = Appointment.objects.select_related("patient__user", "refund_request", "scribe_transcript").filter(doctor__user=request.user, is_paid=True)
         qs = _hide_settled_cancellations(qs)
         if patient_id:
             qs = qs.filter(patient_id=patient_id)

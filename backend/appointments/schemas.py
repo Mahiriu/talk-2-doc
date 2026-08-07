@@ -80,6 +80,7 @@ class AppointmentOutSchema(Schema):
     has_emr: bool
     emr_id: int | None
     has_review: bool
+    has_scribe_transcript: bool
     patient_first_name: str
     patient_last_name: str
     patient_age: int | None
@@ -138,6 +139,11 @@ class AppointmentOutSchema(Schema):
     @staticmethod
     def resolve_has_review(obj):
         return hasattr(obj, "review")
+
+    @staticmethod
+    def resolve_has_scribe_transcript(obj):
+        transcript = getattr(obj, "scribe_transcript", None)
+        return bool(transcript and transcript.transcript_text)
 
     @staticmethod
     def resolve_emr_id(obj):

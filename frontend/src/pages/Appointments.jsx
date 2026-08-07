@@ -13,6 +13,7 @@ import {
   Archive,
   FileText,
   FilePlus2,
+  ScrollText,
   Star,
 } from "lucide-react";
 import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
@@ -23,6 +24,7 @@ import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import RateAppointmentModal from "../components/RateAppointmentModal";
+import TranscriptModal from "../components/TranscriptModal";
 import Navbar from "../components/Navbar";
 import RefundRequestFields from "../components/RefundRequestFields";
 import RefundStatusBadge from "../components/RefundStatusBadge";
@@ -172,6 +174,7 @@ export default function Appointments() {
 
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
+  const [transcriptAppointment, setTranscriptAppointment] = useState(null);
 
   // Patient-only: how many of the 3 weekly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
@@ -486,7 +489,19 @@ export default function Appointments() {
                       meetingStartedAt={a.meeting_started_at}
                       compact
                     />
-                    <StatusBadge status={a.status} />
+                    {isDoctor && view === "archive" && a.has_scribe_transcript ? (
+                      <button
+                        type="button"
+                        onClick={() => setTranscriptAppointment(a)}
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
+                        style={{ background: Colors.greenTint, color: Colors.green }}
+                      >
+                        <ScrollText size={13} />
+                        View Transcript
+                      </button>
+                    ) : (
+                      <StatusBadge status={a.status} />
+                    )}
                     <RefundStatusBadge status={a.refund_status} />
                     {canCancel && (
                       <button
@@ -670,6 +685,12 @@ export default function Appointments() {
           );
           setRatingAppointment(null);
         }}
+      />
+
+      <TranscriptModal
+        open={!!transcriptAppointment}
+        appointment={transcriptAppointment}
+        onClose={() => setTranscriptAppointment(null)}
       />
     </div>
   );
