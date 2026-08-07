@@ -175,7 +175,15 @@ function useLiveKitCall(appointmentId) {
     // LiveKit itself initiated (kicked, room closed, network failure) — only
     // the latter should surface as an error to the user.
     let selfInitiated = false;
-    const room = new Room({ adaptiveStream: true, dynacast: true });
+    // disconnectOnPageLeave defaults to true in livekit-client, which hangs
+    // up the call the instant the page fires 'pagehide'/'freeze' — mobile
+    // Safari does this the moment the tab is backgrounded (switching apps,
+    // even just a notification banner triggering a brief suspend), not only
+    // on an actual tab close. That turned any backgrounding into a fatal
+    // "connection ended unexpectedly" instead of a call that just keeps
+    // running like a normal phone/video call app. Our own unmount cleanup
+    // below still disconnects cleanly on in-app navigation.
+    const room = new Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: false });
     roomRef.current = room;
 
     // publication.isMuted reflects current state at the moment we subscribe —

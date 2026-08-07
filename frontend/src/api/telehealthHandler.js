@@ -17,6 +17,28 @@ export const getCallToken = async (appointmentId) => {
   }
 };
 
+// MediaRecorder's actual output codec varies by browser (see CallStub's
+// useScribeRecording) — Chrome/Firefox record audio/webm, Safari records
+// audio/mp4. OpenAI's transcription API infers the audio format from the
+// uploaded filename's extension, not the multipart Content-Type, so sending
+// Safari's mp4 audio under a hardcoded "call-audio.webm" name made OpenAI
+// reject every mobile recording with "Audio file might be corrupted or
+// unsupported". Map the Blob's real MIME type to a matching extension instead.
+const EXTENSION_FOR_MIME = {
+  "audio/webm": "webm",
+  "audio/ogg": "ogg",
+  "audio/mp4": "mp4",
+  "audio/mpeg": "mp3",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/flac": "flac",
+};
+
+const extensionForBlob = (blob) => {
+  const mime = (blob.type || "").split(";")[0].trim().toLowerCase();
+  return EXTENSION_FOR_MIME[mime] || "webm";
+};
+
 // POST the recorded call audio (a Blob) for transcription. Doctor-only.
 //
 // Deliberately does NOT set a Content-Type header: axios/the browser auto-
@@ -25,10 +47,10 @@ export const getCallToken = async (appointmentId) => {
 // string (no boundary) makes Django's multipart parser reject the request
 // outright with "Invalid boundary in multipart: None" before it ever reaches
 // the view — which is why every upload was failing.
-export const uploadScribeAudio = async (appointmentId, audioBlob, filename = "call-audio.webm") => {
+export const uploadScribeAudio = async (appointmentId, audioBlob, filename) => {
   try {
     const formData = new FormData();
-    formData.append("file", audioBlob, filename);
+    formData.append("file", audioBlob, filename || `call-audio.${extensionForBlob(audioBlob)}`);
     const { data } = await api.post(`/telehealth/appointments/${appointmentId}/scribe/transcript`, formData);
     return data;
   } catch (error) {
