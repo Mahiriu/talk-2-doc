@@ -131,18 +131,23 @@ export default function DatePicker({
   const years = [];
   for (let y = maxYear; y >= minYear; y--) years.push(y);
 
-  const clampToRange = (year, month, day) => {
+  // Only clamps the day to whatever's actually a valid day-of-month (e.g.
+  // picking "31" then switching to February) — NOT to min/max. Doing that
+  // here, one field at a time, was the bug: with month/year still sitting
+  // wherever they were before, picking almost any later day than today
+  // instantly built an out-of-range date and got silently snapped back to
+  // exactly `maxDate`, discarding the pick before the other two columns
+  // even got touched. min/max is enforced once, on the complete date, at
+  // Confirm instead (see handleConfirm) — so building up a date across all
+  // three columns never gets reset mid-edit.
+  const clampToDayInMonth = (year, month, day) => {
     const lastDay = daysInMonth(year, month);
-    let d = Math.min(day, lastDay);
-    let iso = toISO(year, month, d);
-    if (min && iso < minDate) iso = minDate;
-    if (max && iso > maxDate) iso = maxDate;
-    return parseISO(iso);
+    return { year, month, day: Math.min(day, lastDay) };
   };
 
-  const setYear = (year) => setDraft((d) => clampToRange(year, d.month, d.day));
-  const setMonth = (month) => setDraft((d) => clampToRange(d.year, month, d.day));
-  const setDay = (day) => setDraft((d) => clampToRange(d.year, d.month, day));
+  const setYear = (year) => setDraft((d) => clampToDayInMonth(year, d.month, d.day));
+  const setMonth = (month) => setDraft((d) => clampToDayInMonth(d.year, month, d.day));
+  const setDay = (day) => setDraft((d) => clampToDayInMonth(d.year, d.month, day));
 
   const dayCount = draft ? daysInMonth(draft.year, draft.month) : 31;
   const days = Array.from({ length: dayCount }, (_, i) => i + 1);
@@ -154,7 +159,10 @@ export default function DatePicker({
 
   const handleConfirm = () => {
     if (!draft) return;
-    onChange(toISO(draft.year, draft.month, draft.day));
+    let iso = toISO(draft.year, draft.month, draft.day);
+    if (minDate && iso < minDate) iso = minDate;
+    if (maxDate && iso > maxDate) iso = maxDate;
+    onChange(iso);
     setOpen(false);
   };
 
