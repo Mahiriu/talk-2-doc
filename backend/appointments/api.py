@@ -220,10 +220,14 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             )
         if statuses:
             qs = qs.filter(status__in=statuses)
-        else:
+        elif not patient_id:
             # Completed consultations live exclusively in the Archive view
             # (which asks for status="completed" explicitly, bypassing this
             # branch), so the default "All Status" list shouldn't surface them.
+            #
+            # A patient_id-scoped request is the "Add Encounter" picker, which
+            # needs the opposite: a finished consultation is the main thing a
+            # new encounter attaches to, so completed ones must stay in for it.
             qs = qs.exclude(status=Appointment.Status.COMPLETED)
         return qs.order_by("-schedule_date", "-schedule_time")
     elif request.user.role != "patient":
