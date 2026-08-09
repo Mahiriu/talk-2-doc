@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Calendar,
   MapPin,
+  Hospital,
   Lightbulb,
   GraduationCap,
   ClipboardList,
@@ -261,6 +262,7 @@ export default function DoctorInfo() {
       bio: doctorDetail?.bio || "",
       education: doctorDetail?.education || "",
       practiceLocation: doctorDetail?.practice_location || "",
+      hospitalName: doctorDetail?.hospital_name || "",
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",
@@ -438,6 +440,16 @@ export default function DoctorInfo() {
                   <span style={{ color: Colors.muted }}>{doctor.practiceLocation || "Not provided yet."}</span>
                 </p>
               </div>
+
+              {doctor.hospitalName && (
+                <div className="flex items-start gap-2 text-sm">
+                  <Hospital size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
+                  <p>
+                    <span className="font-semibold">Hospital / Clinic:</span>{" "}
+                    <span style={{ color: Colors.muted }}>{doctor.hospitalName}</span>
+                  </p>
+                </div>
+              )}
 
               <div className="flex items-start gap-2 text-sm">
                 <Lightbulb size={16} style={{ color: Colors.green }} className="mt-0.5 flex-shrink-0" />

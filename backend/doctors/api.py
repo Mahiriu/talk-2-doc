@@ -488,6 +488,10 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
         doctor.work_experience_years = data.work_experience_years
     if data.education is not None:
         doctor.education = data.education
+    if data.practice_location is not None:
+        doctor.practice_location = data.practice_location
+    if data.hospital_name is not None:
+        doctor.hospital_name = data.hospital_name
     doctor.save()
 
     if data.license_number is not None:

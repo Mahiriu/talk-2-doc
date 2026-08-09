@@ -378,5 +378,5 @@ export async function downloadEmrPdf(emr) {
   const fileSafeName = (emr.patient_name || "patient").replace(/[^a-z0-9]+/gi, "_");
   const fileDate = emr.signed_at ? new Date(emr.signed_at) : new Date();
   const fileDateStr = fileDate.toISOString().slice(0, 10);
-  doc.save(`EMR_${fileSafeName}_${fileDateStr}.pdf`);
+  doc.save(`PRESCRIPTION_${fileSafeName}_${fileDateStr}.pdf`);
 }

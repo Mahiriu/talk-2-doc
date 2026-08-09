@@ -234,6 +234,7 @@ class DoctorOutSchema(Schema):
     bio: str
     education: str
     practice_location: str
+    hospital_name: str
     profile_picture: str | None
     review_average: float | None
     review_count: int

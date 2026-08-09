@@ -343,6 +343,8 @@ class DoctorProfileOutSchema(Schema):
     work_experience_years: int | None
     education: str
     license_number: str | None
+    practice_location: str
+    hospital_name: str
     profile_picture: str | None
     verification_status: bool
     member_since: date
@@ -427,6 +429,8 @@ class DoctorProfileUpdateSchema(Schema):
     work_experience_years: int | None = None
     education: str | None = None
     license_number: str | None = None
+    practice_location: str | None = None
+    hospital_name: str | None = None
 
 # Doctor Dashboard
 class DashboardStatSchema(Schema):

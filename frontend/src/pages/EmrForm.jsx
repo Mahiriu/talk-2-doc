@@ -395,6 +395,28 @@ export default function EmrForm() {
   const [savingPrescription, setSavingPrescription] = useState(false);
   const [prescriptionError, setPrescriptionError] = useState("");
 
+  // Snapshot of `form` as it exists on the backend right now — refreshed
+  // after every successful load/save/sign. Diverging from it means the
+  // doctor has typed something that only lives in this tab, so closing or
+  // navigating away would silently lose it (see the beforeunload guard
+  // below and handleSign's save-before-sign fix).
+  const savedFormRef = useRef(EMPTY_FORM);
+  const [isDirty, setIsDirty] = useState(false);
+
+  useEffect(() => {
+    setIsDirty(JSON.stringify(form) !== JSON.stringify(savedFormRef.current));
+  }, [form]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (e) => {
+      if (!isDirty) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError("");
@@ -412,7 +434,7 @@ export default function EmrForm() {
         ]);
         setEmr(data);
         setPrescriptions(rx);
-        setForm({
+        const loadedForm = {
           patient_type: data.patient_type || "",
           facility: data.facility || "",
           room: data.room || "",
@@ -433,9 +455,15 @@ export default function EmrForm() {
           social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
           diagnosis: data.diagnosis || "",
           notes: data.notes || "",
-        });
+        };
+        setForm(loadedForm);
+        savedFormRef.current = loadedForm;
       } else {
-        setForm((f) => ({ ...f, facility: profile?.practice_location || "" }));
+        setForm((f) => {
+          const next = { ...f, facility: profile?.practice_location || "" };
+          savedFormRef.current = next;
+          return next;
+        });
       }
     } catch (err) {
       setLoadError(err.message);
@@ -475,6 +503,7 @@ export default function EmrForm() {
         const created = await createEmr({ appointment_id: Number(appointmentId), ...buildPayload() });
         setEmr(created);
       }
+      savedFormRef.current = form;
       setSaveSuccess(true);
     } catch (err) {
       setSaveError(err.message);
@@ -484,14 +513,26 @@ export default function EmrForm() {
   };
 
   const handleSign = async (file) => {
-    if (!emr) {
-      setSignError("Save the record before signing.");
+    if (!form.diagnosis.trim()) {
+      setSignError("Add a diagnosis before signing.");
       return;
     }
     setSigning(true);
     setSignError("");
     try {
-      const updated = await signEmr(emr.id, file);
+      // sign_emr only ever touches the signature fields (see medical_records
+      // api.py) — it never writes patient_type/diagnosis/notes/etc. Signing
+      // straight from here without saving first would finalize the record
+      // against whatever was last explicitly saved (often still blank),
+      // not what's actually on screen, silently dropping every unsaved
+      // field the doctor just typed. Persist the current form first so
+      // "Sign & Finalize" always finalizes exactly what's visible.
+      const current = emr
+        ? await updateEmr(emr.id, buildPayload())
+        : await createEmr({ appointment_id: Number(appointmentId), ...buildPayload() });
+      setEmr(current);
+      savedFormRef.current = form;
+      const updated = await signEmr(current.id, file);
       setEmr(updated);
       setShowSignModal(false);
     } catch (err) {

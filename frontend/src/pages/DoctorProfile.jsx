@@ -10,12 +10,14 @@ import {
   X,
   CalendarClock,
   FileText,
+  ChevronDown,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus } from "../utils/validators";
+import { PH_REGIONS } from "../utils/phRegions";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
@@ -216,6 +218,8 @@ function EditProfileModal({ profile, onClose, onSaved }) {
     work_experience_years: profile.work_experience_years ?? "",
     education: profile.education || "",
     license_number: profile.license_number || "",
+    practice_location: profile.practice_location || "",
+    hospital_name: profile.hospital_name || "",
   });
   const [photoFile, setPhotoFile] = useState(null);
   const [rawPhotoFile, setRawPhotoFile] = useState(null);
@@ -247,6 +251,8 @@ function EditProfileModal({ profile, onClose, onSaved }) {
         work_experience_years: form.work_experience_years === "" ? null : Number(form.work_experience_years),
         education: form.education,
         license_number: form.license_number.trim() || null,
+        practice_location: form.practice_location,
+        hospital_name: form.hospital_name,
       });
       saveUser({
         ...getCurrentUser(),
@@ -368,6 +374,33 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <div>
             <label className={labelClass}>Education</label>
             <input className={inputClass} value={form.education} onChange={set("education")} />
+          </div>
+          <div>
+            <label className={labelClass}>Region</label>
+            <div className="relative">
+              <select
+                className={`${inputClass} appearance-none pr-8`}
+                value={form.practice_location}
+                onChange={set("practice_location")}
+              >
+                <option value="">Select your region</option>
+                {PH_REGIONS.map((r) => (
+                  <option key={r.label} value={r.label}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
+          </div>
+          <div>
+            <label className={labelClass}>Hospital / Clinic Name</label>
+            <input
+              className={inputClass}
+              value={form.hospital_name}
+              onChange={set("hospital_name")}
+              placeholder="e.g. St. Luke's Medical Center"
+            />
           </div>
           <div className="sm:col-span-2">
             <label className={labelClass}>License Number</label>
@@ -820,6 +853,8 @@ export default function DoctorProfile() {
                   <FieldRow label="License number" value={profile.license_number} />
                   <FieldRow label="Specialization" value={profile.specialization} />
                   <FieldRow label="Email" value={profile.email} />
+                  <FieldRow label="Region" value={profile.practice_location} />
+                  <FieldRow label="Hospital / Clinic" value={profile.hospital_name} />
                   <FieldRow label="Schedule" value={scheduleSummary} />
                 </div>
               </div>

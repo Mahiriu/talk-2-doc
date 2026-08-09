@@ -116,7 +116,7 @@ function DoctorInfo({ doctors }) {
       </div>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
         <MapPin size={14} className="shrink-0 text-gray-400" />
-        {doctors.location}
+        {[doctors.hospital, doctors.location].filter(Boolean).join(" · ") || "Location not provided"}
       </p>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
         <Stethoscope size={14} className="shrink-0 text-gray-400" />
@@ -216,6 +216,7 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
     credentials: doctor.credentials,
     location: doctor.practice_location,
+    hospital: doctor.hospital_name,
     specialty: doctor.specialization,
     experience: doctor.work_experience_years,
     bio: doctor.bio,
@@ -372,8 +373,8 @@ export default function PatientOverview() {
             />
           </div>
 
-          <div className="flex gap-3">
-            <div className="relative flex-1 md:flex-none" ref={locationRef}>
+          <div className="flex flex-col gap-3 md:flex-row">
+            <div className="relative w-full md:w-auto md:flex-none" ref={locationRef}>
               <button
                 type="button"
                 onClick={() => {
@@ -422,7 +423,7 @@ export default function PatientOverview() {
               )}
             </div>
 
-            <div className="relative flex-1 md:flex-none" ref={filtersRef}>
+            <div className="relative w-full md:w-auto md:flex-none" ref={filtersRef}>
               <button
                 type="button"
                 onClick={() => {

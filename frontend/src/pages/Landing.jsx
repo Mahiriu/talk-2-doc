@@ -1,5 +1,6 @@
 import React, {useState} from "react";
 import { useNavigate } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
 import CookiesModal from "./CookiesModal";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
@@ -60,22 +61,28 @@ return (
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
     <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center">
       <div className="flex flex-col gap-3 md:contents">
-      <select className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
+      <div className="relative flex-1 min-w-0">
+      <select className="w-full appearance-none rounded-full bg-white px-5 py-3 pr-9 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
       <option>What do you need help with?</option>
       <option>General consultation</option>
       <option>Follow-up visit</option>
       <option>Lab results review</option>
       </select>
+      <ChevronDown size={16} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
+      </div>
 
+      <div className="relative flex-1 min-w-0">
       <select
       value={region}
       onChange={(e) => setRegion(e.target.value)}
-      className="flex-1 min-w-0 rounded-full bg-white px-5 py-3 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
+      className="w-full appearance-none rounded-full bg-white px-5 py-3 pr-9 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
       <option value="">Select Region (optional)</option>
       {PH_REGIONS.map((r) => (
         <option key={r.label} value={r.label}>{r.label}</option>
       ))}
       </select>
+      <ChevronDown size={16} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
+      </div>
       </div>
     <button
     onClick={()=> navigate("/patient-overview", { state: { region } })}

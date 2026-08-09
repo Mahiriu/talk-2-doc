@@ -33,6 +33,7 @@ class Doctor(models.Model):
     bio = models.TextField(blank=True)
     education = models.CharField(max_length=100, blank=True)
     practice_location = models.CharField(max_length=255, blank=True)
+    hospital_name = models.CharField(max_length=255, blank=True)
     verification_status = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
