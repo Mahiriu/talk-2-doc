@@ -38,34 +38,96 @@ function formatShort(year, month, day) {
   return `${MONTHS[month - 1].slice(0, 3)} ${day}, ${year}`;
 }
 
-// One scrollable "wheel" column (day, month, or year). Rows are plain
-// clickable list items rather than a true drag/momentum wheel — far more
-// predictable across mouse, touch, and keyboard than reimplementing native
-// scroll-snap physics, while still reading visually as the same picker.
+// One scrollable "wheel" column (day, month, or year). Real scroll/flick is
+// the primary interaction (native CSS scroll-snap settles it visually), and
+// a tap on a row is just a shortcut that scrolls to it — either way, the
+// row nearest the center band once scrolling has actually stopped is the
+// single source of truth for the selected value (see handleScroll below).
+// A previous version selected straight from onClick, which meant a user
+// who scrolled/flicked a column without precisely tapping a row never
+// updated the value at all — it looked "stuck" because nothing had
+// actually been picked yet, no matter where the wheel visually settled.
 function WheelColumn({ options, value, onSelect, formatOption, align = "center" }) {
-  const selectedRef = useRef(null);
+  const containerRef = useRef(null);
+  // Keyed by the option's own value (not array index) — day/month/year
+  // values are a small fixed domain (1-31, 1-12, a bounded year range), so
+  // entries can just persist across renders instead of being rebuilt every
+  // render (which would mean mutating a ref during render, not allowed).
+  // When a row unmounts (e.g. day 31 disappearing because the month
+  // changed to February), React calls this same ref callback with `null`
+  // on the way out, so stale entries clean themselves up on their own.
+  const itemRefs = useRef({});
+  const settleTimeoutRef = useRef(null);
 
   useEffect(() => {
-    // Only re-center when the column first mounts/opens — subsequent clicks
-    // scroll themselves via their own handler below.
-    selectedRef.current?.scrollIntoView({ block: "center", behavior: "auto" });
+    // Keeps the wheel's scroll position matched to `value` — on mount
+    // (this column remounts every time the picker opens, since
+    // `open && (...)` unmounts it on close), whenever a value that arrived
+    // asynchronously after mount corrects it, and whenever another column
+    // changing forces this one to clamp (e.g. picking February moves day
+    // 31 back to 28). Never fires from the user's own scrolling — that
+    // flows the other way, through handleScroll below — so there's no
+    // fight between the two; this is a no-op once already centered there.
+    itemRefs.current[value]?.scrollIntoView({ block: "center", behavior: "auto" });
+  }, [value, options]);
+
+  useEffect(() => {
+    return () => clearTimeout(settleTimeoutRef.current);
   }, []);
 
+  // Fires on every scroll event, including the ones a CSS scroll-snap
+  // settle animation generates on its own after a flick — so resetting a
+  // timer on each one and only acting once they stop coming in correctly
+  // waits out that animation instead of reading a mid-flight position.
+  const handleScroll = () => {
+    clearTimeout(settleTimeoutRef.current);
+    settleTimeoutRef.current = setTimeout(() => {
+      const container = containerRef.current;
+      if (!container) return;
+      const containerRect = container.getBoundingClientRect();
+      const centerY = containerRect.top + containerRect.height / 2;
+
+      let nearestOption;
+      let nearestDistance = Infinity;
+      options.forEach((opt) => {
+        const el = itemRefs.current[opt];
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const distance = Math.abs(rect.top + rect.height / 2 - centerY);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestOption = opt;
+        }
+      });
+
+      if (nearestOption !== undefined && nearestOption !== value) {
+        onSelect(nearestOption);
+      }
+    }, 150);
+  };
+
   return (
-    <div className="t2d-hide-scrollbar h-48 flex-1 overflow-y-auto scroll-smooth py-[76px]">
+    <div
+      ref={containerRef}
+      onScroll={handleScroll}
+      className="t2d-hide-scrollbar h-48 flex-1 overflow-y-auto py-[76px]"
+      style={{ scrollSnapType: "y mandatory" }}
+    >
       {options.map((opt) => {
         const selected = opt === value;
         return (
           <button
             key={opt}
-            ref={selected ? selectedRef : null}
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.scrollIntoView({ block: "center", behavior: "smooth" });
-              onSelect(opt);
+            ref={(el) => {
+              itemRefs.current[opt] = el;
             }}
+            type="button"
+            onClick={(e) => e.currentTarget.scrollIntoView({ block: "center", behavior: "smooth" })}
             className={`block w-full py-2 text-sm transition-colors ${align === "left" ? "text-left pl-3" : align === "right" ? "text-right pr-3" : "text-center"}`}
-            style={selected ? { color: Colors.textDark, fontWeight: 700 } : { color: Colors.textMute }}
+            style={{
+              scrollSnapAlign: "center",
+              ...(selected ? { color: Colors.textDark, fontWeight: 700 } : { color: Colors.textMute }),
+            }}
           >
             {formatOption(opt)}
           </button>
