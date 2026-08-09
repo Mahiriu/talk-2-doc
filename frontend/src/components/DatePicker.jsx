@@ -171,10 +171,18 @@ export default function DatePicker({
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4 py-6">
+        // No backdrop scrim on purpose — this pops up out of a single form
+        // field (not a standalone dialog interrupting the page), so it
+        // should read as light/inline rather than darkening everything
+        // behind it the way a real modal (confirm dialogs, ScribeNotesModal,
+        // etc.) does. Click-outside-to-close still works via the mousedown
+        // listener above; the border here replaces the scrim as the thing
+        // that separates the card from whatever's behind it.
+        <div className="fixed inset-0 z-[100] flex items-center justify-center px-4 py-6">
           <div
             ref={popupRef}
-            className="flex w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white shadow-xl animate-modal-in"
+            className="flex w-full max-w-sm flex-col overflow-hidden rounded-2xl border bg-white shadow-xl animate-modal-in"
+            style={{ borderColor: Colors.cardBorder }}
           >
             <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: Colors.cardBorder }}>
               <h2 className="text-sm font-bold" style={{ color: Colors.textDark }}>
