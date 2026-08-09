@@ -35,6 +35,7 @@ import {
 import { downloadEmrPdf } from "../utils/emrPdf";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
+import DatePicker from "../components/DatePicker";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -515,7 +516,13 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           </div>
           <div>
             <label className={labelClass}>Birthdate</label>
-            <input type="date" className={inputClass} value={form.date_of_birth || ""} onChange={set("date_of_birth")} />
+            <DatePicker
+              value={form.date_of_birth}
+              onChange={(iso) => setForm((f) => ({ ...f, date_of_birth: iso }))}
+              label="Birthdate"
+              maxDate={new Date().toISOString().slice(0, 10)}
+              triggerClassName={inputClass}
+            />
           </div>
           <div>
             <label className={labelClass}>Mobile Number</label>

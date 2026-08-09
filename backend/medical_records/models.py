@@ -8,9 +8,21 @@ class Emr(models.Model):
         NEW = "new", "New"
         ESTABLISHED = "established", "Established"
 
-    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="emr")
+    # Null when this EMR was created standalone (doctor's "Add EMR", or an
+    # AI Scribe insert) rather than from a specific booked appointment — see
+    # medical_records.api.create_emr. doctor/patient are stored directly
+    # (not just derived through appointment) specifically so a standalone
+    # record still has an unambiguous owner/subject.
+    appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="emr", null=True, blank=True)
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="emr_records")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="emr_records")
+
+    # Doctor-facing label for this record (e.g. "Follow-up — right knee") and
+    # the date it covers. For an appointment-linked EMR these default to the
+    # appointment's own date/consultation type if left blank (see
+    # create_emr) — for a standalone one they're the only date/title it has.
+    name = models.CharField(max_length=150, blank=True)
+    visit_date = models.DateField(null=True, blank=True)
 
     # Header — mirrors the clinic's paper intake form.
     patient_type = models.CharField(max_length=20, choices=PatientType.choices, blank=True)
@@ -58,7 +70,8 @@ class Emr(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return f"EMR #{self.id} - {self.patient.user.get_full_name()} ({self.appointment.schedule_date})"
+        date = self.appointment.schedule_date if self.appointment_id else self.visit_date
+        return f"EMR #{self.id} - {self.patient.user.get_full_name()} ({date})"
 
 
 class Prescription(models.Model):

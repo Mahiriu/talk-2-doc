@@ -75,6 +75,7 @@ function App  () {
             <Route path="/doctor-info" element={<DoctorInfo/>}/>
             <Route path="/patient-records" element={<PatientRecords/>}/>
             <Route path="/emr/:appointmentId" element={<EmrForm/>}/>
+            <Route path="/emr/record/:emrId" element={<EmrForm/>}/>
             <Route path="/appointments" element={<Appointments/>}/>
             <Route path="/room/:appointmentId" element={<Room/>}/>
             <Route path="/payment/success" element={<PaymentSuccess/>}/>

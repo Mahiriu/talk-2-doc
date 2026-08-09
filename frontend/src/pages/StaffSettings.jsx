@@ -26,6 +26,7 @@ import { getActivityLogs } from "../api/activityLogHandler";
 import StaffHeader from "../components/StaffHeader";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
+import DatePicker from "../components/DatePicker";
 
 // Same format as the patient/doctor Settings.jsx, reskinned with the staff
 // portal's blue accent (matches StaffDashboard.jsx/StaffLogIn.jsx) instead
@@ -686,9 +687,28 @@ function ActivityLogPage({ user, onBack }) {
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 rounded-full border bg-white px-3 py-2 text-xs" style={{ borderColor: Colors.cardBorder }}>
               <Calendar size={14} style={{ color: Colors.textMute }} />
-              <input type="date" value={draftFrom} onChange={(e) => setDraftFrom(e.target.value)} className="bg-transparent outline-none" />
+              <DatePicker
+                value={draftFrom}
+                onChange={setDraftFrom}
+                label="From Date"
+                format="short"
+                showIcon={false}
+                placeholder="From"
+                maxDate={draftTo || undefined}
+                triggerClassName="bg-transparent outline-none"
+              />
               <span style={{ color: Colors.textMute }}>-</span>
-              <input type="date" value={draftTo} onChange={(e) => setDraftTo(e.target.value)} className="bg-transparent outline-none" />
+              <DatePicker
+                value={draftTo}
+                onChange={setDraftTo}
+                label="To Date"
+                format="short"
+                showIcon={false}
+                placeholder="To"
+                minDate={draftFrom || undefined}
+                maxDate={new Date().toISOString().slice(0, 10)}
+                triggerClassName="bg-transparent outline-none"
+              />
             </div>
 
             <select

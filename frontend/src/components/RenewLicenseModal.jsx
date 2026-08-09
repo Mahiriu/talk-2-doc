@@ -8,6 +8,7 @@ import {
   isValidDate,
   isDateAfter,
 } from "../utils/validators";
+import DatePicker from "./DatePicker";
 
 const TEAL = "#14b8a6";
 const TEXT_DARK = "#1f2731";
@@ -207,16 +208,23 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
           </div>
           <div>
             <label className={labelClass}>Date of Registration</label>
-            <input
-              type="date"
-              className={inputClass}
+            <DatePicker
               value={form.registration_date}
-              onChange={set("registration_date")}
+              onChange={(iso) => setForm((f) => ({ ...f, registration_date: iso }))}
+              label="Date of Registration"
+              maxDate={new Date().toISOString().slice(0, 10)}
+              triggerClassName={inputClass}
             />
           </div>
           <div>
             <label className={labelClass}>Expiry Date</label>
-            <input type="date" className={inputClass} value={form.expiry_date} onChange={set("expiry_date")} />
+            <DatePicker
+              value={form.expiry_date}
+              onChange={(iso) => setForm((f) => ({ ...f, expiry_date: iso }))}
+              label="Expiry Date"
+              minDate={form.registration_date || undefined}
+              triggerClassName={inputClass}
+            />
           </div>
           <div className="sm:col-span-2">
             <label className={labelClass}>Issuing Authority</label>

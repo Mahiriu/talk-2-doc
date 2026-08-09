@@ -254,7 +254,7 @@ export async function downloadEmrPdf(emr) {
   y += 13;
   doc.text(`Doctor: ${emr.doctor_name}`, margin, y);
   y += 13;
-  doc.text(`Visit date: ${formatDate(emr.created_at)}`, margin, y);
+  doc.text(`Visit date: ${formatDate(emr.visit_date || emr.created_at)}`, margin, y);
   y += 8;
   doc.setDrawColor(...Colors.cardBorder);
   doc.setLineWidth(1);

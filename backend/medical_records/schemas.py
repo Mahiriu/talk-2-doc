@@ -20,7 +20,14 @@ class SocialHistorySchema(Schema):
 
 # EMR
 class EmrCreateSchema(Schema):
-    appointment_id: int
+    # Exactly one of these must be given — appointment_id for the existing
+    # "write up this specific booked visit" flow, patient_id for a
+    # standalone record (doctor's "Add EMR" with no meeting, or an AI Scribe
+    # insert). See create_emr.
+    appointment_id: int | None = None
+    patient_id: int | None = None
+    name: str = ""
+    visit_date: date | None = None
     patient_type: str = ""
     facility: str = ""
     room: str = ""
@@ -43,6 +50,8 @@ class EmrCreateSchema(Schema):
     notes: str = ""
 
 class EmrUpdateSchema(Schema):
+    name: str | None = None
+    visit_date: date | None = None
     patient_type: str | None = None
     facility: str | None = None
     room: str | None = None
@@ -66,7 +75,7 @@ class EmrUpdateSchema(Schema):
 
 class EmrOutSchema(Schema):
     id: int
-    appointment_id: int
+    appointment_id: int | None
     doctor_id: int
     doctor_name: str
     doctor_license_number: str
@@ -75,6 +84,8 @@ class EmrOutSchema(Schema):
     patient_birthdate: date | None
     patient_age: int | None
     patient_gender: str
+    name: str
+    visit_date: date | None
     patient_type: str
     facility: str
     room: str
@@ -195,20 +206,24 @@ class PatientListOutSchema(Schema):
 
 class EncounterOutSchema(Schema):
     id: int
-    appointment_id: int
+    appointment_id: int | None
+    name: str
     consultation_type: str
-    schedule_date: date
+    schedule_date: date | None
     diagnosis: str
     current_version: int
     signed_at: datetime | None
 
+    # Standalone EMRs (appointment is None — see medical_records.api.create_emr)
+    # have no consultation_type/schedule_date of their own, so this and
+    # resolve_schedule_date below fall back to the record's own name/visit_date.
     @staticmethod
     def resolve_consultation_type(obj):
-        return obj.appointment.consultation_type
+        return obj.appointment.consultation_type if obj.appointment_id else (obj.name or "Standalone Record")
 
     @staticmethod
     def resolve_schedule_date(obj):
-        return obj.appointment.schedule_date
+        return obj.appointment.schedule_date if obj.appointment_id else obj.visit_date
 
 
 class PatientDetailOutSchema(Schema):

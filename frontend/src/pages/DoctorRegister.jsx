@@ -18,6 +18,7 @@ import { PH_REGIONS } from "../utils/phRegions";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
+import DatePicker from "../components/DatePicker";
 
 const SESSION_KEY = "t2d_doctor_register";
 
@@ -85,6 +86,10 @@ function CardHeader() {
 }
 
 function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
+  // DatePicker hands back a plain "YYYY-MM-DD" string, not an input change
+  // event — wraps the existing event-shaped `set(key)` setter instead of
+  // threading a raw setForm through an extra prop.
+  const setDate = (key) => (iso) => set(key)({ target: { value: iso } });
   return (
     <>
       <CardHeader />
@@ -113,7 +118,13 @@ function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
           <input className={pill} placeholder="ex. Jr." value={form.suffix} onChange={set("suffix")} />
         </Field>
         <Field label="Date of Birth" required>
-          <input className={pill} placeholder="mm/dd/yyyy" type="date" value={form.dob} onChange={set("dob")} />
+          <DatePicker
+            value={form.dob}
+            onChange={setDate("dob")}
+            label="Date of Birth"
+            maxDate={new Date().toISOString().slice(0, 10)}
+            triggerClassName={pill}
+          />
         </Field>
         <Field label="Phone Number" required>
           <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" value={form.phone} onChange={set("phone")} />
@@ -228,6 +239,7 @@ function DocumentUploadBox({ label, file, onSelect }) {
 }
 
 function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFile, onPrev, onNext }) {
+  const setDate = (key) => (iso) => set(key)({ target: { value: iso } });
   const statuses = ["Active", "Expiring", "Expired"];
   const currentStatus = getLicenseStatus(form.regDate, form.expiryDate);
   const uploadedCount = [frontFile, backFile].filter(Boolean).length;
@@ -263,10 +275,22 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
           <input className={rectangle} value={form.regNumber} onChange={set("regNumber")} />
         </Field>
         <Field label="Date of Registration" required>
-          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" value={form.regDate} onChange={set("regDate")} />
+          <DatePicker
+            value={form.regDate}
+            onChange={setDate("regDate")}
+            label="Date of Registration"
+            maxDate={new Date().toISOString().slice(0, 10)}
+            triggerClassName={rectangle}
+          />
         </Field>
         <Field label="Expiry Date" required>
-          <input className={rectangle} placeholder="mm/dd/yyyy" type="date" value={form.expiryDate} onChange={set("expiryDate")} />
+          <DatePicker
+            value={form.expiryDate}
+            onChange={setDate("expiryDate")}
+            label="Expiry Date"
+            minDate={form.regDate || undefined}
+            triggerClassName={rectangle}
+          />
         </Field>
       </div>
 

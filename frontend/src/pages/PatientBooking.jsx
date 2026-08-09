@@ -23,6 +23,7 @@ import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { isValidPhone } from "../utils/validators";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
+import DatePicker from "../components/DatePicker";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -784,11 +785,12 @@ export default function PatientBooking() {
 
                     <label className="block">
                       <span className="block font-medium mb-1">Date of Birth</span>
-                      <input
-                        type="date"
+                      <DatePicker
                         value={dob}
-                        onChange={(e) => setDob(e.target.value)}
-                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                        onChange={setDob}
+                        label="Date of Birth"
+                        maxDate={new Date().toISOString().slice(0, 10)}
+                        triggerClassName="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                       />
                     </label>
 

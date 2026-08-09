@@ -20,10 +20,13 @@ from .schemas import (
 )
 
 # Fields copied straight across from the create/update schemas onto the Emr
-# model — every SOAP-form field except appointment_id (used to look up the
-# appointment) and social_history (a nested schema, handled separately since
-# it needs .dict() to become plain JSON).
+# model — every SOAP-form field except appointment_id/patient_id (used to
+# look up the appointment/patient), visit_date (needs to fall back to the
+# appointment's date on create — see create_emr), and social_history (a
+# nested schema, handled separately since it needs .dict() to become plain
+# JSON).
 _DIRECT_EMR_FIELDS = [
+    "name",
     "patient_type", "facility", "room", "pharmacy",
     "is_pregnant", "is_breastfeeding", "lmp",
     "chief_complaint", "hpi_onset", "hpi_description", "hpi_severity",
@@ -72,31 +75,46 @@ def _get_accessible_emr(request, id):
 @router.post("/emr", response=EmrOutSchema)
 def create_emr(request, data: EmrCreateSchema):
     doctor = _require_doctor(request)
-    appointment = Appointment.objects.filter(id=data.appointment_id, doctor=doctor).first()
-    if appointment is None:
-        raise HttpError(404, "Appointment not found")
-
-    if hasattr(appointment, "emr"):
-        raise HttpError(409, "This appointment already has an EMR")
 
     if data.hpi_severity is not None and not (1 <= data.hpi_severity <= 10):
         raise HttpError(400, "Severity must be between 1 and 10")
+
+    appointment = None
+    if data.appointment_id is not None:
+        appointment = Appointment.objects.filter(id=data.appointment_id, doctor=doctor).first()
+        if appointment is None:
+            raise HttpError(404, "Appointment not found")
+        if hasattr(appointment, "emr"):
+            raise HttpError(409, "This appointment already has an EMR")
+        patient = appointment.patient
+    elif data.patient_id is not None:
+        # Standalone EMR — not tied to a booked appointment (doctor's "Add
+        # EMR" with no meeting, or an AI Scribe insert). Still requires the
+        # doctor to have actually treated this patient at least once, so a
+        # doctor can't write a record for a patient they've never seen.
+        patient = Patient.objects.filter(id=data.patient_id, appointments__doctor=doctor).distinct().first()
+        if patient is None:
+            raise HttpError(404, "Patient not found")
+    else:
+        raise HttpError(400, "Either appointment_id or patient_id is required")
 
     fields = {name: getattr(data, name) for name in _DIRECT_EMR_FIELDS}
     emr = Emr.objects.create(
         appointment=appointment,
         doctor=doctor,
-        patient=appointment.patient,
+        patient=patient,
+        visit_date=data.visit_date or (appointment.schedule_date if appointment else None),
         social_history=data.social_history.dict(),
         **fields,
     )
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    consult_note = f" from your consultation on {appointment.schedule_date}" if appointment else ""
     notify(
-        recipient=appointment.patient.user,
+        recipient=patient.user,
         notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
         title="Medical record updated",
-        body=f"{doctor_label} added a new medical record from your consultation on {appointment.schedule_date}.",
+        body=f"{doctor_label} added a new medical record{consult_note}.",
         link="/patient-profile?tab=notes",
     )
 
@@ -128,6 +146,8 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
         value = getattr(data, name)
         if value is not None:
             setattr(emr, name, value)
+    if data.visit_date is not None:
+        emr.visit_date = data.visit_date
     if data.social_history is not None:
         emr.social_history = data.social_history.dict()
     emr.current_version += 1

@@ -83,6 +83,15 @@ html {
   animation: t2d-toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Used by DatePicker's day/month/year wheel columns — the scrollbar would
+   otherwise sit awkwardly inside a narrow, center-highlighted list. */
+.t2d-hide-scrollbar {
+  scrollbar-width: none;
+}
+.t2d-hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2d-page-transition,
   .animate-modal-in,

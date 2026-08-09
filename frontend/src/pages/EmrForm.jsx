@@ -17,6 +17,7 @@ import {
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import Navbar from "../components/Navbar";
+import DatePicker from "../components/DatePicker";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -38,6 +39,8 @@ const EMPTY_SOCIAL = { tobacco_packs_per_day: "", tobacco_years: "", alcohol_dri
 const EMPTY_PRESCRIPTION = { medication_name: "", dosage: "", frequency: "", duration: "", instructions: "" };
 
 const EMPTY_FORM = {
+  name: "",
+  visit_date: "",
   patient_type: "",
   facility: "",
   room: "",
@@ -65,6 +68,36 @@ function formatDate(dateStr) {
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
+// Shared by both entry points (an appointment-linked EMR that already
+// exists, and a standalone one loaded directly by id) — builds the editable
+// form state from whatever the backend returned for this record.
+function formToEmr(data) {
+  return {
+    name: data.name || "",
+    visit_date: data.visit_date || "",
+    patient_type: data.patient_type || "",
+    facility: data.facility || "",
+    room: data.room || "",
+    pharmacy: data.pharmacy || "",
+    is_pregnant: data.is_pregnant,
+    is_breastfeeding: data.is_breastfeeding,
+    lmp: data.lmp || "",
+    chief_complaint: data.chief_complaint || "",
+    hpi_onset: data.hpi_onset || "",
+    hpi_description: data.hpi_description || "",
+    hpi_severity: data.hpi_severity ?? "",
+    hpi_worse_when: data.hpi_worse_when || "",
+    hpi_better_when: data.hpi_better_when || "",
+    allergies: data.allergies || "",
+    nkda: !!data.nkda,
+    past_medical_surgical: data.past_medical_surgical || "",
+    review_of_systems: data.review_of_systems || "",
+    social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
+    diagnosis: data.diagnosis || "",
+    notes: data.notes || "",
+  };
 }
 
 // react-signature-canvas's own getTrimmedCanvas() depends on the
@@ -372,7 +405,15 @@ function SignatureBlock({ label, emr }) {
 
 export default function EmrForm() {
   useRoleGuard(["doctor"]);
-  const { appointmentId } = useParams();
+  // Two entry points share this page: /emr/:appointmentId for a record tied
+  // to a specific booked appointment (existing flow), and
+  // /emr/record/:emrId for a standalone one (doctor's "Add EMR" with no
+  // meeting, or an AI Scribe insert) — see PatientDetailModal/ScribeNotesModal.
+  // The standalone route always names an EMR that already exists (created by
+  // the naming modal right before navigating here), so `emr` is never null
+  // once loading finishes successfully.
+  const { appointmentId, emrId } = useParams();
+  const standalone = !!emrId;
   const navigate = useNavigate();
 
   const [appointment, setAppointment] = useState(null);
@@ -421,6 +462,19 @@ export default function EmrForm() {
     setLoading(true);
     setLoadError("");
     try {
+      if (standalone) {
+        const [data, rx] = await Promise.all([
+          getEmr(emrId),
+          listPrescriptions(emrId).catch(() => []),
+        ]);
+        setEmr(data);
+        setPrescriptions(rx);
+        const loadedForm = formToEmr(data);
+        setForm(loadedForm);
+        savedFormRef.current = loadedForm;
+        return;
+      }
+
       const [appt, profile] = await Promise.all([
         getAppointmentDetail(appointmentId),
         getMyDoctorProfile().catch(() => null),
@@ -434,28 +488,7 @@ export default function EmrForm() {
         ]);
         setEmr(data);
         setPrescriptions(rx);
-        const loadedForm = {
-          patient_type: data.patient_type || "",
-          facility: data.facility || "",
-          room: data.room || "",
-          pharmacy: data.pharmacy || "",
-          is_pregnant: data.is_pregnant,
-          is_breastfeeding: data.is_breastfeeding,
-          lmp: data.lmp || "",
-          chief_complaint: data.chief_complaint || "",
-          hpi_onset: data.hpi_onset || "",
-          hpi_description: data.hpi_description || "",
-          hpi_severity: data.hpi_severity ?? "",
-          hpi_worse_when: data.hpi_worse_when || "",
-          hpi_better_when: data.hpi_better_when || "",
-          allergies: data.allergies || "",
-          nkda: !!data.nkda,
-          past_medical_surgical: data.past_medical_surgical || "",
-          review_of_systems: data.review_of_systems || "",
-          social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
-          diagnosis: data.diagnosis || "",
-          notes: data.notes || "",
-        };
+        const loadedForm = formToEmr(data);
         setForm(loadedForm);
         savedFormRef.current = loadedForm;
       } else {
@@ -470,7 +503,7 @@ export default function EmrForm() {
     } finally {
       setLoading(false);
     }
-  }, [appointmentId]);
+  }, [appointmentId, emrId, standalone]);
 
   useEffect(() => {
     load();
@@ -582,7 +615,7 @@ export default function EmrForm() {
     );
   }
 
-  if (loadError && !appointment) {
+  if (loadError && !appointment && !emr) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
         <p className="text-sm" style={{ color: Colors.danger }}>{loadError}</p>
@@ -593,7 +626,15 @@ export default function EmrForm() {
     );
   }
 
-  const patientName = `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim();
+  // Every field below has two possible sources depending on entry point:
+  // an appointment (booked-visit flow) or the EMR itself (standalone flow,
+  // where there's no appointment at all — see the load() split above).
+  const patientName = appointment
+    ? `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim()
+    : emr?.patient_name || "";
+  const patientDob = appointment ? appointment.patient_date_of_birth : emr?.patient_birthdate;
+  const patientAge = appointment ? appointment.patient_age : emr?.patient_age;
+  const visitDateDisplay = appointment ? appointment.schedule_date : form.visit_date;
   const isSigned = !!emr?.signed_at;
 
   // Diagnosis and at least one prescription are the only required inputs —
@@ -623,7 +664,7 @@ export default function EmrForm() {
           <div>
             <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>
             <p className="text-sm" style={{ color: Colors.textMute }}>
-              {patientName} · {formatDate(appointment.schedule_date)}
+              {patientName} · {formatDate(visitDateDisplay)}
             </p>
           </div>
           {isSigned && (
@@ -669,18 +710,37 @@ export default function EmrForm() {
                 <input value={form.room} onChange={set("room")} className={softInput} placeholder="e.g. 204" />
               </Field>
 
+              <Field label="Record name" className="sm:col-span-2">
+                <input
+                  value={form.name}
+                  onChange={set("name")}
+                  className={softInput}
+                  placeholder={standalone ? "e.g. Follow-up — right knee" : "Optional label for this record"}
+                />
+              </Field>
+
               <Field label="Name">
                 <p className="text-sm font-medium">{patientName}</p>
               </Field>
               <Field label="Birthdate">
-                <p className="text-sm font-medium">{formatDate(appointment.patient_date_of_birth)}</p>
+                <p className="text-sm font-medium">{formatDate(patientDob)}</p>
               </Field>
 
               <Field label="Date of visit">
-                <p className="text-sm font-medium">{formatDate(appointment.schedule_date)}</p>
+                {standalone ? (
+                  <DatePicker
+                    value={form.visit_date}
+                    onChange={(iso) => setForm((f) => ({ ...f, visit_date: iso }))}
+                    label="Date of Visit"
+                    maxDate={new Date().toISOString().slice(0, 10)}
+                    triggerClassName={softInput}
+                  />
+                ) : (
+                  <p className="text-sm font-medium">{formatDate(visitDateDisplay)}</p>
+                )}
               </Field>
               <Field label="Age">
-                <p className="text-sm font-medium">{appointment.patient_age ?? "—"}</p>
+                <p className="text-sm font-medium">{patientAge ?? "—"}</p>
               </Field>
 
               <Field label="Facility" className="sm:col-span-2">
@@ -695,7 +755,13 @@ export default function EmrForm() {
               </Field>
 
               <Field label="LMP (last menstrual period)">
-                <input type="date" value={form.lmp || ""} onChange={set("lmp")} className={softInput} />
+                <DatePicker
+                  value={form.lmp}
+                  onChange={(iso) => setForm((f) => ({ ...f, lmp: iso }))}
+                  label="LMP"
+                  maxDate={new Date().toISOString().slice(0, 10)}
+                  triggerClassName={softInput}
+                />
               </Field>
               <Field label="Pharmacy">
                 <input value={form.pharmacy} onChange={set("pharmacy")} className={softInput} placeholder="Preferred pharmacy" />

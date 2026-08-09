@@ -4,9 +4,10 @@ import { X, Phone, MapPin, Plus, Loader2, FileText, FilePlus2 } from "lucide-rea
 import {
   getPatientDetail,
   addPrescription,
-  listPatientAppointments,
+  createEmr,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
+import EmrNameDateModal from "./EmrNameDateModal";
 
 const Colors = {
   green: "#16a34a",
@@ -57,11 +58,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
   const [selectedEmr, setSelectedEmr] = useState(null); // latest encounter — the prescription target
   const [prescriptions, setPrescriptions] = useState([]);
 
-  const [addingEncounter, setAddingEncounter] = useState(false);
-  const [eligibleAppointments, setEligibleAppointments] = useState([]);
-  const [loadingAppointments, setLoadingAppointments] = useState(false);
-  const [selectedAppointmentId, setSelectedAppointmentId] = useState("");
-  const [encounterError, setEncounterError] = useState("");
+  const [namingEmr, setNamingEmr] = useState(false);
 
   const [addingPrescription, setAddingPrescription] = useState(false);
   const [newPrescription, setNewPrescription] = useState({ medication_name: "", dosage: "", frequency: "", duration: "", instructions: "" });
@@ -87,34 +84,14 @@ export default function PatientDetailModal({ patientId, onClose }) {
     loadPatient();
   }, [loadPatient]);
 
-  const openAddEncounter = async () => {
-    setAddingEncounter(true);
-    setEncounterError("");
-    setLoadingAppointments(true);
-    try {
-      const data = await listPatientAppointments(patientId);
-      const eligible = (data.items ?? []).filter((a) => !a.has_emr);
-      // Only one appointment to attach the new EMR to — skip the picker and
-      // go straight to the EMR creation page.
-      if (eligible.length === 1) {
-        setAddingEncounter(false);
-        navigate(`/emr/${eligible[0].id}`);
-        return;
-      }
-      setEligibleAppointments(eligible);
-      setSelectedAppointmentId(eligible[0]?.id ?? "");
-    } catch (err) {
-      setEncounterError(err.message);
-    } finally {
-      setLoadingAppointments(false);
-    }
-  };
-
-  // The EMR itself — every SOAP-form field plus the digital signature — is
-  // authored on its own dedicated page now, not inline in this modal.
-  const goToEmr = () => {
-    if (!selectedAppointmentId) return;
-    navigate(`/emr/${selectedAppointmentId}`);
+  // A standalone EMR — not tied to any specific booked appointment, so this
+  // works for a patient with no upcoming/past meeting at all. The naming
+  // modal collects a name + date, creates the record, then hands off to the
+  // same EMR page (every SOAP-form field plus the digital signature) used
+  // by the appointment-linked flow.
+  const handleCreateEmr = async ({ name, date }) => {
+    const created = await createEmr({ patient_id: patientId, name, visit_date: date });
+    navigate(`/emr/record/${created.id}`);
   };
 
   const openAddPrescription = () => {
@@ -142,6 +119,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
   const fullName = patient ? `${patient.first_name} ${patient.last_name}`.trim() : "";
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
@@ -233,7 +211,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
                 </div>
                 <button
                   type="button"
-                  onClick={openAddEncounter}
+                  onClick={() => setNamingEmr(true)}
                   className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white"
                   style={{ background: Colors.green }}
                 >
@@ -241,72 +219,6 @@ export default function PatientDetailModal({ patientId, onClose }) {
                   Add EMR
                 </button>
               </div>
-
-              {addingEncounter && (
-                <div
-                  className="mt-3 rounded-2xl p-3 text-sm"
-                  style={{ border: `1px solid ${Colors.cardBorder}`, background: "#fafafa" }}
-                >
-                  {loadingAppointments ? (
-                    <p className="text-xs" style={{ color: Colors.textMute }}>Loading eligible appointments…</p>
-                  ) : eligibleAppointments.length === 0 ? (
-                    <p className="text-xs" style={{ color: Colors.textMute }}>
-                      No upcoming appointment to attach a new encounter to.
-                    </p>
-                  ) : (
-                    <>
-                      <label className="block text-xs font-medium" style={{ color: Colors.textMute }}>Appointment</label>
-                      <select
-                        value={selectedAppointmentId}
-                        onChange={(e) => setSelectedAppointmentId(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                      >
-                        {eligibleAppointments.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {formatDate(a.schedule_date)} — {a.consultation_type}
-                          </option>
-                        ))}
-                      </select>
-
-                      <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>
-                        The full medical record — chief complaint, history, allergies, diagnosis, and signature —
-                        is filled out on its own page.
-                      </p>
-
-                      {encounterError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{encounterError}</p>}
-
-                      <div className="mt-3 flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setAddingEncounter(false)}
-                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={goToEmr}
-                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
-                          style={{ background: Colors.green }}
-                        >
-                          Continue to EMR
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  {eligibleAppointments.length === 0 && !loadingAppointments && (
-                    <div className="mt-3 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setAddingEncounter(false)}
-                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
 
               {/* Medication */}
               <div className="mt-5 grid grid-cols-1 gap-4">
@@ -417,7 +329,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
                     patient.encounters.map((enc) => (
                       <Link
                         key={enc.id}
-                        to={`/emr/${enc.appointment_id}`}
+                        to={enc.appointment_id ? `/emr/${enc.appointment_id}` : `/emr/record/${enc.id}`}
                         className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition hover:brightness-95"
                         style={{ background: "#f7f9fb", color: Colors.textDark }}
                       >
@@ -450,5 +362,15 @@ export default function PatientDetailModal({ patientId, onClose }) {
         </div>
       </div>
     </div>
+
+    <EmrNameDateModal
+      open={namingEmr}
+      onClose={() => setNamingEmr(false)}
+      onConfirm={handleCreateEmr}
+      title="Name this EMR"
+      subtitle={`Create a new record for ${fullName || "this patient"}.`}
+      confirmLabel="Create Record"
+    />
+    </>
   );
 }

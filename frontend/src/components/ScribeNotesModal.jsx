@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FileText, X, Loader2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { createEmr, updateEmr, getEmr } from "../api/emrHandler";
+import EmrNameDateModal from "./EmrNameDateModal";
 
 const Colors = {
   teal: "#14b8a6",
@@ -33,33 +34,30 @@ export default function ScribeNotesModal({
   scribeError,
   onRetry,
 }) {
-  const [inserting, setInserting] = useState(false);
-  const [insertError, setInsertError] = useState("");
   const [inserted, setInserted] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+  const [namingOpen, setNamingOpen] = useState(false);
 
   if (!open) return null;
 
-  const handleInsert = async () => {
+  // Runs once the naming modal collects a name + date for this record —
+  // EmrNameDateModal itself owns the saving/error UI while this is in
+  // flight, and only closes on success, so this can stay a plain
+  // throwing async function.
+  const handleInsert = async ({ name, date }) => {
     const notesText = notes?.trim();
     if (!notesText) return;
-    setInserting(true);
-    setInsertError("");
-    try {
-      if (hasEmr && emrId) {
-        const existing = await getEmr(emrId);
-        await updateEmr(emrId, {
-          notes: existing.notes ? `${existing.notes}\n\n${notesText}` : notesText,
-        });
-      } else {
-        await createEmr({ appointment_id: Number(appointmentId), notes: notesText });
-      }
-      setInserted(true);
-    } catch (err) {
-      setInsertError(err.message);
-    } finally {
-      setInserting(false);
+    if (hasEmr && emrId) {
+      const existing = await getEmr(emrId);
+      await updateEmr(emrId, {
+        notes: existing.notes ? `${existing.notes}\n\n${notesText}` : notesText,
+        name,
+        visit_date: date,
+      });
+    } else {
+      await createEmr({ appointment_id: Number(appointmentId), notes: notesText, name, visit_date: date });
     }
+    setInserted(true);
   };
 
   const statusLabel =
@@ -155,7 +153,6 @@ export default function ScribeNotesModal({
                 </div>
               )}
 
-              {insertError && <p className="text-xs" style={{ color: Colors.danger }}>{insertError}</p>}
               {inserted && (
                 <p className="flex items-center gap-1.5 text-xs font-medium" style={{ color: Colors.green }}>
                   <CheckCircle2 size={14} />
@@ -170,13 +167,13 @@ export default function ScribeNotesModal({
           {status === "ready" && !inserted && (
             <button
               type="button"
-              onClick={handleInsert}
-              disabled={inserting || !notes?.trim()}
+              onClick={() => setNamingOpen(true)}
+              disabled={!notes?.trim()}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
               style={{ background: Colors.teal }}
             >
-              {inserting ? <Loader2 size={15} className="animate-spin" /> : <FileText size={15} />}
-              {inserting ? "Inserting…" : "Insert in Patient's Record"}
+              <FileText size={15} />
+              Insert in Patient's Record
             </button>
           )}
           <button
@@ -189,6 +186,15 @@ export default function ScribeNotesModal({
           </button>
         </div>
       </div>
+
+      <EmrNameDateModal
+        open={namingOpen}
+        onClose={() => setNamingOpen(false)}
+        onConfirm={handleInsert}
+        title="Name this EMR"
+        subtitle={`Applies to ${patientName || "the patient"}'s record.`}
+        confirmLabel="Insert Notes"
+      />
     </div>
   );
 }

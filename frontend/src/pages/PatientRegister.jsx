@@ -8,6 +8,7 @@ import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import ParentalConsentModal from "../components/ParentalConsentModal";
+import DatePicker from "../components/DatePicker";
 
 const SESSION_KEY = "t2d_patient_register";
 
@@ -223,7 +224,13 @@ export default function PatientRegister() {
                         <input className={inputBox} placeholder="Enter your last name." value = {form.lName} onChange={set("lName")}/>
                     </Field>
                     <Field label="Date of Birth">
-                        <input className={inputBox} placeholder="mm/dd/yyyy" value = {form.DoB} onChange={set("DoB")} type="date" />
+                        <DatePicker
+                            value={form.DoB}
+                            onChange={(iso) => setForm((f) => ({ ...f, DoB: iso }))}
+                            label="Date of Birth"
+                            maxDate={new Date().toISOString().slice(0, 10)}
+                            triggerClassName={inputBox}
+                        />
                         {form.DoB && calculateAge(form.DoB) !== null && (
                             <p className="mt-1 text-xs text-gray-500">Age: {calculateAge(form.DoB)} years old</p>
                         )}

@@ -123,16 +123,3 @@ export const deletePrescription = async (prescriptionId) => {
     throw new Error(extractError(error));
   }
 };
-
-// GET this doctor's appointments with one patient (used to pick which
-// appointment a new encounter should attach to).
-export const listPatientAppointments = async (patientId) => {
-  try {
-    const { data } = await api.get("/appointments/", {
-      params: { patient_id: patientId },
-    });
-    return data;
-  } catch (error) {
-    throw new Error(extractError(error));
-  }
-};
