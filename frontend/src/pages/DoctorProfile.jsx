@@ -352,12 +352,15 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           </div>
           <div>
             <label className={labelClass}>Gender</label>
-            <select className={inputClass} value={form.gender} onChange={set("gender")}>
-              <option value="">Select…</option>
-              <option value="Female">Female</option>
-              <option value="Male">Male</option>
-              <option value="Other">Other</option>
-            </select>
+            <div className="relative">
+              <select className={`${inputClass} appearance-none pr-9`} value={form.gender} onChange={set("gender")}>
+                <option value="">Select…</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Other">Other</option>
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
           </div>
           <div>
             <label className={labelClass}>Experience (years)</label>

@@ -164,11 +164,21 @@ export default function DatePicker({
         type="button"
         disabled={disabled}
         onClick={() => setOpen(true)}
-        className={`flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${triggerClassName}`}
+        className={`block text-left disabled:cursor-not-allowed disabled:opacity-60 ${showIcon ? "pr-9" : ""} ${triggerClassName}`}
       >
         <span className={displayValue ? "" : "text-gray-400"}>{displayValue || placeholder}</span>
-        {showIcon && <Calendar size={16} className="shrink-0" style={{ color: Colors.textMute }} />}
       </button>
+      {/* Absolutely positioned rather than a flex `justify-between` sibling
+          of the text — a fixed inset from the edge (matching every other
+          custom dropdown icon in the app, see Landing.jsx/DoctorRegister.jsx)
+          instead of one that drifts based on how much room the text leaves. */}
+      {showIcon && (
+        <Calendar
+          size={16}
+          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
+          style={{ color: Colors.textMute }}
+        />
+      )}
 
       {open && (
         // No backdrop scrim on purpose — this pops up out of a single form
