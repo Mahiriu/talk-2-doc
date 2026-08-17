@@ -210,7 +210,7 @@ export default function PatientRegister() {
                         onError={() => setError("Google sign-in failed. Please try again.")}
                     />
 
-                <div className="my-5 flex items-center gap-3">
+                <div className="my-5 mt-4 flex items-center gap-3">
                   <span className="h-px flex-1 bg-gray-200" />
                   <span className="text-[11px] text-gray-400">Or Sign Up with email</span>
                   <span className="h-px flex-1 bg-gray-200" />
