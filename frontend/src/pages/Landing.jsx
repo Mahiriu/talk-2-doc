@@ -235,10 +235,11 @@ return (
   </h3>
   <div className="mt-8 max-w-2xl space-y-3">
     {[
-      {q:"This is a question.", a:"This is an answer :)."},
-      {q:"This is a question.", a:"This is an answer :)."},
-      {q:"This is a question.", a:"This is an answer :)."},
-      {q:"This is a question.", a:"This is an answer :)."},
+      {q:"Can I choose my preferred doctor?", a:"Yes, you can browse all the available doctors and select one based on their specialization and availability."},
+      {q:"Can I schedule my appointment?", a:"Yes, you can choose and schedule available appointments from various doctors."},
+      {q:"Can I cancel or reschedule my appointment?", a:"Yes, you may cancel or reschedule your appointments."},
+      {q:"How will I know if my appointment is confirmed?", a:"A confirmed appointment is settled once payment has been received, which will notify both you and your preferred doctor"},
+      {q:"Can I find doctors from locations?", a:"Yes, you can search for doctors based on their location."},
     ].map((faq, i) => {const itsOpen = openFaq ===i;
       return (<div key={i} className={`rounded-2xl overflow-hidden hover:shadow-md shadow-teal-200 transition-all duration-300 ${itsOpen ? "bg-gradient-to-r from-white to-slate-50 shadow-sm" : "bg-gradient-to-r from-slate-100 to-slate-200"}`}>
         <button onClick={()=> setOpenFaq(itsOpen?null:i)} className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:cursor-pointer transition-all duration-300" aria-expanded={itsOpen}>
