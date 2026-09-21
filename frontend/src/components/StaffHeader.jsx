@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { LayoutDashboard, Users, Bell, Settings as SettingsIcon, Banknote, Undo2 } from "lucide-react";
+import { LayoutDashboard, Users, Bell, Settings as SettingsIcon, Banknote, Undo2, Menu, X } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { isAuthenticated } from "../api/authService";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
@@ -71,12 +72,49 @@ function HeaderNav({ active, unreadCount, refundCount }) {
   );
 }
 
+// Mobile/tablet dropdown row (visible below the `sm` breakpoint). Same items,
+// same links and same badges as the desktop icon row, but with text labels
+// since there's no hover tooltip on touch devices.
+function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
+  return (
+    <Link
+      to={to}
+      onClick={onNavigate}
+      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+        active ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-slate-50"
+      }`}
+    >
+      <Icon size={18} />
+      {label}
+      {badge > 0 && (
+        <span
+          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+          style={{ background: "#dc2626" }}
+        >
+          {badge > 9 ? "9+" : badge}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 // Shared header for every staff-portal page (currently StaffDashboard and
 // StaffSettings). Pass `active` (a NAV_ITEMS key) to highlight the current
 // page, mirroring how the patient/doctor Navbar takes an `active` prop.
 export default function StaffHeader({ active }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [refundCount, setRefundCount] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  // Close the mobile dropdown when clicking anywhere outside the header.
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated()) return;
@@ -107,9 +145,13 @@ export default function StaffHeader({ active }) {
   }, []);
 
   return (
-    <header className="border-b" style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}>
+    <header
+      ref={rootRef}
+      className="relative z-40 border-b"
+      style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}
+    >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link to="/staff-dashboard" className="flex shrink-0 items-center gap-2">
+        <Link to="/staff-dashboard" className="flex shrink-0 items-center gap-2" onClick={() => setMenuOpen(false)}>
           <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
           <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
           <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: Colors.blue }}>
@@ -118,7 +160,39 @@ export default function StaffHeader({ active }) {
         </Link>
 
         <HeaderNav active={active} unreadCount={unreadCount} refundCount={refundCount} />
+
+        {/* Hamburger toggle — only shown below the `sm` breakpoint, where the
+            icon row above is hidden. */}
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={menuOpen}
+          className="relative text-slate-700 sm:hidden"
+        >
+          {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          {/* Surface pending items on the toggle so they aren't hidden while
+              the menu is closed. */}
+          {!menuOpen && <HeaderBadge count={unreadCount + refundCount} />}
+        </button>
       </div>
+
+      {/* Mobile dropdown */}
+      {menuOpen && (
+        <div className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden">
+          {NAV_ITEMS.map(({ key, label, Icon, to }) => (
+            <MobileItem
+              key={key}
+              label={label}
+              Icon={Icon}
+              to={to}
+              active={key === active}
+              onNavigate={() => setMenuOpen(false)}
+              badge={key === "alerts" ? unreadCount : key === "refunds" ? refundCount : 0}
+            />
+          ))}
+        </div>
+      )}
     </header>
   );
 }
