@@ -111,8 +111,8 @@ return (
         {card.title}
         </span>
       </div>
-      <p className="p-4 text-xs text-slate-500"> Ang info ipa ay placeholder lamang. Palitan ito ng totoong
-      deskripsyon para sa feature na ito.</p>
+      <p className="p-4 text-xs text-slate-500"> Book your appointment quickly without the hassle
+of going to the clinic or hospital. Choose your preferred doctor, date, and time in just one click.</p>
     </div>))}
   </div>
 </section>
