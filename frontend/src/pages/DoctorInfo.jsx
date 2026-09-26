@@ -356,7 +356,9 @@ export default function DoctorInfo() {
                 <div className="flex items-start gap-8 mb-6">
                   <div>
                     <p className="text-xl font-bold">{cheapestRate ? formatPeso(cheapestRate.rate_amount) : "—"}</p>
-                    <p className="text-xs text-slate-400">Fee</p>
+                    <p className="text-xs text-slate-400">
+                      {cheapestRate?.duration_minutes ? `Fee (${cheapestRate.duration_minutes} mins)` : "Fee"}
+                    </p>
                   </div>
                   <div>
                     <p className="text-sm font-medium">{summary.days}</p>

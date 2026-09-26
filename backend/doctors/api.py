@@ -426,9 +426,19 @@ def list_doctor_rates(request, doctor_id: int):
     return doctor.consultation_rates.all()
 
 
+def _validate_rate_data(data: ConsultationRateCreateSchema):
+    if data.rate_amount < 0:
+        raise HttpError(400, "rate_amount cannot be negative")
+    if data.rate_amount > 1_000_000:
+        raise HttpError(400, "rate_amount exceeds maximum limit")
+    if not (5 <= data.duration_minutes <= 480):
+        raise HttpError(400, "duration_minutes must be between 5 and 480")
+
+
 @router.post("/me/rates", response=ConsultationRateOutSchema)
 def create_rate(request, data: ConsultationRateCreateSchema):
     doctor = _require_doctor(request)
+    _validate_rate_data(data)
     rate = ConsultationRate.objects.create(
         doctor=doctor,
         label=data.label,
@@ -445,6 +455,7 @@ def update_rate(request, id: int, data: ConsultationRateCreateSchema):
     if rate is None:
         raise HttpError(404, "Rate not found")
 
+    _validate_rate_data(data)
     rate.label = data.label
     rate.duration_minutes = data.duration_minutes
     rate.rate_amount = data.rate_amount

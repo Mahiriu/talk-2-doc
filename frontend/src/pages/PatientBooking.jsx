@@ -551,7 +551,9 @@ export default function PatientBooking() {
                         <p className="text-xl font-bold">
                           {cheapestRate ? `₱${cheapestRate.rate_amount}` : "—"}
                         </p>
-                        <p className="text-xs text-slate-400">Fee</p>
+                        <p className="text-xs text-slate-400">
+                          {cheapestRate?.duration_minutes ? `Fee (${cheapestRate.duration_minutes} mins)` : "Fee"}
+                        </p>
                       </div>
                       <div>
                         <p className="text-sm font-medium">{summary.days}</p>
@@ -883,7 +885,14 @@ export default function PatientBooking() {
                     className="flex items-center justify-between px-4 py-3 text-sm border-b"
                     style={{ borderColor: Colors.panelBorder }}
                   >
-                    <span>Booking Fees</span>
+                    <div>
+                      <span>Booking Fee</span>
+                      {cheapestRate?.duration_minutes && (
+                        <span className="ml-1.5 text-xs text-slate-500 font-normal">
+                          ({cheapestRate.duration_minutes}-min consultation)
+                        </span>
+                      )}
+                    </div>
                     <span>{formatPeso(bookingFee)}</span>
                   </div>
                   <div className="flex items-center justify-between px-4 py-3 text-base font-bold">
@@ -946,7 +955,14 @@ export default function PatientBooking() {
                   className="flex items-center justify-between text-sm pb-3 mb-3 border-b"
                   style={{ borderColor: Colors.panelBorder }}
                 >
-                  <span>Booking Fees</span>
+                  <div>
+                    <span>Booking Fee</span>
+                    {cheapestRate?.duration_minutes && (
+                      <span className="ml-1.5 text-xs text-slate-500 font-normal">
+                        ({cheapestRate.duration_minutes}-min consultation)
+                      </span>
+                    )}
+                  </div>
                   <span>{formatPeso(bookingFee)}</span>
                 </div>
                 <div className="flex items-center justify-between text-base font-bold">

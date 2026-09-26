@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2, Banknote } from "lucide-react";
+import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
@@ -39,20 +39,44 @@ const WEEKDAYS = [
   { key: "sunday", label: "Sunday" },
 ];
 
-const SESSION_LENGTH_OPTIONS = [15, 20, 30, 45, 60, 90];
+// Evidence-based session options:
+// - 15 min: Express / follow-up consults (Doctor Anywhere standard)
+// - 30 min: Comprehensive standard consult (Barbadillo et al. 2024 median of 29.0 mins)
+const SESSION_LENGTH_OPTIONS = [
+  { value: 15, label: "15 min (Express / Follow-up)" },
+  { value: 20, label: "20 min" },
+  { value: 30, label: "30 min (Standard — Recommended)" },
+  { value: 45, label: "45 min" },
+  { value: 60, label: "60 min (Extended)" },
+  { value: 90, label: "90 min" },
+];
 
 // The doctor sets one standard consultation fee here; it's stored as a
 // ConsultationRate row so the rest of the app (booking, doctor profile) can
 // keep reading fees the same way it already does.
 const STANDARD_RATE_LABEL = "Standard Consultation";
-const STANDARD_RATE_DURATION = 30;
+const STANDARD_RATE_DEFAULT_DURATION = 30;
 const STANDARD_RATE_CURRENCY = "PHP";
+
+const MIN_CONSULTATION_FEE = 300;
+const ADVISORY_THRESHOLD_FEE = 3000;
 
 function validateFee(value) {
   if (value === "" || value === null) return "Consultation fee is required.";
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return "Enter a fee greater than 0.";
+  if (!Number.isFinite(n) || n < 0) return "Enter a valid consultation fee.";
+  if (n > 0 && n < MIN_CONSULTATION_FEE) {
+    return `Minimum consultation fee is ₱${MIN_CONSULTATION_FEE} (or ₱0 for free consultations).`;
+  }
   if (n > 1000000) return "That fee looks too high — double-check the amount.";
+  return "";
+}
+
+function getFeeAdvisory(value) {
+  const n = Number(value);
+  if (Number.isFinite(n) && n > ADVISORY_THRESHOLD_FEE) {
+    return `Fees above ₱${ADVISORY_THRESHOLD_FEE.toLocaleString()} exceed typical Philippine teleconsultation rates (₱300–₱3,000, MyDoktor.ph). You can still proceed, but please verify that this amount is intentional.`;
+  }
   return "";
 }
 
@@ -157,9 +181,9 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
           value={value.session_length_minutes}
           onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
         >
-          {SESSION_LENGTH_OPTIONS.map((m) => (
-            <option key={m} value={m}>
-              {formatDuration(m)}
+          {SESSION_LENGTH_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
             </option>
           ))}
         </select>
@@ -185,7 +209,9 @@ export default function DoctorSchedule() {
   const originalRef = useRef({});
   const feeRateIdRef = useRef(null);
   const originalFeeRef = useRef("");
+  const originalDurationRef = useRef(STANDARD_RATE_DEFAULT_DURATION);
 
+  const feeAdvisory = getFeeAdvisory(fee);
 
   const load = () => {
     setLoading(true);
@@ -201,6 +227,7 @@ export default function DoctorSchedule() {
         const feeValue = rate ? String(rate.rate_amount) : "";
         setFee(feeValue);
         originalFeeRef.current = feeValue;
+        originalDurationRef.current = rate?.duration_minutes ?? STANDARD_RATE_DEFAULT_DURATION;
 
         setVerified(Boolean(profile?.verification_status));
       })
@@ -288,10 +315,19 @@ export default function DoctorSchedule() {
         }
       }
 
-      if (fee !== originalFeeRef.current) {
+      // Determine the session duration from the active schedule (first checked day) or quick setup
+      const activeDayKey = WEEKDAYS.find((d) => schedule[d.key]?.checked)?.key;
+      const chosenDuration = activeDayKey
+        ? Number(schedule[activeDayKey].session_length_minutes) || STANDARD_RATE_DEFAULT_DURATION
+        : Number(quickSetup.session_length_minutes) || STANDARD_RATE_DEFAULT_DURATION;
+
+      const feeChanged = fee !== originalFeeRef.current;
+      const durationChanged = chosenDuration !== originalDurationRef.current;
+
+      if (feeChanged || durationChanged) {
         const ratePayload = {
           label: STANDARD_RATE_LABEL,
-          duration_minutes: STANDARD_RATE_DURATION,
+          duration_minutes: chosenDuration,
           rate_amount: Number(fee),
           currency: STANDARD_RATE_CURRENCY,
         };
@@ -392,40 +428,53 @@ export default function DoctorSchedule() {
               <p className="mb-4 text-xs" style={{ color: DocDash.textMute }}>
                 Set the fee patients will see and pay when booking a consultation with you.
               </p>
-              <div className="grid grid-cols-1 gap-2 sm:max-w-xs">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-                    Fee per consultation (PHP)
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="flex h-full items-center rounded-lg px-3 py-2 text-sm font-semibold"
-                      style={{ background: DocDash.greenTint, color: DocDash.green }}
-                    >
-                      ₱
-                    </span>
-                    <input
-                      id="consultation-fee"
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="decimal"
-                      placeholder="e.g. 500"
-                      className={timeInputClass}
-                      value={fee}
-                      onChange={(e) => {
-                        setFee(e.target.value);
-                        setFeeError("");
-                      }}
-                    />
-                  </div>
-                </label>
-                {feeError && (
-                  <p className="text-xs" style={{ color: DocDash.danger }}>
-                    {feeError}
-                  </p>
-                )}
-              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:max-w-md">
+                <label className="block sm:max-w-xs">
+                   <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+                     Fee per consultation (PHP)
+                   </span>
+                   <div className="flex items-center gap-2">
+                     <span
+                       className="flex h-full items-center rounded-lg px-3 py-2 text-sm font-semibold"
+                       style={{ background: DocDash.greenTint, color: DocDash.green }}
+                     >
+                       ₱
+                     </span>
+                     <input
+                       id="consultation-fee"
+                       type="number"
+                       min="0"
+                       step="1"
+                       inputMode="decimal"
+                       placeholder="e.g. 500"
+                       className={timeInputClass}
+                       value={fee}
+                       onChange={(e) => {
+                         const val = e.target.value;
+                         setFee(val);
+                         setFeeError(validateFee(val));
+                       }}
+                     />
+                   </div>
+                 </label>
+                 {feeError && (
+                   <p className="text-xs" style={{ color: DocDash.danger }}>
+                     {feeError}
+                   </p>
+                 )}
+                 {feeAdvisory && !feeError && (
+                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2.5">
+                     <AlertTriangle size={16} className="shrink-0 text-amber-600 mt-0.5" />
+                     <div>
+                       <p className="font-semibold text-amber-800">Benchmark Notice</p>
+                       <p className="mt-0.5 text-amber-700 leading-relaxed">{feeAdvisory}</p>
+                     </div>
+                   </div>
+                 )}
+                 <p className="text-[11px] leading-relaxed" style={{ color: DocDash.textMute }}>
+                   Standard Philippine teleconsultations typically range from ₱300 to ₱3,000 (MyDoktor.ph, 2026). You have full autonomy to set your rate based on your specialty and experience.
+                 </p>
+               </div>
             </div>
 
             {/* Weekly schedule */}
