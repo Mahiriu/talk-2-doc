@@ -530,7 +530,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           </div>
           <div>
             <label className={labelClass}>Mobile Number</label>
-            <input className={inputClass} value={form.phone} onChange={set("phone")} />
+            <input className={inputClass} maxLength={11} value={form.phone} onChange={set("phone")} />
           </div>
           <div>
             <label className={labelClass}>Address</label>

@@ -220,7 +220,7 @@ function AccountPanel({ user, onSaved }) {
         <SettingsRow label="Phone number">
           <div className="relative">
             <Phone size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="tel" className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} onChange={set("phone")} placeholder="Add a phone number" />
+            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} onChange={set("phone")} placeholder="Add a phone number" />
           </div>
           {form.phone && (
             <p className="mt-1 text-xs font-medium" style={{ color: Colors.blue }}>
