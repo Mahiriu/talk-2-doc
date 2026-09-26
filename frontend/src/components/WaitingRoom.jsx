@@ -184,7 +184,7 @@ export default function WaitingRoom({
       } else if (scribeConsent === "declined") {
         pushToast({
           title: "AI Scribe declined",
-          message: `${otherName} declined to be recorded. You can still use AI Scribe for your own notes.`,
+          message: `${otherName} declined to be recorded. AI Scribe will be disabled for this session.`,
           variant: "error",
         });
       }
@@ -568,6 +568,7 @@ export default function WaitingRoom({
             currentUserId={currentUserId}
             appointmentId={appointmentId}
             otherInCall={isDoctor ? patientInCall : doctorInCall}
+            scribeConsent={scribeConsent}
             onPresenceChange={onCallPresence}
           />
         </div>
