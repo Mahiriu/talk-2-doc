@@ -31,7 +31,7 @@ export default function VerificationStepsSummary({ steps, completedCount, total 
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold" style={{ color: TEXT_DARK }}>
-            Verification Steps: {completedCount} out of {total} complete
+            {pct}% of the steps are Complete
           </span>
           <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full" style={{ background: "#f1f5f9" }}>
             <span className="block h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: TEAL }} />
