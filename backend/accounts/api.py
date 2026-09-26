@@ -121,7 +121,7 @@ def _send_otp_email(user, code, token=None):
         return False
 
 VERIFICATION_SALT = "talk2doc-account-verification"
-VERIFICATION_TOKEN_TTL_HOURS = 24
+VERIFICATION_TOKEN_TTL_MINUTES = 10
 
 def _generate_verification_token(user):
     signer = TimestampSigner(salt=VERIFICATION_SALT)
@@ -138,7 +138,7 @@ def _send_verification_email(user):
         f"<p>Thank you for registering with Talk2Doc!</p>"
         f"<p>Please verify your account by clicking the link below:<br>"
         f"<a href=\"{verify_url}\">Verify Account</a></p>"
-        f"<p>This link will expire in {VERIFICATION_TOKEN_TTL_HOURS} hours. If you did not create "
+        f"<p>This link will expire in {VERIFICATION_TOKEN_TTL_MINUTES} minutes. If you did not create "
         f"an account, you can safely ignore this email.</p>"
         f"<p>— Talk2Doc</p>"
     )
@@ -148,7 +148,7 @@ def _send_verification_email(user):
         f"Thank you for registering with Talk2Doc!\n\n"
         f"Please verify your account by clicking the link below:\n"
         f"{verify_url}\n\n"
-        f"This link will expire in {VERIFICATION_TOKEN_TTL_HOURS} hours. If you did not create "
+        f"This link will expire in {VERIFICATION_TOKEN_TTL_MINUTES} minutes. If you did not create "
         "an account, you can safely ignore this email.\n\n"
         "— Talk2Doc"
     )
@@ -552,7 +552,7 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
 @router.post("/verify-email")
 def verify_email(request, data: VerifyEmailSchema):
     signer = TimestampSigner(salt=VERIFICATION_SALT)
-    max_age_seconds = VERIFICATION_TOKEN_TTL_HOURS * 3600
+    max_age_seconds = VERIFICATION_TOKEN_TTL_MINUTES * 60
 
     try:
         raw_val = signer.unsign(data.token, max_age=max_age_seconds)
