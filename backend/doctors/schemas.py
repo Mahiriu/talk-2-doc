@@ -301,6 +301,7 @@ class AvailabilityCreateSchema(Schema):
     start_time: time
     end_time: time
     session_length_minutes: int = 30
+    buffer_minutes: int = 0
 
 class AvailabilityOutSchema(Schema):
     id: int
@@ -309,6 +310,7 @@ class AvailabilityOutSchema(Schema):
     start_time: time
     end_time: time
     session_length_minutes: int
+    buffer_minutes: int
     is_active: bool
 
 # Consultation Rate

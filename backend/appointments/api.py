@@ -85,7 +85,7 @@ def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_tim
 
 
 def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
-    """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative."""
+    """Checks real overlap using full datetimes, respecting doctor-defined buffer intervals."""
     # Self-healing: an abandoned/unpaid booking shouldn't keep blocking this
     # doctor's slot forever, so stale pending_payment appointments are expired
     # before conflicts are checked.
@@ -93,6 +93,16 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
 
     new_start = datetime.combine(schedule_date, schedule_time)
     new_end = datetime.combine(end_date, end_time)
+
+    # Determine doctor's configured buffer for this day (if any)
+    day_name = schedule_date.strftime("%A").lower()
+    avail = doctor.availability_slots.filter(
+        day_of_week=day_name,
+        is_active=True,
+        start_time__lte=schedule_time,
+    ).order_by("-start_time").first()
+    buffer_min = avail.buffer_minutes if (avail and avail.buffer_minutes) else 0
+    buffer_delta = timedelta(minutes=buffer_min)
 
     # An existing appointment up to a day before/after could still spill into this window.
     nearby_dates = [schedule_date - timedelta(days=1), schedule_date, schedule_date + timedelta(days=1)]
@@ -105,7 +115,7 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
     for appt in candidates:
         existing_start = datetime.combine(appt.schedule_date, appt.schedule_time)
         existing_end = existing_start + timedelta(minutes=appt.duration_minutes)
-        if new_start < existing_end and existing_start < new_end:
+        if new_start < (existing_end + buffer_delta) and existing_start < (new_end + buffer_delta):
             return True
     return False
 

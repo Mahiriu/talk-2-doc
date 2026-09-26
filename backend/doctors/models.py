@@ -106,6 +106,7 @@ class DoctorAvailability(models.Model):
     start_time = models.TimeField()
     end_time = models.TimeField()
     session_length_minutes = models.IntegerField(default=30)
+    buffer_minutes = models.IntegerField(default=0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

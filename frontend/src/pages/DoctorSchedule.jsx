@@ -51,6 +51,15 @@ const SESSION_LENGTH_OPTIONS = [
   { value: 90, label: "90 min" },
 ];
 
+const BUFFER_OPTIONS = [
+  { value: 0, label: "0 min (No buffer / back-to-back)" },
+  { value: 5, label: "5 min (Breather — Recommended)" },
+  { value: 10, label: "10 min (Standard transition)" },
+  { value: 15, label: "15 min (Extended transition)" },
+  { value: 20, label: "20 min" },
+  { value: 30, label: "30 min" },
+];
+
 // The doctor sets one standard consultation fee here; it's stored as a
 // ConsultationRate row so the rest of the app (booking, doctor profile) can
 // keep reading fees the same way it already does.
@@ -98,6 +107,7 @@ const defaultDayState = (overrides = {}) => ({
   start_time: "08:30",
   end_time: "18:00",
   session_length_minutes: 30,
+  buffer_minutes: 5,
   ...overrides,
 });
 
@@ -114,6 +124,7 @@ function buildScheduleFromSlots(slots) {
       start_time: toInputTime(slot.start_time),
       end_time: toInputTime(slot.end_time),
       session_length_minutes: slot.session_length_minutes,
+      buffer_minutes: slot.buffer_minutes ?? 0,
     };
   });
   return schedule;
@@ -124,7 +135,13 @@ function snapshotOriginal(schedule) {
   WEEKDAYS.forEach((d) => {
     const s = schedule[d.key];
     snap[d.key] = s.checked
-      ? { id: s.id, start_time: s.start_time, end_time: s.end_time, session_length_minutes: s.session_length_minutes }
+      ? {
+          id: s.id,
+          start_time: s.start_time,
+          end_time: s.end_time,
+          session_length_minutes: s.session_length_minutes,
+          buffer_minutes: s.buffer_minutes ?? 0,
+        }
       : null;
   });
   return snap;
@@ -146,7 +163,7 @@ const timeInputClass =
 
 function TimeAndLengthFields({ value, onChange, idPrefix }) {
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <label className="block">
         <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
           Start time
@@ -182,6 +199,23 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
           onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
         >
           {SESSION_LENGTH_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+          Buffer between sessions
+        </span>
+        <select
+          id={`${idPrefix}-buffer`}
+          className={timeInputClass}
+          value={value.buffer_minutes ?? 0}
+          onChange={(e) => onChange({ ...value, buffer_minutes: Number(e.target.value) })}
+        >
+          {BUFFER_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
@@ -263,6 +297,7 @@ export default function DoctorSchedule() {
             start_time: quickSetup.start_time,
             end_time: quickSetup.end_time,
             session_length_minutes: quickSetup.session_length_minutes,
+            buffer_minutes: quickSetup.buffer_minutes,
           };
         }
       });
@@ -300,6 +335,7 @@ export default function DoctorSchedule() {
           start_time: toApiTime(state.start_time),
           end_time: toApiTime(state.end_time),
           session_length_minutes: Number(state.session_length_minutes),
+          buffer_minutes: Number(state.buffer_minutes) || 0,
         };
 
         if (state.checked && !original) {
@@ -308,7 +344,8 @@ export default function DoctorSchedule() {
           const changed =
             original.start_time !== state.start_time ||
             original.end_time !== state.end_time ||
-            Number(original.session_length_minutes) !== Number(state.session_length_minutes);
+            Number(original.session_length_minutes) !== Number(state.session_length_minutes) ||
+            Number(original.buffer_minutes) !== Number(state.buffer_minutes);
           if (changed) await updateAvailability(original.id, payload);
         } else if (!state.checked && original) {
           await deleteAvailability(original.id);
@@ -405,10 +442,13 @@ export default function DoctorSchedule() {
                 <Wand2 size={17} style={{ color: DocDash.teal }} />
                 <h2 className="text-sm font-semibold">Quick setup</h2>
               </div>
-              <p className="mb-4 text-xs" style={{ color: DocDash.textMute }}>
-                Set one time frame and session length, then apply it to every day you've checked below.
+              <p className="mb-3 text-xs" style={{ color: DocDash.textMute }}>
+                Set your hours, session length, and buffer interval between consultations, then apply it to every day you've checked below.
               </p>
               <TimeAndLengthFields idPrefix="quick" value={quickSetup} onChange={setQuickSetup} />
+              <p className="mt-2 text-[11px] leading-relaxed" style={{ color: DocDash.textMute }}>
+                <strong className="text-slate-600">Buffer time tip:</strong> Adding a 5–15 minute buffer gives you transition time between patients to write clinical notes, issue prescriptions, and prepare for your next call.
+              </p>
               <button
                 type="button"
                 onClick={applyQuickSetupToChecked}

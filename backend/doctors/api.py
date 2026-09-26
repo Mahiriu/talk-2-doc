@@ -360,6 +360,8 @@ def _validate_availability_times(data):
         raise HttpError(400, "session_length_minutes must be between 5 and 240")
     if data.session_length_minutes > span_minutes:
         raise HttpError(400, "session_length_minutes must fit within the start/end time frame")
+    if not (0 <= data.buffer_minutes <= 120):
+        raise HttpError(400, "buffer_minutes must be between 0 and 120")
 
 @router.post("/me/availability", response=AvailabilityOutSchema)
 def create_availability(request, data: AvailabilityCreateSchema):
@@ -381,6 +383,7 @@ def create_availability(request, data: AvailabilityCreateSchema):
         start_time=data.start_time,
         end_time=data.end_time,
         session_length_minutes=data.session_length_minutes,
+        buffer_minutes=data.buffer_minutes,
     )
     return slot
 
@@ -397,6 +400,7 @@ def update_availability(request, id: int, data: AvailabilityCreateSchema):
     slot.start_time = data.start_time
     slot.end_time = data.end_time
     slot.session_length_minutes = data.session_length_minutes
+    slot.buffer_minutes = data.buffer_minutes
     slot.save()
     return slot
 
