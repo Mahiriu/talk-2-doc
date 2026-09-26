@@ -276,3 +276,12 @@ class DoctorOutSchema(Schema):
         return obj.reviews_received.count()
 
 
+class VerifyEmailSchema(Schema):
+    token: str
+
+
+class ResendVerificationSchema(Schema):
+    email: EmailStr
+
+
+

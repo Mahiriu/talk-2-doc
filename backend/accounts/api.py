@@ -14,6 +14,7 @@ from .schemas import (
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
     ParentalConsentSchema, ParentalConsentOutSchema,
+    VerifyEmailSchema, ResendVerificationSchema,
 )
 from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent
 from ninja.errors import HttpError
@@ -22,6 +23,7 @@ from ninja_jwt.tokens import RefreshToken
 from django.conf import settings
 from django.contrib.auth.hashers import make_password, check_password as verify_hashed_value
 from django.core.mail import send_mail
+from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
 from django.db import transaction
 from django.db.models import Q, Count
 from django.utils import timezone
@@ -74,6 +76,38 @@ def _send_otp_email(user, code):
         return True
     except Exception:
         logger.exception("Failed to send password reset email to user %s", user.id)
+        return False
+
+VERIFICATION_SALT = "talk2doc-account-verification"
+VERIFICATION_TOKEN_TTL_HOURS = 24
+
+def _generate_verification_token(user):
+    signer = TimestampSigner(salt=VERIFICATION_SALT)
+    return signer.sign(f"{user.pk}:{user.email}")
+
+def _send_verification_email(user):
+    token = _generate_verification_token(user)
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
+    message = (
+        f"Hi {user.first_name or 'there'},\n\n"
+        f"Thank you for registering with Talk2Doc!\n\n"
+        f"Please verify your account by clicking the link below:\n"
+        f"{verify_url}\n\n"
+        f"This link will expire in {VERIFICATION_TOKEN_TTL_HOURS} hours. If you did not create "
+        "an account, you can safely ignore this email.\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Verify your Talk2Doc account",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Failed to send verification email to user %s", user.id)
         return False
 
 def _find_user_by_email(email):
@@ -146,6 +180,7 @@ def register_patient(request, data: PatientRegisterSchema):
         role=User.Role.PATIENT,
     )
     Patient.objects.create(user=user)
+    _send_verification_email(user)
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
@@ -187,6 +222,7 @@ def register_doctor(
             expiry_date=data.expiry_date,
             issuing_authority="",
         )
+    _send_verification_email(user)
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
@@ -436,6 +472,45 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     otp.consumed_at = timezone.now()
     otp.save()
     return {"detail": "Password updated successfully"}
+
+
+# Email verification (unauthenticated: verifies token sent upon registration)
+@router.post("/verify-email")
+def verify_email(request, data: VerifyEmailSchema):
+    signer = TimestampSigner(salt=VERIFICATION_SALT)
+    max_age_seconds = VERIFICATION_TOKEN_TTL_HOURS * 3600
+
+    try:
+        raw_val = signer.unsign(data.token, max_age=max_age_seconds)
+        user_id_str, email = raw_val.split(":", 1)
+        user = User.objects.filter(pk=int(user_id_str), email__iexact=email).first()
+        if not user:
+            raise HttpError(400, "Invalid verification token.")
+    except SignatureExpired:
+        raise HttpError(400, "Verification link has expired. Please request a new one.")
+    except (BadSignature, ValueError):
+        raise HttpError(400, "Invalid or broken verification token.")
+
+    if not user.is_verified:
+        user.is_verified = True
+        user.email_verified_at = timezone.now()
+        user.save(update_fields=["is_verified", "email_verified_at"])
+        log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Verified email address")
+
+    return {"detail": "Account verified successfully."}
+
+
+@router.post("/resend-verification")
+def resend_verification(request, data: ResendVerificationSchema):
+    user = _find_user_by_email(data.email)
+    if user is None:
+        return {"detail": "If an account with that email exists, a verification link has been sent."}
+
+    if user.is_verified:
+        return {"detail": "This account is already verified."}
+
+    _send_verification_email(user)
+    return {"detail": "Verification email sent. Please check your inbox."}
 
 
 # staff/admin dashboard — every figure here is a real query; anything the
