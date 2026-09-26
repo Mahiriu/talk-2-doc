@@ -699,6 +699,7 @@ export default function CallStub({
   appointmentId,
   otherInCall = false,
   onPresenceChange,
+  scribeConsent,
 }) {
   const call = useLiveKitCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
@@ -789,6 +790,19 @@ export default function CallStub({
     setScribeOpen(false);
     scribeCloseTimeoutRef.current = setTimeout(() => setScribeMounted(false), 300);
   };
+
+  useEffect(() => {
+    if (scribeConsent === "declined") {
+      if (scribeStarted) {
+        setScribeStarted(false);
+        scribeRecording.stop().catch(() => {});
+      }
+      if (scribeOpen) {
+        closeScribe();
+      }
+    }
+  }, [scribeConsent, scribeStarted, scribeOpen, scribeRecording]);
+
 
   // Doctor's "End Meeting": stops the AI Scribe recording (if any) first so
   // we can hand the finished audio Blob up to WaitingRoom, which uploads it
@@ -980,7 +994,10 @@ export default function CallStub({
           // that it's still going when the panel itself isn't visible to
           // show the REC badge.
           const stillRecording = scribeStarted && !scribeOpen && scribeRecording.recording;
-          const title = scribeOpen
+          const declined = scribeConsent === "declined";
+          const title = declined
+            ? "Patient declined AI Scribe"
+            : scribeOpen
             ? "Close AI scribe"
             : stillRecording
             ? "AI scribe is still recording — open to view or pause"
@@ -988,10 +1005,11 @@ export default function CallStub({
           return (
             <button
               type="button"
+              disabled={declined}
               onClick={() => (scribeOpen ? closeScribe() : openScribe())}
               aria-label={title}
               title={title}
-              className="relative flex h-12 w-12 items-center justify-center rounded-full transition"
+              className={`relative flex h-12 w-12 items-center justify-center rounded-full transition ${declined ? "cursor-not-allowed opacity-40" : ""}`}
               style={{
                 background: scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
                 color: "#fff",
