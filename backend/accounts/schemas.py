@@ -93,7 +93,12 @@ class UserOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.profile_picture.url if obj.profile_picture else None
+        if not obj.profile_picture:
+            return None
+        val = str(obj.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.profile_picture.url
 
     @staticmethod
     def resolve_has_password(obj):
@@ -163,7 +168,12 @@ class PatientProfileOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        if not obj.user.profile_picture:
+            return None
+        val = str(obj.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.user.profile_picture.url
 
     @staticmethod
     def resolve_member_since(obj):
@@ -249,7 +259,12 @@ class DoctorOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        if not obj.user.profile_picture:
+            return None
+        val = str(obj.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.user.profile_picture.url
 
     @staticmethod
     def resolve_review_average(obj):

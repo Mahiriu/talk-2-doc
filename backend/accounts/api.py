@@ -244,10 +244,33 @@ def google_auth(request, data: GoogleAuthSchema):
     if user is not None:
         if user.role == User.Role.STAFF:
             raise HttpError(403, "Staff accounts must log in from the staff portal")
+        
+        updated = False
         if not user.google_id:
             user.google_id = google_id
             user.auth_provider = "google"
-            user.save(update_fields=["google_id", "auth_provider"])
+            updated = True
+            
+        given_name = idinfo.get("given_name")
+        family_name = idinfo.get("family_name")
+        if not given_name and idinfo.get("name"):
+            parts = idinfo.get("name").split(maxsplit=1)
+            given_name = parts[0]
+            family_name = parts[1] if len(parts) > 1 else ""
+
+        if not user.first_name and given_name:
+            user.first_name = given_name
+            updated = True
+        if not user.last_name and family_name:
+            user.last_name = family_name
+            updated = True
+        if not user.profile_picture and idinfo.get("picture"):
+            user.profile_picture = idinfo.get("picture")
+            updated = True
+            
+        if updated:
+            user.save(update_fields=["google_id", "auth_provider", "first_name", "last_name", "profile_picture"])
+
         log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in with Google")
         refresh = RefreshToken.for_user(user)
         return {
@@ -261,15 +284,23 @@ def google_auth(request, data: GoogleAuthSchema):
         raise HttpError(404, "No account found for that Google email. Please sign up first.")
 
     with transaction.atomic():
+        given_name = idinfo.get("given_name")
+        family_name = idinfo.get("family_name")
+        if not given_name and idinfo.get("name"):
+            parts = idinfo.get("name").split(maxsplit=1)
+            given_name = parts[0]
+            family_name = parts[1] if len(parts) > 1 else ""
+
         user = User.objects.create_user(
             username=email,
             email=email,
-            first_name=idinfo.get("given_name", ""),
-            last_name=idinfo.get("family_name", ""),
+            first_name=given_name or "",
+            last_name=family_name or "",
             role=data.role,
             google_id=google_id,
             auth_provider="google",
             is_verified=True,
+            profile_picture=idinfo.get("picture", ""),
         )
         needs_license = data.role == User.Role.DOCTOR
         if data.role == User.Role.PATIENT:

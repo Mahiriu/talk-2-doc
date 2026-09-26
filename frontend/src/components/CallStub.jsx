@@ -557,7 +557,7 @@ function StatusBadge({ icon: Icon }) {
 // initials avatar when the camera track is absent (camera off, or not yet
 // subscribed). `micOff` is passed in separately (rather than derived here)
 // since it comes from the audio track, not the video track this tile renders.
-function LiveKitVideoTile({ name, track, micOff = false }) {
+function LiveKitVideoTile({ name, track, micOff = false, photoUrl }) {
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -579,6 +579,8 @@ function LiveKitVideoTile({ name, track, micOff = false }) {
     <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6">
       {showVideo ? (
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+      ) : photoUrl ? (
+        <img src={photoUrl} alt={name} className="h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28" />
       ) : (
         <span
           className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28"
@@ -637,7 +639,7 @@ function RemoteAudioTrack({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, track, micOff }) {
+function PresenceTile({ name, present, track, micOff, photoUrl }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -669,7 +671,7 @@ function PresenceTile({ name, present, track, micOff }) {
             visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <LiveKitVideoTile name={name} track={track} micOff={micOff} />
+          <LiveKitVideoTile name={name} track={track} micOff={micOff} photoUrl={photoUrl} />
         </div>
       )}
     </div>
@@ -683,6 +685,8 @@ function PresenceTile({ name, present, track, micOff }) {
 export default function CallStub({
   myName,
   otherName,
+  myPhoto,
+  otherPhoto,
   startedAt,
   isDoctor,
   onEnd,
@@ -872,11 +876,13 @@ export default function CallStub({
                 present={otherInCall}
                 track={call.remoteCameraOff ? null : call.remoteVideoTrack}
                 micOff={call.remoteMicOff}
+                photoUrl={otherPhoto}
               />
               <LiveKitVideoTile
                 name={`${myName} (You)`}
                 track={call.cameraOn ? call.localVideoTrack : null}
                 micOff={!call.micOn}
+                photoUrl={myPhoto}
               />
             </>
           )}

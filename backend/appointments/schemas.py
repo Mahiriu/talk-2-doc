@@ -89,6 +89,7 @@ class AppointmentOutSchema(Schema):
     patient_email: str
     patient_phone: str
     patient_profile_picture: str | None
+    doctor_profile_picture: str | None
     doctor_user_id: int
     patient_user_id: int
     is_paid: bool
@@ -188,8 +189,22 @@ class AppointmentOutSchema(Schema):
         return obj.patient.user.phone
 
     @staticmethod
+    def resolve_doctor_profile_picture(obj):
+        if not obj.doctor.user.profile_picture:
+            return None
+        val = str(obj.doctor.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.doctor.user.profile_picture.url
+
+    @staticmethod
     def resolve_patient_profile_picture(obj):
-        return obj.patient.user.profile_picture.url if obj.patient.user.profile_picture else None
+        if not obj.patient.user.profile_picture:
+            return None
+        val = str(obj.patient.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.patient.user.profile_picture.url
 
 
 class AppointmentDetailOutSchema(AppointmentOutSchema):
@@ -267,4 +282,9 @@ class ReviewOutSchema(Schema):
 
     @staticmethod
     def resolve_patient_profile_picture(obj):
-        return obj.patient.user.profile_picture.url if obj.patient.user.profile_picture else None
+        if not obj.patient.user.profile_picture:
+            return None
+        val = str(obj.patient.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.patient.user.profile_picture.url

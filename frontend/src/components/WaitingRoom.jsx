@@ -118,6 +118,8 @@ export default function WaitingRoom({
   roomUnavailableReason,
   otherName,
   myName,
+  myPhoto,
+  otherPhoto,
   currentUserId,
   scheduleDate,
   scheduleTime,
@@ -550,6 +552,8 @@ export default function WaitingRoom({
           <CallStub
             myName={myName}
             otherName={otherName}
+            myPhoto={myPhoto}
+            otherPhoto={otherPhoto}
             startedAt={meetingStartedAt}
             isDoctor={isDoctor}
             onEnd={handleEnd}

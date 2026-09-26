@@ -141,6 +141,10 @@ export default function Room() {
     ? `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim()
     : "Doctor";
   const myName = user ? `${user.first_name} ${user.last_name}`.trim() : "You";
+  
+  const myPhoto = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : null;
+  const otherPhotoRaw = amDoctor ? appointment.patient_profile_picture : appointment.doctor_profile_picture;
+  const otherPhoto = otherPhotoRaw ? resolveMediaUrl(otherPhotoRaw) : null;
 
   const roomUnavailableReason =
     appointment.status === "cancelled"
@@ -207,6 +211,8 @@ export default function Room() {
           roomUnavailableReason={roomUnavailableReason}
           otherName={otherName}
           myName={myName}
+          myPhoto={myPhoto}
+          otherPhoto={otherPhoto}
           currentUserId={user?.id}
           scheduleDate={appointment.schedule_date}
           scheduleTime={appointment.schedule_time}
