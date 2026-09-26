@@ -135,7 +135,7 @@ export default function LogIn() {
         </Link>
       </div>
 
-      <div className="w-full max-w-md rounded-xl bg-white p-7 shadow-lg sm:p-9"
+      <div className="w-full max-w-lg rounded-xl bg-white p-7 shadow-lg sm:p-9"
       style={{border: `2px solid ${blue_border}`}}>
         <div className="text-center">
              <h1 className="text-3xl font-bold text-gray-900">Log In</h1>

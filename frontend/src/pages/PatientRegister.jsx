@@ -195,7 +195,7 @@ export default function PatientRegister() {
       </header>
 
       <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">
-        <div className="w-full max-w-md rounded-2xl bg-white px-7 py-8 shadow-xl ring-1 ring-black/5 sm:px-9">
+        <div className="w-full max-w-lg rounded-2xl bg-white px-7 py-8 shadow-xl ring-1 ring-black/5 sm:px-9">
         <h1 className="text-center text-2xl font-bold text-gray-900">Register</h1>
         <p className="mt-1 text-center text-[13px] text-gray-500">
         Please fill in the details below to create your account
@@ -236,7 +236,7 @@ export default function PatientRegister() {
                         )}
                     </Field>
                     <Field label="Phone Number">
-                        <input className={inputBox} placeholder="09XXXXXXXXX" value = {form.phone} onChange={set("phone")}/>
+                        <input className={inputBox} placeholder="09XXXXXXXXX" maxLength={11} value = {form.phone} onChange={set("phone")}/>
                     </Field>
                 </div>
 

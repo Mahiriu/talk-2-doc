@@ -127,7 +127,7 @@ function Step1({ form, set, error, onNext, onGoogleSuccess, onGoogleError }) {
           />
         </Field>
         <Field label="Phone Number" required>
-          <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" value={form.phone} onChange={set("phone")} />
+          <input className={pill} placeholder="09XXXXXXXXX" inputMode="numeric" maxLength={11} value={form.phone} onChange={set("phone")} />
         </Field>
         <Field label="Email" className="sm:col-span-2" required>
           <input className={pill} placeholder="your@gmail.com" type="email" value={form.email} onChange={set("email")} />
@@ -604,7 +604,7 @@ export default function DoctorRegister() {
         </Link>
       </div>
 
-      <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
+      <div className="w-full max-w-lg rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
         {step === 1 && (
           <Step1
             form={form}
