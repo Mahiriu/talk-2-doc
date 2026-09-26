@@ -88,20 +88,8 @@ def _generate_verification_token(user):
 def _send_verification_email(user):
     token = _generate_verification_token(user)
     verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
-    name = user.first_name or "there"
-
-    # Plain text email layout with a simple hyperlink hiding the long URL
-    html_message = (
-        f"<p>Hi {name},</p>"
-        f"<p>Thank you for registering with Talk2Doc!</p>"
-        f"<p>Please verify your account by clicking the link below:<br>"
-        f"<a href=\"{verify_url}\">Verify Link</a></p>"
-        f"<p>This link will expire in {VERIFICATION_TOKEN_TTL_HOURS} hours. If you did not create "
-        f"an account, you can safely ignore this email.</p>"
-        f"<p>— Talk2Doc</p>"
-    )
     message = (
-        f"Hi {name},\n\n"
+        f"Hi {user.first_name or 'there'},\n\n"
         f"Thank you for registering with Talk2Doc!\n\n"
         f"Please verify your account by clicking the link below:\n"
         f"{verify_url}\n\n"
@@ -115,7 +103,6 @@ def _send_verification_email(user):
             message,
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
-            html_message=html_message,
             fail_silently=False,
         )
         return True
