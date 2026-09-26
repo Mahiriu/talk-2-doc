@@ -80,8 +80,23 @@ def _send_otp_email(user, code, token=None):
     safe_email = urllib.parse.quote(user.email)
     safe_token = urllib.parse.quote(token)
     reset_url = f"{settings.FRONTEND_URL}/login?reset_flow=true&token={safe_token}&email={safe_email}"
+    name = user.first_name or "there"
+
+    # HTML version displays "Reset Password" and hides the long URL
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>We received a request to reset your Talk2Doc password for {user.email}.</p>"
+        f"<p>Your 6-digit verification code is: <strong>{code}</strong></p>"
+        f"<p>To reset your password, click the link below to return to the reset password page:<br>"
+        f"<a href=\"{reset_url}\">Reset Password</a></p>"
+        f"<p>Then enter the 6-digit code (<strong>{code}</strong>) to set your new password.</p>"
+        f"<p>This code and link will expire in {OTP_TTL_MINUTES} minutes. If you didn't request a "
+        f"password reset, you can safely ignore this email — your password won't change.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+
     message = (
-        f"Hi {user.first_name or 'there'},\n\n"
+        f"Hi {name},\n\n"
         f"We received a request to reset your Talk2Doc password for {user.email}.\n\n"
         f"Your 6-digit verification code is: {code}\n\n"
         f"To reset your password, click the link below to return to the reset password page:\n"
@@ -97,6 +112,7 @@ def _send_otp_email(user, code, token=None):
             message,
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
+            html_message=html_message,
             fail_silently=False,
         )
         return True
@@ -114,8 +130,21 @@ def _generate_verification_token(user):
 def _send_verification_email(user):
     token = _generate_verification_token(user)
     verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
+    name = user.first_name or "there"
+
+    # HTML version displays "Verify Account" and hides the long URL
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>Thank you for registering with Talk2Doc!</p>"
+        f"<p>Please verify your account by clicking the link below:<br>"
+        f"<a href=\"{verify_url}\">Verify Account</a></p>"
+        f"<p>This link will expire in {VERIFICATION_TOKEN_TTL_HOURS} hours. If you did not create "
+        f"an account, you can safely ignore this email.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+
     message = (
-        f"Hi {user.first_name or 'there'},\n\n"
+        f"Hi {name},\n\n"
         f"Thank you for registering with Talk2Doc!\n\n"
         f"Please verify your account by clicking the link below:\n"
         f"{verify_url}\n\n"
@@ -129,6 +158,7 @@ def _send_verification_email(user):
             message,
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
+            html_message=html_message,
             fail_silently=False,
         )
         return True
