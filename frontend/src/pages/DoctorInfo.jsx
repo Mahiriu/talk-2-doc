@@ -401,7 +401,14 @@ export default function DoctorInfo() {
                   {rows.map((row, ri) => (
                     <tr key={ri}>
                       {row.map((day, ci) => {
-                        const available = day && availableWeekdays.has(dayNameFor(viewYear, viewMonth, day));
+                        const cellDate = day ? new Date(viewYear, viewMonth, day) : null;
+                        const todayStart = new Date();
+                        todayStart.setHours(0, 0, 0, 0);
+                        const isPast = cellDate ? cellDate < todayStart : false;
+                        
+                        const isAvailableDay = day && availableWeekdays.has(dayNameFor(viewYear, viewMonth, day));
+                        const available = isAvailableDay && !isPast;
+                        
                         return (
                           <td
                             key={ci}
@@ -410,6 +417,7 @@ export default function DoctorInfo() {
                               color: !day ? "transparent" : available ? Colors.greenDeep : Colors.faint,
                               fontWeight: available ? 600 : 400,
                               textDecoration: day && !available ? "line-through" : "none",
+                              opacity: isPast ? 0.5 : 1,
                             }}
                           >
                             {day || "·"}
