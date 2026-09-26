@@ -175,6 +175,9 @@ def _require_staff(request):
     if request.user.role != "staff":
         raise HttpError(403, "Only staff can perform this action")
 
+@router.get("/me", response=UserOutSchema, auth=JWTAuth())
+def get_my_user(request):
+    return request.user
 
 # patient registration
 @router.post("/register/patient", response=TokenOutSchema)

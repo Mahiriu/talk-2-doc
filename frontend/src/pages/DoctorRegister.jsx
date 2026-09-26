@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Camera, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { registerDoctor, googleAuth, extractError, logout } from "../api/authService"; // <-- service
+import { registerDoctor, googleAuth, extractError, logout, getMe } from "../api/authService"; // <-- service
 import {
   isValidName,
   isValidSuffix,
@@ -582,9 +582,33 @@ export default function DoctorRegister() {
     setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
     try {
       await registerDoctor(form, frontFile, backFile);   // <-- one clean call, mapping done inside
-      logout();                     // registration auto-issues tokens; drop them so the doctor has to log in
-      clearSession(SESSION_KEY);
-      setStatusModal({ status: "success", title: "Account registered!", message: "Please log in to continue." });
+      
+      setStatusModal({ 
+          status: "loading", 
+          title: "Verify your email", 
+          message: "A verification link has been sent to your email. Please click it to verify your account. Waiting for confirmation..." 
+      });
+
+      // Poll for verification status
+      const pollId = setInterval(async () => {
+          try {
+              const user = await getMe();
+              if (user.is_verified) {
+                  clearInterval(pollId);
+                  
+                  logout();
+                  clearSession(SESSION_KEY);
+                  setStatusModal({
+                      status: "success",
+                      title: "Account Verified!",
+                      message: "You can now log in.",
+                  });
+              }
+          } catch (e) {
+              // Ignore errors during polling
+          }
+      }, 3000);
+
     } catch (err) {
       setStatusModal(null);
       setError(extractError(err));

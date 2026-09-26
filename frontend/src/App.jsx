@@ -35,6 +35,8 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import ToS from "./pages/ToS";
 import CookiesPolicy from "./pages/CookiesPolicy";
 
+import VerifyEmail from "./pages/VerifyEmail";
+
 // Fades/slides each route's content in on navigation — keyed on pathname so
 // React remounts this wrapper (and replays the CSS animation) every time the
 // route actually changes, without needing per-page wiring.
@@ -55,6 +57,7 @@ function App  () {
         <PageTransition>
         <Routes>
             <Route path="/" element={<Landing/>}/>
+            <Route path="/verify-email" element={<VerifyEmail/>}/>
             <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
             <Route path="/patient-register" element={<PatientRegister/>}/>
