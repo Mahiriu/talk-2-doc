@@ -199,6 +199,11 @@ export async function confirmPasswordReset(email, otp, newPassword) {
   return res.data;
 }
 
+export async function resendVerification(email) {
+  const res = await api.post("/accounts/resend-verification", { email });
+  return res.data;
+}
+
 // Register a patient. Note the patient form uses DoB (capital) for the date.
 export async function registerPatient(form) {
   const res = await api.post("/accounts/register/patient", {

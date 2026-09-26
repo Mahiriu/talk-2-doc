@@ -258,6 +258,9 @@ def login(request, data: LoginSchema):
             log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
         raise HttpError(401, "Invalid Credentials")
 
+    if not user.is_verified:
+        raise HttpError(403, "Please verify your email address before logging in.")
+
     # Keeps the staff portal fully separate: a staff account with a correct
     # password still can't land on the patient/doctor dashboard from here.
     if user.role == User.Role.STAFF:

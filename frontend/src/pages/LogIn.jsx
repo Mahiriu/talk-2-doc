@@ -2,7 +2,7 @@ import React, {useState, useEffect} from 'react';
 import { Eye, EyeOff } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { Link, useNavigate } from "react-router-dom";
-import { login, googleAuth, extractError } from "../api/authService"; // <-- service layer
+import { login, googleAuth, extractError, resendVerification } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
@@ -42,12 +42,30 @@ export default function LogIn() {
     const [showPass, setShowPass] = useState(false);
     const [statusModal, setStatusModal] = useState(null);
     const [forgotOpen, setForgotOpen] = useState(false);
+    const [resendCooldown, setResendCooldown] = useState(0);
 
     const navigate = useNavigate();
 
     useEffect(() => {
         saveSession(SESSION_KEY, { email, password });
     }, [email, password]);
+
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setTimeout(() => setResendCooldown(c => c - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [resendCooldown]);
+
+    const handleResend = async () => {
+        if (resendCooldown > 0) return;
+        try {
+            await resendVerification(email);
+            setResendCooldown(30);
+            setError("Verification email sent! Please check your inbox.");
+        } catch (err) {
+            setError(extractError(err));
+        }
+    };
 
     const handleEmailChange = (e) => {
         const value = e.target.value;
@@ -205,7 +223,21 @@ export default function LogIn() {
         </div>
 
         {error && (
-            <p className="mt-4 text-center text-sm text-red-500">{error}</p>
+            <div className="mt-4 text-center">
+                <p className={`text-sm ${error.includes("sent") ? "text-teal-600" : "text-red-500"}`}>{error}</p>
+                {error.toLowerCase().includes("verify") && !error.includes("sent") && (
+                    <p className="mt-2 text-xs text-gray-500">
+                        Didn't get the email?{" "}
+                        {resendCooldown > 0 ? (
+                            <span className="font-semibold text-gray-400">Resend in {resendCooldown}s</span>
+                        ) : (
+                            <button type="button" onClick={handleResend} className="font-semibold text-teal-600 hover:underline">
+                                Resend Verification Email
+                            </button>
+                        )}
+                    </p>
+                )}
+            </div>
         )}
 
         <div className="mt-6 flex justify-center">

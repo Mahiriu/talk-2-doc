@@ -25,6 +25,10 @@ export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest =
       if (!allowGuest) navigate(guestRedirectTo ?? redirectTo);
       return;
     }
+    if (!user.is_verified) {
+      navigate(redirectTo);
+      return;
+    }
     if (!allowedRoles.includes(user.role)) {
       navigate(redirectTo);
     }
