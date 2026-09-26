@@ -237,7 +237,7 @@ export default function PatientDashboard() {
 
     const load = async () => {
       try {
-        const data = await getPatientAppointments();
+        const data = await getPatientAppointments({ status: "pending,confirmed,in_progress,cancelled,completed" });
         if (!active) return;
 
         // Cancelled/completed appointments are no longer actionable, so they

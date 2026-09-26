@@ -69,6 +69,12 @@ export function extractError(err) {
 
 // --- Auth actions ----------------------------------------------------------
 
+export async function getMe() {
+  const res = await api.get("/accounts/me");
+  saveUser(res.data);
+  return res.data;
+}
+
 // Log in, store the returned tokens, and hand the data back to the caller.
 export async function login(email, password) {
   const res = await api.post("/accounts/login", { email, password });
@@ -190,6 +196,11 @@ export async function confirmPasswordReset(email, otp, newPassword) {
     otp,
     new_password: newPassword,
   });
+  return res.data;
+}
+
+export async function resendVerification(email) {
+  const res = await api.post("/accounts/resend-verification", { email });
   return res.data;
 }
 

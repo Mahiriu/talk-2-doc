@@ -255,7 +255,7 @@ export default function Appointments() {
       } finally {
         if (active) setLoading(false);
       }
-    }, 350);
+    }, isDoctor ? 350 : 0);
 
     return () => {
       active = false;

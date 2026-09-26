@@ -769,6 +769,7 @@ export default function PatientBooking() {
                       <span className="block font-medium mb-1">Phone</span>
                       <input
                         type="tel"
+                        maxLength={11}
                         value={phone}
                         onChange={(e) => {
                           setPhone(e.target.value);

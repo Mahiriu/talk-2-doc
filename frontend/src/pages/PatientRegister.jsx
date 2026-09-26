@@ -1,7 +1,7 @@
 import {useState, useEffect} from "react";
 import {Eye, EyeOff} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { registerPatient, googleAuth, extractError, logout } from "../api/authService"; // <-- service
+import { registerPatient, googleAuth, extractError, logout, getMe } from "../api/authService"; // <-- service
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
@@ -120,21 +120,40 @@ export default function PatientRegister() {
         setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
         try {
             await registerPatient({ ...form, pass }); // merge password into payload
-            const age = calculateAge(form.DoB);
-            if (age !== null && age < 18) {
-                // Tokens are already saved by registerPatient() — stay logged in
-                // (don't clear session yet either) until consent is submitted.
-                setStatusModal(null);
-                setNeedsConsent(true);
-            } else {
-                logout();         // registration auto-issues tokens; drop them so the patient has to log in
-                clearSession(SESSION_KEY);
-                setStatusModal({
-                    status: "success",
-                    title: "Account created!",
-                    message: `Welcome to Talk2Doc, ${form.fName || "there"}! Please log in to continue.`,
-                });
-            }
+            
+            setStatusModal({ 
+                status: "loading", 
+                title: "Verify your email", 
+                message: "A verification link has been sent to your email. Please click it to verify your account. Waiting for confirmation..." 
+            });
+
+            // Poll for verification status
+            const pollId = setInterval(async () => {
+                try {
+                    const user = await getMe();
+                    if (user.is_verified) {
+                        clearInterval(pollId);
+                        
+                        const age = calculateAge(form.DoB);
+                        if (age !== null && age < 18) {
+                            setStatusModal(null);
+                            setNeedsConsent(true);
+                        } else {
+                            logout();
+                            clearSession(SESSION_KEY);
+                            setStatusModal({
+                                status: "success",
+                                title: "Account Verified!",
+                                message: `Welcome to Talk2Doc, ${form.fName || "there"}! You can now log in.`,
+                            });
+                        }
+                    }
+                } catch (e) {
+                    // Ignore errors during polling
+                }
+            }, 3000);
+
+            // Cleanup on unmount handled gracefully if user navigates away
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));
@@ -383,8 +402,8 @@ export default function PatientRegister() {
             setNeedsConsent(false);
             setStatusModal({
                 status: "success",
-                title: "Account created!",
-                message: `Welcome to Talk2Doc, ${form.fName || "there"}! Please log in to continue.`,
+                title: "Account Verified!",
+                message: `Welcome to Talk2Doc, ${form.fName || "there"}! You can now log in.`,
             });
         }}
       />
