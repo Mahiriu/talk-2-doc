@@ -729,7 +729,16 @@ export default function PatientBooking() {
                   {concern.length}/100
                 </p>
 
-                <label className="mt-5 block text-sm font-medium mb-1.5">Upload concern (optional, PDF/JPEG/PNG)</label>
+                <div className="mt-5 mb-2">
+                  <span className="block text-sm font-medium text-gray-800">Attach files (optional)</span>
+                  <p className="mt-1 text-xs text-gray-500">You can upload documents or images such as:</p>
+                  <ul className="list-inside list-disc mt-1 text-xs text-gray-500 space-y-0.5">
+                    <li>Past prescriptions</li>
+                    <li>Medical records or lab results</li>
+                    <li>Photos of visible medical concerns (e.g., rashes or swelling)</li>
+                  </ul>
+                  <p className="mt-1.5 text-xs text-gray-400">Accepted formats: PDF, JPEG, PNG</p>
+                </div>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
