@@ -103,6 +103,21 @@ export default function StaffLogIn() {
         }
     };
 
+    const handleForgotPasswordClick = () => {
+        setError("");
+        const trimmed = email.trim();
+        if (!trimmed) {
+            setEmailError("Please enter your email address first before resetting password.");
+            return;
+        }
+        if (!isValidEmail(trimmed)) {
+            setEmailError("Please enter a valid email address.");
+            return;
+        }
+        setEmailError("");
+        setForgotOpen(true);
+    };
+
     return (
         <div className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
         style={{ background: page_color }}>
@@ -163,7 +178,7 @@ export default function StaffLogIn() {
         </div>
 
         <div className="mt-2 text-right">
-             <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-semibold hover:underline" style={{ color: link }}>
+             <button type="button" onClick={handleForgotPasswordClick} className="text-xs font-semibold hover:underline" style={{ color: link }}>
             Forgot Password?
           </button>
         </div>
@@ -193,7 +208,11 @@ export default function StaffLogIn() {
         accent={blue_button}
       />
 
-      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
+      <ForgotPasswordModal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        loginCredentialEmail={email.trim()}
+      />
         </div>
     )
 }

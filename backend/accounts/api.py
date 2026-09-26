@@ -1,6 +1,7 @@
 import logging
 import random
 import re
+import urllib.parse
 from datetime import timedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
@@ -57,17 +58,42 @@ OTP_TTL_MINUTES = 10
 def _generate_otp():
     return f"{random.randint(0, 10 ** OTP_LENGTH - 1):0{OTP_LENGTH}d}"
 
-def _send_otp_email(user, code):
+PASSWORD_RESET_SALT = "talk2doc-password-reset"
+
+def _generate_password_reset_token(user):
+    signer = TimestampSigner(salt=PASSWORD_RESET_SALT)
+    return signer.sign(f"{user.pk}:{user.email}")
+
+def _verify_password_reset_token(token, user):
+    signer = TimestampSigner(salt=PASSWORD_RESET_SALT)
+    max_age_seconds = OTP_TTL_MINUTES * 60
+    try:
+        raw_val = signer.unsign(token, max_age=max_age_seconds)
+        user_id_str, email = raw_val.split(":", 1)
+        return int(user_id_str) == user.pk and email.lower() == user.email.lower()
+    except (BadSignature, SignatureExpired, ValueError):
+        return False
+
+def _send_otp_email(user, code, token=None):
+    if not token:
+        token = _generate_password_reset_token(user)
+    safe_email = urllib.parse.quote(user.email)
+    safe_token = urllib.parse.quote(token)
+    reset_url = f"{settings.FRONTEND_URL}/login?reset_flow=true&token={safe_token}&email={safe_email}"
     message = (
         f"Hi {user.first_name or 'there'},\n\n"
-        f"Your Talk2Doc password reset code is: {code}\n\n"
-        f"This code expires in {OTP_TTL_MINUTES} minutes. If you didn't request a "
-        "password reset, you can ignore this email — your password won't change.\n\n"
+        f"We received a request to reset your Talk2Doc password for {user.email}.\n\n"
+        f"Your 6-digit verification code is: {code}\n\n"
+        f"To reset your password, click the link below to return to the reset password page:\n"
+        f"{reset_url}\n\n"
+        f"Then enter the 6-digit code ({code}) to set your new password.\n\n"
+        f"This code and link will expire in {OTP_TTL_MINUTES} minutes. If you didn't request a "
+        "password reset, you can safely ignore this email — your password won't change.\n\n"
         "— Talk2Doc"
     )
     try:
         send_mail(
-            "Your Talk2Doc password reset code",
+            "Your Talk2Doc password reset code and link",
             message,
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
@@ -425,6 +451,9 @@ def login_staff(request, data: StaffLoginSchema):
 # previous frontend-only mock that discarded the new password entirely.
 @router.post("/forgot-password/request")
 def request_password_reset(request, data: ForgotPasswordRequestSchema):
+    if data.credential_email and data.email.strip().lower() != data.credential_email.strip().lower():
+        raise HttpError(400, f"Email does not match login credential ({data.credential_email}).")
+
     user = _find_user_by_email(data.email)
     if user is None:
         raise HttpError(404, "No account found with that email address.")
@@ -438,10 +467,11 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
         expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
     )
 
-    if not _send_otp_email(user, code) and not settings.DEBUG:
+    token = _generate_password_reset_token(user)
+    if not _send_otp_email(user, code, token) and not settings.DEBUG:
         raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
 
-    response = {"detail": "Verification code sent."}
+    response = {"detail": "Verification code and link sent."}
     # Only surface the code directly when there's no real mail provider behind
     # it (console backend) - once EMAIL_HOST_USER is set, codes only ever go
     # out via the actual email, same as production.
@@ -453,6 +483,10 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
 @router.post("/forgot-password/verify-otp")
 def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
     user = _find_user_by_email(data.email)
+    if user is None:
+        raise HttpError(404, "No account found with that email address.")
+    if data.token and not _verify_password_reset_token(data.token, user):
+        raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
@@ -462,6 +496,10 @@ def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
 @router.post("/forgot-password/confirm")
 def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     user = _find_user_by_email(data.email)
+    if user is None:
+        raise HttpError(404, "No account found with that email address.")
+    if data.token and not _verify_password_reset_token(data.token, user):
+        raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")

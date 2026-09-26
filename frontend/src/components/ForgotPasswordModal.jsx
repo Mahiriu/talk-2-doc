@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, X } from "lucide-react";
+import { Eye, EyeOff, X, Mail } from "lucide-react";
 import StatusModal from "./StatusModal";
 import { requestPasswordReset, verifyPasswordResetOtp, confirmPasswordReset, extractError } from "../api/authService";
 
@@ -26,10 +26,18 @@ const PASSWORD_RULES = [
 const OTP_LENGTH = 6;
 const RESEND_COOLDOWN = 30;
 
-export default function ForgotPasswordModal({ open, onClose }) {
-  const [step, setStep] = useState(1);
-  const [email, setEmail] = useState("");
+export default function ForgotPasswordModal({
+  open,
+  onClose,
+  loginCredentialEmail = "",
+  initialStep = 1,
+  initialToken = "",
+}) {
+  const [step, setStep] = useState(initialStep || 1);
+  const [email, setEmail] = useState(loginCredentialEmail || "");
+  const [token, setToken] = useState(initialToken || "");
   const [emailError, setEmailError] = useState("");
+  const [emailSentSuccess, setEmailSentSuccess] = useState(false);
 
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(""));
   const [otpError, setOtpError] = useState("");
@@ -45,12 +53,14 @@ export default function ForgotPasswordModal({ open, onClose }) {
 
   const [statusModal, setStatusModal] = useState(null);
 
-  // Reset the whole flow every time the modal is (re)opened.
+  // Sync state whenever modal is opened or props change
   useEffect(() => {
     if (!open) return;
-    setStep(1);
-    setEmail("");
+    setStep(initialStep || 1);
+    setEmail(loginCredentialEmail || "");
+    setToken(initialToken || "");
     setEmailError("");
+    setEmailSentSuccess(false);
     setOtp(Array(OTP_LENGTH).fill(""));
     setOtpError("");
     setResendCooldown(0);
@@ -58,7 +68,7 @@ export default function ForgotPasswordModal({ open, onClose }) {
     setConfirmPassword("");
     setPasswordError("");
     setStatusModal(null);
-  }, [open]);
+  }, [open, loginCredentialEmail, initialStep, initialToken]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -68,32 +78,45 @@ export default function ForgotPasswordModal({ open, onClose }) {
 
   if (!open) return null;
 
-  const isValidEmail = EMAIL_REGEX.test(email);
+  const isValidEmail = EMAIL_REGEX.test(email.trim());
+
+  const checkEmailMatchesCredential = (targetEmail) => {
+    const trimmed = (targetEmail || "").trim().toLowerCase();
+    const credential = (loginCredentialEmail || "").trim().toLowerCase();
+    if (credential && trimmed !== credential) {
+      return false;
+    }
+    return true;
+  };
 
   // Real "send OTP" network call: the backend generates and stores a hashed
   // code server-side, so verification later is a real check, not a local
-  // string compare. Returns true on success so callers know whether to
-  // advance the step.
+  // string compare.
   const sendCode = async () => {
+    const trimmed = email.trim();
+    if (!checkEmailMatchesCredential(trimmed)) {
+      setEmailError(
+        `Email does not match your login credential (${loginCredentialEmail}). Code can only be sent to ${loginCredentialEmail}.`
+      );
+      return false;
+    }
+
     setStatusModal({
       status: "loading",
-      title: "Sending code...",
-      message: "Sending to your email address.",
+      title: "Sending reset link & code...",
+      message: `Sending to ${trimmed}...`,
     });
     try {
-      const data = await requestPasswordReset(email);
+      const data = await requestPasswordReset(trimmed, loginCredentialEmail || trimmed);
       setResendCooldown(RESEND_COOLDOWN);
       setStatusModal({
         status: "success",
-        title: "Code sent!",
+        title: "Reset link & code sent!",
         message: data.debug_otp
-          ? `Demo mode (no email provider configured yet) — your code is ${data.debug_otp}.`
-          : "Check your email for the verification code.",
+          ? `Demo mode — your code is ${data.debug_otp}.`
+          : `We sent an email with the reset link and code to ${trimmed}.`,
       });
-      // Give the user a moment to read/copy the demo code, then dismiss —
-      // otherwise this modal sits on top of the OTP screen forever since it
-      // has no close button.
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, 2000));
       setStatusModal(null);
       return true;
     } catch (err) {
@@ -103,13 +126,37 @@ export default function ForgotPasswordModal({ open, onClose }) {
     }
   };
 
+  const handleEmailInputChange = (e) => {
+    const val = e.target.value;
+    setEmail(val);
+    const trimmed = val.trim();
+    if (!trimmed) {
+      setEmailError("Please enter your email address.");
+    } else if (loginCredentialEmail && trimmed.toLowerCase() !== loginCredentialEmail.trim().toLowerCase()) {
+      setEmailError(
+        `Email does not match your login credential (${loginCredentialEmail}). Code can only be sent to ${loginCredentialEmail}.`
+      );
+    } else {
+      setEmailError("");
+    }
+  };
+
   const handleEmailSubmit = async () => {
+    const trimmed = email.trim();
     if (!isValidEmail) {
       setEmailError("Please enter a valid email address.");
       return;
     }
+    if (!checkEmailMatchesCredential(trimmed)) {
+      setEmailError(
+        `Email does not match your login credential (${loginCredentialEmail}). Code can only be sent to ${loginCredentialEmail}.`
+      );
+      return;
+    }
     setEmailError("");
-    if (await sendCode()) setStep(2);
+    if (await sendCode()) {
+      setEmailSentSuccess(true);
+    }
   };
 
   const handleResend = async () => {
@@ -157,7 +204,7 @@ export default function ForgotPasswordModal({ open, onClose }) {
       return;
     }
     try {
-      await verifyPasswordResetOtp(email, entered);
+      await verifyPasswordResetOtp(email.trim(), entered, token || null);
       setOtpError("");
       setStep(3);
     } catch (err) {
@@ -180,8 +227,12 @@ export default function ForgotPasswordModal({ open, onClose }) {
     setPasswordError("");
     setStatusModal({ status: "loading", title: "Updating password...", message: "Please wait a moment." });
     try {
-      await confirmPasswordReset(email, otp.join(""), newPassword);
-      setStatusModal({ status: "success", title: "Password updated!", message: "You can now log in with your new password." });
+      await confirmPasswordReset(email.trim(), otp.join(""), newPassword, token || null);
+      setStatusModal({
+        status: "success",
+        title: "Password updated!",
+        message: "You can now log in with your new password.",
+      });
       setTimeout(() => {
         setStatusModal(null);
         onClose();
@@ -189,9 +240,7 @@ export default function ForgotPasswordModal({ open, onClose }) {
     } catch (err) {
       setStatusModal(null);
       const message = extractError(err);
-      if (/code/i.test(message)) {
-        // The code expired or was invalidated between steps (e.g. a resend
-        // elsewhere) — send them back to re-verify instead of dead-ending here.
+      if (/code/i.test(message) || /link/i.test(message)) {
         setOtpError(message);
         setStep(2);
       } else {
@@ -200,10 +249,20 @@ export default function ForgotPasswordModal({ open, onClose }) {
     }
   };
 
-  const stepTitle = step === 1 ? "Forgot Password?" : step === 2 ? "Enter Verification Code" : "Set New Password";
+  const stepTitle =
+    step === 1
+      ? emailSentSuccess
+        ? "Reset Link & Code Sent"
+        : "Forgot Password?"
+      : step === 2
+      ? "Enter Verification Code"
+      : "Set New Password";
+
   const stepSubtitle =
     step === 1
-      ? "Enter your email to receive a reset code."
+      ? emailSentSuccess
+        ? `We sent an email to ${email}`
+        : "Enter your email to receive a reset code."
       : step === 2
       ? `We sent a 6-digit code to ${email}`
       : "Create a new password for your account.";
@@ -228,31 +287,101 @@ export default function ForgotPasswordModal({ open, onClose }) {
           <p className="mt-1.5 text-sm text-gray-400">{stepSubtitle}</p>
         </div>
 
-        {step === 1 && (
+        {step === 1 && !emailSentSuccess && (
           <>
             <div className="mt-6">
               <label className="mb-1.5 block text-sm font-semibold text-gray-700">Email</label>
               <input
                 type="email"
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (emailError) setEmailError("");
+                onChange={handleEmailInputChange}
+                onBlur={() => {
+                  const trimmed = email.trim();
+                  if (loginCredentialEmail && trimmed.toLowerCase() !== loginCredentialEmail.trim().toLowerCase()) {
+                    setEmailError(
+                      `Email does not match your login credential (${loginCredentialEmail}). Code can only be sent to ${loginCredentialEmail}.`
+                    );
+                  }
                 }}
                 className={inputs}
                 placeholder="you@example.com"
               />
-              {emailError && <p className="mt-1.5 text-xs text-red-500">{emailError}</p>}
+              {loginCredentialEmail && (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Must match login email:{" "}
+                  <span className="font-semibold text-slate-700">{loginCredentialEmail}</span>
+                </p>
+              )}
+              {emailError && <p className="mt-1.5 text-xs font-medium text-red-500">{emailError}</p>}
             </div>
 
             <div className="mt-6 flex justify-center">
               <button
                 type="button"
                 onClick={handleEmailSubmit}
-                className="rounded-lg px-16 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 active:scale-95"
+                disabled={Boolean(emailError && email.trim().toLowerCase() !== loginCredentialEmail.trim().toLowerCase())}
+                className="rounded-lg px-16 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 active:scale-95 disabled:opacity-50"
                 style={{ background: blue_button }}
               >
                 Send Code
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === 1 && emailSentSuccess && (
+          <>
+            <div className="mt-5 rounded-xl border border-sky-100 bg-sky-50/70 p-4 text-center">
+              <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-sky-100 text-sky-600">
+                <Mail size={20} />
+              </div>
+              <p className="text-sm font-semibold text-gray-800">
+                Check your inbox for the reset link and code
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-gray-600">
+                We sent an email containing your <strong>Forgot Password</strong> link and 6-digit verification code to{" "}
+                <strong>{email}</strong>.
+              </p>
+              <p className="mt-2 text-xs text-gray-500">
+                Click the link in the email to return to this screen and enter your code, or enter your code directly below.
+              </p>
+            </div>
+
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setEmailSentSuccess(false);
+                  setStep(2);
+                }}
+                className="rounded-lg px-10 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 active:scale-95"
+                style={{ background: blue_button }}
+              >
+                Enter Verification Code
+              </button>
+
+              <div className="text-center text-xs text-gray-400">
+                Didn't receive the email?{" "}
+                {resendCooldown > 0 ? (
+                  <span className="font-semibold text-gray-400">Resend in {resendCooldown}s</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleResend}
+                    className="font-semibold hover:underline"
+                    style={{ color: link }}
+                  >
+                    Resend Email
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setEmailSentSuccess(false)}
+                className="text-xs text-gray-500 hover:underline"
+              >
+                &larr; Back to Email
               </button>
             </div>
           </>
@@ -283,7 +412,12 @@ export default function ForgotPasswordModal({ open, onClose }) {
               {resendCooldown > 0 ? (
                 <span className="font-semibold text-gray-400">Resend in {resendCooldown}s</span>
               ) : (
-                <button type="button" onClick={handleResend} className="font-semibold hover:underline" style={{ color: link }}>
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  className="font-semibold hover:underline"
+                  style={{ color: link }}
+                >
                   Resend
                 </button>
               )}
@@ -301,7 +435,15 @@ export default function ForgotPasswordModal({ open, onClose }) {
             </div>
 
             <p className="mt-5 text-center text-sm text-gray-500">
-              <button type="button" onClick={() => setStep(1)} className="font-semibold hover:underline" style={{ color: link }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep(1);
+                  setEmailSentSuccess(false);
+                }}
+                className="font-semibold hover:underline"
+                style={{ color: link }}
+              >
                 &larr; Back
               </button>
             </p>
@@ -361,7 +503,11 @@ export default function ForgotPasswordModal({ open, onClose }) {
             <p className="mt-3 text-xs font-semibold text-gray-700">Set up a strong password with at least</p>
             <ul className="mt-1 space-y-0.5 pl-5 text-xs">
               {passwordRules.map((r) => (
-                <li key={r.label} className="list-disc transition-colors" style={{ color: r.ok ? "#059669" : "#6b7280" }}>
+                <li
+                  key={r.label}
+                  className="list-disc transition-colors"
+                  style={{ color: r.ok ? "#059669" : "#6b7280" }}
+                >
                   {r.label}
                 </li>
               ))}

@@ -191,15 +191,18 @@ class SetPasswordSchema(Schema):
 # Forgot Password (unauthenticated: request code -> verify code -> set new password)
 class ForgotPasswordRequestSchema(Schema):
     email: EmailStr
+    credential_email: str | None = None
 
 class VerifyResetOtpSchema(Schema):
     email: EmailStr
     otp: str
+    token: str | None = None
 
 class ForgotPasswordConfirmSchema(Schema):
     email: EmailStr
     otp: str
     new_password: str
+    token: str | None = None
 
 class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None

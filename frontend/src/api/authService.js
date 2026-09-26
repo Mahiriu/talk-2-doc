@@ -180,22 +180,28 @@ export async function loginStaff(email, password) {
 
 // Response may include `debug_otp` in dev, since no email provider is
 // configured yet (falls back to Django's console email backend).
-export async function requestPasswordReset(email) {
-  const res = await api.post("/accounts/forgot-password/request", { email });
+export async function requestPasswordReset(email, credentialEmail = null) {
+  const payload = { email };
+  if (credentialEmail) payload.credential_email = credentialEmail;
+  const res = await api.post("/accounts/forgot-password/request", payload);
   return res.data;
 }
 
-export async function verifyPasswordResetOtp(email, otp) {
-  const res = await api.post("/accounts/forgot-password/verify-otp", { email, otp });
+export async function verifyPasswordResetOtp(email, otp, token = null) {
+  const payload = { email, otp };
+  if (token) payload.token = token;
+  const res = await api.post("/accounts/forgot-password/verify-otp", payload);
   return res.data;
 }
 
-export async function confirmPasswordReset(email, otp, newPassword) {
-  const res = await api.post("/accounts/forgot-password/confirm", {
+export async function confirmPasswordReset(email, otp, newPassword, token = null) {
+  const payload = {
     email,
     otp,
     new_password: newPassword,
-  });
+  };
+  if (token) payload.token = token;
+  const res = await api.post("/accounts/forgot-password/confirm", payload);
   return res.data;
 }
 

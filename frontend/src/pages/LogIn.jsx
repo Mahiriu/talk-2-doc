@@ -1,7 +1,7 @@
 import React, {useState, useEffect} from 'react';
 import { Eye, EyeOff } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { login, googleAuth, extractError, resendVerification } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
@@ -45,6 +45,45 @@ export default function LogIn() {
     const [resendCooldown, setResendCooldown] = useState(0);
 
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const resetFlowParam = searchParams.get("reset_flow") === "true";
+    const resetEmailParam = searchParams.get("email") || "";
+    const resetTokenParam = searchParams.get("token") || "";
+
+    const [initialForgotStep, setInitialForgotStep] = useState(1);
+    const [resetToken, setResetToken] = useState("");
+
+    useEffect(() => {
+        if (resetFlowParam && resetEmailParam) {
+            setEmail(resetEmailParam);
+            setResetToken(resetTokenParam);
+            setInitialForgotStep(2);
+            setForgotOpen(true);
+        }
+    }, [resetFlowParam, resetEmailParam, resetTokenParam]);
+
+    const handleForgotPasswordClick = () => {
+        setError("");
+        const trimmed = email.trim();
+        if (!trimmed) {
+            setEmailError("Please enter your email address first before resetting password.");
+            return;
+        }
+        if (!isValidEmail(trimmed)) {
+            setEmailError("Please enter a valid email address.");
+            return;
+        }
+        setEmailError("");
+        setInitialForgotStep(1);
+        setForgotOpen(true);
+    };
+
+    const handleCloseForgotModal = () => {
+        setForgotOpen(false);
+        if (resetFlowParam) {
+            setSearchParams({});
+        }
+    };
 
     useEffect(() => {
         saveSession(SESSION_KEY, { email, password });
@@ -217,7 +256,7 @@ export default function LogIn() {
         </div>
 
         <div className="mt-2 text-right">
-             <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-semibold hover:underline" style={{ color: link }}>
+             <button type="button" onClick={handleForgotPasswordClick} className="text-xs font-semibold hover:underline" style={{ color: link }}>
             Forgot Password?
           </button>
         </div>
@@ -275,7 +314,13 @@ export default function LogIn() {
         accent={blue_button}
       />
 
-      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
-        </div>
+      <ForgotPasswordModal
+        open={forgotOpen}
+        onClose={handleCloseForgotModal}
+        loginCredentialEmail={email.trim()}
+        initialStep={initialForgotStep}
+        initialToken={resetToken}
+      />
+    </div>
     )
 }
