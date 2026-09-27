@@ -14,13 +14,13 @@ pillow = "*"
 google-auth = "*"
 pyjwt = "*"
 livekit-api = "*"
-
 requests = "*"
 python-dotenv = "*"
 gunicorn = "*"
 whitenoise = "*"
 dj-database-url = "*"
 psycopg = {extras = ["binary"], version = "*"}
+reportlab = "*"
 
 [dev-packages]
 
