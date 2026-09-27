@@ -335,7 +335,7 @@ export default function PatientRegister() {
       </header>
 
       <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">
-        <div className="w-full max-w-lg rounded-2xl bg-white px-7 py-8 shadow-xl ring-1 ring-black/5 sm:px-9">
+        <div className="w-full max-w-2xl rounded-2xl bg-white px-7 py-8 shadow-xl ring-1 ring-black/5 sm:px-9">
         <h1 className="text-center text-2xl font-bold text-gray-900">Register</h1>
         <p className="mt-1 text-center text-[13px] text-gray-500">
         Please fill in the details below to create your account
@@ -405,22 +405,20 @@ export default function PatientRegister() {
                         <DocumentUploadBox label="Front" file={frontFile} onSelect={setFrontFile} />
                         <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
                     </div>
-                    {(frontFile || backFile) && (
-                        <div className="mt-4 flex items-start gap-2.5">
-                            <input
-                                id="idConsent"
-                                type="checkbox"
-                                checked={idConsent}
-                                onChange={(e) => setIdConsent(e.target.checked)}
-                                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
-                                style={{ accentColor: accent }}
-                            />
-                            <label htmlFor="idConsent" className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none">
-                                I consent to the collection and use of my valid ID for medical verification purposes. 
-                                <button type="button" onClick={(e) => { e.preventDefault(); setShowIdModal(true); }} className="ml-1 underline font-medium" style={{ color: accent }}>Learn More</button>
-                            </label>
-                        </div>
-                    )}
+                    <div className="mt-4 flex items-start gap-2.5">
+                        <input
+                            id="idConsent"
+                            type="checkbox"
+                            checked={idConsent}
+                            onChange={(e) => setIdConsent(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
+                            style={{ accentColor: accent }}
+                        />
+                        <label htmlFor="idConsent" className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none">
+                            I consent to the collection and use of my valid ID for medical verification purposes. 
+                            <button type="button" onClick={(e) => { e.preventDefault(); setShowIdModal(true); }} className="ml-1 underline font-medium" style={{ color: accent }}>Learn More</button>
+                        </label>
+                    </div>
                 </div>
 
                 <p className="mt-5 text-center text-[12px] text-gray-500">
