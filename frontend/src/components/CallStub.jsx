@@ -792,7 +792,7 @@ export default function CallStub({
   };
 
   useEffect(() => {
-    if (scribeConsent === "declined") {
+    if (scribeConsent !== "accepted") {
       if (scribeStarted) {
         setScribeStarted(false);
         scribeRecording.stop().catch(() => {});
@@ -994,9 +994,11 @@ export default function CallStub({
           // that it's still going when the panel itself isn't visible to
           // show the REC badge.
           const stillRecording = scribeStarted && !scribeOpen && scribeRecording.recording;
-          const declined = scribeConsent === "declined";
-          const title = declined
+          const aiDisabled = scribeConsent !== "accepted";
+          const title = (scribeConsent === "declined")
             ? "Patient declined AI Scribe"
+            : (scribeConsent === "not_requested")
+            ? "Waiting for patient consent"
             : scribeOpen
             ? "Close AI scribe"
             : stillRecording
@@ -1005,11 +1007,11 @@ export default function CallStub({
           return (
             <button
               type="button"
-              disabled={declined}
+              disabled={aiDisabled}
               onClick={() => (scribeOpen ? closeScribe() : openScribe())}
               aria-label={title}
               title={title}
-              className={`relative flex h-12 w-12 items-center justify-center rounded-full transition ${declined ? "cursor-not-allowed opacity-40" : ""}`}
+              className={`relative flex h-12 w-12 items-center justify-center rounded-full transition ${aiDisabled ? "cursor-not-allowed opacity-40" : ""}`}
               style={{
                 background: scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
                 color: "#fff",

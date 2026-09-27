@@ -161,6 +161,13 @@ function CardsHeading({ icon: Icon, children }) {
   );
 }
 
+function anonymizeName(name) {
+  if (!name) return "Anonymous";
+  const parts = name.split(" ").filter(Boolean);
+  if (parts.length === 0) return "Anonymous";
+  if (parts.length === 1) return parts[0][0].toUpperCase() + ".";
+  return parts[0][0].toUpperCase() + ". " + parts[parts.length - 1][0].toUpperCase() + ".";
+}
 export default function DoctorInfo() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -540,12 +547,11 @@ export default function DoctorInfo() {
                     <div key={r.id} className="py-4 first:pt-0 last:pb-0">
                       <div className="flex items-start gap-3">
                         <ReviewAvatar
-                          name={r.patient_name}
-                          src={r.patient_profile_picture ? resolveMediaUrl(r.patient_profile_picture) : null}
+                          name={anonymizeName(r.patient_name)}
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                            <p className="truncate text-sm font-semibold">{r.patient_name}</p>
+                            <p className="truncate text-sm font-semibold">{anonymizeName(r.patient_name)}</p>
                             <p className="shrink-0 text-xs text-slate-400">{formatReviewDate(r.created_at)}</p>
                           </div>
                           <StarRow rating={r.rating} />
