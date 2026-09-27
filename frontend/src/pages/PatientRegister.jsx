@@ -1,5 +1,5 @@
-import {useState, useEffect} from "react";
-import {Eye, EyeOff} from "lucide-react";
+import {useState, useEffect, useRef} from "react";
+import {Eye, EyeOff, ChevronDown, Camera} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerPatient, googleAuth, extractError, logout, getMe } from "../api/authService"; // <-- service
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
@@ -11,6 +11,65 @@ import ParentalConsentModal from "../components/ParentalConsentModal";
 import DatePicker from "../components/DatePicker";
 
 const SESSION_KEY = "t2d_patient_register";
+
+function useFilePreview(file) {
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    if (!file) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return preview;
+}
+
+function DocumentUploadBox({ label, file, onSelect }) {
+  const inputRef = useRef(null);
+  const preview = useFilePreview(file);
+
+  return (
+    <div>
+      <p className="mb-1.5 text-[13px] font-semibold text-gray-800">
+        {label}
+      </p>
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        className="flex h-24 w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 px-2 text-center transition hover:bg-gray-100 hover:cursor-pointer"
+      >
+        {preview ? (
+          <img src={preview} alt={`${label} preview`} className="h-full w-full object-cover" />
+        ) : (
+          <>
+            <Camera className="h-5 w-5 text-gray-400" />
+            <span className="font-semibold leading-none" style={{ color: "#2563eb", fontSize: "11px" }}>
+              Click to Upload
+            </span>
+            <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
+              or drag and drop
+            </span>
+            <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
+              Max File Size: 10 MB
+            </span>
+          </>
+        )}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        className="hidden"
+        accept="image/*,.pdf"
+        onChange={(e) => onSelect(e.target.files?.[0] || null)}
+      />
+      {file && (
+        <p className="mt-1 truncate text-xs text-gray-500">{file.name}</p>
+      )}
+    </div>
+  );
+}
 
 function LogoDisplay() {
   return (
@@ -36,7 +95,7 @@ const accent = "#2563eb";
 
 const defaultSession = {
     step: 1,
-    form: {fName:"", lName:"", DoB:"", phone:"", email:""},
+    form: {fName:"", lName:"", DoB:"", phone:"", email:"", idType:"national_id"},
     pass: "",
     confirm: "",
     agree: false,
@@ -56,6 +115,8 @@ export default function PatientRegister() {
     const [loading, setLoading] = useState(false);
     const [agree, setAgree] = useState(saved.agree);
     const [needsConsent, setNeedsConsent] = useState(false);
+    const [frontFile, setFrontFile] = useState(null);
+    const [backFile, setBackFile] = useState(null);
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -89,6 +150,10 @@ export default function PatientRegister() {
             setError("Please enter a valid email address.");
             return false;
         }
+        if (!frontFile || !backFile) {
+            setError("Please upload both front and back photos of your valid ID.");
+            return false;
+        }
         setError("");
         return true;
     };
@@ -119,7 +184,7 @@ export default function PatientRegister() {
         setLoading(true);
         setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
         try {
-            await registerPatient({ ...form, pass }); // merge password into payload
+            await registerPatient({ ...form, pass }, frontFile, backFile); // merge password into payload
             
             setStatusModal({ 
                 status: "loading", 
@@ -263,6 +328,27 @@ export default function PatientRegister() {
                     <Field label="Email">
                         <input type="email" className={inputBox} placeholder="your@gmail.com" value = {form.email} onChange={set("email")}/>
                     </Field>
+                </div>
+                <div className="mt-4 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+                    <Field label="Valid ID">
+                        <div className="relative">
+                            <select className={inputBox + " appearance-none w-full"} value={form.idType} onChange={set("idType")}>
+                                <option value="national_id">National ID (PhilSys)</option>
+                                <option value="passport">Passport</option>
+                                <option value="drivers_license">Driver's License</option>
+                                <option value="prc_id">PRC ID</option>
+                                <option value="postal_id">Postal ID</option>
+                                <option value="voters_id">Voter's ID</option>
+                                <option value="senior_citizen_id">Senior Citizen ID</option>
+                                <option value="other">Other Valid ID</option>
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                        </div>
+                    </Field>
+                    <div className="mt-4 grid grid-cols-2 gap-4">
+                        <DocumentUploadBox label="Front" file={frontFile} onSelect={setFrontFile} />
+                        <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
+                    </div>
                 </div>
 
                 <p className="mt-5 text-center text-[12px] text-gray-500">

@@ -123,7 +123,7 @@ export async function registerDoctor(form, frontFile, backFile) {
   body.append("date_of_birth", form.dob); // DatePicker already gives YYYY-MM-DD
   body.append("phone", form.phone);
   body.append("practice_location", form.location);
-  body.append("license_number", form.licenseNumber);
+  body.append("license_number", form.regNumber);
   body.append("registration_number", form.regNumber);
   body.append("registration_date", form.regDate);
   body.append("expiry_date", form.expiryDate);
@@ -211,14 +211,20 @@ export async function resendVerification(email) {
 }
 
 // Register a patient. Note the patient form uses DoB (capital) for the date.
-export async function registerPatient(form) {
-  const res = await api.post("/accounts/register/patient", {
-    email: form.email,
-    password: form.pass,        // see note in PatientRegister about this
-    first_name: form.fName,
-    last_name: form.lName,
-    date_of_birth: form.DoB,
-    phone: form.phone,
+export async function registerPatient(form, frontFile, backFile) {
+  const body = new FormData();
+  body.append("email", form.email);
+  body.append("password", form.pass);
+  body.append("first_name", form.fName);
+  body.append("last_name", form.lName);
+  body.append("date_of_birth", form.DoB);
+  body.append("phone", form.phone);
+  body.append("id_type", form.idType);
+  if (frontFile) body.append("id_front", frontFile);
+  if (backFile) body.append("id_back", backFile);
+
+  const res = await api.post("/accounts/register/patient", body, {
+    headers: { "Content-Type": "multipart/form-data" },
   });
   // Registration also returns fresh tokens + the new user, so the patient
   // lands on their dashboard already logged in (no separate login step).

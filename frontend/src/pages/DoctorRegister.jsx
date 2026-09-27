@@ -256,27 +256,26 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
         <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-        <Field label="Medical License Number" required>
-          <input className={rectangle} value={form.licenseNumber} onChange={set("licenseNumber")} />
-        </Field>
-        <Field label="Registration Number" required>
+      <div className="mt-5">
+        <Field label="PRC License / Registration Number" required>
           <input className={rectangle} value={form.regNumber} onChange={set("regNumber")} />
         </Field>
-        <Field label="Date of Registration" required>
+      </div>
+      <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+        <Field label="PRC Registration Date" required>
           <DatePicker
             value={form.regDate}
             onChange={setDate("regDate")}
-            label="Date of Registration"
+            label="Registration Date"
             maxDate={new Date().toISOString().slice(0, 10)}
             triggerClassName={rectangle}
           />
         </Field>
-        <Field label="Expiry Date" required>
+        <Field label="PRC ID Expiration Date" required>
           <DatePicker
             value={form.expiryDate}
             onChange={setDate("expiryDate")}
-            label="Expiry Date"
+            label="Expiration Date"
             minDate={form.regDate || undefined}
             triggerClassName={rectangle}
           />
@@ -495,12 +494,12 @@ export default function DoctorRegister() {
   };
 
   const validateStep2 = () => {
-    if (!form.licenseNumber || !form.regNumber || !form.regDate || !form.expiryDate) {
+    if (!form.regNumber || !form.regDate || !form.expiryDate) {
       setError("Please fill in all required fields before continuing.");
       return false;
     }
-    if (!isValidLicenseNumber(form.licenseNumber) || !isValidLicenseNumber(form.regNumber)) {
-      setError("License and registration numbers can only contain letters, numbers, and hyphens.");
+    if (!isValidLicenseNumber(form.regNumber)) {
+      setError("PRC License / Registration number can only contain letters, numbers, and hyphens.");
       return false;
     }
     if (!isPastOrPresentDate(form.regDate)) {
