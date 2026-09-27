@@ -599,7 +599,7 @@ export default function DoctorRegister() {
         </Link>
       </div>
 
-      <div className="w-full max-w-lg rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
+      <div className="w-full max-w-2xl rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
         {step === 1 && (
           <Step1
             form={form}
