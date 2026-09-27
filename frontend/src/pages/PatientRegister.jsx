@@ -1,5 +1,5 @@
 import {useState, useEffect, useRef} from "react";
-import {Eye, EyeOff, ChevronDown, Camera} from "lucide-react";
+import {Eye, EyeOff, ChevronDown, Camera, X} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerPatient, googleAuth, extractError, logout, getMe } from "../api/authService"; // <-- service
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
@@ -99,7 +99,57 @@ const defaultSession = {
     pass: "",
     confirm: "",
     agree: false,
+    idConsent: false,
 };
+
+function IdPrivacyModal({ open, onClose, accent }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm transition-opacity">
+      <div className="relative w-full max-w-md scale-100 transform overflow-hidden rounded-2xl bg-white p-6 shadow-xl transition-all">
+        <button
+          onClick={onClose}
+          className="absolute right-4 top-4 rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+        >
+          <X size={20} />
+        </button>
+
+        <h3 className="mb-4 pr-6 text-lg font-bold text-gray-900">Valid ID Collection Consent</h3>
+
+        <div className="space-y-4 text-sm text-gray-600 leading-relaxed overflow-y-auto max-h-[60vh]">
+          <p>
+            Under the <strong>Data Privacy Act of 2012 (DPA)</strong> and healthcare privacy standards, uploading a valid government ID is strictly optional.
+          </p>
+          
+          <div>
+            <strong className="text-gray-900 block mb-1">1. Legitimate Medical Purpose</strong>
+            We collect your Valid ID exclusively to verify your identity for medical record integrity, prescription issuance, and to prevent medical fraud. Your ID is not used for marketing.
+          </div>
+
+          <div>
+            <strong className="text-gray-900 block mb-1">2. Explicit & Separate Consent</strong>
+            We do not force you to upload an ID to use our service. If you choose to upload one, you must explicitly provide consent via the separate checkbox provided.
+          </div>
+
+          <div>
+            <strong className="text-gray-900 block mb-1">3. Minimum Security Safeguards</strong>
+            Uploaded IDs are transmitted via end-to-end encryption, securely stored with restricted access, and automatically purged when they are no longer legally required for your medical record.
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <button
+            onClick={onClose}
+            className="w-full rounded-full py-2.5 text-sm font-semibold text-white transition hover:opacity-90 shadow-sm focus:outline-none"
+            style={{ backgroundColor: accent }}
+          >
+            I Understand
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function PatientRegister() {
     const [saved] = useState(() => loadSession(SESSION_KEY, defaultSession));
@@ -114,14 +164,16 @@ export default function PatientRegister() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [agree, setAgree] = useState(saved.agree);
+    const [idConsent, setIdConsent] = useState(saved.idConsent);
+    const [showIdModal, setShowIdModal] = useState(false);
     const [needsConsent, setNeedsConsent] = useState(false);
     const [frontFile, setFrontFile] = useState(null);
     const [backFile, setBackFile] = useState(null);
     const navigate = useNavigate();
 
     useEffect(() => {
-        saveSession(SESSION_KEY, { step, form, pass, confirm, agree });
-    }, [step, form, pass, confirm, agree]);
+        saveSession(SESSION_KEY, { step, form, pass, confirm, agree, idConsent });
+    }, [step, form, pass, confirm, agree, idConsent]);
 
     const go = (target, direction) => {
         setError("");
@@ -150,8 +202,12 @@ export default function PatientRegister() {
             setError("Please enter a valid email address.");
             return false;
         }
-        if (!frontFile || !backFile) {
-            setError("Please upload both front and back photos of your valid ID.");
+        if ((frontFile && !backFile) || (!frontFile && backFile)) {
+            setError("Please upload both front and back photos of your valid ID, or leave both empty.");
+            return false;
+        }
+        if ((frontFile || backFile) && !idConsent) {
+            setError("You must consent to the data privacy terms to upload a valid ID.");
             return false;
         }
         setError("");
@@ -330,7 +386,7 @@ export default function PatientRegister() {
                     </Field>
                 </div>
                 <div className="mt-4 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-                    <Field label="Valid ID">
+                    <Field label="Valid ID (Optional)">
                         <div className="relative">
                             <select className={inputBox + " appearance-none w-full"} value={form.idType} onChange={set("idType")}>
                                 <option value="national_id">National ID (PhilSys)</option>
@@ -349,6 +405,22 @@ export default function PatientRegister() {
                         <DocumentUploadBox label="Front" file={frontFile} onSelect={setFrontFile} />
                         <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
                     </div>
+                    {(frontFile || backFile) && (
+                        <div className="mt-4 flex items-start gap-2.5">
+                            <input
+                                id="idConsent"
+                                type="checkbox"
+                                checked={idConsent}
+                                onChange={(e) => setIdConsent(e.target.checked)}
+                                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
+                                style={{ accentColor: accent }}
+                            />
+                            <label htmlFor="idConsent" className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none">
+                                I consent to the collection and use of my valid ID for medical verification purposes. 
+                                <button type="button" onClick={(e) => { e.preventDefault(); setShowIdModal(true); }} className="ml-1 underline font-medium" style={{ color: accent }}>Learn More</button>
+                            </label>
+                        </div>
+                    )}
                 </div>
 
                 <p className="mt-5 text-center text-[12px] text-gray-500">
@@ -492,6 +564,11 @@ export default function PatientRegister() {
                 message: `Welcome to Talk2Doc, ${form.fName || "there"}! You can now log in.`,
             });
         }}
+      />
+      <IdPrivacyModal 
+        open={showIdModal} 
+        onClose={() => setShowIdModal(false)} 
+        accent={accent} 
       />
         </div>
     )
