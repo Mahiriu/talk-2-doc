@@ -223,22 +223,35 @@ def get_my_user(request):
 
 # patient registration
 @router.post("/register/patient", response=TokenOutSchema)
-def register_patient(request, data: PatientRegisterSchema):
-
+def register_patient(
+    request,
+    data: PatientRegisterSchema = Form(...),
+    id_front: UploadedFile | None = File(None),
+    id_back: UploadedFile | None = File(None),
+):
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
-    
-    user = User.objects.create_user(
-        username=data.email,
-        email=data.email,
-        password=data.password,
-        first_name=data.first_name,
-        last_name=data.last_name,
-        date_of_birth=data.date_of_birth,
-        phone=data.phone,
-        role=User.Role.PATIENT,
-    )
-    Patient.objects.create(user=user)
+
+    front_file = id_front or getattr(data, "id_front", None)
+    back_file = id_back or getattr(data, "id_back", None)
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=data.email,
+            email=data.email,
+            password=data.password,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            date_of_birth=data.date_of_birth,
+            phone=data.phone,
+            role=User.Role.PATIENT,
+        )
+        Patient.objects.create(
+            user=user,
+            id_type=data.id_type or "",
+            id_front=front_file,
+            id_back=back_file,
+        )
     _send_verification_email(user)
     refresh = RefreshToken.for_user(user)
     return {
@@ -258,6 +271,9 @@ def register_doctor(
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
 
+    license_num = data.license_number or data.registration_number
+    reg_num = data.registration_number or data.license_number
+
     with transaction.atomic():
         user = User.objects.create_user(
             username=data.email,
@@ -272,8 +288,8 @@ def register_doctor(
         doctor = Doctor.objects.create(user=user, practice_location=data.practice_location)
         DoctorLicense.objects.create(
             doctor=doctor,
-            license_number=data.license_number,
-            registration_number=data.registration_number,
+            license_number=license_num,
+            registration_number=reg_num,
             license_image=license_front,
             license_image_back=license_back,
             registration_date=data.registration_date,

@@ -1,4 +1,5 @@
 from ninja import Schema
+from ninja.files import UploadedFile
 from datetime import date, datetime
 from pydantic import EmailStr
 from django.db.models import Avg
@@ -10,6 +11,9 @@ class PatientRegisterSchema(Schema):
     last_name: str
     date_of_birth: date
     phone: str
+    id_type: str = "national_id"
+    id_front: UploadedFile | None = None
+    id_back: UploadedFile | None = None
 
 class DoctorRegisterSchema(Schema):
     email: EmailStr
@@ -19,8 +23,8 @@ class DoctorRegisterSchema(Schema):
     date_of_birth: date
     phone: str
     practice_location: str
-    license_number: str
-    registration_number: str
+    license_number: str = ""
+    registration_number: str = ""
     registration_date: date
     expiry_date: date
 
@@ -133,6 +137,9 @@ class PatientProfileOutSchema(Schema):
     date_of_birth: date | None
     profile_picture: str | None
     member_since: date
+    id_type: str | None = None
+    id_front: str | None = None
+    id_back: str | None = None
 
     @staticmethod
     def resolve_user_id(obj):
@@ -178,6 +185,24 @@ class PatientProfileOutSchema(Schema):
     @staticmethod
     def resolve_member_since(obj):
         return obj.user.created_at.date()
+
+    @staticmethod
+    def resolve_id_front(obj):
+        if not getattr(obj, "id_front", None):
+            return None
+        val = str(obj.id_front)
+        if val.startswith("http"):
+            return val
+        return obj.id_front.url
+
+    @staticmethod
+    def resolve_id_back(obj):
+        if not getattr(obj, "id_back", None):
+            return None
+        val = str(obj.id_back)
+        if val.startswith("http"):
+            return val
+        return obj.id_back.url
 
 class ChangePasswordSchema(Schema):
     current_password: str

@@ -40,6 +40,9 @@ class Doctor(models.Model):
 
 class Patient(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="patient_profile")
+    id_type = models.CharField(max_length=50, blank=True, default="")
+    id_front = models.ImageField(upload_to="patient_ids/", null=True, blank=True)
+    id_back = models.ImageField(upload_to="patient_ids/", null=True, blank=True)
 
 
 class ParentalConsent(models.Model):
