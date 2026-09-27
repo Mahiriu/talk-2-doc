@@ -1,5 +1,5 @@
 import React from "react";
-import {Routes, Route, useLocation} from "react-router-dom";
+import {Routes, Route, Navigate, useLocation} from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
 import Landing from "./pages/Landing";
@@ -83,6 +83,7 @@ function App  () {
             <Route path="/room/:appointmentId" element={<Room/>}/>
             <Route path="/payment/success" element={<PaymentSuccess/>}/>
             <Route path="/payment/cancel" element={<PaymentCancel/>}/>
+            <Route path="/invoice/:appointmentId" element={<Navigate to="/appointments" replace />} />
             <Route path="/notifications" element={<Notifications/>}/>
             <Route path="/patient-overview" element={<PatientOverview/>}/>
             <Route path="/settings" element={<Settings/>}/>

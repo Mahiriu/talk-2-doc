@@ -174,3 +174,12 @@ export const reviewRefundRequest = async (refundId, { decision, staff_notes = ""
     throw new Error(extractError(error));
   }
 };
+
+export const getInvoice = async (appointmentId) => {
+  try {
+    const { data } = await api.get(`/payments/appointments/${appointmentId}/invoice`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

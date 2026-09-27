@@ -123,3 +123,31 @@ class RefundRequestOutSchema(Schema):
 class RefundReviewInSchema(Schema):
     decision: str
     staff_notes: Optional[str] = ""
+class InvoiceOutSchema(Schema):
+    invoice_no: str
+    date_issued: date
+    time_issued: str
+    doctor_name: str
+    doctor_specialization: str
+    doctor_prc: str
+    doctor_ptr: str
+    doctor_tin: str
+    doctor_clinic: str
+    patient_name: str
+    patient_email: str
+    patient_contact: str
+    patient_address: str
+    appointment_ref: str
+    consultation_date: date
+    time_slot: str
+    consultation_type: str
+    unit_price: Decimal
+    payment_method: str
+    payment_provider: str
+    payment_intent_id: str
+    transaction_ref: str
+    paid_timestamp: Optional[datetime] = None
+    gross_amount: Decimal
+    vatable_sales: Decimal
+    vat_exempt_sales: Decimal
+    discount: Decimal

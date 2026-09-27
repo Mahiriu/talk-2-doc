@@ -1,13 +1,15 @@
 import json
+import logging
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
 from ninja_jwt.authentication import JWTAuth
 from django.conf import settings
+from django.http import HttpResponse
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Sum, Count, Q
-from datetime import timedelta
+from datetime import timedelta, datetime
 from decimal import Decimal, ROUND_HALF_UP
 
 from accounts.models import Doctor
@@ -18,7 +20,9 @@ from .constants import UNPAID_TTL_MINUTES, PLATFORM_FEE_PERCENT
 from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, RefundRequest
 from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
 from .services import record_earning
+from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
 from .schemas import (
+    InvoiceOutSchema,
     CheckoutOutSchema, PaymentStatusOutSchema,
     PayoutMethodsInSchema, PayoutMethodSchema, DoctorPaymentMethodOutSchema,
     EarningOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
@@ -45,6 +49,8 @@ GET	    /refunds/pending-count                  staff	    Count of not-yet-revie
 GET	    /refunds/{id}	                        staff	    View one refund request
 PATCH	/refunds/{id}/review	                staff	    Approve/reject a refund request
 """
+
+logger = logging.getLogger(__name__)
 
 router = Router(auth=JWTAuth())
 
@@ -137,6 +143,69 @@ def payment_status(request, appointment_id: int):
     }
 
 
+
+@router.get("/appointments/{appointment_id}/invoice", response=InvoiceOutSchema)
+def get_invoice(request, appointment_id: int):
+    appointment = Appointment.objects.filter(id=appointment_id).select_related("doctor__user", "patient__user").first()
+    if not appointment:
+        raise HttpError(404, "Appointment not found")
+        
+    if request.user.role == "patient" and appointment.patient.user != request.user:
+        raise HttpError(403, "Forbidden")
+    elif request.user.role == "doctor" and appointment.doctor.user != request.user:
+        raise HttpError(403, "Forbidden")
+        
+    payment = appointment.payments.filter(status=Payment.Status.PAID).first()
+    if not payment:
+        raise HttpError(400, "Invoice is not available for unpaid appointments")
+        
+    return build_invoice_data(appointment, payment)
+
+
+@router.get("/appointments/{appointment_id}/invoice/pdf")
+def download_invoice_pdf(request, appointment_id: int):
+    appointment = Appointment.objects.filter(id=appointment_id).select_related("doctor__user", "patient__user").first()
+    if not appointment:
+        raise HttpError(404, "Appointment not found")
+        
+    if request.user.role == "patient" and appointment.patient.user != request.user:
+        raise HttpError(403, "Forbidden")
+    elif request.user.role == "doctor" and appointment.doctor.user != request.user:
+        raise HttpError(403, "Forbidden")
+        
+    payment = appointment.payments.filter(status=Payment.Status.PAID).first()
+    if not payment:
+        raise HttpError(400, "Invoice is not available for unpaid appointments")
+        
+    invoice_data = build_invoice_data(appointment, payment)
+    pdf_bytes = generate_invoice_pdf(invoice_data)
+
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{invoice_data["invoice_no"]}.pdf"'
+    return response
+
+
+@router.post("/appointments/{appointment_id}/invoice/send-email")
+def resend_invoice_email(request, appointment_id: int):
+    appointment = Appointment.objects.filter(id=appointment_id).select_related("doctor__user", "patient__user").first()
+    if not appointment:
+        raise HttpError(404, "Appointment not found")
+        
+    if request.user.role == "patient" and appointment.patient.user != request.user:
+        raise HttpError(403, "Forbidden")
+    elif request.user.role == "doctor" and appointment.doctor.user != request.user:
+        raise HttpError(403, "Forbidden")
+        
+    payment = appointment.payments.filter(status=Payment.Status.PAID).first()
+    if not payment:
+        raise HttpError(400, "Invoice is not available for unpaid appointments")
+        
+    sent = send_invoice_email(appointment, payment)
+    if not sent:
+        raise HttpError(500, "Failed to send invoice email")
+    return {"success": True, "message": "Invoice email sent successfully"}
+
+
 def _sync_from_paymongo(appointment):
     """Best-effort fallback for when PayMongo's webhook can't reach us (e.g.
     a local dev server with no public URL registered as the webhook
@@ -217,6 +286,12 @@ def _mark_paid(payment):
         return False
 
     _notify_payment_confirmed(appointment)
+
+    try:
+        send_invoice_email(appointment, payment)
+    except Exception as exc:
+        logger.exception("Failed to send invoice email for appointment %s: %s", appointment.id, exc)
+
     return True
 
 
@@ -244,6 +319,7 @@ def _notify_payment_confirmed(appointment):
         body=f"Payment of {fee_label} received from {patient_name} for consultation.",
         link="/appointments",
     )
+
     notify(
         recipient=patient,
         notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
@@ -251,6 +327,14 @@ def _notify_payment_confirmed(appointment):
         body=f"Your payment was received and your appointment on {appointment.schedule_date} is confirmed.",
         link="/appointments",
     )
+    notify(
+        recipient=patient,
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Invoice Sent to Email",
+        body=f"Your consultation invoice has been sent to your registered email ({patient.email}).",
+        link="/appointments",
+    )
+
 
 
 def _notify_late_payment(appointment):
