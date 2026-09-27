@@ -90,13 +90,12 @@ function buildMonthGrid(year, monthIndex) {
 }
 
 // Slices a doctor's availability windows for one weekday into bookable
-// chunks, each the length of that day's session_length_minutes with the
-// doctor's configured buffer_minutes spacing between them.
+// chunks, each the length of that day's own session_length_minutes (set by
+// the doctor on their schedule page), e.g. 9:00-12:00 in 30-min steps.
 function buildSlotsForDay(slotsForDay) {
   const out = [];
   slotsForDay.forEach((slot) => {
     const durationMinutes = slot.session_length_minutes || 30;
-    const bufferMinutes = Number(slot.buffer_minutes) || 0;
     const [sh, sm] = slot.start_time.split(":").map(Number);
     const [eh, em] = slot.end_time.split(":").map(Number);
     let cur = sh * 60 + sm;
@@ -106,7 +105,7 @@ function buildSlotsForDay(slotsForDay) {
       const start = `${pad(Math.floor(cur / 60))}:${pad(cur % 60)}:00`;
       const stop = `${pad(Math.floor(next / 60))}:${pad(next % 60)}:00`;
       out.push({ start, end: stop, label: `${formatTime(start)} – ${formatTime(stop)}` });
-      cur = next + bufferMinutes;
+      cur = next;
     }
   });
   const seen = new Set();
@@ -223,7 +222,6 @@ export default function PatientBooking() {
   const [selectedDay, setSelectedDay] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [takenSlots, setTakenSlots] = useState(new Set());
-  const [bookedSlotsList, setBookedSlotsList] = useState([]);
 
   // Step 2: concern is sent to the backend as consultation_type (the doctor's
   // "reason for visit" data); attachment is still UI-only for now.
@@ -372,11 +370,9 @@ export default function PatientBooking() {
     getAvailableSlots(doctorId, scheduleDate)
       .then((booked) => {
         if (!active) return;
-        const list = booked ?? [];
-        setBookedSlotsList(list);
         setTakenSlots((prev) => {
           const next = new Set(prev);
-          list.forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
+          (booked ?? []).forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
           return next;
         });
       })
@@ -655,18 +651,7 @@ export default function PatientBooking() {
                         </p>
                       ) : (
                         slotsForSelectedDay.map((slot) => {
-                          const isDirectTaken = takenSlots.has(slotKey(scheduleDate, slot.start));
-                          const isOverlapTaken = bookedSlotsList.some((b) => {
-                            const [bh, bm] = b.schedule_time.split(":").map(Number);
-                            const bStart = bh * 60 + bm;
-                            const bEnd = bStart + (b.duration_minutes || 30);
-                            const [sh, sm] = slot.start.split(":").map(Number);
-                            const [eh, em] = slot.end.split(":").map(Number);
-                            const sStart = sh * 60 + sm;
-                            const sEnd = eh * 60 + em;
-                            return bStart < sEnd && sStart < bEnd;
-                          });
-                          const isTaken = isDirectTaken || isOverlapTaken;
+                          const isTaken = takenSlots.has(slotKey(scheduleDate, slot.start));
                           const isPast = !isTaken && isPastSlot(slot);
                           const isDisabled = isTaken || isPast;
                           const isChecked = selectedSlot?.start === slot.start;
