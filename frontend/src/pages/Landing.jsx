@@ -49,8 +49,9 @@ const Landing = () => {
 
 return (
 
-  <div className="min-h-screen font-sans bg-slate-100 text-slate-800">
+  <div className="flex flex-col min-h-screen font-sans bg-slate-100 text-slate-800">
     <Navbar />
+    <main className="flex-1 w-full">
 
 <header className="bg-gradient-to-br from-teal-200 via-teal-100 to-slate-100">
 <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 lg:py-0">
@@ -258,7 +259,7 @@ of going to the clinic or hospital. Choose your preferred doctor, date, and time
     })}
   </div>
 </section>
-
+</main>
 <Footer />
 <CookiesModal/>
 </div>

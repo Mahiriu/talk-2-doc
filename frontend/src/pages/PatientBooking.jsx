@@ -409,22 +409,21 @@ export default function PatientBooking() {
 
   const bookingFee = cheapestRate?.rate_amount ?? 0;
 
-  const handleBook = async (paymentMethod) => {
+  const handleBook = async () => {
     if (booking) return;
     if (!selectedSlot || !cheapestRate || !doctorId) {
       setBookError(
         !cheapestRate
           ? "This doctor hasn't set a consultation fee yet, so booking isn't available right now."
-          : "Please select a date and time before choosing a payment method."
+          : "Please select a date and time before proceeding to payment."
       );
       return;
     }
     setBooking(true);
     setBookError("");
-    setSelectedPaymentMethod(paymentMethod);
     try {
       // Reuse the appointment from a previous attempt (e.g. the patient
-      // picked a different payment method after checkout failed) instead of
+      // went back or failed checkout) instead of
       // creating a duplicate booking every time this runs.
       let appt = confirmedAppointment;
       if (!appt) {
@@ -906,129 +905,28 @@ export default function PatientBooking() {
                   attend the consultation.
                 </p>
 
-                <div className="mt-8 flex justify-center">
+                <div className="mt-8 flex flex-col items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setStep(4)}
-                    className="rounded-full px-10 py-2 text-sm font-semibold text-white transition active:brightness-90"
+                    disabled={booking || cancelling}
+                    onClick={handleBook}
+                    className="rounded-full px-10 py-2 text-sm font-semibold text-white transition active:brightness-90 flex items-center gap-2 disabled:opacity-50"
                     style={{ backgroundColor: Colors.green }}
                   >
-                    Continue
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="mx-auto max-w-2xl w-full bg-white rounded-2xl shadow-sm p-5 sm:p-8">
-              <button
-                type="button"
-                disabled={booking || cancelling}
-                onClick={() => goBack(() => setStep(3))}
-                className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
-                style={{ color: Colors.green, borderColor: Colors.green }}
-              >
-                <ArrowLeft size={14} />
-                Back
-              </button>
-
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
-                <h2 className="text-lg font-bold">Hello {displayName.split(" ")[0] || displayName}</h2>
-                <span className="text-sm" style={{ color: Colors.muted }}>
-                  {today.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
-                </span>
-              </div>
-              <p className="text-sm mb-5" style={{ color: Colors.muted }}>
-                To proceed with your booking for{" "}
-                <span className="font-medium" style={{ color: Colors.blue }}>
-                  {doctor.name}
-                </span>
-                , please select your preferred payment method below.
-              </p>
-
-              <div className="rounded-lg border p-4 mb-6" style={{ borderColor: Colors.panelBorder }}>
-                <p className="text-xs font-semibold mb-3" style={{ color: Colors.muted }}>
-                  Billing summary
-                </p>
-                <div
-                  className="flex items-center justify-between text-sm pb-3 mb-3 border-b"
-                  style={{ borderColor: Colors.panelBorder }}
-                >
-                  <div>
-                    <span>Booking Fee</span>
-                    {cheapestRate?.duration_minutes && (
-                      <span className="ml-1.5 text-xs text-slate-500 font-normal">
-                        ({cheapestRate.duration_minutes}-min consultation)
-                      </span>
+                    {booking ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" /> Proceeding to Payment...
+                      </>
+                    ) : (
+                      "Proceed to Payment"
                     )}
-                  </div>
-                  <span>{formatPeso(bookingFee)}</span>
+                  </button>
+                  {bookError && (
+                    <p className="text-sm text-center" style={{ color: Colors.red }}>
+                      {bookError}
+                    </p>
+                  )}
                 </div>
-                <div className="flex items-center justify-between text-base font-bold">
-                  <span>Total :</span>
-                  <span>{formatPeso(bookingFee)}</span>
-                </div>
-              </div>
-
-              <p className="text-sm font-semibold mb-3">Payment Channel</p>
-              {!cheapestRate && (
-                <p className="mb-3 text-sm" style={{ color: Colors.red }}>
-                  This doctor hasn't set a consultation fee yet, so booking isn't available right now.
-                </p>
-              )}
-              {cheapestRate && !loadingDoctor && paymentMethods.length > 0 && paymentMethods.every((m) => !m.is_enabled) && (
-                <p className="mb-3 text-sm" style={{ color: Colors.red }}>
-                  This doctor hasn't set up any payment methods yet, so booking isn't available right now.
-                </p>
-              )}
-              <div className="space-y-3">
-                {loadingDoctor ? (
-                  <p className="text-sm flex items-center gap-2" style={{ color: Colors.muted }}>
-                    <Loader2 size={14} className="animate-spin" /> Loading payment options…
-                  </p>
-                ) : (
-                  paymentMethods.map((method) => {
-                    const Icon = METHOD_ICONS[method.method] || Wallet;
-                    const isActive = booking && selectedPaymentMethod === method.method;
-                    const disabled = booking || !cheapestRate || !method.is_enabled;
-                    return (
-                      <button
-                        key={method.method}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => handleBook(method.method)}
-                        className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-                        style={{ borderColor: Colors.panelBorder }}
-                      >
-                        <Icon size={22} style={{ color: method.is_enabled ? Colors.green : Colors.faint }} />
-                        <span className="flex-1">
-                          <span className="block text-sm font-semibold" style={{ color: method.is_enabled ? Colors.ink : Colors.faint }}>
-                            {method.label}
-                          </span>
-                          <span className="block text-xs" style={{ color: method.is_enabled ? Colors.muted : Colors.red }}>
-                            {method.is_enabled ? `Pay with ${method.label}` : "Unavailable for this doctor."}
-                          </span>
-                        </span>
-                        {isActive && <Loader2 size={16} className="animate-spin" style={{ color: Colors.green }} />}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              {bookError && (
-                <p className="mt-4 text-sm" style={{ color: Colors.red }}>
-                  {bookError}
-                </p>
-              )}
-
-              <div className="mt-6 space-y-2 text-xs" style={{ color: Colors.muted }}>
-                <p>This is a secure payment step. Your payment details are encrypted and are never stored on our servers.</p>
-                <p>
-                  Please don't forget — your card provider may send you a One-Time PIN (OTP) to complete the payment.
-                </p>
-                <p>Please disregard this notice if you have already settled this bill.</p>
               </div>
             </div>
           )}

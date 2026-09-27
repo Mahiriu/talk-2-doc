@@ -149,10 +149,10 @@ export default function ContactUs() {
     const closeHandler = () => navigate("/");
 
     return (
-        <div className="min-h-screen font-sans text-slate-800 bg-gradient-to-br from-white via-white to-teal-100">
+        <div className="flex flex-col min-h-screen font-sans text-slate-800 bg-gradient-to-br from-white via-white to-teal-100">
             <Navbar />
 
-            <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+            <main className="flex-1 mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
                 <div className="flex justify-start gap-3">
                     <button
                         type="button"

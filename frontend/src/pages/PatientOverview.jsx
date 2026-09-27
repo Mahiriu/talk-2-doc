@@ -345,10 +345,10 @@ export default function PatientOverview() {
   const activeFilterCount = (specialization ? 1 : 0) + (region ? 1 : 0);
 
   return (
-    <div className="min-h-screen bg-white text-gray-800">
+    <div className="flex flex-col min-h-screen bg-white text-gray-800">
       <Navbar />
 
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-6 md:px-6 md:pt-10">
+      <main className="flex-1 w-full mx-auto max-w-6xl px-4 pb-16 pt-6 md:px-6 md:pt-10">
         <p className="text-center text-sm text-gray-500 md:text-lg">
           Find Doctors and access care anywhere in the Philippines
         </p>
