@@ -332,7 +332,7 @@ def _notify_payment_confirmed(appointment):
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
         title="Invoice Sent to Email",
         body=f"Your consultation invoice has been sent to your registered email ({patient.email}).",
-        link="/appointments",
+        link="",
     )
 
 

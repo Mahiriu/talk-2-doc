@@ -140,14 +140,16 @@ function NotificationRow({ n, onMarkRead, onView }) {
             Mark as read
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => onView(n)}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-          style={{ background: Colors.blue }}
-        >
-          View
-        </button>
+        {Boolean(n.link) && n.title !== "Invoice Sent to Email" && (
+          <button
+            type="button"
+            onClick={() => onView(n)}
+            className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
+            style={{ background: Colors.blue }}
+          >
+            View
+          </button>
+        )}
       </div>
     </div>
   );

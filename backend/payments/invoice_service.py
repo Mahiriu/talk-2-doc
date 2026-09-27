@@ -3,7 +3,6 @@ import logging
 import os
 from datetime import datetime, timedelta, date
 from decimal import Decimal
-from email.mime.image import MIMEImage
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
@@ -145,6 +144,9 @@ def generate_invoice_html(invoice_data: dict) -> str:
     if invoice_data.get("doctor_prc") and invoice_data["doctor_prc"] != "N/A":
         prc_row = f"<p style='margin: 0 0 3px 0; font-size: 12px; color: #6b7280;'>PRC License No.: {invoice_data['doctor_prc']}</p>"
 
+    frontend_url = getattr(settings, "FRONTEND_URL", "https://talk2doc-frontend.onrender.com").rstrip("/")
+    logo_img_url = f"{frontend_url}/logo.png"
+
     html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -175,7 +177,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                       <tr>
                         <td style="width: 44px; height: 44px; vertical-align: middle; text-align: center;">
-                          <img src="cid:talk2doc_logo" alt="Talk2Doc Logo" width="40" height="40" style="width: 40px; height: 40px; max-width: 40px; max-height: 40px; object-fit: contain; border-radius: 8px; display: block;" />
+                          <img src="{logo_img_url}" alt="Talk2Doc Logo" width="40" height="40" style="width: 40px; height: 40px; max-width: 40px; max-height: 40px; object-fit: contain; border-radius: 8px; display: block;" />
                         </td>
                         <td style="padding-left: 12px; vertical-align: middle;">
                           <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #111827; letter-spacing: -0.5px;">Talk2Doc</h1>
@@ -873,17 +875,7 @@ def send_invoice_email(appointment: Appointment, payment: Payment = None) -> boo
         )
         email.attach_alternative(html_message, "text/html")
 
-        # Attach official logo as inline MIMEImage (Content-ID: <talk2doc_logo>)
-        logo_path = get_logo_path()
-        if logo_path and os.path.exists(logo_path):
-            with open(logo_path, "rb") as f:
-                logo_bytes = f.read()
-            img = MIMEImage(logo_bytes)
-            img.add_header("Content-ID", "<talk2doc_logo>")
-            img.add_header("Content-Disposition", "inline", filename="logo.png")
-            email.attach(img)
-
-        # Attach PDF invoice
+        # Attach PDF invoice (strictly the only attachment)
         email.attach(
             filename=f"{invoice_data['invoice_no']}.pdf",
             content=pdf_bytes,
