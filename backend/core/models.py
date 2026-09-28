@@ -16,6 +16,7 @@ class ActivityLog(models.Model):
         UPDATED_PROFILE = "updated_profile", "Updated Profile"
         FAILED_LOG_IN = "failed_log_in", "Failed Log In"
         SUCCESSFUL_LOG_IN = "successful_log_in", "Successful Log In"
+        VIEWED_MEDICAL_RECORD = "viewed_medical_record", "Viewed Medical Record"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Success"
@@ -32,6 +33,7 @@ class ActivityLog(models.Model):
         Action.UPDATED_PROFILE: "Profile",
         Action.FAILED_LOG_IN: "Authentication",
         Action.SUCCESSFUL_LOG_IN: "Authentication",
+        Action.VIEWED_MEDICAL_RECORD: "Medical Record",
     }
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="activity_logs")

@@ -130,6 +130,20 @@ def list_my_emr(request):
 @router.get("/emr/{id}", response=EmrOutSchema)
 def get_emr(request, id: int):
     emr = _get_accessible_emr(request, id)
+    if request.user.role == "doctor":
+        patient_name = emr.patient.user.get_full_name() or emr.patient.user.email
+        log_activity(
+            request.user,
+            ActivityLog.Action.VIEWED_MEDICAL_RECORD,
+            f"Viewed medical record #{emr.id} for {patient_name}".strip(),
+        )
+    elif request.user.role == "patient":
+        doctor_name = f"Dr. {emr.doctor.user.get_full_name()}".strip() or "Doctor"
+        log_activity(
+            request.user,
+            ActivityLog.Action.VIEWED_MEDICAL_RECORD,
+            f"Viewed medical record #{emr.id} from {doctor_name}".strip(),
+        )
     return emr
 
 @router.patch("/emr/{id}", response=EmrOutSchema)
@@ -281,6 +295,13 @@ def get_my_patient(request, id: int):
     )
     if patient is None:
         raise HttpError(404, "Patient not found")
+
+    patient_name = patient.user.get_full_name() or patient.user.email
+    log_activity(
+        request.user,
+        ActivityLog.Action.VIEWED_MEDICAL_RECORD,
+        f"Viewed medical records for {patient_name}".strip(),
+    )
 
     doctor_appointments = Appointment.objects.filter(doctor=doctor, patient=patient)
     last_appointment = doctor_appointments.order_by("-schedule_date", "-schedule_time").first()
