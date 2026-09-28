@@ -14,6 +14,7 @@ import {
   Wallet,
   CreditCard,
   Landmark,
+  Download,
 } from "lucide-react";
 
 import {
@@ -72,6 +73,7 @@ function getSections(role) {
     sections.push({ key: "payment", label: "Payment Methods" });
   }
   sections.push(
+    { key: "backup", label: "Data Backup" },
     { key: "support", label: "Support Center" },
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
@@ -771,6 +773,58 @@ const SUPPORT_CARDS = [
   },
 ];
 
+function BackupPanel() {
+  const handleBackup = async () => {
+    try {
+      const response = await window.fetch("http://127.0.0.1:8000/api/core/backup", {
+        headers: {
+          "Authorization": `Bearer ${localStorage.getItem("access_token")}`
+        }
+      });
+      if (!response.ok) throw new Error("Backup failed");
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = response.headers.get("Content-Disposition")?.split("filename=")[1]?.replace(/"/g, "") || "backup.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error(error);
+      alert("Failed to download backup.");
+    }
+  };
+
+  return (
+    <div>
+      <PanelHeader
+        title="Data Backup"
+        description="Download a secure, encrypted copy of your data (e.g. medical notes and account details). Your most sensitive information remains encrypted at rest on the backend and in this backup file."
+        onCancel={() => {}}
+        onContinue={() => {}}
+        hideActions
+      />
+      <div className="mt-6 flex flex-col items-center justify-center rounded-xl bg-slate-50 p-8 text-center border border-slate-200">
+        <div className="mb-4 rounded-full bg-teal-100 p-4 text-teal-700">
+          <Download size={32} />
+        </div>
+        <h3 className="mb-2 text-lg font-bold">Secure Backup</h3>
+        <p className="mb-6 max-w-md text-sm text-slate-500">
+          Generate and download a snapshot of your account data for your own records. Medical notes and payout methods are securely handled.
+        </p>
+        <button
+          onClick={handleBackup}
+          className="rounded-lg bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700"
+        >
+          Download Backup (JSON)
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SupportPanel() {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(null);
@@ -1262,6 +1316,7 @@ export default function Settings() {
             {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
             {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
+            {section === "backup" && <BackupPanel />}
             {section === "support" && <SupportPanel />}
           </div>
         </div>

@@ -18,6 +18,7 @@ from .schemas import (
     PatientListOutSchema, PatientDetailOutSchema,
     _age_from_dob,
 )
+from core.encryption import encrypt_value
 
 # Fields copied straight across from the create/update schemas onto the Emr
 # model — every SOAP-form field except appointment_id/patient_id (used to
@@ -99,6 +100,8 @@ def create_emr(request, data: EmrCreateSchema):
         raise HttpError(400, "Either appointment_id or patient_id is required")
 
     fields = {name: getattr(data, name) for name in _DIRECT_EMR_FIELDS}
+    if "notes" in fields and fields["notes"]:
+        fields["notes"] = encrypt_value(fields["notes"])
     emr = Emr.objects.create(
         appointment=appointment,
         doctor=doctor,
@@ -159,6 +162,8 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
     for name in _DIRECT_EMR_FIELDS:
         value = getattr(data, name)
         if value is not None:
+            if name == "notes" and value:
+                value = encrypt_value(value)
             setattr(emr, name, value)
     if data.visit_date is not None:
         emr.visit_date = data.visit_date

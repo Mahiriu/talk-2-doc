@@ -73,6 +73,8 @@ class EmrUpdateSchema(Schema):
     diagnosis: str | None = None
     notes: str | None = None
 
+from core.encryption import decrypt_value
+
 class EmrOutSchema(Schema):
     id: int
     appointment_id: int | None
@@ -113,6 +115,10 @@ class EmrOutSchema(Schema):
     current_version: int
     created_at: datetime
     updated_at: datetime
+
+    @staticmethod
+    def resolve_notes(obj):
+        return decrypt_value(obj.notes)
 
     @staticmethod
     def resolve_doctor_name(obj):

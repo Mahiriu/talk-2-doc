@@ -75,6 +75,8 @@ class PayoutCreateSchema(Schema):
     reference: Optional[str] = None
     notes: Optional[str] = None
 
+from core.encryption import decrypt_value
+
 class PayoutOutSchema(Schema):
     id: int
     amount: Decimal
@@ -86,6 +88,10 @@ class PayoutOutSchema(Schema):
     reference: str
     paid_at: Optional[datetime] = None
     created_at: datetime
+    
+    @staticmethod
+    def resolve_account_number(obj):
+        return decrypt_value(obj.account_number)
 
 class RefundRequestOutSchema(Schema):
     id: int

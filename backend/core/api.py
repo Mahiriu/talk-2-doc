@@ -44,3 +44,28 @@ def list_activity_logs(
         qs = qs.filter(created_at__date__lte=date_to)
 
     return qs
+
+from django.core import serializers
+from django.http import HttpResponse
+
+@router.get("/backup", auth=JWTAuth())
+def download_backup(request):
+    from medical_records.models import Emr
+    from payments.models import DoctorPayoutDetail, Payout
+    
+    objects = []
+    if request.user.role == "patient":
+        objects.extend(Emr.objects.filter(patient__user=request.user))
+    elif request.user.role == "doctor":
+        objects.extend(Emr.objects.filter(doctor__user=request.user))
+        objects.extend(DoctorPayoutDetail.objects.filter(doctor__user=request.user))
+        objects.extend(Payout.objects.filter(doctor__user=request.user))
+    elif request.user.role == "staff":
+        objects.extend(Emr.objects.all())
+        objects.extend(DoctorPayoutDetail.objects.all())
+        objects.extend(Payout.objects.all())
+        
+    data = serializers.serialize("json", objects)
+    response = HttpResponse(data, content_type="application/json")
+    response['Content-Disposition'] = f'attachment; filename="backup_{request.user.role}.json"'
+    return response

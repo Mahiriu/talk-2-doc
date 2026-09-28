@@ -21,6 +21,7 @@ from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, RefundRe
 from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
 from .services import record_earning
 from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
+from core.encryption import encrypt_value, decrypt_value
 from .schemas import (
     InvoiceOutSchema,
     CheckoutOutSchema, PaymentStatusOutSchema,
@@ -368,7 +369,7 @@ def _all_methods_for(doctor):
             "label": label,
             "is_enabled": detail.is_enabled if detail else False,
             "account_name": detail.account_name if detail else "",
-            "account_number": detail.account_number if detail else "",
+            "account_number": decrypt_value(detail.account_number) if detail else "",
             "bank_name": detail.bank_name if detail else "",
         })
     return out
@@ -401,7 +402,7 @@ def set_payout_details(request, data: PayoutMethodsInSchema):
                 defaults={
                     "is_enabled": entry.is_enabled,
                     "account_name": entry.account_name or "",
-                    "account_number": entry.account_number or "",
+                    "account_number": encrypt_value(entry.account_number) if entry.account_number else "",
                     "bank_name": entry.bank_name or "",
                 },
             )
