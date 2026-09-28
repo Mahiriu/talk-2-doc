@@ -454,7 +454,54 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 // shared with WhatYouCanDoCard, so a renewal/upload made in either card is
 // reflected in both — call `onUpdated` after any change instead of refetching
 // locally.
+function DoctorIdPrivacyModal({ open, onClose }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm transition-opacity">
+      <div className="relative w-full max-w-md scale-100 transform overflow-hidden rounded-2xl bg-white p-6 shadow-xl transition-all">
+        <button
+          onClick={onClose}
+          className="absolute right-4 top-4 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 focus:outline-none"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+        </button>
+
+        <h3 className="mb-4 text-lg font-bold text-gray-900">Valid ID Privacy & Consent</h3>
+        
+        <div className="space-y-4 text-sm text-gray-600">
+          <div>
+            <strong className="text-gray-900 block mb-1">1. Legitimate Medical Purpose</strong>
+            To protect patients and comply with telehealth regulatory standards, we are legally required to verify the true identity of all participating healthcare providers. Your Valid ID is strictly used by our staff to cross-reference and authenticate your identity against your medical license.
+          </div>
+          
+          <div>
+            <strong className="text-gray-900 block mb-1">2. Mandatory Verification Requirement</strong>
+            Unlike patient registration, submitting a valid government ID is a mandatory regulatory requirement for all doctors on this platform. We cannot verify your provider account without your explicit consent to process this ID.
+          </div>
+
+          <div>
+            <strong className="text-gray-900 block mb-1">3. Minimum Security Safeguards</strong>
+            Uploaded IDs are encrypted in transit via TLS/HTTPS, securely stored with restricted access, and utilized exclusively by our verification team. They are automatically purged when they are no longer legally required for auditing.
+          </div>
+        </div>
+
+        <button
+          onClick={onClose}
+          className="mt-6 w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition active:brightness-90"
+          style={{ background: DocDash.blue }}
+        >
+          I Understand
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUpdated, onSubmitted }) {
+  const [idConsent, setIdConsent] = useState(false);
+  const [showIdModal, setShowIdModal] = useState(false);
   const [idType, setIdType] = useState(ID_DOCUMENT_TYPES[0].key);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -600,11 +647,11 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading || !licenseOk}
+            disabled={uploading || !licenseOk || !idConsent}
             className="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-50 disabled:opacity-50"
             style={{ borderColor: DocDash.blue, color: DocDash.blue }}
           >
-            {uploading ? "Uploading…" : docs.some((d) => d.document_type === idType) ? "Replace" : "Upload"}
+            {uploading ? "Uploading..." : docs.some((d) => d.document_type === idType) ? "Replace" : "Upload"}
           </button>
           <input
             ref={fileInputRef}
@@ -614,6 +661,30 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
             onChange={handleFileChange}
           />
         </div>
+
+        <div className="mt-3 flex items-start gap-2">
+          <input
+            id="doctorIdConsent"
+            type="checkbox"
+            checked={idConsent}
+            onChange={(e) => setIdConsent(e.target.checked)}
+            className="mt-0.5 shrink-0 rounded border-gray-300 focus:ring-blue-500"
+            style={{ color: DocDash.blue }}
+          />
+          <label htmlFor="doctorIdConsent" className="text-xs text-gray-500 leading-tight">
+            I consent to the collection of my government ID for mandatory provider verification.{" "}
+            <button
+              type="button"
+              onClick={() => setShowIdModal(true)}
+              className="hover:underline focus:outline-none"
+              style={{ color: DocDash.blue }}
+            >
+              Learn more
+            </button>
+          </label>
+        </div>
+        
+        <DoctorIdPrivacyModal open={showIdModal} onClose={() => setShowIdModal(false)} />
         {idDoc && (
           <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-2.5" style={{ borderColor: DocDash.cardBorder }}>
             {idIsImage ? (
