@@ -35,9 +35,9 @@ export default function GoogleAuthButton({ onSuccess, onError, text = "continue_
   }, []);
 
   return (
-    <div ref={containerRef} className="w-full overflow-hidden rounded-full">
+    <div ref={containerRef} className="flex w-full justify-center overflow-hidden rounded-full">
       {width > 0 && (
-        <GoogleLogin key={width} onSuccess={onSuccess} onError={onError} shape="pill" theme="outline" text={text} width={String(width)} />
+        <GoogleLogin key={width} onSuccess={onSuccess} onError={onError} shape="pill" theme="outline" text={text} width={String(Math.min(width, 400))} />
       )}
     </div>
   );

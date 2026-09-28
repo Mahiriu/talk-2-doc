@@ -10,6 +10,7 @@ export default function RateAppointmentModal({ open, appointmentId, doctorName, 
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [comment, setComment] = useState("");
+  const [displayMode, setDisplayMode] = useState("anonymous");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -26,7 +27,7 @@ export default function RateAppointmentModal({ open, appointmentId, doctorName, 
     setSubmitting(true);
     setError("");
     try {
-      const review = await createReview(appointmentId, { rating, comment: comment.trim() });
+      const review = await createReview(appointmentId, { rating, comment: comment.trim(), display_mode: displayMode });
       onSubmitted(review);
     } catch (err) {
       setError(err.message);
@@ -78,6 +79,36 @@ export default function RateAppointmentModal({ open, appointmentId, doctorName, 
               placeholder="Share more about your experience…"
               className="w-full resize-none rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
             />
+          </div>
+
+          <div className="mt-4">
+            <label className="mb-2 block text-xs font-semibold text-gray-600">
+              Post Review As
+            </label>
+            <div className="flex flex-col gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="displayMode" 
+                  value="anonymous" 
+                  checked={displayMode === "anonymous"} 
+                  onChange={(e) => setDisplayMode(e.target.value)} 
+                  className="text-teal-500 focus:ring-teal-400 h-4 w-4 border-gray-300" 
+                />
+                Anonymous
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="displayMode" 
+                  value="initials" 
+                  checked={displayMode === "initials"} 
+                  onChange={(e) => setDisplayMode(e.target.value)} 
+                  className="text-teal-500 focus:ring-teal-400 h-4 w-4 border-gray-300" 
+                />
+                Initials (e.g., J. D.)
+              </label>
+            </div>
           </div>
 
           {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
