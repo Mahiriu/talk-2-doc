@@ -427,13 +427,21 @@ export default function WaitingRoom({
               messages.map((m) => {
                 const mine = m.sender_id === currentUserId;
                 return (
-                  <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                  <div key={m.id} className={`mb-2 flex flex-col ${mine ? "items-end" : "items-start"}`}>
                     <div
                       className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
                       style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
                     >
                       <p>{m.message_text}</p>
-                      <p className="mt-0.5 text-[10px] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                    </div>
+                    <div className="mt-1 flex items-center gap-1 px-1 text-[10px] text-gray-400">
+                      <span>{formatMessageTime(m.sent_at)}</span>
+                      {mine && (
+                        <>
+                          <span>•</span>
+                          <span>{m.is_read ? "Seen" : "Sent"}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
