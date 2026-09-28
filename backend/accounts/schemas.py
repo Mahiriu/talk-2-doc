@@ -1,7 +1,7 @@
 from ninja import Schema
 from ninja.files import UploadedFile
 from datetime import date, datetime
-from pydantic import EmailStr
+from pydantic import EmailStr, Field
 from django.db.models import Avg
 
 class PatientRegisterSchema(Schema):
@@ -10,7 +10,7 @@ class PatientRegisterSchema(Schema):
     first_name: str
     last_name: str
     date_of_birth: date
-    phone: str
+    phone: str = Field(..., max_length=11, pattern=r"^09\d{9}$")
     id_type: str = "national_id"
     id_front: UploadedFile | None = None
     id_back: UploadedFile | None = None
@@ -21,7 +21,7 @@ class DoctorRegisterSchema(Schema):
     first_name: str
     last_name: str
     date_of_birth: date
-    phone: str
+    phone: str = Field(..., max_length=11, pattern=r"^09\d{9}$")
     practice_location: str
     license_number: str = ""
     registration_number: str = ""
@@ -40,7 +40,7 @@ class StaffProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
     email: str | None = None
-    phone: str | None = None
+    phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
 
 # Staff/admin dashboard
 class AdminStatSchema(Schema):
@@ -233,9 +233,9 @@ class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
     email: str | None = None
-    gender: str | None = None
+    gender: str | None = Field(None, max_length=10)
     address: str | None = None
-    phone: str | None = None
+    phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
     date_of_birth: date | None = None
 
 class ParentalConsentSchema(Schema):
