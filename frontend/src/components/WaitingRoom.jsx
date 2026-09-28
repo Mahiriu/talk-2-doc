@@ -58,6 +58,27 @@ function formatMessageTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function isSameDay(d1, d2) {
+  return d1.getFullYear() === d2.getFullYear() &&
+         d1.getMonth() === d2.getMonth() &&
+         d1.getDate() === d2.getDate();
+}
+
+function formatMessageDateDivider(iso) {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  
+  if (isSameDay(d, today)) {
+    return `Today, ${formatMessageTime(iso)}`;
+  } else if (isSameDay(d, yesterday)) {
+    return `Yesterday, ${formatMessageTime(iso)}`;
+  } else {
+    return `${d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}, ${formatMessageTime(iso)}`;
+  }
+}
+
 function formatFee(amount, currency) {
   if (amount == null) return null;
   const n = Number(amount).toLocaleString();
@@ -424,24 +445,37 @@ export default function WaitingRoom({
                 No messages yet — say hello while you wait.
               </p>
             ) : (
-              messages.map((m) => {
+              messages.map((m, index) => {
                 const mine = m.sender_id === currentUserId;
+                const prevMessage = index > 0 ? messages[index - 1] : null;
+                const showDateDivider = !prevMessage || !isSameDay(new Date(m.sent_at), new Date(prevMessage.sent_at));
+
                 return (
-                  <div key={m.id} className={`mb-2 flex flex-col ${mine ? "items-end" : "items-start"}`}>
-                    <div
-                      className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
-                      style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
-                    >
-                      <p>{m.message_text}</p>
-                    </div>
-                    <div className="mt-1 flex items-center gap-1 px-1 text-[10px] text-gray-400">
-                      <span>{formatMessageTime(m.sent_at)}</span>
-                      {mine && (
-                        <>
-                          <span>•</span>
-                          <span>{m.is_read ? "Seen" : "Sent"}</span>
-                        </>
-                      )}
+                  <div key={m.id}>
+                    {showDateDivider && (
+                      <div className="my-4 text-center">
+                        <span className="text-[10px] font-medium text-gray-400">
+                          {formatMessageDateDivider(m.sent_at)}
+                        </span>
+                      </div>
+                    )}
+                    <div className={`mb-2 flex flex-col ${mine ? "items-end" : "items-start"}`}>
+                      <div
+                        className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
+                        style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                      >
+                        <p>{m.message_text}</p>
+                      </div>
+                      <div className="mt-1 flex items-center gap-1 px-1 text-[10px] text-gray-400">
+                        <span>{formatMessageTime(m.sent_at)}</span>
+                        {mine && (
+                          <>
+                            <span>•</span>
+                            {/* m.is_read relies on future backend implementation */}
+                            <span>{m.is_read ? "Seen" : "Sent"}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

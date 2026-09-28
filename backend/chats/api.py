@@ -183,4 +183,13 @@ def mark_thread_read(request, id: int):
     updated = Notification.objects.filter(
         recipient=request.user, related_thread_id=id, is_read=False
     ).update(is_read=True)
+    
+    ChatMessage.objects.filter(
+        thread_id=id
+    ).exclude(
+        sender=request.user
+    ).filter(
+        is_read=False
+    ).update(is_read=True)
+    
     return {"updated": updated}
