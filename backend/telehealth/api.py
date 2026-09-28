@@ -59,12 +59,14 @@ def get_call_token(request, id: int):
     }
 
 
-def _get_doctor_appointment(request, id):
+def _get_doctor_appointment(request, id, require_scribe_consent=True):
     if request.user.role != "doctor":
         raise HttpError(403, "Only the doctor can use AI Scribe for this appointment")
     appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
     if appointment is None:
         raise HttpError(404, "Appointment not found")
+    if require_scribe_consent and appointment.ai_scribe_consent != Appointment.ScribeConsent.ACCEPTED:
+        raise HttpError(403, "Patient has not granted consent for AI Scribe recording.")
     return appointment
 
 

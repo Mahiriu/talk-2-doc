@@ -1,6 +1,8 @@
 import logging
 import random
 import re
+import secrets
+import string
 import urllib.parse
 from datetime import timedelta
 from ninja import Router, File, Form
@@ -56,7 +58,7 @@ OTP_LENGTH = 6
 OTP_TTL_MINUTES = 10
 
 def _generate_otp():
-    return f"{random.randint(0, 10 ** OTP_LENGTH - 1):0{OTP_LENGTH}d}"
+    return "".join(secrets.choice(string.digits) for _ in range(OTP_LENGTH))
 
 PASSWORD_RESET_SALT = "talk2doc-password-reset"
 
@@ -502,7 +504,7 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
 
     user = _find_user_by_email(data.email)
     if user is None:
-        raise HttpError(404, "No account found with that email address.")
+        return {"detail": "If an account with that email exists, a verification code and link have been sent."}
 
     # Only the most recently requested code should ever work.
     PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
@@ -530,7 +532,7 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
 def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
     user = _find_user_by_email(data.email)
     if user is None:
-        raise HttpError(404, "No account found with that email address.")
+        raise HttpError(400, "Invalid or expired code.")
     if data.token and not _verify_password_reset_token(data.token, user):
         raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
@@ -543,7 +545,7 @@ def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
 def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     user = _find_user_by_email(data.email)
     if user is None:
-        raise HttpError(404, "No account found with that email address.")
+        raise HttpError(400, "Invalid or expired reset request.")
     if data.token and not _verify_password_reset_token(data.token, user):
         raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)

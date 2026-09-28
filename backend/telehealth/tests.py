@@ -177,6 +177,7 @@ class ScribeEndpointTests(TestCase):
             duration_minutes=30,
             is_paid=True,
             status=Appointment.Status.IN_PROGRESS,
+            ai_scribe_consent=Appointment.ScribeConsent.ACCEPTED,
         )
 
     def _audio_file(self):
@@ -230,6 +231,17 @@ class ScribeEndpointTests(TestCase):
             **_auth_header(self.doctor_user),
         )
         self.assertEqual(resp.status_code, 400)
+
+    def test_upload_rejected_without_scribe_consent(self):
+        self.appointment.ai_scribe_consent = Appointment.ScribeConsent.DECLINED
+        self.appointment.save()
+
+        resp = self.client.post(
+            f"/api/telehealth/appointments/{self.appointment.id}/scribe/transcript",
+            data={"file": self._audio_file()},
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 403)
 
     def test_patient_cannot_upload_audio(self):
         resp = self.client.post(

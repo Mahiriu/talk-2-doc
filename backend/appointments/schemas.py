@@ -269,24 +269,38 @@ class ReviewCreateSchema(Schema):
 class ReviewOutSchema(Schema):
     id: int
     appointment_id: int
-    patient_id: int
+    patient_id: int | None = None
     doctor_id: int
     patient_name: str
-    patient_profile_picture: str | None
+    patient_profile_picture: str | None = None
     rating: int
     comment: str
     display_mode: str = "anonymous"
     created_at: datetime
 
     @staticmethod
+    def resolve_patient_id(obj):
+        return None
+
+    @staticmethod
     def resolve_patient_name(obj):
-        return f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip()
+        mode = getattr(obj, "display_mode", "anonymous")
+        user = getattr(getattr(obj, "patient", None), "user", None)
+        if not user:
+            return "Anonymous"
+
+        if mode == "initials":
+            first = (user.first_name or "").strip()
+            last = (user.last_name or "").strip()
+            initials = []
+            if first:
+                initials.append(f"{first[0].upper()}.")
+            if last:
+                initials.append(f"{last[0].upper()}.")
+            return " ".join(initials) if initials else "Anonymous"
+
+        return "Anonymous"
 
     @staticmethod
     def resolve_patient_profile_picture(obj):
-        if not obj.patient.user.profile_picture:
-            return None
-        val = str(obj.patient.user.profile_picture)
-        if val.startswith("http"):
-            return val
-        return obj.patient.user.profile_picture.url
+        return None

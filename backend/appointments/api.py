@@ -568,12 +568,25 @@ def create_review(request, id: int, data: ReviewCreateSchema):
         display_mode=display_mode,
     )
 
-    patient_name = f"{request.user.first_name} {request.user.last_name}".strip()
+    if display_mode == Review.DisplayMode.ANONYMOUS:
+        reviewer_label = "An anonymous patient"
+    elif display_mode == Review.DisplayMode.INITIALS:
+        first = (request.user.first_name or "").strip()
+        last = (request.user.last_name or "").strip()
+        parts = []
+        if first:
+            parts.append(f"{first[0].upper()}.")
+        if last:
+            parts.append(f"{last[0].upper()}.")
+        reviewer_label = f"A patient ({' '.join(parts)})" if parts else "An anonymous patient"
+    else:
+        reviewer_label = f"{request.user.first_name} {request.user.last_name}".strip() or "A patient"
+
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.NEW_REVIEW,
         title="New review",
-        body=f"{patient_name} left a {data.rating}-star review for your consultation.",
+        body=f"{reviewer_label} left a {data.rating}-star review for your consultation.",
         link="/doctor-profile",
     )
 
