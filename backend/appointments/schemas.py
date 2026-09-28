@@ -264,6 +264,7 @@ class AppointmentStatusHistoryOutSchema(Schema):
 class ReviewCreateSchema(Schema):
     rating: int
     comment: str = ""
+    display_mode: str = "anonymous"
 
 class ReviewOutSchema(Schema):
     id: int
@@ -274,6 +275,7 @@ class ReviewOutSchema(Schema):
     patient_profile_picture: str | None
     rating: int
     comment: str
+    display_mode: str = "anonymous"
     created_at: datetime
 
     @staticmethod

@@ -61,11 +61,20 @@ class AppointmentStatusHistory(models.Model):
         return f"Appointment #{self.appointment_id}: {self.old_status} -> {self.new_status}"
     
 class Review(models.Model):
+    class DisplayMode(models.TextChoices):
+        ANONYMOUS = "anonymous", "Anonymous"
+        INITIALS = "initials", "Initials"
+
     appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="review")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="reviews_written")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="reviews_received")
     rating = models.IntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
     comment = models.TextField(blank=True)
+    display_mode = models.CharField(
+        max_length=20,
+        choices=DisplayMode.choices,
+        default=DisplayMode.ANONYMOUS,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

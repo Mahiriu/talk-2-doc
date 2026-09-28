@@ -543,31 +543,34 @@ export default function DoctorInfo() {
                 </p>
               ) : reviews.length ? (
                 <div className="divide-y divide-slate-100">
-                  {reviews.map((r) => (
-                    <div key={r.id} className="py-4 first:pt-0 last:pb-0">
-                      <div className="flex items-start gap-3">
-                        <ReviewAvatar
-                          name={anonymizeName(r.patient_name)}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                            <p className="truncate text-sm font-semibold">{anonymizeName(r.patient_name)}</p>
-                            <p className="shrink-0 text-xs text-slate-400">{formatReviewDate(r.created_at)}</p>
+                  {reviews.map((r) => {
+                    const reviewerName = r.display_mode === "anonymous" ? "Anonymous" : anonymizeName(r.patient_name);
+                    return (
+                      <div key={r.id} className="py-4 first:pt-0 last:pb-0">
+                        <div className="flex items-start gap-3">
+                          <ReviewAvatar
+                            name={reviewerName}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                              <p className="truncate text-sm font-semibold">{reviewerName}</p>
+                              <p className="shrink-0 text-xs text-slate-400">{formatReviewDate(r.created_at)}</p>
+                            </div>
+                            <StarRow rating={r.rating} />
+                            {r.comment ? (
+                              <p className="mt-1.5 text-sm leading-relaxed" style={{ color: Colors.muted }}>
+                                {r.comment}
+                              </p>
+                            ) : (
+                              <p className="mt-1.5 text-sm italic" style={{ color: Colors.faint }}>
+                                No comment left.
+                              </p>
+                            )}
                           </div>
-                          <StarRow rating={r.rating} />
-                          {r.comment ? (
-                            <p className="mt-1.5 text-sm leading-relaxed" style={{ color: Colors.muted }}>
-                              {r.comment}
-                            </p>
-                          ) : (
-                            <p className="mt-1.5 text-sm italic" style={{ color: Colors.faint }}>
-                              No comment left.
-                            </p>
-                          )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="py-8 text-center text-sm" style={{ color: Colors.muted }}>

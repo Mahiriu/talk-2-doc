@@ -555,12 +555,17 @@ def create_review(request, id: int, data: ReviewCreateSchema):
     if not (1 <= data.rating <= 5):
         raise HttpError(400, "Rating must be between 1 and 5")
 
+    display_mode = data.display_mode or Review.DisplayMode.ANONYMOUS
+    if display_mode not in Review.DisplayMode.values:
+        raise HttpError(400, "display_mode must be 'anonymous' or 'initials'")
+
     review = Review.objects.create(
         appointment=appointment,
         patient=appointment.patient,
         doctor=appointment.doctor,
         rating=data.rating,
-        comment=data.comment
+        comment=data.comment,
+        display_mode=display_mode,
     )
 
     patient_name = f"{request.user.first_name} {request.user.last_name}".strip()
