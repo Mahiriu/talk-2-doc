@@ -133,7 +133,7 @@ function IdPrivacyModal({ open, onClose, accent }) {
 
           <div>
             <strong className="text-gray-900 block mb-1">3. Minimum Security Safeguards</strong>
-            Uploaded IDs are transmitted via end-to-end encryption, securely stored with restricted access, and automatically purged when they are no longer legally required for your medical record.
+            Uploaded IDs are encrypted in transit via TLS/HTTPS, securely stored with restricted access, and automatically purged when they are no longer legally required for your medical record.
           </div>
         </div>
 

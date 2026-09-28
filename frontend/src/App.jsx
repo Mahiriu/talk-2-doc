@@ -1,5 +1,6 @@
-import React from "react";
-import {Routes, Route, Navigate, useLocation} from "react-router-dom";
+import React, { useEffect, useRef } from "react";
+import {Routes, Route, Navigate, useLocation, useNavigate} from "react-router-dom";
+import { logout } from "./api/authService";
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
 import Landing from "./pages/Landing";
@@ -37,6 +38,35 @@ import CookiesPolicy from "./pages/CookiesPolicy";
 
 import VerifyEmail from "./pages/VerifyEmail";
 
+function useInactivityTimer() {
+  const navigate = useNavigate();
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    const handleActivity = () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => {
+        logout();
+        navigate("/login");
+      }, 15 * 60 * 1000);
+    };
+
+    handleActivity();
+    window.addEventListener("mousemove", handleActivity);
+    window.addEventListener("keydown", handleActivity);
+    window.addEventListener("click", handleActivity);
+    window.addEventListener("scroll", handleActivity);
+
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      window.removeEventListener("mousemove", handleActivity);
+      window.removeEventListener("keydown", handleActivity);
+      window.removeEventListener("click", handleActivity);
+      window.removeEventListener("scroll", handleActivity);
+    };
+  }, [navigate]);
+}
+
 // Fades/slides each route's content in on navigation — keyed on pathname so
 // React remounts this wrapper (and replays the CSS animation) every time the
 // route actually changes, without needing per-page wiring.
@@ -50,6 +80,7 @@ function PageTransition({ children }) {
 }
 
 function App  () {
+    useInactivityTimer();
     return (
         <>
         <ScrollToTop/>

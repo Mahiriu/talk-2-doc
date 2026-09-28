@@ -44,7 +44,7 @@ export default function ScribeConsentModal({ open, doctorName, onAccept, onDecli
 
         <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-gray-400">
           <ShieldCheck size={13} />
-          You can say no — your doctor may still use it for their own notes, but this choice is on record.
+          You can say no — declining guarantees that no recording or transcription will occur during this session.
         </p>
 
         <div className="mt-6 flex flex-col gap-2 sm:flex-row-reverse">
