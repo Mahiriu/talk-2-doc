@@ -1,6 +1,6 @@
 from ninja import Schema
 from datetime import date
-from pydantic import EmailStr
+from pydantic import EmailStr, Field
 
 class PatientRegisterSchema(Schema):
     email: EmailStr
@@ -8,7 +8,7 @@ class PatientRegisterSchema(Schema):
     first_name: str
     last_name: str
     date_of_birth: date
-    phone: str
+    phone: str = Field(..., max_length=11, pattern=r"^09\d{9}$")
 
 class DoctorRegisterSchema(Schema):
     email: EmailStr
@@ -16,7 +16,7 @@ class DoctorRegisterSchema(Schema):
     first_name: str
     last_name: str
     date_of_birth: date
-    phone: str
+    phone: str = Field(..., max_length=11, pattern=r"^09\d{9}$")
     license_number: str
     registration_number: str
     registration_date: date
@@ -34,7 +34,7 @@ class StaffProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
     email: str | None = None
-    phone: str | None = None
+    phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
 
 # Staff/admin dashboard
 class AdminStatSchema(Schema):
@@ -168,9 +168,9 @@ class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
     email: str | None = None
-    gender: str | None = None
+    gender: str | None = Field(None, max_length=10)
     address: str | None = None
-    phone: str | None = None
+    phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
     date_of_birth: date | None = None
 
 class DoctorOutSchema(Schema):
@@ -196,5 +196,3 @@ class DoctorOutSchema(Schema):
     @staticmethod
     def resolve_profile_picture(obj):
         return obj.user.profile_picture.url if obj.user.profile_picture else None
-
-
