@@ -247,4 +247,8 @@ EMAIL_BACKEND = (
     else "django.core.mail.backends.console.EmailBackend"
 )
 
+# FIELD ENCRYPTION (DATA PRIVACY)
+ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
+
+
 
