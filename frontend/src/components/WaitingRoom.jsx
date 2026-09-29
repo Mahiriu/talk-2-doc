@@ -342,7 +342,15 @@ export default function WaitingRoom({
     setScribeState({ status: "uploading", transcript: "", notes: "", error: "" });
     try {
       const transcriptResult = await uploadScribeAudio(appointmentId, audioBlob);
-      setScribeState((s) => ({ ...s, status: "generating", transcript: transcriptResult.transcript_text }));
+      const text = transcriptResult.transcript_text || "";
+      const wordCount = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+      
+      if (wordCount < 5) {
+        setScribeState((s) => ({ ...s, status: "error", transcript: text, error: "No audible conversation was detected in this call." }));
+        return;
+      }
+
+      setScribeState((s) => ({ ...s, status: "generating", transcript: text }));
       const notesResult = await generateScribeNotes(appointmentId);
       setScribeState({ status: "ready", transcript: notesResult.transcript_text, notes: notesResult.notes_text, error: "" });
     } catch (err) {

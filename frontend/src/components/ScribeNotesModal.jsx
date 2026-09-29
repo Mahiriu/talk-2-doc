@@ -123,7 +123,21 @@ export default function ScribeNotesModal({
             <div className="space-y-3">
               {notes?.trim() ? (
                 <div className="rounded-xl p-3.5 text-sm whitespace-pre-wrap" style={{ background: "#f8fafc", color: Colors.textDark }}>
-                  {notes}
+                  {(() => {
+                    try {
+                      const p = JSON.parse(notes);
+                      return (
+                        <div className="space-y-2">
+                          {p.chief_complaint && <div><strong>Chief Complaint:</strong> {p.chief_complaint}</div>}
+                          {p.diagnosis && <div><strong>Diagnosis:</strong> {p.diagnosis}</div>}
+                          {p.allergies && <div><strong>Allergies:</strong> {p.allergies}</div>}
+                          {p.notes && <div><strong>Notes:</strong><br/>{p.notes}</div>}
+                        </div>
+                      );
+                    } catch {
+                      return notes;
+                    }
+                  })()}
                 </div>
               ) : (
                 <p className="py-6 text-center text-sm" style={{ color: Colors.textMute }}>

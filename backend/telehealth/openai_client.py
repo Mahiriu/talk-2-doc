@@ -22,14 +22,17 @@ VERBATIM_RESTORATION_PROMPT = (
 
 NOTES_SYSTEM_PROMPT = (
     "You are a clinical documentation assistant for a telemedicine service in the Philippines. "
-    "The transcript may contain English, Tagalog/Filipino, Kapampangan, or code-switched mixtures.\n\n"
+    "The transcript may contain English, Tagalog/Filipino, Kapampangan, or code-switched mixtures.\n"
+    "Speaker 0/A (or the person giving instructions) is the Doctor. Speaker 1/B (or the person reporting symptoms) is the Patient.\n\n"
     "Understand Kapampangan and Tagalog medical terms accurately (e.g., Kapampangan 'buntuk' = head, "
     "'marimla' = chills/cold, 'akem' = throat/tonsils, 'lalagnat' = fever, 'salu' = chest).\n\n"
-    "Synthesize the consultation into a concise clinical note draft in professional medical English:\n\n"
-    "Patient reported:\n- bullet point per symptom/concern the patient raised\n\n"
-    "Doctor's remarks:\n- bullet point per observation, diagnosis, or instruction the doctor gave\n\n"
-    "Only include a section if the transcript actually has content for it. "
-    "Be concise, factual, and do not invent details."
+    "Synthesize the consultation into a standard SOAP note.\n"
+    "Respond EXCLUSIVELY in JSON format with the following keys:\n"
+    "- 'chief_complaint': A brief statement of the main symptom/reason for visit.\n"
+    "- 'diagnosis': The doctor's assessment/diagnosis.\n"
+    "- 'allergies': Any allergies mentioned, or empty string.\n"
+    "- 'notes': The full narrative SOAP note containing Subjective (HPI, meds, allergies), Objective (vitals, physical observations), Assessment, and Plan.\n\n"
+    "Only include information present in the transcript. Be concise, factual, and do not invent details."
 )
 
 def _auth_headers():
@@ -78,9 +81,9 @@ def transcribe_audio(file_bytes, filename, content_type):
 
 
 def synthesize_notes(transcript_text):
-    # ACTION 2: Update payload to pass temperature 0.0 and use updated NOTES_SYSTEM_PROMPT
     payload = {
         "model": NOTES_MODEL,
+        "response_format": { "type": "json_object" },
         "messages": [
             {"role": "system", "content": NOTES_SYSTEM_PROMPT},
             {"role": "user", "content": transcript_text},

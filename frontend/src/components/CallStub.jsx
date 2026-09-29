@@ -366,19 +366,19 @@ function useScribeRecording({ active, remoteAudioTrack }) {
   const remoteAudioTrackRef = useRef(remoteAudioTrack);
   remoteAudioTrackRef.current = remoteAudioTrack;
 
+  const mergerRef = useRef(null);
+
   // (Re)connects the remote participant's current audio track into the mix.
-  // Safe to call before recording has started (no-ops until the AudioContext
-  // exists) and safe to call repeatedly as the track changes.
   const attachRemoteTrack = (track) => {
     const ctx = audioCtxRef.current;
-    const dest = destRef.current;
-    if (!ctx || !dest) return;
+    const merger = mergerRef.current;
+    if (!ctx || !merger) return;
     remoteSourceRef.current?.disconnect();
     remoteSourceRef.current = null;
     if (track?.mediaStreamTrack) {
       const stream = new MediaStream([track.mediaStreamTrack]);
       const source = ctx.createMediaStreamSource(stream);
-      source.connect(dest);
+      source.connect(merger, 0, 1); // Patient on Right Channel (1)
       remoteSourceRef.current = source;
     }
   };
@@ -396,10 +396,15 @@ function useScribeRecording({ active, remoteAudioTrack }) {
         const ctx = new AudioContextClass();
         audioCtxRef.current = ctx;
         const dest = ctx.createMediaStreamDestination();
+        dest.channelCount = 2; // Force stereo output
         destRef.current = dest;
 
+        const merger = ctx.createChannelMerger(2);
+        merger.connect(dest);
+        mergerRef.current = merger;
+
         const localSource = ctx.createMediaStreamSource(micStream);
-        localSource.connect(dest);
+        localSource.connect(merger, 0, 0); // Doctor on Left Channel (0)
         localSourceRef.current = localSource;
 
         attachRemoteTrack(remoteAudioTrackRef.current);
