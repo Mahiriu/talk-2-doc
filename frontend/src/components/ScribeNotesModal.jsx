@@ -45,17 +45,33 @@ export default function ScribeNotesModal({
   // flight, and only closes on success, so this can stay a plain
   // throwing async function.
   const handleInsert = async ({ name, date }) => {
-    const notesText = notes?.trim();
-    if (!notesText) return;
+    if (!notes?.trim()) return;
+    
+    let parsedNotes = { notes: notes.trim() };
+    try {
+      parsedNotes = JSON.parse(notes);
+    } catch (e) {
+      // fallback if it isn't JSON
+    }
+
+    const payload = {
+      name,
+      visit_date: date,
+      notes: parsedNotes.notes || "",
+    };
+    if (parsedNotes.chief_complaint) payload.chief_complaint = parsedNotes.chief_complaint;
+    if (parsedNotes.diagnosis) payload.diagnosis = parsedNotes.diagnosis;
+    if (parsedNotes.allergies) payload.allergies = parsedNotes.allergies;
+
     if (hasEmr && emrId) {
       const existing = await getEmr(emrId);
-      await updateEmr(emrId, {
-        notes: existing.notes ? `${existing.notes}\n\n${notesText}` : notesText,
-        name,
-        visit_date: date,
-      });
+      if (existing.notes && payload.notes) {
+        payload.notes = `${existing.notes}\n\n${payload.notes}`;
+      }
+      await updateEmr(emrId, payload);
     } else {
-      await createEmr({ appointment_id: Number(appointmentId), notes: notesText, name, visit_date: date });
+      payload.appointment_id = Number(appointmentId);
+      await createEmr(payload);
     }
     setInserted(true);
   };
