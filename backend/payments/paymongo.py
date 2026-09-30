@@ -10,14 +10,19 @@ def _auth_header():
     token = base64.b64encode(f"{settings.PAYMONGO_SECRET_KEY}:".encode()).decode()
     return {"Authorization": f"Basic {token}", "Content-Type": "application/json"}
 
-def create_checkout_session(*, amount, currency, name, description, reference_number, success_url, cancel_url):
+def create_checkout_session(*, amount, currency, name, description,
+                            reference_number, success_url, cancel_url,
+                            billing=None):
+    payment_method_types = getattr(
+        settings, "PAYMONGO_PAYMENT_METHOD_TYPES", ["qrph"]
+    )
     payload = {
-        "data":{
-            "attributes":{
-                "line_items":[
+        "data": {
+            "attributes": {
+                "line_items": [
                     {"currency": currency, "amount": amount, "name": name, "quantity": 1}
-                    ],
-                "payment_method_types": ["card", "gcash", "grab_pay", "paymaya"],
+                ],
+                "payment_method_types": payment_method_types,
                 "description": description,
                 "reference_number": reference_number,
                 "success_url": success_url,
@@ -25,6 +30,8 @@ def create_checkout_session(*, amount, currency, name, description, reference_nu
             }
         }
     }
+    if billing:
+        payload["data"]["attributes"]["billing"] = billing
     response = requests.post(
         f"{PAYMONGO_API_BASE}/checkout_sessions",
         json=payload,

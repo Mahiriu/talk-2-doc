@@ -63,9 +63,9 @@ def start_checkout(request, appointment_id: int):
     if payment:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
 
-    
     amount_centavos = appointment.consultation_fee * 100
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
+    patient_user = appointment.patient.user
 
     payment = Payment.objects.create(
         appointment=appointment,
@@ -83,6 +83,11 @@ def start_checkout(request, appointment_id: int):
             reference_number=f"appt-{appointment_id}-pay-{payment.id}",
             success_url=f"{settings.FRONTEND_URL}/payment/success?appointment={appointment_id}",
             cancel_url=f"{settings.FRONTEND_URL}/payment/cancel?appointment={appointment_id}",
+            billing={
+                "name": f"{patient_user.first_name} {patient_user.last_name}".strip(),
+                "email": patient_user.email,
+                "phone": patient_user.phone or "",
+            },
         )
     except Exception:
         payment.status = Payment.Status.FAILED

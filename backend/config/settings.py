@@ -149,4 +149,11 @@ CORS_ALLOWED_ORIGINS = [
 PAYMONGO_SECRET_KEY = os.getenv("PAYMONGO_SECRET_KEY","")
 PAYMONGO_WEBHOOK_SECRET = os.getenv("PAYMONGO_WEBHOOK_SECRET", "")
 FRONTEND_URL = os.getenv("FRONTEND_URL","http://localhost:5173")
-
+# Payment methods offered on PayMongo's hosted checkout page.
+# Individual (unregistered) accounts can only use QR Ph: "qrph"
+# Registered businesses can add more: "qrph,gcash,card,grab_pay,paymaya"
+PAYMONGO_PAYMENT_METHOD_TYPES = [
+    m.strip()
+    for m in os.getenv("PAYMONGO_PAYMENT_METHOD_TYPES", "qrph").split(",")
+    if m.strip()
+]
