@@ -264,7 +264,11 @@ function AccountPanel({ user, role, onSaved }) {
         <SettingsRow label="Email address">
           <div className="relative">
             <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="email" className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.email} onChange={set("email")} />
+            <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+          </div>
+          <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
+            Emails cannot be changed after registration. 
+            <button type="button" onClick={() => alert("Under the Data Privacy Act of 2012 (DPA), modifying emails post-registration is restricted to ensure patient identity verification and preserve the integrity of electronic medical records (EMR).")} className="ml-1 font-semibold underline text-teal-600 hover:text-teal-700">Learn More</button>
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">

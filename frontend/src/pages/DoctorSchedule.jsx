@@ -94,10 +94,12 @@ const toApiTime = (t) => (t && t.length === 5 ? `${t}:00` : t);
 
 const defaultDayState = (overrides = {}) => ({
   checked: false,
-  id: null,
+  original_ids: [],
   start_time: "08:30",
   end_time: "18:00",
   session_length_minutes: 30,
+  is_specific: false,
+  specific_times: [{ start_time: "08:30", end_time: "12:00" }],
   ...overrides,
 });
 
@@ -106,16 +108,28 @@ function buildScheduleFromSlots(slots) {
   WEEKDAYS.forEach((d) => {
     schedule[d.key] = defaultDayState();
   });
-  slots.forEach((slot) => {
-    if (!schedule[slot.day_of_week]) return;
-    schedule[slot.day_of_week] = {
-      checked: true,
-      id: slot.id,
-      start_time: toInputTime(slot.start_time),
-      end_time: toInputTime(slot.end_time),
-      session_length_minutes: slot.session_length_minutes,
-    };
+  
+  const grouped = {};
+  slots.forEach((s) => {
+    if (!grouped[s.day_of_week]) grouped[s.day_of_week] = [];
+    grouped[s.day_of_week].push(s);
   });
+  
+  for (const [day, daySlots] of Object.entries(grouped)) {
+    if (!schedule[day]) continue;
+    schedule[day].checked = true;
+    schedule[day].original_ids = daySlots.map(s => s.id);
+    schedule[day].session_length_minutes = daySlots[0].session_length_minutes;
+    if (daySlots.length === 1) {
+      schedule[day].start_time = toInputTime(daySlots[0].start_time);
+      schedule[day].end_time = toInputTime(daySlots[0].end_time);
+      schedule[day].is_specific = false;
+      schedule[day].specific_times = [{ start_time: toInputTime(daySlots[0].start_time), end_time: "12:00" }];
+    } else {
+      schedule[day].is_specific = true;
+      schedule[day].specific_times = daySlots.map(s => ({ start_time: toInputTime(s.start_time), end_time: toInputTime(s.end_time) }));
+    }
+  }
   return schedule;
 }
 
@@ -123,21 +137,34 @@ function snapshotOriginal(schedule) {
   const snap = {};
   WEEKDAYS.forEach((d) => {
     const s = schedule[d.key];
-    snap[d.key] = s.checked
-      ? { id: s.id, start_time: s.start_time, end_time: s.end_time, session_length_minutes: s.session_length_minutes }
-      : null;
+    snap[d.key] = s.checked ? [...s.original_ids] : [];
   });
   return snap;
 }
 
 function validateDay(state) {
-  const [sh, sm] = state.start_time.split(":").map(Number);
-  const [eh, em] = state.end_time.split(":").map(Number);
-  const span = eh * 60 + em - (sh * 60 + sm);
-  if (span <= 0) return "End time must be after start time.";
   const length = Number(state.session_length_minutes);
   if (!(length >= 5 && length <= 240)) return "Session length must be between 5 and 240 minutes.";
-  if (length > span) return "Session length is longer than the time frame.";
+  
+  const checkSpan = (st, et) => {
+    if (!st || !et) return "Times cannot be empty.";
+    const [sh, sm] = st.split(":").map(Number);
+    const [eh, em] = et.split(":").map(Number);
+    const span = eh * 60 + em - (sh * 60 + sm);
+    if (span <= 0) return "End time must be after start time.";
+    if (length > span) return "Session length is longer than the time frame.";
+    return "";
+  };
+
+  if (state.is_specific) {
+    if (!state.specific_times || state.specific_times.length === 0) return "Add at least one specific time range.";
+    for (const st of state.specific_times) {
+      const err = checkSpan(st.start_time, st.end_time);
+      if (err) return err;
+    }
+  } else {
+    return checkSpan(state.start_time, state.end_time);
+  }
   return "";
 }
 
@@ -145,49 +172,117 @@ const timeInputClass =
   "w-full rounded-lg border border-gray-200 bg-slate-50 px-2.5 py-2 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
 
 function TimeAndLengthFields({ value, onChange, idPrefix }) {
+  const handleSpecificChange = (index, field, val) => {
+    const newTimes = [...value.specific_times];
+    newTimes[index] = { ...newTimes[index], [field]: val };
+    onChange({ ...value, specific_times: newTimes });
+  };
+  const addSpecificTime = () => {
+    onChange({ ...value, specific_times: [...value.specific_times, { start_time: "08:30", end_time: "12:00" }] });
+  };
+  const removeSpecificTime = (index) => {
+    onChange({ ...value, specific_times: value.specific_times.filter((_, i) => i !== index) });
+  };
+
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-          Start time
-        </span>
-        <input
-          id={`${idPrefix}-start`}
-          type="time"
-          className={timeInputClass}
-          value={value.start_time}
-          onChange={(e) => onChange({ ...value, start_time: e.target.value })}
-        />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-          End time
-        </span>
-        <input
-          id={`${idPrefix}-end`}
-          type="time"
-          className={timeInputClass}
-          value={value.end_time}
-          onChange={(e) => onChange({ ...value, end_time: e.target.value })}
-        />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-          Session length
-        </span>
-        <select
-          id={`${idPrefix}-length`}
-          className={timeInputClass}
-          value={value.session_length_minutes}
-          onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
-        >
-          {SESSION_LENGTH_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div className="space-y-4 w-full">
+      <div className="flex items-center gap-3">
+        <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
+          <input
+            type="radio"
+            checked={!value.is_specific}
+            onChange={() => onChange({ ...value, is_specific: false })}
+            className="h-3.5 w-3.5"
+            style={{ accentColor: DocDash.teal }}
+          />
+          Standard format
+        </label>
+        <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
+          <input
+            type="radio"
+            checked={value.is_specific}
+            onChange={() => onChange({ ...value, is_specific: true })}
+            className="h-3.5 w-3.5"
+            style={{ accentColor: DocDash.teal }}
+          />
+          Specific times
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+            Start time
+          </span>
+          <input
+            id={`${idPrefix}-start`}
+            type="time"
+            className={`${timeInputClass} ${value.is_specific ? 'line-through opacity-50 bg-gray-100' : ''}`}
+            value={value.start_time}
+            disabled={value.is_specific}
+            onChange={(e) => onChange({ ...value, start_time: e.target.value })}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+            End time
+          </span>
+          <input
+            id={`${idPrefix}-end`}
+            type="time"
+            className={`${timeInputClass} ${value.is_specific ? 'line-through opacity-50 bg-gray-100' : ''}`}
+            value={value.end_time}
+            disabled={value.is_specific}
+            onChange={(e) => onChange({ ...value, end_time: e.target.value })}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+            Session length
+          </span>
+          <select
+            id={`${idPrefix}-length`}
+            className={timeInputClass}
+            value={value.session_length_minutes}
+            onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
+          >
+            {SESSION_LENGTH_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {value.is_specific && (
+        <div className="rounded-lg border p-3 mt-2 bg-slate-50 border-slate-200">
+          <p className="text-[11px] mb-2 font-medium" style={{ color: DocDash.textMute }}>Specific time ranges</p>
+          <div className="space-y-2">
+            {value.specific_times.map((st, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input
+                  type="time"
+                  className={timeInputClass}
+                  value={st.start_time}
+                  onChange={(e) => handleSpecificChange(i, "start_time", e.target.value)}
+                />
+                <span className="text-xs" style={{ color: DocDash.textMute }}>to</span>
+                <input
+                  type="time"
+                  className={timeInputClass}
+                  value={st.end_time}
+                  onChange={(e) => handleSpecificChange(i, "end_time", e.target.value)}
+                />
+                {value.specific_times.length > 1 && (
+                  <button type="button" onClick={() => removeSpecificTime(i)} className="text-xs font-semibold text-red-500 hover:underline">Remove</button>
+                )}
+              </div>
+            ))}
+          </div>
+          <button type="button" onClick={addSpecificTime} className="mt-2 text-xs font-semibold text-teal-600 hover:underline">+ Add time range</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -294,24 +389,22 @@ export default function DoctorSchedule() {
     try {
       for (const d of WEEKDAYS) {
         const state = schedule[d.key];
-        const original = originalRef.current[d.key];
-        const payload = {
-          day_of_week: d.key,
-          start_time: toApiTime(state.start_time),
-          end_time: toApiTime(state.end_time),
-          session_length_minutes: Number(state.session_length_minutes),
-        };
+        const originalIds = originalRef.current[d.key] || [];
+        
+        for (const id of originalIds) {
+          try { await deleteAvailability(id); } catch (err) {}
+        }
 
-        if (state.checked && !original) {
-          await createAvailability(payload);
-        } else if (state.checked && original) {
-          const changed =
-            original.start_time !== state.start_time ||
-            original.end_time !== state.end_time ||
-            Number(original.session_length_minutes) !== Number(state.session_length_minutes);
-          if (changed) await updateAvailability(original.id, payload);
-        } else if (!state.checked && original) {
-          await deleteAvailability(original.id);
+        if (state.checked) {
+          const blocks = state.is_specific ? state.specific_times : [state];
+          for (const b of blocks) {
+            await createAvailability({
+              day_of_week: d.key,
+              start_time: toApiTime(b.start_time),
+              end_time: toApiTime(b.end_time),
+              session_length_minutes: Number(state.session_length_minutes),
+            });
+          }
         }
       }
 
