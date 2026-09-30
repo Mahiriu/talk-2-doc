@@ -164,8 +164,8 @@ export default function StaffRefunds() {
               ) : rows.length ? (
                 rows.map((row) => (
                   <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
-                    <td className="px-5 py-3.5 font-semibold" style={{ color: Colors.textDark }}>{row.patient_name}</td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>Dr. {row.doctor_name}</td>
+                    <td className="px-5 py-3.5 font-semibold" title={row.patient_name} className="truncate block w-full" style={{ color: Colors.textDark }}>{row.patient_name}</td>
+                    <td className="px-5 py-3.5 truncate max-w-[150px]" style={{ color: Colors.textMute }} title={`Dr. ${row.doctor_name}`}>Dr. {row.doctor_name}</td>
                     <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.requested_at)}</td>
                     <td className="px-5 py-3.5 font-medium" style={{ color: Colors.textDark }}>{formatFee(row.amount, row.currency)}</td>
                     <td className="px-5 py-3.5"><RefundStatusBadge status={row.status} /></td>

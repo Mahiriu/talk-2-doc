@@ -778,7 +778,7 @@ function ActivityLogPage({ user, onBack }) {
                     </td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.action_label}</td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.module}</td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.details}</td>
+                    <td className="px-5 py-3.5 truncate max-w-[200px]" style={{ color: Colors.textMute }} title={row.details}>{row.details}</td>
                     <td className="px-5 py-3.5">
                       <span
                         className="rounded-full px-2.5 py-1 text-xs font-semibold"

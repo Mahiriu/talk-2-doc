@@ -276,6 +276,7 @@ class DoctorOutSchema(Schema):
     profile_picture: str | None
     review_average: float | None
     review_count: int
+    verification_status: bool
 
     @staticmethod
     def resolve_first_name(obj):

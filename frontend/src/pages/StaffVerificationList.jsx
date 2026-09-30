@@ -231,10 +231,10 @@ export default function StaffVerificationList() {
               ) : rows.length ? (
                 rows.map((row) => (
                   <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
-                    <td className="px-5 py-3.5">
+                    <td className="px-5 py-3.5 max-w-[200px]">
                       <div className="flex items-center gap-3">
                         <Avatar name={row.doctor_name} src={row.profile_picture} />
-                        <span className="font-semibold" style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
+                        <span className="font-semibold truncate block w-full" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
                       </div>
                     </td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.license_number || "—"}</td>
