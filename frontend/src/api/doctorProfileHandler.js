@@ -1,9 +1,16 @@
 import api from "./axios";
 
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+const extractError = (error) => {
+  const detail = error.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail.map((d) => d.msg || d.detail || (typeof d === "string" ? d : JSON.stringify(d))).join(", ");
+  }
+  if (typeof error.response?.data?.message === "string") {
+    return error.response.data.message;
+  }
+  return error.message || "Something went wrong. Please try again.";
+};
 
 // GET the logged-in doctor's own full profile: fields, stats, and the
 // top-visit-reasons chart data.

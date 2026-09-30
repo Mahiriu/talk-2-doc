@@ -152,7 +152,7 @@ function validateDay(state) {
     const [eh, em] = et.split(":").map(Number);
     const span = eh * 60 + em - (sh * 60 + sm);
     if (span <= 0) return "End time must be after start time.";
-    if (length > span) return "Session length is longer than the time frame.";
+    if (length > span) return `Session length (${length} min) exceeds time frame (${span} min).`;
     return "";
   };
 
@@ -161,6 +161,19 @@ function validateDay(state) {
     for (const st of state.specific_times) {
       const err = checkSpan(st.start_time, st.end_time);
       if (err) return err;
+    }
+
+    // Check for overlaps between ranges on the same day
+    const intervals = state.specific_times.map((st) => {
+      const [sh, sm] = st.start_time.split(":").map(Number);
+      const [eh, em] = st.end_time.split(":").map(Number);
+      return { start: sh * 60 + sm, end: eh * 60 + em };
+    }).sort((a, b) => a.start - b.start);
+
+    for (let i = 0; i < intervals.length - 1; i++) {
+      if (intervals[i].end > intervals[i + 1].start) {
+        return "Specific time ranges cannot overlap with each other.";
+      }
     }
   } else {
     return checkSpan(state.start_time, state.end_time);
@@ -178,7 +191,23 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
     onChange({ ...value, specific_times: newTimes });
   };
   const addSpecificTime = () => {
-    onChange({ ...value, specific_times: [...value.specific_times, { start_time: "08:30", end_time: "12:00" }] });
+    const last = value.specific_times[value.specific_times.length - 1];
+    let nextStart = "13:00";
+    let nextEnd = "17:00";
+    if (last?.end_time) {
+      const [eh, em] = last.end_time.split(":").map(Number);
+      const startMinutes = eh * 60 + em + 60;
+      if (startMinutes < 23 * 60) {
+        const nsh = Math.floor(startMinutes / 60);
+        const nsm = startMinutes % 60;
+        nextStart = `${String(nsh).padStart(2, "0")}:${String(nsm).padStart(2, "0")}`;
+        const endMinutes = Math.min(startMinutes + 180, 23 * 60 + 59);
+        const neh = Math.floor(endMinutes / 60);
+        const nem = endMinutes % 60;
+        nextEnd = `${String(neh).padStart(2, "0")}:${String(nem).padStart(2, "0")}`;
+      }
+    }
+    onChange({ ...value, specific_times: [...value.specific_times, { start_time: nextStart, end_time: nextEnd }] });
   };
   const removeSpecificTime = (index) => {
     onChange({ ...value, specific_times: value.specific_times.filter((_, i) => i !== index) });
@@ -393,14 +422,19 @@ export default function DoctorSchedule() {
     setSaving(true);
     setSaveStatus("loading");
     try {
+      // Fetch all existing availability slots directly from the server to wipe clean,
+      // guaranteeing no 409 overlap conflicts with stale, orphaned, or previous slots.
+      const existingSlots = await getMyAvailability();
+      for (const slot of existingSlots) {
+        try {
+          await deleteAvailability(slot.id);
+        } catch (err) {
+          // ignore
+        }
+      }
+
       for (const d of WEEKDAYS) {
         const state = schedule[d.key];
-        const originalIds = originalRef.current[d.key] || [];
-        
-        for (const id of originalIds) {
-          try { await deleteAvailability(id); } catch (err) {}
-        }
-
         if (state.checked) {
           const blocks = state.is_specific ? state.specific_times : [state];
           for (const b of blocks) {
