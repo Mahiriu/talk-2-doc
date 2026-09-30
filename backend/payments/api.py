@@ -18,7 +18,13 @@ from notifications.models import Notification
 from notifications.services import notify
 from .constants import UNPAID_TTL_MINUTES, PLATFORM_FEE_PERCENT
 from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, RefundRequest
-from .paymongo import create_checkout_session, retrieve_checkout_session, verify_webhook_signature
+from .paymongo import (
+    create_checkout_session,
+    retrieve_checkout_session,
+    verify_webhook_signature,
+    create_refund,
+    get_payment_id_from_checkout_session,
+)
 from .services import record_earning
 from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
 from core.encryption import encrypt_value, decrypt_value
@@ -621,18 +627,49 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
     if data.decision == RefundRequest.Status.REJECTED and not (data.staff_notes or "").strip():
         raise HttpError(400, "staff_notes is required when rejecting")
 
-    refund_request.status = data.decision
-    refund_request.staff_notes = (data.staff_notes or "").strip()
-    refund_request.reviewed_by = request.user
-    refund_request.reviewed_at = timezone.now()
-    refund_request.save()
-
     patient_name = refund_request.patient.user.get_full_name()
     doctor_label = f"Dr. {refund_request.doctor.user.get_full_name()}"
     fee_label = _refund_fee_label(refund_request)
     request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y")
 
     if data.decision == RefundRequest.Status.APPROVED:
+        # Option B: Automated via PayMongo Refund API (One-click in Talk2Doc)
+        # When staff clicks "Approve Refund", backend calls PayMongo's POST /v1/refunds
+        payment = refund_request.payment
+        if getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
+            payment_id = None
+            if payment.checkout_session_id:
+                try:
+                    payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
+                except Exception as exc:
+                    raise HttpError(502, f"Could not retrieve transaction from PayMongo: {exc}")
+
+            if not payment_id and payment.payment_intent_id and payment.payment_intent_id.startswith("pay_"):
+                payment_id = payment.payment_intent_id
+
+            if not payment_id:
+                raise HttpError(400, "Cannot process automated refund: No PayMongo payment ID found for this transaction.")
+
+            refund_amount = payment.amount or int(refund_request.amount * 100)
+            refund_notes = f"Refund approved for Appointment #{refund_request.appointment_id}: {refund_request.reason}"[:250]
+
+            try:
+                create_refund(
+                    amount=refund_amount,
+                    payment_id=payment_id,
+                    reason="requested_by_customer",
+                    notes=refund_notes,
+                )
+            except requests.HTTPError as exc:
+                raise HttpError(400, f"PayMongo Refund API error: {exc}")
+            except Exception as exc:
+                raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
+
+        refund_request.status = RefundRequest.Status.APPROVED
+        refund_request.staff_notes = (data.staff_notes or "").strip()
+        refund_request.reviewed_by = request.user
+        refund_request.reviewed_at = timezone.now()
+        refund_request.save()
         # Flipping to REFUNDED here (rather than editing DoctorEarning
         # directly) reuses Payment.save()'s existing hook, which voids the
         # matching DoctorEarning — the mechanism that actually diminishes
@@ -657,6 +694,12 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
             is_urgent=True,
         )
     else:
+        refund_request.status = RefundRequest.Status.REJECTED
+        refund_request.staff_notes = (data.staff_notes or "").strip()
+        refund_request.reviewed_by = request.user
+        refund_request.reviewed_at = timezone.now()
+        refund_request.save()
+
         refund_request.payment.status = Payment.Status.PAID
         refund_request.payment.save()
 

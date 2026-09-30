@@ -73,3 +73,63 @@ def verify_webhook_signature(raw_body, signature_header):
     provided = parts.get("te") or parts.get("li") or ""
     return hmac.compare_digest(expected, provided)
 
+
+def create_refund(*, amount, payment_id, reason="requested_by_customer", notes=None):
+    """
+    Calls PayMongo's POST /v1/refunds endpoint (Option B automated refunds).
+    Amount must be an integer in centavos (e.g. 50000 for PHP 500.00).
+    """
+    payload = {
+        "data": {
+            "attributes": {
+                "amount": int(amount),
+                "payment_id": payment_id,
+                "reason": reason,
+            }
+        }
+    }
+    if notes:
+        payload["data"]["attributes"]["notes"] = str(notes)[:250]
+
+    response = requests.post(
+        f"{PAYMONGO_API_BASE}/refunds",
+        json=payload,
+        headers=_auth_header(),
+        timeout=30,
+    )
+    if not response.ok:
+        error_msg = f"PayMongo refund request failed (HTTP {response.status_code})"
+        try:
+            err_json = response.json()
+            errors = err_json.get("errors") or []
+            if errors and isinstance(errors, list):
+                details = [e.get("detail") for e in errors if e.get("detail")]
+                if details:
+                    error_msg = "; ".join(details)
+        except Exception:
+            if response.text:
+                error_msg = response.text[:200]
+        raise requests.HTTPError(error_msg, response=response)
+
+    return response.json().get("data", {})
+
+
+def get_payment_id_from_checkout_session(session_id):
+    """
+    Retrieves the checkout session from PayMongo and extracts the payment_id (pay_...).
+    """
+    if not session_id:
+        return None
+    session_data = retrieve_checkout_session(session_id)
+    payments = session_data.get("attributes", {}).get("payments") or []
+    for p in payments:
+        if isinstance(p, dict):
+            pid = p.get("id")
+            if pid and str(pid).startswith("pay_"):
+                return str(pid)
+            data_dict = p.get("data")
+            if isinstance(data_dict, dict) and data_dict.get("id", "").startswith("pay_"):
+                return str(data_dict["id"])
+    return None
+
+

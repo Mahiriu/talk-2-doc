@@ -74,7 +74,12 @@ export default function StaffRefundDetail() {
   useEffect(load, [id]);
 
   const submitReview = async (decision, notes) => {
-    setModal({ open: true, status: "loading", title: "Submitting review…" });
+    setModal({
+      open: true,
+      status: "loading",
+      title: decision === "approved" ? "Processing refund via PayMongo…" : "Submitting review…",
+      message: "Please wait a moment while the request is being processed.",
+    });
     try {
       await reviewRefundRequest(id, { decision, staff_notes: notes });
       setActiveAction(null);
@@ -82,12 +87,14 @@ export default function StaffRefundDetail() {
       setModal({
         open: true,
         status: "success",
-        title: decision === "approved" ? "Refund approved!" : "Refund declined",
-        message: "The patient and doctor have both been notified.",
+        title: decision === "approved" ? "Refund approved & processed!" : "Refund declined",
+        message: decision === "approved"
+          ? "The refund has been automatically sent to the patient's payment method via PayMongo. Both patient and doctor have been notified."
+          : "The refund request was declined. Both patient and doctor have been notified.",
       });
       load();
     } catch (err) {
-      setModal({ open: true, status: "error", title: "Could not submit review", message: err.message });
+      setModal({ open: true, status: "error", title: "Could not process refund", message: err.message });
     }
   };
 
