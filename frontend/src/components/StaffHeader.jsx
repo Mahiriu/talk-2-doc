@@ -155,7 +155,7 @@ export default function StaffHeader({ active }) {
           <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
           <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
           <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: Colors.blue }}>
-            Staff Portal
+            Admin Portal
           </span>
         </Link>
 
@@ -176,6 +176,7 @@ export default function StaffHeader({ active }) {
           {!menuOpen && <HeaderBadge count={unreadCount + refundCount} />}
         </button>
       </div>
+      
 
       {/* Mobile dropdown */}
       {menuOpen && (

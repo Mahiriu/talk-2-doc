@@ -151,8 +151,8 @@ function ChatPanel({ otherName, messages, currentUserId, onSendMessage, sending,
 function useLiveKitCall(appointmentId) {
   const [status, setStatus] = useState("connecting"); // connecting | joined | error
   const [error, setError] = useState("");
-  const [micOn, setMicOn] = useState(true);
-  const [cameraOn, setCameraOn] = useState(true);
+  const [micOn, setMicOn] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [localVideoTrack, setLocalVideoTrack] = useState(null);
   const [remote, setRemote] = useState({ videoTrack: null, audioTrack: null });
@@ -246,19 +246,7 @@ function useLiveKitCall(appointmentId) {
           return;
         }
 
-        try {
-          const pub = await room.localParticipant.setMicrophoneEnabled(true);
-          if (!pub) setMicOn(false);
-        } catch {
-          setMicOn(false);
-        }
-        try {
-          const pub = await room.localParticipant.setCameraEnabled(true);
-          setLocalVideoTrack(pub?.track ?? null);
-          if (!pub) setCameraOn(false);
-        } catch {
-          setCameraOn(false);
-        }
+
 
         if (cancelled) return;
         setStatus("joined");
@@ -283,28 +271,36 @@ function useLiveKitCall(appointmentId) {
     };
   }, [appointmentId]);
 
-  const toggleMic = useCallback(() => {
+  const toggleMic = useCallback(async () => {
     const room = roomRef.current;
     if (!room) return;
-    setMicOn((prev) => {
-      const next = !prev;
-      room.localParticipant.setMicrophoneEnabled(next).catch(() => {});
-      return next;
-    });
-  }, []);
+    try {
+      const next = !micOn;
+      const pub = await room.localParticipant.setMicrophoneEnabled(next);
+      setMicOn(!!pub);
+    } catch {
+      setMicOn(false);
+    }
+  }, [micOn]);
 
-  const toggleCamera = useCallback(() => {
+  const toggleCamera = useCallback(async () => {
     const room = roomRef.current;
     if (!room) return;
-    setCameraOn((prev) => {
-      const next = !prev;
-      room.localParticipant
-        .setCameraEnabled(next)
-        .then((pub) => setLocalVideoTrack(next ? pub?.track ?? null : null))
-        .catch(() => {});
-      return next;
-    });
-  }, []);
+    try {
+      const next = !cameraOn;
+      const pub = await room.localParticipant.setCameraEnabled(next);
+      if (pub) {
+        setCameraOn(true);
+        setLocalVideoTrack(pub.track);
+      } else {
+        setCameraOn(false);
+        setLocalVideoTrack(null);
+      }
+    } catch {
+      setCameraOn(false);
+      setLocalVideoTrack(null);
+    }
+  }, [cameraOn]);
 
   const retryAudio = useCallback(() => {
     roomRef.current

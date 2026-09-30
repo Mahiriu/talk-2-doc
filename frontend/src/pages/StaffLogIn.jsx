@@ -131,9 +131,9 @@ export default function StaffLogIn() {
       <div className="w-full max-w-md rounded-xl bg-white p-7 shadow-lg sm:p-9"
       style={{border: `2px solid ${blue_border}`}}>
         <div className="text-center">
-             <h1 className="text-3xl font-bold text-gray-900">Staff Log In</h1>
+             <h1 className="text-3xl font-bold text-gray-900">Admin Log In</h1>
           <p className="mt-1.5 text-sm text-gray-400">
-            Sign in to the Talk2Doc staff portal
+            Sign in to the Talk2Doc admin portal
           </p>
         </div>
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle } from "lucide-react";
+import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
@@ -209,33 +209,35 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
         </label>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-            Start time
-          </span>
-          <input
-            id={`${idPrefix}-start`}
-            type="time"
-            className={`${timeInputClass} ${value.is_specific ? 'line-through opacity-50 bg-gray-100' : ''}`}
-            value={value.start_time}
-            disabled={value.is_specific}
-            onChange={(e) => onChange({ ...value, start_time: e.target.value })}
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-            End time
-          </span>
-          <input
-            id={`${idPrefix}-end`}
-            type="time"
-            className={`${timeInputClass} ${value.is_specific ? 'line-through opacity-50 bg-gray-100' : ''}`}
-            value={value.end_time}
-            disabled={value.is_specific}
-            onChange={(e) => onChange({ ...value, end_time: e.target.value })}
-          />
-        </label>
+      <div className={`grid grid-cols-1 gap-2 ${value.is_specific ? 'sm:grid-cols-1' : 'sm:grid-cols-3'}`}>
+        {!value.is_specific && (
+          <>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+                Start time
+              </span>
+              <input
+                id={`${idPrefix}-start`}
+                type="time"
+                className={timeInputClass}
+                value={value.start_time}
+                onChange={(e) => onChange({ ...value, start_time: e.target.value })}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+                End time
+              </span>
+              <input
+                id={`${idPrefix}-end`}
+                type="time"
+                className={timeInputClass}
+                value={value.end_time}
+                onChange={(e) => onChange({ ...value, end_time: e.target.value })}
+              />
+            </label>
+          </>
+        )}
         <label className="block">
           <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
             Session length
@@ -275,7 +277,9 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                   onChange={(e) => handleSpecificChange(i, "end_time", e.target.value)}
                 />
                 {value.specific_times.length > 1 && (
-                  <button type="button" onClick={() => removeSpecificTime(i)} className="text-xs font-semibold text-red-500 hover:underline">Remove</button>
+                  <button type="button" onClick={() => removeSpecificTime(i)} className="text-red-500 hover:opacity-70 p-1 flex items-center justify-center rounded">
+                    <X size={16} />
+                  </button>
                 )}
               </div>
             ))}
@@ -358,6 +362,8 @@ export default function DoctorSchedule() {
             start_time: quickSetup.start_time,
             end_time: quickSetup.end_time,
             session_length_minutes: quickSetup.session_length_minutes,
+            is_specific: quickSetup.is_specific,
+            specific_times: quickSetup.specific_times ? JSON.parse(JSON.stringify(quickSetup.specific_times)) : [{ start_time: "08:30", end_time: "12:00" }],
           };
         }
       });
@@ -618,7 +624,7 @@ export default function DoctorSchedule() {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || !verified}
+                disabled={saving || !verified || !fee || feeError || !WEEKDAYS.some(d => schedule[d.key]?.checked)}
                 title={!verified ? "You need to be verified before saving your schedule" : undefined}
                 className="rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-50"
                 style={{ background: DocDash.blue }}
