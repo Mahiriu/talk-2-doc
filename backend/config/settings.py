@@ -220,6 +220,7 @@ CSRF_TRUSTED_ORIGINS = [
 PAYMONGO_SECRET_KEY = os.getenv("PAYMONGO_SECRET_KEY","")
 PAYMONGO_WEBHOOK_SECRET = os.getenv("PAYMONGO_WEBHOOK_SECRET", "")
 FRONTEND_URL = os.getenv("FRONTEND_URL","http://localhost:5173")
+<<<<<<< HEAD
 
 # GOOGLE SIGN-IN
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
@@ -252,3 +253,13 @@ ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
 
 
 
+=======
+# Payment methods offered on PayMongo's hosted checkout page.
+# Individual (unregistered) accounts can only use QR Ph: "qrph"
+# Registered businesses can add more: "qrph,gcash,card,grab_pay,paymaya"
+PAYMONGO_PAYMENT_METHOD_TYPES = [
+    m.strip()
+    for m in os.getenv("PAYMONGO_PAYMENT_METHOD_TYPES", "qrph").split(",")
+    if m.strip()
+]
+>>>>>>> feature/payments

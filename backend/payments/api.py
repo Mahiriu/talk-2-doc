@@ -85,7 +85,6 @@ def start_checkout(request, appointment_id: int):
     if payment:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
 
-    
     amount_centavos = appointment.consultation_fee * 100
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
     patient_user = appointment.patient.user
@@ -109,7 +108,11 @@ def start_checkout(request, appointment_id: int):
             billing={
                 "name": f"{patient_user.first_name} {patient_user.last_name}".strip(),
                 "email": patient_user.email,
+<<<<<<< HEAD
                 "phone": patient_user.phone,
+=======
+                "phone": patient_user.phone or "",
+>>>>>>> feature/payments
             },
         )
     except Exception:

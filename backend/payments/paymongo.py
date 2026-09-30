@@ -10,14 +10,23 @@ def _auth_header():
     token = base64.b64encode(f"{settings.PAYMONGO_SECRET_KEY}:".encode()).decode()
     return {"Authorization": f"Basic {token}", "Content-Type": "application/json"}
 
+<<<<<<< HEAD
 def create_checkout_session(*, amount, currency, name, description, reference_number, success_url, cancel_url, billing=None):
+=======
+def create_checkout_session(*, amount, currency, name, description,
+                            reference_number, success_url, cancel_url,
+                            billing=None):
+    payment_method_types = getattr(
+        settings, "PAYMONGO_PAYMENT_METHOD_TYPES", ["qrph"]
+    )
+>>>>>>> feature/payments
     payload = {
-        "data":{
-            "attributes":{
-                "line_items":[
+        "data": {
+            "attributes": {
+                "line_items": [
                     {"currency": currency, "amount": amount, "name": name, "quantity": 1}
-                    ],
-                "payment_method_types": ["card", "gcash", "grab_pay", "paymaya"],
+                ],
+                "payment_method_types": payment_method_types,
                 "description": description,
                 "reference_number": reference_number,
                 "success_url": success_url,
@@ -25,9 +34,12 @@ def create_checkout_session(*, amount, currency, name, description, reference_nu
             }
         }
     }
+<<<<<<< HEAD
     # gcash/grab_pay/paymaya all require a phone number to complete payment
     # on PayMongo's own hosted page — passing it here just pre-fills that
     # field instead of leaving it blank for the patient to retype.
+=======
+>>>>>>> feature/payments
     if billing:
         payload["data"]["attributes"]["billing"] = billing
     response = requests.post(
