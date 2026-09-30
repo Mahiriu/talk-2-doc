@@ -107,13 +107,9 @@ def start_checkout(request, appointment_id: int):
             cancel_url=f"{settings.FRONTEND_URL}/payment/cancel?appointment={appointment_id}",
             billing={
                 "name": f"{patient_user.first_name} {patient_user.last_name}".strip(),
-                "email": patient_user.email,
-<<<<<<< HEAD
-                "phone": patient_user.phone,
-=======
                 "phone": patient_user.phone or "",
->>>>>>> feature/payments
             },
+
         )
     except Exception:
         payment.status = Payment.Status.FAILED
