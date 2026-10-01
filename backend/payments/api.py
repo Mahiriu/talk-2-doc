@@ -658,26 +658,32 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                             logger.warning("Could not retrieve payment intent from PayMongo: %s", exc)
 
                 if not payment_id:
-                    raise HttpError(400, "Cannot process automated refund: No PayMongo payment ID found for this transaction.")
+                    logger.info("No online payment ID found for refund request %s. Approving in Talk2Doc ledger.", id)
+                else:
+                    refund_amount = payment.amount or int(refund_request.amount * 100)
+                    refund_notes = f"Refund approved for Appointment #{refund_request.appointment_id}: {refund_request.reason}"[:250]
 
-                refund_amount = payment.amount or int(refund_request.amount * 100)
-                refund_notes = f"Refund approved for Appointment #{refund_request.appointment_id}: {refund_request.reason}"[:250]
-
-                try:
-                    create_refund(
-                        amount=refund_amount,
-                        payment_id=payment_id,
-                        reason="requested_by_customer",
-                        notes=refund_notes,
-                    )
-                except requests.HTTPError as exc:
-                    err_str = str(exc).lower()
-                    if "already been refunded" in err_str or "already refunded" in err_str:
-                        logger.info("Payment %s was already refunded in PayMongo. Proceeding with approval in Talk2Doc.", payment_id)
-                    else:
-                        raise HttpError(400, f"PayMongo Refund API error: {exc}")
-                except Exception as exc:
-                    raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
+                    try:
+                        create_refund(
+                            amount=refund_amount,
+                            payment_id=payment_id,
+                            reason="requested_by_customer",
+                            notes=refund_notes,
+                        )
+                    except requests.HTTPError as exc:
+                        err_str = str(exc).lower()
+                        if "already been refunded" in err_str or "already refunded" in err_str:
+                            logger.info("Payment %s was already refunded in PayMongo. Proceeding with approval in Talk2Doc.", payment_id)
+                        elif "qrph" in err_str or "not allowed for payments with source type" in err_str:
+                            logger.info(
+                                "Payment %s is a QR Ph transaction (InstaPay rail) which does not support automated API reversals. "
+                                "Approving refund in Talk2Doc ledger for manual disbursement.",
+                                payment_id,
+                            )
+                        else:
+                            raise HttpError(400, f"Refund request could not be processed: {exc}")
+                    except Exception as exc:
+                        raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
 
         refund_request.status = RefundRequest.Status.APPROVED
         refund_request.staff_notes = (data.staff_notes or "").strip()
