@@ -13,6 +13,17 @@ const Colors = {
   green: "#16a34a",
 };
 
+function formatSpeakerLabels(text) {
+  if (!text) return "";
+  return String(text)
+    .replace(/\bSpeaker\s*A\b/gi, "Physician")
+    .replace(/\bSpeaker\s*B\b/gi, "Patient")
+    .replace(/\bSpeaker\s*0\b/gi, "Physician")
+    .replace(/\bSpeaker\s*1\b/gi, "Patient")
+    .replace(/(^|\n)A:\s*/g, "$1Physician: ")
+    .replace(/(^|\n)B:\s*/g, "$1Patient: ");
+}
+
 // Shown to the doctor right after a call ends. The real recorded call audio
 // (see CallStub's useScribeRecording) has already been handed off to
 // WaitingRoom, which uploads it for transcription and then asks the backend
@@ -57,11 +68,11 @@ export default function ScribeNotesModal({
     const payload = {
       name,
       visit_date: date,
-      notes: parsedNotes.notes || "",
+      notes: formatSpeakerLabels(parsedNotes.notes || ""),
     };
-    if (parsedNotes.chief_complaint) payload.chief_complaint = parsedNotes.chief_complaint;
-    if (parsedNotes.diagnosis) payload.diagnosis = parsedNotes.diagnosis;
-    if (parsedNotes.allergies) payload.allergies = parsedNotes.allergies;
+    if (parsedNotes.chief_complaint) payload.chief_complaint = formatSpeakerLabels(parsedNotes.chief_complaint);
+    if (parsedNotes.diagnosis) payload.diagnosis = formatSpeakerLabels(parsedNotes.diagnosis);
+    if (parsedNotes.allergies) payload.allergies = formatSpeakerLabels(parsedNotes.allergies);
 
     if (hasEmr && emrId) {
       const existing = await getEmr(emrId);
@@ -144,14 +155,14 @@ export default function ScribeNotesModal({
                       const p = JSON.parse(notes);
                       return (
                         <div className="space-y-2">
-                          {p.chief_complaint && <div><strong>Chief Complaint:</strong> {p.chief_complaint}</div>}
-                          {p.diagnosis && <div><strong>Diagnosis:</strong> {p.diagnosis}</div>}
-                          {p.allergies && <div><strong>Allergies:</strong> {p.allergies}</div>}
-                          {p.notes && <div><strong>Notes:</strong><br/>{p.notes}</div>}
+                          {p.chief_complaint && <div><strong>Chief Complaint:</strong> {formatSpeakerLabels(p.chief_complaint)}</div>}
+                          {p.diagnosis && <div><strong>Diagnosis:</strong> {formatSpeakerLabels(p.diagnosis)}</div>}
+                          {p.allergies && <div><strong>Allergies:</strong> {formatSpeakerLabels(p.allergies)}</div>}
+                          {p.notes && <div><strong>Notes:</strong><br/>{formatSpeakerLabels(p.notes)}</div>}
                         </div>
                       );
                     } catch {
-                      return notes;
+                      return formatSpeakerLabels(notes);
                     }
                   })()}
                 </div>

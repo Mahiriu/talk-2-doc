@@ -500,7 +500,7 @@ function StaffDeletionRequestsPanel() {
 
       {/* Filter Tabs */}
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {["all", "pending", "approved", "rejected", "cancelled"].map((st) => {
+        {["all", "pending", "approved", "completed", "rejected", "cancelled"].map((st) => {
           const count = st === "all" ? requests.length : requests.filter((r) => r.status === st).length;
           const active = filterStatus === st;
           return (
@@ -514,7 +514,7 @@ function StaffDeletionRequestsPanel() {
                   : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               }`}
             >
-              {st} <span className="ml-1 opacity-70">({count})</span>
+              {st === "completed" ? "Deactivated" : st} <span className="ml-1 opacity-70">({count})</span>
             </button>
           );
         })}
@@ -567,10 +567,11 @@ function StaffDeletionRequestsPanel() {
                   <td className="px-4 py-3.5 max-w-[200px]">
                     <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                       r.status === "approved" ? "bg-green-100 text-green-800" :
+                      r.status === "completed" ? "bg-emerald-100 text-emerald-800" :
                       r.status === "rejected" ? "bg-red-100 text-red-800" :
                       r.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-800"
                     }`}>
-                      {r.status}
+                      {r.status === "completed" && r.request_type === "deactivation" ? "Deactivated" : r.status}
                     </span>
                     {r.status === "cancelled" && r.cancellation_reason && (
                       <p className="mt-1 text-[11px] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
@@ -591,7 +592,7 @@ function StaffDeletionRequestsPanel() {
                           onClick={() => handleOpenReview(r, "approved")}
                           className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
                         >
-                          Approve
+                          {r.request_type === "deactivation" ? "Deactivate" : "Approve 30-Day"}
                         </button>
                         <button
                           type="button"
@@ -602,7 +603,9 @@ function StaffDeletionRequestsPanel() {
                         </button>
                       </div>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Completed</span>
+                      <span className="text-[11px] text-slate-400 capitalize">
+                        {r.status === "completed" ? "Deactivated" : r.status}
+                      </span>
                     )}
                   </td>
                 </tr>
@@ -621,11 +624,27 @@ function StaffDeletionRequestsPanel() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <h3 className="text-base font-bold text-slate-900 capitalize">
-              {reviewModal.decision} Deletion Request #{reviewModal.req?.id}
+              {reviewModal.decision === "approved"
+                ? (reviewModal.req?.request_type === "deactivation" ? "Deactivate Account Instantly" : "Approve 30-Day Scheduled Deletion")
+                : `Reject ${reviewModal.req?.request_type === "deactivation" ? "Deactivation" : "Deletion"} Request`} #{reviewModal.req?.id}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               User: {reviewModal.req?.user_name} ({reviewModal.req?.user_email})
             </p>
+
+            {reviewModal.decision === "approved" && (
+              <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 leading-relaxed">
+                {reviewModal.req?.request_type === "deactivation" ? (
+                  <p>
+                    <strong className="text-slate-800">Instant Deactivation:</strong> Approving this request will immediately suspend the user's account, logging them out and preventing any further logins.
+                  </p>
+                ) : (
+                  <p>
+                    <strong className="text-slate-800">30-Day Cooling-off Schedule:</strong> Approving confirms the 30-day deletion schedule. The account remains active for the remaining days unless the user cancels the deletion request.
+                  </p>
+                )}
+              </div>
+            )}
 
             {reviewError && (
               <p className="mt-3 text-xs font-semibold text-red-600">{reviewError}</p>
@@ -660,7 +679,9 @@ function StaffDeletionRequestsPanel() {
                     reviewModal.decision === "approved" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"
                   }`}
                 >
-                  {reviewSubmitting ? "Processing..." : `Confirm ${reviewModal.decision === "approved" ? "Approval" : "Rejection"}`}
+                  {reviewSubmitting
+                    ? "Processing..."
+                    : `Confirm ${reviewModal.decision === "approved" ? (reviewModal.req?.request_type === "deactivation" ? "Instant Deactivation" : "Approval") : "Rejection"}`}
                 </button>
               </div>
             </form>

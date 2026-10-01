@@ -150,6 +150,7 @@ function AccountPanel({ user, role, onSaved }) {
       lastName: user?.last_name || "",
       email: user?.email || "",
       phone: user?.phone || "",
+      gender: user?.gender || "",
     }),
     [user]
   );
@@ -203,6 +204,7 @@ function AccountPanel({ user, role, onSaved }) {
         // registered, so there's nothing for this call to send for it.
         const updated = await updateMyDoctorProfile({
           email: form.email.trim(),
+          gender: form.gender,
         });
         updatedUser = {
           ...user,
@@ -210,6 +212,7 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: updated.last_name,
           email: updated.email,
           phone: form.phone.trim(),
+          gender: updated.gender,
         };
       } else {
         const updated = await updateMyPatientProfile({
@@ -217,6 +220,7 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: form.lastName.trim(),
           email: form.email.trim(),
           phone: form.phone.trim(),
+          gender: form.gender,
         });
         updatedUser = {
           ...user,
@@ -224,6 +228,7 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: updated.last_name,
           email: updated.email,
           phone: updated.phone,
+          gender: updated.gender,
         };
       }
       saveUser(updatedUser);
@@ -302,6 +307,26 @@ function AccountPanel({ user, role, onSaved }) {
               Verified
             </p>
           )}
+        </SettingsRow>
+
+        <SettingsRow label="Sex / Gender">
+          <div className="relative">
+            <select
+              className={`${pillInput} appearance-none pr-9 bg-white cursor-pointer`}
+              style={{ borderColor: Colors.cardBorder }}
+              value={form.gender}
+              onChange={set("gender")}
+            >
+              <option value="">Select Sex / Gender…</option>
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+              <option value="Other">Other</option>
+            </select>
+            <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          </div>
+          <div className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+            Used for clinical consultations and demographic health records.
+          </div>
         </SettingsRow>
 
         <SettingsRow label="Quick Log In">
@@ -794,14 +819,14 @@ function BackupPanel() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "Talk2Doc_Medical_Summary.pdf";
+      a.download = "Talk2Doc_Prescription_and_Clinical_Summary.pdf";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
-      alert("Failed to download medical summary.");
+      alert("Failed to download prescription and clinical summary.");
     } finally {
       setDownloading(false);
     }
@@ -810,23 +835,23 @@ function BackupPanel() {
   return (
     <div>
       <PanelHeader
-        title="Medical Summary & Data Export"
-        description="Download a comprehensive, readable PDF copy of your clinical consultations, diagnoses, and medical prescriptions for your personal records or physician."
+        title="Prescription and Clinical Summary Export"
+        description="Download a comprehensive, readable PDF copy of your prescriptions and clinical summary for your personal records or physician."
       />
       <div className="mt-6 flex flex-col items-center justify-center rounded-xl bg-slate-50 p-8 text-center border border-slate-200">
         <div className="mb-4 rounded-full bg-teal-100 p-4 text-teal-700">
           <Download size={32} />
         </div>
-        <h3 className="mb-2 text-lg font-bold">Medical Summary (PDF)</h3>
+        <h3 className="mb-2 text-lg font-bold">Prescription and Clinical Summary (PDF)</h3>
         <p className="mb-6 max-w-md text-sm text-slate-500">
-          Generate and download a clean, human-readable PDF document summarizing your personal medical records and consultations.
+          Generate and download a clean, human-readable PDF document summarizing your prescriptions and clinical summary.
         </p>
         <button
           onClick={handleBackup}
           disabled={downloading}
           className="rounded-lg bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
         >
-          {downloading ? "Generating PDF…" : "Download Medical Summary (PDF)"}
+          {downloading ? "Generating PDF…" : "Download Prescription and Clinical Summary (PDF)"}
         </button>
       </div>
     </div>
@@ -975,7 +1000,7 @@ function AccountDeletionPanel({ user }) {
     setLoading(true);
     try {
       const data = await getMyDeletionRequest();
-      if (data && data.status === "pending") {
+      if (data && (data.status === "pending" || data.status === "approved")) {
         setActiveRequest(data);
       } else {
         setActiveRequest(null);
@@ -1008,7 +1033,9 @@ function AccountDeletionPanel({ user }) {
       setActiveRequest(result);
       setReason("");
       setSuccess(
-        `Your ${requestType === "deletion" ? "deletion" : "deactivation"} request has been scheduled. You have a 30-day grace period to cancel anytime.`
+        requestType === "deletion"
+          ? "Your deletion request has been scheduled. Your account remains active for the 30-day grace period, and you can cancel anytime."
+          : "Your deactivation request has been submitted for administrator approval. Once approved, it will deactivate immediately."
       );
     } catch (err) {
       setError(extractError(err));
@@ -1030,7 +1057,7 @@ function AccountDeletionPanel({ user }) {
       setCancelModalOpen(false);
       setCancelReason("");
       setActiveRequest(null);
-      setSuccess("Your account deletion request has been cancelled. Your reason was recorded and forwarded to administrators.");
+      setSuccess("Your account request has been cancelled. Your reason was recorded and forwarded to administrators.");
     } catch (err) {
       setCancelError(extractError(err));
     } finally {
@@ -1073,13 +1100,18 @@ function AccountDeletionPanel({ user }) {
             </span>
             <div className="flex-1">
               <h3 className="text-base font-bold text-amber-900">
-                {activeRequest.request_type === "deletion" ? "Account Deletion" : "Account Deactivation"} Scheduled
+                {activeRequest.request_type === "deletion" ? "Account Deletion" : "Account Deactivation"}{" "}
+                {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
-                Your request is currently in a <strong>30-day grace period</strong>. Your account is scheduled for final execution on:
+                {activeRequest.status === "approved"
+                  ? "Your request was approved by the administration. Your account will remain active for the remaining 30-day grace period, scheduled for execution on:"
+                  : "Your request is currently awaiting administrator review. You are protected by a 30-day grace period, scheduled for final execution on:"}
               </p>
               <div className="mt-2 inline-block rounded-lg bg-white px-3 py-1.5 border border-amber-300 text-xs font-bold text-amber-900 shadow-xs">
-                {activeRequest.scheduled_deletion_at ? new Date(activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" }) : "In 30 days"}
+                {activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at
+                  ? new Date(activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" })
+                  : "In 30 days"}
               </div>
 
               <div className="mt-4 rounded-xl bg-white p-3.5 border border-amber-200/80">
@@ -1101,7 +1133,7 @@ function AccountDeletionPanel({ user }) {
                   }}
                   className="rounded-full bg-amber-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 cursor-pointer"
                 >
-                  Cancel Deletion Request
+                  Cancel Request
                 </button>
               </div>
             </div>
@@ -1110,9 +1142,9 @@ function AccountDeletionPanel({ user }) {
       ) : (
         <form onSubmit={handleSubmitRequest} className="mt-6 space-y-5">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">30-Day Grace Period Protection</h4>
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">Account Lifecycle & Grace Period Protection</h4>
             <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-              In compliance with the Data Privacy Act of 2012 (RA 10173) and proportionality principles, account deletion requests are not instantaneous. You will have a 30-day window to log back in and cancel the request at any time if you change your mind.
+              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests remain active for 30 days, allowing you to cancel anytime if you change your mind. Account deactivations take effect immediately upon administrator approval.
             </p>
           </div>
 
@@ -1135,7 +1167,7 @@ function AccountDeletionPanel({ user }) {
                 <div>
                   <span className="block text-xs font-bold text-slate-800">Account Deletion</span>
                   <span className="block text-[11px] text-slate-500 mt-0.5">
-                    Permanently delete account and unlink identity after 30 days.
+                    Remains active for 30 days while scheduled for deletion; cancelable anytime.
                   </span>
                 </div>
               </label>
@@ -1156,7 +1188,7 @@ function AccountDeletionPanel({ user }) {
                 <div>
                   <span className="block text-xs font-bold text-slate-800">Account Deactivation</span>
                   <span className="block text-[11px] text-slate-500 mt-0.5">
-                    Temporarily disable account and suspend public availability.
+                    Immediately deactivates your account upon administrator approval.
                   </span>
                 </div>
               </label>

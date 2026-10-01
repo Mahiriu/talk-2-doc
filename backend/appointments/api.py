@@ -233,14 +233,11 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
         if statuses:
             qs = qs.filter(status__in=statuses)
         elif not patient_id:
-            # Completed consultations live exclusively in the Archive view
-            # (which asks for status="completed" explicitly, bypassing this
-            # branch), so the default "All Status" list shouldn't surface them.
-            #
-            # A patient_id-scoped request is the "Add Encounter" picker, which
-            # needs the opposite: a finished consultation is the main thing a
-            # new encounter attaches to, so completed ones must stay in for it.
-            qs = qs.exclude(status=Appointment.Status.COMPLETED)
+            # Completed consultations remain visible in active appointments for 3 days
+            # post-consultation so doctor and patient can communicate. Only archived once
+            # older than the 3-day buffer window.
+            cutoff = date.today() - timedelta(days=3)
+            qs = qs.exclude(Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff))
         return qs.order_by("-schedule_date", "-schedule_time")
     elif request.user.role != "patient":
         raise HttpError(403, "Only doctors and patients can access appointments")
@@ -250,12 +247,13 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
     if statuses:
         qs = qs.filter(status__in=statuses)
     else:
-        # Unpaid bookings are limbo until the PayMongo webhook confirms them
-        # (or the 15-min expiry cancels them), so a failed/abandoned payment
-        # shouldn't surface as a real appointment. An explicit status filter can
-        # still request them (e.g. a payment-status view). Completed ones are
-        # excluded here too — see the doctor branch's comment above.
-        qs = qs.exclude(status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.COMPLETED])
+        # Completed appointments stay in the active list for 3 days so patients can message the doctor.
+        # Once older than 3 days, they move to Archive.
+        cutoff = date.today() - timedelta(days=3)
+        qs = qs.exclude(
+            Q(status=Appointment.Status.PENDING_PAYMENT)
+            | Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff)
+        )
     return qs.order_by("-schedule_date", "-schedule_time")
 
 

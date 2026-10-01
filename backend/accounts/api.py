@@ -1008,7 +1008,9 @@ def create_deletion_request(request, data: DeletionRequestCreateSchema):
 @router.get("/me/deletion-request", auth=JWTAuth())
 def get_my_deletion_request(request):
     user = request.user
-    req = user.deletion_requests.filter(status=AccountDeletionRequest.Status.PENDING).first()
+    req = user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).first()
     if not req:
         return None
     return {
@@ -1024,9 +1026,11 @@ def get_my_deletion_request(request):
 @router.post("/me/cancel-deletion", auth=JWTAuth())
 def cancel_deletion_request(request, data: DeletionRequestCancelSchema):
     user = request.user
-    req = user.deletion_requests.filter(status=AccountDeletionRequest.Status.PENDING).first()
+    req = user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).first()
     if not req:
-        raise HttpError(404, "No pending deletion request found")
+        raise HttpError(404, "No active deletion request found")
     if not data.cancellation_reason.strip():
         raise HttpError(400, "Cancellation reason is required")
 
@@ -1058,17 +1062,36 @@ def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema)
         raise HttpError(404, "Deletion request not found")
 
     if data.decision == "approved":
-        req.status = AccountDeletionRequest.Status.APPROVED
         req.reviewed_by = request.user
         req.reviewed_at = timezone.now()
         req.admin_notes = data.admin_notes.strip()
-        req.save()
-        log_activity(
-            request.user,
-            ActivityLog.Action.REVIEWED_DELETION,
-            f"Approved deletion request for {req.user.email}",
-            ActivityLog.Status.WARNING,
-        )
+
+        if req.request_type == AccountDeletionRequest.RequestType.DEACTIVATION:
+            # When admin allows user's request for deactivation, it deactivates instantly
+            req.user.is_suspended = True
+            req.user.suspension_reason = f"Account deactivated per user request ({req.reason or 'User requested deactivation'})."
+            req.user.suspended_at = timezone.now()
+            req.user.save(update_fields=["is_suspended", "suspension_reason", "suspended_at"])
+            req.status = AccountDeletionRequest.Status.COMPLETED
+            req.save()
+            log_activity(
+                request.user,
+                ActivityLog.Action.REVIEWED_DELETION,
+                f"Approved deactivation request for {req.user.email} (instantly deactivated)",
+                ActivityLog.Status.WARNING,
+            )
+            return {"detail": f"Account deactivation approved. {req.user.email} has been deactivated immediately."}
+        else:
+            # If account deletion, account remains active for the remaining 30 days unless user cancels
+            req.status = AccountDeletionRequest.Status.APPROVED
+            req.save()
+            log_activity(
+                request.user,
+                ActivityLog.Action.REVIEWED_DELETION,
+                f"Approved deletion request for {req.user.email} (scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')})",
+                ActivityLog.Status.WARNING,
+            )
+            return {"detail": f"Account deletion scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')}. User remains active during the 30-day period."}
     elif data.decision == "rejected":
         req.status = AccountDeletionRequest.Status.REJECTED
         req.reviewed_by = request.user
@@ -1078,7 +1101,8 @@ def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema)
         log_activity(
             request.user,
             ActivityLog.Action.REVIEWED_DELETION,
-            f"Rejected deletion request for {req.user.email}: {data.admin_notes}",
+            f"Rejected {req.request_type} request for {req.user.email}: {data.admin_notes}",
             ActivityLog.Status.SUCCESS,
         )
+        return {"detail": f"Request marked as rejected."}
     return {"detail": f"Request marked as {req.status}."}

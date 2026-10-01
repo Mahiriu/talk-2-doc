@@ -33,12 +33,9 @@ def _resolve_patient_doctor(user_a, user_b):
 
 def _relevant_appointment(patient_user, doctor_user):
     # Mirror the appointment room-availability rule: the pair must share an
-    # appointment that is paid, not cancelled or completed (a completed
-    # appointment is archived — its room is viewable but chat-closed), and
-    # still within the 3-day post-consultation window (schedule_date +
-    # buffer >= today). Returns the most recent such appointment — that's
-    # also the room a "new message" notification for this pair should
-    # deep-link into.
+    # appointment that is paid, not cancelled, and still within the 3-day
+    # post-consultation window (schedule_date + buffer >= today).
+    # Allows patient and doctor to message each other for 3 days after the consultation ends.
     cutoff = date.today() - timedelta(days=ROOM_POST_CONSULT_BUFFER_DAYS)
     return (
         Appointment.objects.filter(
@@ -47,7 +44,7 @@ def _relevant_appointment(patient_user, doctor_user):
             is_paid=True,
             schedule_date__gte=cutoff,
         )
-        .exclude(status__in=["cancelled", "completed"])
+        .exclude(status="cancelled")
         .order_by("-schedule_date", "-schedule_time")
         .first()
     )

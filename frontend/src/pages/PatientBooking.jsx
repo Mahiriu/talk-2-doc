@@ -237,10 +237,25 @@ export default function PatientBooking() {
   // checkout page all need one to complete payment, and until now nothing
   // in this app actually enforced having one on file.
   const [dob, setDob] = useState(user?.date_of_birth || "");
-  const [sex, setSex] = useState(user?.gender || "");
+  const [sex, setSex] = useState(
+    user?.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase() : ""
+  );
   const [phone, setPhone] = useState(user?.phone || "");
   const [phoneError, setPhoneError] = useState("");
   const [savingDetails, setSavingDetails] = useState(false);
+
+  useEffect(() => {
+    if (user?.gender) {
+      const norm = user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase();
+      setSex((prev) => prev || norm);
+    }
+    if (user?.date_of_birth) {
+      setDob((prev) => prev || user.date_of_birth);
+    }
+    if (user?.phone) {
+      setPhone((prev) => prev || user.phone);
+    }
+  }, [user]);
 
   const [booking, setBooking] = useState(false);
   const [bookError, setBookError] = useState("");
@@ -392,11 +407,26 @@ export default function PatientBooking() {
       return;
     }
     setPhoneError("");
-    if (phone.trim() !== (user?.phone || "").trim()) {
+
+    const phoneChanged = phone.trim() !== (user?.phone || "").trim();
+    const genderChanged = sex && sex !== user?.gender;
+    const dobChanged = dob && dob !== user?.date_of_birth;
+
+    if (phoneChanged || genderChanged || dobChanged) {
       setSavingDetails(true);
       try {
-        const updated = await updateMyPatientProfile({ phone: phone.trim() });
-        saveUser({ ...user, phone: updated.phone });
+        const patchData = {};
+        if (phoneChanged) patchData.phone = phone.trim();
+        if (genderChanged) patchData.gender = sex;
+        if (dobChanged) patchData.date_of_birth = dob;
+
+        const updated = await updateMyPatientProfile(patchData);
+        saveUser({
+          ...user,
+          phone: updated.phone || user?.phone,
+          gender: updated.gender || user?.gender,
+          date_of_birth: updated.date_of_birth || user?.date_of_birth,
+        });
       } catch (err) {
         setPhoneError(err.message);
         setSavingDetails(false);
@@ -813,9 +843,9 @@ export default function PatientBooking() {
                         className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                       >
                         <option value="">Select…</option>
-                        <option value="female">Female</option>
-                        <option value="male">Male</option>
-                        <option value="other">Other</option>
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
+                        <option value="Other">Other</option>
                       </select>
                     </label>
                   </div>

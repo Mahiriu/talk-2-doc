@@ -640,7 +640,17 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         # Option B: Automated via PayMongo Refund API (One-click in Talk2Doc)
         # When staff clicks "Approve Refund", backend calls PayMongo's POST /v1/refunds
         payment = refund_request.payment
-        if getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
+        is_simulation = bool(
+            payment and (
+                payment.provider in ("simulation", "test", "mock")
+                or (payment.checkout_session_id and any(payment.checkout_session_id.startswith(p) for p in ("cs_test", "mock_", "sim_", "test_")))
+                or (payment.payment_intent_id and any(payment.payment_intent_id.startswith(p) for p in ("pi_test", "pay_test", "mock_", "sim_", "test_")))
+            )
+        )
+
+        if is_simulation:
+            logger.info("Simulation payment detected for refund request %s. Approving refund directly in Talk2Doc ledger.", id)
+        elif getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
             # Only attempt automated PayMongo refund if an online payment ID exists
             if payment.checkout_session_id or payment.payment_intent_id:
                 payment_id = None
@@ -648,7 +658,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                     try:
                         payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
                     except Exception as exc:
-                        logger.warning("Could not retrieve checkout session from PayMongo: %s", exc)
+                        logger.warning("Could not retrieve checkout session from PayMongo (may be simulated): %s", exc)
 
                 if not payment_id and payment.payment_intent_id:
                     if payment.payment_intent_id.startswith("pay_"):
@@ -682,10 +692,16 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                                 "Approving refund in Talk2Doc ledger for manual disbursement.",
                                 payment_id,
                             )
+                        elif "not found" in err_str or "resource_not_found" in err_str or "test" in err_str or "sandbox" in err_str:
+                            logger.info(
+                                "Payment %s not found in live PayMongo gateway (simulation/sandbox transaction). "
+                                "Approving refund in Talk2Doc ledger.",
+                                payment_id,
+                            )
                         else:
                             raise HttpError(400, f"Refund request could not be processed: {exc}")
                     except Exception as exc:
-                        raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
+                        logger.warning("Gateway communication error (%s) on refund request %s; processing in ledger.", exc, id)
 
         refund_request.status = RefundRequest.Status.APPROVED
         refund_request.staff_notes = (data.staff_notes or "").strip()

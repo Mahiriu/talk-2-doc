@@ -708,13 +708,12 @@ export default function AdminVerificationList() {
               </tbody>
             </table>
           ) : (
-            <table className="w-full min-w-[820px] text-left text-sm">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
                 <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Users</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>License No.</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Specialities</th>
-                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Status</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Registered On</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
@@ -722,33 +721,32 @@ export default function AdminVerificationList() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
+                    <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
                   </tr>
                 ) : error ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
+                    <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
                   </tr>
                 ) : rows.length ? (
                   rows.map((row) => (
                     <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
-                      <td className="px-5 py-3.5 max-w-[200px]">
+                      <td className="px-5 py-3.5 max-w-[220px]">
                         <div className="flex items-center gap-3">
                           <Avatar name={row.doctor_name} src={row.profile_picture} />
-                          <span className="font-semibold truncate block w-full" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold truncate block" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
+                              {row.is_suspended && (
+                                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
+                                  Suspended
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.license_number || "—"}</td>
                       <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.specialization || "—"}</td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <StatusBadge status={row.status} />
-                          {row.is_suspended && (
-                            <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
-                              Suspended
-                            </span>
-                          )}
-                        </div>
-                      </td>
                       <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.applied_on)}</td>
                       <td className="px-5 py-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-2">
@@ -786,7 +784,7 @@ export default function AdminVerificationList() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                    <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
                       No verification requests found.
                     </td>
                   </tr>

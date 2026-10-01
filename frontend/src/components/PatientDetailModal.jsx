@@ -185,15 +185,6 @@ export default function PatientDetailModal({ patientId, onClose }) {
                   </div>
                 </div>
                 <div className="flex flex-col items-start gap-1.5 sm:items-end">
-                  <span
-                    className="rounded-full px-2.5 py-1 text-xs font-medium"
-                    style={{
-                      background: patient.status === "New Patient" ? Colors.greenTint : Colors.amberBg,
-                      color: patient.status === "New Patient" ? Colors.green : Colors.amberText,
-                    }}
-                  >
-                    {patient.status}
-                  </span>
                   <span className="flex items-center gap-1 text-xs" style={{ color: Colors.textMute }}>
                     <Phone size={12} />
                     {patient.phone || "—"}

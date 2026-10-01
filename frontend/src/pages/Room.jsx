@@ -154,6 +154,7 @@ export default function Room() {
   const patientDetails = {
     name: `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim(),
     age: appointment.patient_age,
+    gender: appointment.patient_gender,
     reason: appointment.consultation_type,
     phone: appointment.patient_phone,
     email: appointment.patient_email,
