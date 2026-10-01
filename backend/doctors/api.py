@@ -127,7 +127,7 @@ def submit_license(
         notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
         title="License details updated",
         body=f"Dr. {doctor.user.get_full_name()} updated their license details.",
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
     )
     return license
 
@@ -171,7 +171,7 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
             if is_resubmission
             else f"Dr. {doctor_name} submitted their verification for review."
         ),
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
         is_urgent=True,
     )
     return verification
@@ -198,7 +198,7 @@ def upload_verification_document(request, document_type: str = Form(...), file: 
         notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
         title="Verification document updated",
         body=f"Dr. {doctor.user.get_full_name()} updated their {document.get_document_type_display()}.",
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
     )
     return document
 

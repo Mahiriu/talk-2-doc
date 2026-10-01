@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical, Eye } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -29,6 +29,12 @@ const STATUS_OPTIONS = [
   { value: "pending", label: "Pending" },
   { value: "rejected", label: "Rejected" },
   { value: "needs_more_info", label: "Needs Info" },
+];
+
+const PATIENT_FILTER_OPTIONS = [
+  { value: "all", label: "All Patients" },
+  { value: "submitted", label: "ID Submitted" },
+  { value: "not_submitted", label: "No ID Attached" },
 ];
 
 function statusMeta(status) {
@@ -105,7 +111,7 @@ function pageWindow(current, total) {
 const PAGE_SIZE = 10;
 
 export default function StaffVerificationList() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
 
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab = searchParams.get("tab") === "patients" ? "patients" : "doctors";
@@ -114,6 +120,9 @@ export default function StaffVerificationList() {
   const [appliedSearch, setAppliedSearch] = useState("");
   const [status, setStatus] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [patientFilter, setPatientFilter] = useState("all");
+  const [patientFilterOpen, setPatientFilterOpen] = useState(false);
+  const filterRef = useRef(null);
   const [page, setPage] = useState(1);
 
   const [rows, setRows] = useState([]);
@@ -124,6 +133,24 @@ export default function StaffVerificationList() {
   const [patientRows, setPatientRows] = useState([]);
   const [patientLoading, setPatientLoading] = useState(false);
   const [lightbox, setLightbox] = useState({ open: false, src: null, title: "" });
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (filterRef.current && !filterRef.current.contains(e.target)) {
+        setFiltersOpen(false);
+        setPatientFilterOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    setSearch("");
+    setAppliedSearch("");
+    setPage(1);
+    setPatientFilter("all");
+  }, [currentTab]);
 
   useEffect(() => {
     if (currentTab === "patients") {
@@ -177,14 +204,20 @@ export default function StaffVerificationList() {
     setPage(1);
   };
 
+  const submittedCount = patientRows.filter((p) => p.has_id).length;
+  const notSubmittedCount = patientRows.filter((p) => !p.has_id).length;
+
   const filteredPatients = patientRows.filter((p) => {
-    if (!appliedSearch.trim()) return true;
-    const q = appliedSearch.toLowerCase();
+    if (patientFilter === "submitted" && !p.has_id) return false;
+    if (patientFilter === "not_submitted" && p.has_id) return false;
+    const q = (search || appliedSearch).trim().toLowerCase();
+    if (!q) return true;
     return (
       (p.patient_name || "").toLowerCase().includes(q) ||
       (p.email || "").toLowerCase().includes(q) ||
       (p.phone || "").toLowerCase().includes(q) ||
-      (p.id_type || "").toLowerCase().includes(q)
+      (p.id_type || "").toLowerCase().includes(q) ||
+      (p.guardian_name || "").toLowerCase().includes(q)
     );
   });
 
@@ -204,27 +237,6 @@ export default function StaffVerificationList() {
                 : "Manage Doctor Verification"}
             </p>
           </div>
-
-          <div className="flex rounded-xl border p-1 bg-white self-start sm:self-auto" style={{ borderColor: Colors.cardBorder }}>
-            <button
-              type="button"
-              onClick={() => { setSearchParams({}); setPage(1); setSearch(""); setAppliedSearch(""); }}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                currentTab === "doctors" ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Doctors ({count})
-            </button>
-            <button
-              type="button"
-              onClick={() => { setSearchParams({ tab: "patients" }); setPage(1); setSearch(""); setAppliedSearch(""); }}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                currentTab === "patients" ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Patients ({patientRows.length || "—"})
-            </button>
-          </div>
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -241,7 +253,7 @@ export default function StaffVerificationList() {
           </div>
 
           {currentTab === "doctors" && (
-            <div className="relative">
+            <div className="relative" ref={filterRef}>
               <button
                 type="button"
                 onClick={() => setFiltersOpen((v) => !v)}
@@ -275,7 +287,88 @@ export default function StaffVerificationList() {
               )}
             </div>
           )}
+
+          {currentTab === "patients" && (
+            <div className="relative" ref={filterRef}>
+              <button
+                type="button"
+                onClick={() => setPatientFilterOpen((v) => !v)}
+                className="flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition hover:bg-blue-50"
+                style={{ borderColor: Colors.blue, color: Colors.blue, background: Colors.blueTint }}
+              >
+                <SlidersHorizontal size={15} />
+                {patientFilter === "all"
+                  ? "Filter"
+                  : patientFilter === "submitted"
+                  ? "ID Submitted"
+                  : "No ID Attached"}
+              </button>
+              {patientFilterOpen && (
+                <div
+                  className="absolute right-0 top-full z-20 mt-2 w-52 rounded-xl bg-white p-2 shadow-lg"
+                  style={{ border: `1px solid ${Colors.cardBorder}` }}
+                >
+                  {PATIENT_FILTER_OPTIONS.map((opt) => {
+                    const isSelected = patientFilter === opt.value;
+                    const optCount =
+                      opt.value === "all"
+                        ? patientRows.length
+                        : opt.value === "submitted"
+                        ? submittedCount
+                        : notSubmittedCount;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setPatientFilter(opt.value);
+                          setPatientFilterOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition hover:bg-slate-50 ${
+                          isSelected ? "font-semibold bg-blue-50/60" : ""
+                        }`}
+                        style={{ color: isSelected ? Colors.blue : Colors.textDark }}
+                      >
+                        <span>{opt.label}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs ${
+                            isSelected ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {optCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
+
+        {currentTab === "patients" && patientFilter !== "all" && (
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-xs" style={{ color: Colors.textMute }}>Filtered by:</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-semibold text-blue-700">
+              {patientFilter === "submitted" ? "ID Submitted" : "No ID Attached"}
+              <button
+                type="button"
+                onClick={() => setPatientFilter("all")}
+                className="text-blue-500 hover:text-blue-800 font-bold ml-0.5"
+                title="Clear filter"
+              >
+                ×
+              </button>
+            </span>
+            <button
+              type="button"
+              onClick={() => setPatientFilter("all")}
+              className="text-xs text-slate-500 hover:text-slate-800 underline ml-1"
+            >
+              Reset to all
+            </button>
+          </div>
+        )}
 
         <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           {currentTab === "patients" ? (
@@ -360,7 +453,11 @@ export default function StaffVerificationList() {
                 ) : (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
-                      No patient submitted IDs found.
+                      {patientFilter === "submitted"
+                        ? "No patients with submitted IDs found."
+                        : patientFilter === "not_submitted"
+                        ? "No patients without submitted IDs found."
+                        : "No patient submitted IDs found."}
                     </td>
                   </tr>
                 )}
@@ -403,7 +500,7 @@ export default function StaffVerificationList() {
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
                           <Link
-                            to={`/staff-verifications/${row.id}`}
+                            to={`/admin-verifications/${row.id}`}
                             className="rounded-lg border px-4 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
                             style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
                           >
@@ -437,6 +534,19 @@ export default function StaffVerificationList() {
           title={lightbox.title}
           onClose={() => setLightbox({ open: false, src: null, title: "" })}
         />
+
+        {currentTab === "patients" && patientRows.length > 0 && (
+          <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm sm:flex-row" style={{ color: Colors.textMute }}>
+            <span>
+              Showing {filteredPatients.length} of {patientRows.length} patient records
+              {patientFilter !== "all" && (
+                <span className="ml-1 text-xs font-semibold text-blue-600">
+                  ({patientFilter === "submitted" ? "ID Submitted" : "No ID Attached"})
+                </span>
+              )}
+            </span>
+          </div>
+        )}
 
         {currentTab === "doctors" && count > 0 && (
           <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm sm:flex-row" style={{ color: Colors.textMute }}>

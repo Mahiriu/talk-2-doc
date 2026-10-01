@@ -191,7 +191,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
 }
 
 export default function StaffEarnings() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
 
   const [rows, setRows] = useState([]);

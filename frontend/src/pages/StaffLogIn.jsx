@@ -93,7 +93,7 @@ export default function StaffLogIn() {
             clearSession(SESSION_KEY);
             setStatusModal({ status: "success", title: "You are successfully logged in!" });
             setTimeout(() => {
-                navigate("/staff-dashboard");
+                navigate("/admin-dashboard");
             }, 900);
         } catch (err) {
             setStatusModal(null);

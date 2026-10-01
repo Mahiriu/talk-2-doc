@@ -222,7 +222,9 @@ export default function Notifications() {
         // non-fatal — still navigate even if marking read failed
       }
     }
-    navigate(n.link || (isStaff ? "/staff-verifications" : "/appointments"));
+    let dest = n.link || (isStaff ? "/admin-verifications" : "/appointments");
+    if (dest.startsWith("/staff-")) dest = dest.replace("/staff-", "/admin-");
+    navigate(dest);
   };
 
   const filter = FILTERS.find((f) => f.key === activeFilter);

@@ -715,7 +715,7 @@ function ActivityLogPage({ user, onBack }) {
 // --------------------------------------------------------------------------
 
 export default function StaffSettings() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
   const [section, setSection] = useState("account");
@@ -727,7 +727,7 @@ export default function StaffSettings() {
 
   const confirmLogout = () => {
     logout();
-    navigate("/staff-login");
+    navigate("/admin-login");
   };
 
   if (section === "activity") {

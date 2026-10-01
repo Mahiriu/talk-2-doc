@@ -50,7 +50,7 @@ function InfoRow({ Icon, label, value }) {
 }
 
 export default function StaffRefundDetail() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -123,7 +123,7 @@ export default function StaffRefundDetail() {
       <StaffHeader active="refunds" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <button type="button" onClick={() => navigate("/staff-refunds")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
+        <button type="button" onClick={() => navigate("/admin-refunds")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
           ← Back to list
         </button>
 

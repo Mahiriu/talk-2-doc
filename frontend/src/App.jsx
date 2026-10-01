@@ -1,6 +1,11 @@
 import React, { useEffect, useRef } from "react";
-import {Routes, Route, Navigate, useLocation, useNavigate} from "react-router-dom";
+import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
 import { logout } from "./api/authService";
+
+function LegacyParamRedirect({ toPrefix }) {
+    const { id } = useParams();
+    return <Navigate to={`${toPrefix}/${id}`} replace />;
+}
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
 import Landing from "./pages/Landing";
@@ -92,14 +97,24 @@ function App  () {
             <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
             <Route path="/patient-register" element={<PatientRegister/>}/>
-            <Route path="/staff-login" element={<StaffLogIn/>}/>
-            <Route path="/staff-dashboard" element={<StaffDashboard/>}/>
-            <Route path="/staff-settings" element={<StaffSettings/>}/>
-            <Route path="/staff-earnings" element={<StaffEarnings/>}/>
-            <Route path="/staff-verifications" element={<StaffVerificationList/>}/>
-            <Route path="/staff-verifications/:id" element={<StaffVerificationDetail/>}/>
-            <Route path="/staff-refunds" element={<StaffRefunds/>}/>
-            <Route path="/staff-refunds/:id" element={<StaffRefundDetail/>}/>
+            <Route path="/admin-login" element={<StaffLogIn/>}/>
+            <Route path="/admin-dashboard" element={<StaffDashboard/>}/>
+            <Route path="/admin-settings" element={<StaffSettings/>}/>
+            <Route path="/admin-earnings" element={<StaffEarnings/>}/>
+            <Route path="/admin-verifications" element={<StaffVerificationList/>}/>
+            <Route path="/admin-verifications/:id" element={<StaffVerificationDetail/>}/>
+            <Route path="/admin-refunds" element={<StaffRefunds/>}/>
+            <Route path="/admin-refunds/:id" element={<StaffRefundDetail/>}/>
+
+            {/* Legacy redirect aliases for backward compatibility */}
+            <Route path="/staff-login" element={<Navigate to="/admin-login" replace />} />
+            <Route path="/staff-dashboard" element={<Navigate to="/admin-dashboard" replace />} />
+            <Route path="/staff-settings" element={<Navigate to="/admin-settings" replace />} />
+            <Route path="/staff-earnings" element={<Navigate to="/admin-earnings" replace />} />
+            <Route path="/staff-verifications" element={<Navigate to="/admin-verifications" replace />} />
+            <Route path="/staff-verifications/:id" element={<LegacyParamRedirect toPrefix="/admin-verifications" />} />
+            <Route path="/staff-refunds" element={<Navigate to="/admin-refunds" replace />} />
+            <Route path="/staff-refunds/:id" element={<LegacyParamRedirect toPrefix="/admin-refunds" />} />
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
             <Route path="/doctor-profile" element={<DoctorProfile/>}/>
             <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>

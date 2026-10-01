@@ -54,7 +54,7 @@ function pageWindow(current, total) {
 const PAGE_SIZE = 10;
 
 export default function StaffRefunds() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
 
   const [status, setStatus] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -171,7 +171,7 @@ export default function StaffRefunds() {
                     <td className="px-5 py-3.5"><RefundStatusBadge status={row.status} /></td>
                     <td className="px-5 py-3.5">
                       <Link
-                        to={`/staff-refunds/${row.id}`}
+                        to={`/admin-refunds/${row.id}`}
                         className="rounded-lg border px-4 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
                         style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
                       >

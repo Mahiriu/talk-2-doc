@@ -357,7 +357,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                         notification_type=Notification.NotificationType.REFUND_REQUESTED,
                         title="Refund requested",
                         body=f"{actor_label} requested a {fee_label} refund from Dr. {appointment.doctor.user.get_full_name()}.",
-                        link=f"/staff-refunds/{refund_request.id}",
+                        link=f"/admin-refunds/{refund_request.id}",
                         is_urgent=True,
                     )
         else:

@@ -294,7 +294,7 @@ function UserOverviewDonut({ overview }) {
 }
 
 export default function StaffDashboard() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
   const user = isAuthenticated() ? getCurrentUser() : null;
 
   const [dashboard, setDashboard] = useState(null);

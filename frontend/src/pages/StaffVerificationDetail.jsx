@@ -134,7 +134,7 @@ function InfoRow({ Icon, label, value }) {
 }
 
 export default function StaffVerificationDetail() {
-  useRoleGuard(["staff"], "/staff-login");
+  useRoleGuard(["staff"], "/admin-login");
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -219,7 +219,7 @@ export default function StaffVerificationDetail() {
       <StaffHeader active="users" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <button type="button" onClick={() => navigate("/staff-verifications")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
+        <button type="button" onClick={() => navigate("/admin-verifications")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
           ← Back to list
         </button>
 
