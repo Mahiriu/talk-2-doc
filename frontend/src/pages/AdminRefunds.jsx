@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { SlidersHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getRefundRequests } from "../api/paymentHandler";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 
 const Colors = {
@@ -53,7 +53,7 @@ function pageWindow(current, total) {
 
 const PAGE_SIZE = 10;
 
-export default function StaffRefunds() {
+export default function AdminRefunds() {
   useRoleGuard(["staff"], "/admin-login");
 
   const [status, setStatus] = useState("");
@@ -94,7 +94,7 @@ export default function StaffRefunds() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="refunds" />
+      <AdminHeader active="refunds" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5">

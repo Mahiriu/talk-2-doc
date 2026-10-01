@@ -13,8 +13,8 @@ import {
 } from "recharts";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getStaffDashboard } from "../api/staffHandler";
-import StaffHeader from "../components/StaffHeader";
+import { getAdminDashboard } from "../api/adminHandler";
+import AdminHeader from "../components/AdminHeader";
 
 // Dataviz-skill palette: categorical hues assigned in fixed order (blue,
 // green, amber) and validated for CVD-safe adjacent separation via
@@ -293,7 +293,7 @@ function UserOverviewDonut({ overview }) {
   );
 }
 
-export default function StaffDashboard() {
+export default function AdminDashboard() {
   useRoleGuard(["staff"], "/admin-login");
   const user = isAuthenticated() ? getCurrentUser() : null;
 
@@ -305,7 +305,7 @@ export default function StaffDashboard() {
     if (!user || user.role !== "staff") return;
     let active = true;
 
-    getStaffDashboard()
+    getAdminDashboard()
       .then((data) => { if (active) setDashboard(data); })
       .catch((err) => { if (active) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
@@ -323,7 +323,7 @@ export default function StaffDashboard() {
 
   return (
     <div className="min-h-screen" style={{ background: Colors.page }}>
-      <StaffHeader active="dashboard" />
+      <AdminHeader active="dashboard" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5">

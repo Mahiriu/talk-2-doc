@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Check, X, User, Stethoscope, Calendar, Banknote, MessageSquareText } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getRefundRequestDetail, reviewRefundRequest } from "../api/paymentHandler";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 
@@ -49,7 +49,7 @@ function InfoRow({ Icon, label, value }) {
   );
 }
 
-export default function StaffRefundDetail() {
+export default function AdminRefundDetail() {
   useRoleGuard(["staff"], "/admin-login");
   const { id } = useParams();
   const navigate = useNavigate();
@@ -101,7 +101,7 @@ export default function StaffRefundDetail() {
   if (loading) {
     return (
       <div className="min-h-screen w-full" style={{ background: Colors.page }}>
-        <StaffHeader active="refunds" />
+        <AdminHeader active="refunds" />
         <p className="p-8 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</p>
       </div>
     );
@@ -110,7 +110,7 @@ export default function StaffRefundDetail() {
   if (error || !refund) {
     return (
       <div className="min-h-screen w-full" style={{ background: Colors.page }}>
-        <StaffHeader active="refunds" />
+        <AdminHeader active="refunds" />
         <p className="p-8 text-center text-sm" style={{ color: Colors.danger }}>{error || "Refund request not found."}</p>
       </div>
     );
@@ -120,7 +120,7 @@ export default function StaffRefundDetail() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="refunds" />
+      <AdminHeader active="refunds" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <button type="button" onClick={() => navigate("/admin-refunds")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">

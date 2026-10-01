@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getOverallEarnings, getDoctorEarningsSummary, getDoctorEarnings } from "../api/paymentHandler";
 import { resolveMediaUrl } from "../api/axios";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 
 // Same palette as StaffSettings.jsx, kept local since this page no longer
 // lives inside the Settings tab layout.
@@ -190,7 +190,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
   );
 }
 
-export default function StaffEarnings() {
+export default function AdminEarnings() {
   useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
 
@@ -223,7 +223,7 @@ export default function StaffEarnings() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="earnings" />
+      <AdminHeader active="earnings" />
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
         <button type="button" onClick={() => navigate(-1)} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">

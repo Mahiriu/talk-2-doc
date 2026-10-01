@@ -8,7 +8,7 @@ const extractError = (error) =>
 // GET everything the staff/admin dashboard needs in one round-trip: stats,
 // appointment trend, specialization breakdown, user overview, system
 // status, and consultation total.
-export const getStaffDashboard = async () => {
+export const getAdminDashboard = async () => {
   try {
     const { data } = await api.get("/accounts/staff/dashboard");
     return data;
@@ -16,15 +16,17 @@ export const getStaffDashboard = async () => {
     throw new Error(extractError(error));
   }
 };
+export const getStaffDashboard = getAdminDashboard;
 
 // PATCH editable fields on the logged-in staff account's own profile.
 // Deliberately lets the raw axios error propagate (no wrap-and-rethrow,
 // unlike getStaffDashboard above) so authService.js's extractError(err) —
 // which reads err.response.data — works correctly in the caller's catch block.
-export async function updateMyStaffProfile(payload) {
+export async function updateMyAdminProfile(payload) {
   const res = await api.patch("/accounts/staff/me/profile", payload);
   return res.data;
 }
+export const updateMyStaffProfile = updateMyAdminProfile;
 
 // GET list of patients and their submitted identification documents (for admin/staff).
 export const getPatientSubmittedIds = async () => {

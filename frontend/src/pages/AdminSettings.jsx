@@ -19,9 +19,9 @@ import {
   changePassword,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { updateMyStaffProfile } from "../api/staffHandler";
+import { updateMyAdminProfile } from "../api/adminHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
 import DatePicker from "../components/DatePicker";
@@ -149,7 +149,7 @@ function AccountPanel({ user, onSaved }) {
 
     setModal({ open: true, status: "loading", title: "Saving changes…" });
     try {
-      const updated = await updateMyStaffProfile({
+      const updated = await updateMyAdminProfile({
         first_name: form.firstName.trim(),
         last_name: form.lastName.trim(),
         email: form.email.trim(),
@@ -195,7 +195,10 @@ function AccountPanel({ user, onSaved }) {
         <SettingsRow label="Email address">
           <div className="relative">
             <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="email" className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.email} onChange={set("email")} />
+            <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+          </div>
+          <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
+            Emails cannot be changed after registration.
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -529,7 +532,7 @@ function ActivityLogPage({ user, onBack }) {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="settings" />
+      <AdminHeader active="settings" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <button type="button" onClick={onBack} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
@@ -714,7 +717,7 @@ function ActivityLogPage({ user, onBack }) {
 
 // --------------------------------------------------------------------------
 
-export default function StaffSettings() {
+export default function AdminSettings() {
   useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
@@ -736,7 +739,7 @@ export default function StaffSettings() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="settings" />
+      <AdminHeader active="settings" />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <button

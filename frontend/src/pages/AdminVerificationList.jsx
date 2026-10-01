@@ -3,9 +3,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical, Eye } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerifications } from "../api/verificationHandler";
-import { getPatientSubmittedIds } from "../api/staffHandler";
+import { getPatientSubmittedIds } from "../api/adminHandler";
 import { resolveMediaUrl } from "../api/axios";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 import ImageLightboxModal from "../components/ImageLightboxModal";
 
 const Colors = {
@@ -110,7 +110,7 @@ function pageWindow(current, total) {
 
 const PAGE_SIZE = 10;
 
-export default function StaffVerificationList() {
+export default function AdminVerificationList() {
   useRoleGuard(["staff"], "/admin-login");
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -223,7 +223,7 @@ export default function StaffVerificationList() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active={currentTab === "patients" ? "patient_ids" : "users"} />
+      <AdminHeader active={currentTab === "patients" ? "patient_ids" : "users"} />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -12,14 +12,14 @@ import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
 import PatientRegister from "./pages/PatientRegister";
-import StaffLogIn from "./pages/StaffLogIn";
-import StaffDashboard from "./pages/StaffDashboard";
-import StaffSettings from "./pages/StaffSettings";
-import StaffEarnings from "./pages/StaffEarnings";
-import StaffVerificationList from "./pages/StaffVerificationList";
-import StaffVerificationDetail from "./pages/StaffVerificationDetail";
-import StaffRefunds from "./pages/StaffRefunds";
-import StaffRefundDetail from "./pages/StaffRefundDetail";
+import AdminLogIn from "./pages/AdminLogIn";
+import AdminDashboard from "./pages/AdminDashboard";
+import AdminSettings from "./pages/AdminSettings";
+import AdminEarnings from "./pages/AdminEarnings";
+import AdminVerificationList from "./pages/AdminVerificationList";
+import AdminVerificationDetail from "./pages/AdminVerificationDetail";
+import AdminRefunds from "./pages/AdminRefunds";
+import AdminRefundDetail from "./pages/AdminRefundDetail";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
@@ -97,14 +97,14 @@ function App  () {
             <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
             <Route path="/patient-register" element={<PatientRegister/>}/>
-            <Route path="/admin-login" element={<StaffLogIn/>}/>
-            <Route path="/admin-dashboard" element={<StaffDashboard/>}/>
-            <Route path="/admin-settings" element={<StaffSettings/>}/>
-            <Route path="/admin-earnings" element={<StaffEarnings/>}/>
-            <Route path="/admin-verifications" element={<StaffVerificationList/>}/>
-            <Route path="/admin-verifications/:id" element={<StaffVerificationDetail/>}/>
-            <Route path="/admin-refunds" element={<StaffRefunds/>}/>
-            <Route path="/admin-refunds/:id" element={<StaffRefundDetail/>}/>
+            <Route path="/admin-login" element={<AdminLogIn/>}/>
+            <Route path="/admin-dashboard" element={<AdminDashboard/>}/>
+            <Route path="/admin-settings" element={<AdminSettings/>}/>
+            <Route path="/admin-earnings" element={<AdminEarnings/>}/>
+            <Route path="/admin-verifications" element={<AdminVerificationList/>}/>
+            <Route path="/admin-verifications/:id" element={<AdminVerificationDetail/>}/>
+            <Route path="/admin-refunds" element={<AdminRefunds/>}/>
+            <Route path="/admin-refunds/:id" element={<AdminRefundDetail/>}/>
 
             {/* Legacy redirect aliases for backward compatibility */}
             <Route path="/staff-login" element={<Navigate to="/admin-login" replace />} />

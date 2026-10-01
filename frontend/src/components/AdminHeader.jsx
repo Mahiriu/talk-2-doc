@@ -102,7 +102,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
 // Shared header for every staff-portal page (currently StaffDashboard and
 // StaffSettings). Pass `active` (a NAV_ITEMS key) to highlight the current
 // page, mirroring how the patient/doctor Navbar takes an `active` prop.
-export default function StaffHeader({ active }) {
+export default function AdminHeader({ active }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [refundCount, setRefundCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);

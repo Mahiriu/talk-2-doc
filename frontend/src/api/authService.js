@@ -165,12 +165,13 @@ export async function setPassword(newPassword) {
 // Log in a staff/admin account. Separate endpoint from login() — the backend
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.
-export async function loginStaff(email, password) {
+export async function loginAdmin(email, password) {
   const res = await api.post("/accounts/staff/login", { email, password });
   saveTokens(res.data);
   saveUser(res.data.user);
   return res.data;
 }
+export const loginStaff = loginAdmin;
 
 // --- Forgot password (unauthenticated) --------------------------------------
 // Three-step flow: request a code -> verify it -> confirm with a new
