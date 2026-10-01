@@ -77,7 +77,7 @@ export default function StaffRefundDetail() {
     setModal({
       open: true,
       status: "loading",
-      title: decision === "approved" ? "Processing refund via PayMongo…" : "Submitting review…",
+      title: decision === "approved" ? "Processing refund request…" : "Submitting review…",
       message: "Please wait a moment while the request is being processed.",
     });
     try {
@@ -87,9 +87,9 @@ export default function StaffRefundDetail() {
       setModal({
         open: true,
         status: "success",
-        title: decision === "approved" ? "Refund approved & processed!" : "Refund declined",
+        title: decision === "approved" ? "Refund approved!" : "Refund declined",
         message: decision === "approved"
-          ? "The refund has been automatically sent to the patient's payment method via PayMongo. Both patient and doctor have been notified."
+          ? "The Talk2Doc team is processing the refund. Both the patient and doctor will be notified once it has been completed."
           : "The refund request was declined. Both patient and doctor have been notified.",
       });
       load();
