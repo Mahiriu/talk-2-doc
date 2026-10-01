@@ -1,5 +1,6 @@
 import json
 import logging
+import requests
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
@@ -24,6 +25,7 @@ from .paymongo import (
     verify_webhook_signature,
     create_refund,
     get_payment_id_from_checkout_session,
+    get_payment_id_from_payment_intent,
 )
 from .services import record_earning
 from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
@@ -637,33 +639,45 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         # When staff clicks "Approve Refund", backend calls PayMongo's POST /v1/refunds
         payment = refund_request.payment
         if getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
-            payment_id = None
-            if payment.checkout_session_id:
+            # Only attempt automated PayMongo refund if an online payment ID exists
+            if payment.checkout_session_id or payment.payment_intent_id:
+                payment_id = None
+                if payment.checkout_session_id:
+                    try:
+                        payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
+                    except Exception as exc:
+                        logger.warning("Could not retrieve checkout session from PayMongo: %s", exc)
+
+                if not payment_id and payment.payment_intent_id:
+                    if payment.payment_intent_id.startswith("pay_"):
+                        payment_id = payment.payment_intent_id
+                    elif payment.payment_intent_id.startswith("pi_"):
+                        try:
+                            payment_id = get_payment_id_from_payment_intent(payment.payment_intent_id)
+                        except Exception as exc:
+                            logger.warning("Could not retrieve payment intent from PayMongo: %s", exc)
+
+                if not payment_id:
+                    raise HttpError(400, "Cannot process automated refund: No PayMongo payment ID found for this transaction.")
+
+                refund_amount = payment.amount or int(refund_request.amount * 100)
+                refund_notes = f"Refund approved for Appointment #{refund_request.appointment_id}: {refund_request.reason}"[:250]
+
                 try:
-                    payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
+                    create_refund(
+                        amount=refund_amount,
+                        payment_id=payment_id,
+                        reason="requested_by_customer",
+                        notes=refund_notes,
+                    )
+                except requests.HTTPError as exc:
+                    err_str = str(exc).lower()
+                    if "already been refunded" in err_str or "already refunded" in err_str:
+                        logger.info("Payment %s was already refunded in PayMongo. Proceeding with approval in Talk2Doc.", payment_id)
+                    else:
+                        raise HttpError(400, f"PayMongo Refund API error: {exc}")
                 except Exception as exc:
-                    raise HttpError(502, f"Could not retrieve transaction from PayMongo: {exc}")
-
-            if not payment_id and payment.payment_intent_id and payment.payment_intent_id.startswith("pay_"):
-                payment_id = payment.payment_intent_id
-
-            if not payment_id:
-                raise HttpError(400, "Cannot process automated refund: No PayMongo payment ID found for this transaction.")
-
-            refund_amount = payment.amount or int(refund_request.amount * 100)
-            refund_notes = f"Refund approved for Appointment #{refund_request.appointment_id}: {refund_request.reason}"[:250]
-
-            try:
-                create_refund(
-                    amount=refund_amount,
-                    payment_id=payment_id,
-                    reason="requested_by_customer",
-                    notes=refund_notes,
-                )
-            except requests.HTTPError as exc:
-                raise HttpError(400, f"PayMongo Refund API error: {exc}")
-            except Exception as exc:
-                raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
+                    raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
 
         refund_request.status = RefundRequest.Status.APPROVED
         refund_request.staff_notes = (data.staff_notes or "").strip()

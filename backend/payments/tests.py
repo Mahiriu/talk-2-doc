@@ -1,13 +1,18 @@
 from datetime import date, time
 from decimal import Decimal
+import json
+from unittest.mock import patch
+import requests
 
 from django.test import TestCase
+from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Doctor, Patient, User
 from appointments.models import Appointment
 from .api import _earnings_summary_for, _mark_paid
-from .models import DoctorEarning, Payment
-from .services import record_earning
+from .models import DoctorEarning, Payment, RefundRequest
+from .paymongo import get_payment_id_from_checkout_session
+from .services import record_earning, create_refund_request
 
 
 def _make_user(email, role):
@@ -140,3 +145,131 @@ class DoctorEarningsTests(TestCase):
         self.assertEqual(summary["paid_out"], Decimal("500.00"))
         self.assertEqual(summary["total_earned"], Decimal("1500.00"))
         self.assertEqual(summary["appointment_count"], 2)
+
+
+class RefundReviewTests(TestCase):
+    def setUp(self):
+        self.staff_user = _make_user("staff@test.com", "staff")
+        self.doctor = Doctor.objects.create(user=_make_user("doc2@test.com", "doctor"))
+        self.patient = Patient.objects.create(user=_make_user("pat2@test.com", "patient"))
+        self.appointment = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_type="video",
+            schedule_date=date(2026, 1, 1),
+            schedule_time=time(9, 0),
+            consultation_fee=500,
+            status=Appointment.Status.CANCELLED,
+            is_paid=True,
+        )
+        self.payment = Payment.objects.create(
+            appointment=self.appointment,
+            amount=50000,
+            checkout_session_id="cs_test123",
+            payment_intent_id="pi_test123",
+            status=Payment.Status.PAID,
+        )
+        DoctorEarning.objects.create(
+            appointment=self.appointment,
+            doctor=self.doctor,
+            gross_amount=Decimal("500.00"),
+            platform_fee=Decimal("0.00"),
+            net_amount=Decimal("500.00"),
+            currency="PHP",
+        )
+        self.refund_request = create_refund_request(self.appointment, "Patient cancellation")
+
+    def _auth_header(self, user):
+        token = RefreshToken.for_user(user).access_token
+        return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+    @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
+    @patch("payments.api.create_refund", return_value={"id": "ref_123"})
+    def test_approve_refund_success(self, mock_create_refund, mock_get_payment_id):
+        resp = self.client.patch(
+            f"/api/payments/refunds/{self.refund_request.id}/review",
+            data=json.dumps({"decision": "approved", "staff_notes": ""}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.refund_request.refresh_from_db()
+        self.assertEqual(self.refund_request.status, RefundRequest.Status.APPROVED)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.REFUNDED)
+        earning = DoctorEarning.objects.get(appointment=self.appointment)
+        self.assertEqual(earning.status, DoctorEarning.Status.VOID)
+        mock_create_refund.assert_called_once_with(
+            amount=50000,
+            payment_id="pay_test_paid_123",
+            reason="requested_by_customer",
+            notes=f"Refund approved for Appointment #{self.appointment.id}: Patient cancellation",
+        )
+
+    @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
+    @patch("payments.api.create_refund")
+    def test_approve_refund_paymongo_error_handled_as_http_400(self, mock_create_refund, mock_get_payment_id):
+        mock_create_refund.side_effect = requests.exceptions.HTTPError("The amount you are trying to refund is higher than your remaining balance.")
+        resp = self.client.patch(
+            f"/api/payments/refunds/{self.refund_request.id}/review",
+            data=json.dumps({"decision": "approved", "staff_notes": ""}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        # Must return clean 400 rather than crashing with 500 NameError
+        self.assertEqual(resp.status_code, 400)
+        data = resp.json()
+        self.assertIn("PayMongo Refund API error", data.get("detail", ""))
+
+    @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
+    @patch("payments.api.create_refund")
+    def test_approve_refund_already_refunded_proceeds(self, mock_create_refund, mock_get_payment_id):
+        mock_create_refund.side_effect = requests.exceptions.HTTPError("The payment has already been refunded.")
+        resp = self.client.patch(
+            f"/api/payments/refunds/{self.refund_request.id}/review",
+            data=json.dumps({"decision": "approved", "staff_notes": ""}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.refund_request.refresh_from_db()
+        self.assertEqual(self.refund_request.status, RefundRequest.Status.APPROVED)
+
+    def test_reject_refund_requires_notes(self):
+        resp = self.client.patch(
+            f"/api/payments/refunds/{self.refund_request.id}/review",
+            data=json.dumps({"decision": "rejected", "staff_notes": ""}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_reject_refund_success(self):
+        resp = self.client.patch(
+            f"/api/payments/refunds/{self.refund_request.id}/review",
+            data=json.dumps({"decision": "rejected", "staff_notes": "Not eligible for refund"}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.refund_request.refresh_from_db()
+        self.assertEqual(self.refund_request.status, RefundRequest.Status.REJECTED)
+        self.assertEqual(self.refund_request.staff_notes, "Not eligible for refund")
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.PAID)
+
+
+class PaymongoPaymentIdResolutionTests(TestCase):
+    @patch("payments.paymongo.retrieve_checkout_session")
+    def test_get_payment_id_prefers_paid(self, mock_retrieve):
+        mock_retrieve.return_value = {
+            "attributes": {
+                "payments": [
+                    {"id": "pay_failed_1", "attributes": {"status": "failed"}},
+                    {"id": "pay_paid_2", "attributes": {"status": "paid"}},
+                ]
+            }
+        }
+        payment_id = get_payment_id_from_checkout_session("cs_123")
+        self.assertEqual(payment_id, "pay_paid_2")
+

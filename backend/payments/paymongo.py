@@ -114,14 +114,61 @@ def create_refund(*, amount, payment_id, reason="requested_by_customer", notes=N
     return response.json().get("data", {})
 
 
+def retrieve_payment_intent(payment_intent_id):
+    response = requests.get(
+        f"{PAYMONGO_API_BASE}/payment_intents/{payment_intent_id}",
+        headers=_auth_header(),
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["data"]
+
+
+def get_payment_id_from_payment_intent(payment_intent_id):
+    """
+    Retrieves the payment intent from PayMongo and extracts the payment_id (pay_...).
+    Prefers payments with status == 'paid'.
+    """
+    if not payment_intent_id:
+        return None
+    try:
+        intent_data = retrieve_payment_intent(payment_intent_id)
+    except Exception:
+        return None
+    payments = intent_data.get("attributes", {}).get("payments") or []
+    for p in payments:
+        if isinstance(p, dict):
+            status = p.get("attributes", {}).get("status")
+            if status == "paid":
+                pid = p.get("id")
+                if pid and str(pid).startswith("pay_"):
+                    return str(pid)
+    for p in payments:
+        if isinstance(p, dict):
+            pid = p.get("id")
+            if pid and str(pid).startswith("pay_"):
+                return str(pid)
+    return None
+
+
 def get_payment_id_from_checkout_session(session_id):
     """
     Retrieves the checkout session from PayMongo and extracts the payment_id (pay_...).
+    Prefers payments with status == 'paid'.
     """
     if not session_id:
         return None
     session_data = retrieve_checkout_session(session_id)
     payments = session_data.get("attributes", {}).get("payments") or []
+    # 1. Look for payment with status "paid" first
+    for p in payments:
+        if isinstance(p, dict):
+            status = p.get("attributes", {}).get("status")
+            if status == "paid":
+                pid = p.get("id")
+                if pid and str(pid).startswith("pay_"):
+                    return str(pid)
+    # 2. Check any entry or nested data with a pay_ ID
     for p in payments:
         if isinstance(p, dict):
             pid = p.get("id")
@@ -130,6 +177,14 @@ def get_payment_id_from_checkout_session(session_id):
             data_dict = p.get("data")
             if isinstance(data_dict, dict) and data_dict.get("id", "").startswith("pay_"):
                 return str(data_dict["id"])
+
+    # 3. Fallback: check if the session has a payment_intent that contains the payment
+    intent = session_data.get("attributes", {}).get("payment_intent")
+    if isinstance(intent, dict):
+        intent_id = intent.get("id")
+        if intent_id and str(intent_id).startswith("pi_"):
+            return get_payment_id_from_payment_intent(intent_id)
+
     return None
 
 
