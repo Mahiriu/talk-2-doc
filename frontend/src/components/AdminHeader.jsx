@@ -23,7 +23,7 @@ const UNREAD_POLL_MS = 30000;
 const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/admin-dashboard" },
   { key: "users", label: "Doctors", Icon: Users, to: "/admin-verifications" },
-  { key: "patient_ids", label: "Patient IDs", Icon: IdCard, to: "/admin-verifications?tab=patients" },
+  { key: "patient_ids", label: "Patients", Icon: IdCard, to: "/admin-verifications?tab=patients" },
   { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/admin-earnings" },
   { key: "refunds", label: "Refunds", Icon: Undo2, to: "/admin-refunds" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },

@@ -113,7 +113,19 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
 def create_appointment(request, data: AppointmentCreateSchema):
     if request.user.role != "patient":
         raise HttpError(403, "Only patients can book appointments")
-    
+
+    patient = getattr(request.user, "patient_profile", None)
+    if patient:
+        dob = request.user.date_of_birth
+        if not dob:
+            raise HttpError(400, "Please update your date of birth in your profile before booking an appointment.")
+        today = timezone.localdate()
+        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+        is_minor = age < 18
+        consent = getattr(patient, "parental_consent", None)
+        if is_minor and (consent is None or not consent.consent_given):
+            raise HttpError(403, "Parental or legal guardian consent is required before booking consultations for minor patients.")
+
     doctor = Doctor.objects.filter(id=data.doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")

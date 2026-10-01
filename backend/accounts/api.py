@@ -234,6 +234,9 @@ def register_patient(
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
 
+    if data.date_of_birth > timezone.localdate():
+        raise HttpError(400, "Date of birth cannot be in the future.")
+
     front_file = id_front or getattr(data, "id_front", None)
     back_file = id_back or getattr(data, "id_back", None)
 
@@ -702,23 +705,43 @@ def list_patient_submitted_ids(request):
     _require_staff(request)
     patients = Patient.objects.select_related("user").prefetch_related("parental_consent").order_by("-user__created_at")
     results = []
+    today = timezone.localdate()
     for p in patients:
         u = p.user
         consent = getattr(p, "parental_consent", None)
-        has_id = bool(p.id_front or p.id_back or (consent and (consent.id_image_front or consent.id_image_back)))
+        consent_front = consent.id_image_front.url if (consent and consent.id_image_front) else None
+        consent_back = consent.id_image_back.url if (consent and consent.id_image_back) else None
+        patient_front = p.id_front.url if p.id_front else None
+        patient_back = p.id_back.url if p.id_back else None
+        has_id = bool(patient_front or patient_back or consent_front or consent_back)
+
+        dob = u.date_of_birth
+        age = None
+        is_minor = False
+        if dob:
+            age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+            is_minor = age < 18
+        elif consent:
+            is_minor = True
+
         results.append({
             "id": p.id,
             "patient_name": f"{u.first_name} {u.last_name}".strip() or u.username or "Unnamed Patient",
             "email": u.email,
             "phone": u.phone or "—",
-            "date_of_birth": str(u.date_of_birth) if u.date_of_birth else "—",
+            "date_of_birth": str(dob) if dob else "—",
+            "age": age,
+            "is_minor": is_minor,
+            "has_consent": bool(consent and consent.consent_given),
             "id_type": p.id_type or (consent.get_id_type_display() if consent else "—"),
-            "id_front": p.id_front.url if p.id_front else (consent.id_image_front.url if consent and consent.id_image_front else None),
-            "id_back": p.id_back.url if p.id_back else (consent.id_image_back.url if consent and consent.id_image_back else None),
+            "id_front": patient_front or consent_front,
+            "id_back": patient_back or consent_back,
+            "guardian_id_front": consent_front,
+            "guardian_id_back": consent_back,
             "has_id": has_id,
-            "is_minor": bool(consent),
             "guardian_name": consent.guardian_name if consent else None,
             "family_role": consent.get_family_role_display() if consent else None,
+            "consent_date": consent.created_at.isoformat() if (consent and consent.created_at) else None,
             "registered_on": u.created_at.isoformat() if u.created_at else None,
         })
     return results
@@ -823,6 +846,16 @@ def update_my_patient_profile(request, data: PatientProfileUpdateSchema):
     if data.phone is not None:
         user.phone = data.phone
     if data.date_of_birth is not None:
+        today = timezone.localdate()
+        if data.date_of_birth > today:
+            raise HttpError(400, "Date of birth cannot be in the future.")
+        if user.date_of_birth:
+            old_dob = user.date_of_birth
+            old_age = today.year - old_dob.year - ((today.month, today.day) < (old_dob.month, old_dob.day))
+            new_dob = data.date_of_birth
+            new_age = today.year - new_dob.year - ((today.month, today.day) < (new_dob.month, new_dob.day))
+            if old_age < 18 and new_age >= 18:
+                raise HttpError(400, "Updating birth date from minor to adult status requires administrative review.")
         user.date_of_birth = data.date_of_birth
     if data.email is not None and data.email.lower() != user.email.lower():
         if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
