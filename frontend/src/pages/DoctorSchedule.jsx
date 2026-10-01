@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X, Sparkles, Clock, Layers, RotateCcw } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
   getMyAvailability,
+  batchSaveAvailability,
   createAvailability,
   updateAvailability,
   deleteAvailability,
@@ -44,12 +45,121 @@ const WEEKDAYS = [
 // - 30 min: Comprehensive standard consult (Barbadillo et al. 2024 median of 29.0 mins)
 const SESSION_LENGTH_OPTIONS = [
   { value: 15, label: "15 min (Express / Follow-up)" },
-  { value: 20, label: "20 min" },
+  { value: 20, label: "20 min (Brief Consult)" },
   { value: 30, label: "30 min (Standard — Recommended)" },
-  { value: 45, label: "45 min" },
-  { value: 60, label: "60 min (Extended)" },
-  { value: 90, label: "90 min" },
+  { value: 45, label: "45 min (Comprehensive)" },
+  { value: 60, label: "60 min (Extended / Assessment)" },
+  { value: 90, label: "90 min (Specialized / In-depth)" },
 ];
+
+const BUFFER_INTERVAL_OPTIONS = [
+  { value: 0, label: "0 min (Continuous / No buffer)" },
+  { value: 5, label: "5 min (Quick break)" },
+  { value: 10, label: "10 min (Standard rest & notes — Recommended)" },
+  { value: 15, label: "15 min (Extended buffer)" },
+  { value: 20, label: "20 min (Inter-consult break)" },
+  { value: 30, label: "30 min (Transition)" },
+];
+
+const SCHEDULE_PRESETS = [
+  {
+    id: "weekdays_standard",
+    title: "Standard Weekdays",
+    subtitle: "Mon–Fri, 9:00 AM – 5:00 PM (30 min sessions, 10 min buffer)",
+    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    startTime: "09:00",
+    endTime: "17:00",
+    sessionLength: 30,
+    bufferMinutes: 10,
+    isSpecific: false,
+  },
+  {
+    id: "morning_clinic",
+    title: "Morning Clinic",
+    subtitle: "Mon–Sat, 8:00 AM – 12:00 PM (30 min sessions, 10 min buffer)",
+    days: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
+    startTime: "08:00",
+    endTime: "12:00",
+    sessionLength: 30,
+    bufferMinutes: 10,
+    isSpecific: false,
+  },
+  {
+    id: "afternoon_clinic",
+    title: "Afternoon Clinic",
+    subtitle: "Mon–Fri, 1:00 PM – 5:00 PM (30 min sessions, 5 min buffer)",
+    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    startTime: "13:00",
+    endTime: "17:00",
+    sessionLength: 30,
+    bufferMinutes: 5,
+    isSpecific: false,
+  },
+  {
+    id: "split_shift",
+    title: "Split Shift (Dual Clinic)",
+    subtitle: "Mon–Fri, 9:00 AM – 12:00 PM & 2:00 PM – 6:00 PM (Lunch Break)",
+    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    startTime: "09:00",
+    endTime: "18:00",
+    sessionLength: 30,
+    bufferMinutes: 10,
+    isSpecific: true,
+    specificTimes: [
+      { start_time: "09:00", end_time: "12:00" },
+      { start_time: "14:00", end_time: "18:00" },
+    ],
+  },
+  {
+    id: "evening_clinic",
+    title: "Evening Clinic",
+    subtitle: "Mon–Fri, 5:00 PM – 9:00 PM (20 min sessions, 10 min buffer)",
+    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    startTime: "17:00",
+    endTime: "21:00",
+    sessionLength: 20,
+    bufferMinutes: 10,
+    isSpecific: false,
+  },
+  {
+    id: "weekend_clinic",
+    title: "Weekend Clinic",
+    subtitle: "Sat–Sun, 9:00 AM – 2:00 PM (30 min sessions, 15 min buffer)",
+    days: ["saturday", "sunday"],
+    startTime: "09:00",
+    endTime: "14:00",
+    sessionLength: 30,
+    bufferMinutes: 15,
+    isSpecific: false,
+  },
+];
+
+// Helper to auto-generate discrete consultation time ranges factoring in session length + buffer
+function generateSlotsWithBuffer(startTime, endTime, sessionLengthMinutes, bufferMinutes) {
+  if (!startTime || !endTime) return [];
+  const [sh, sm] = startTime.split(":").map(Number);
+  const [eh, em] = endTime.split(":").map(Number);
+  const startMin = sh * 60 + sm;
+  const endMin = eh * 60 + em;
+  const duration = Number(sessionLengthMinutes) || 30;
+  const buffer = Number(bufferMinutes) || 0;
+
+  const slots = [];
+  let cur = startMin;
+  while (cur + duration <= endMin) {
+    const slotEnd = cur + duration;
+    const sH = Math.floor(cur / 60);
+    const sM = cur % 60;
+    const eH = Math.floor(slotEnd / 60);
+    const eM = slotEnd % 60;
+    slots.push({
+      start_time: `${String(sH).padStart(2, "0")}:${String(sM).padStart(2, "0")}`,
+      end_time: `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
+    });
+    cur = slotEnd + buffer;
+  }
+  return slots;
+}
 
 // The doctor sets one standard consultation fee here; it's stored as a
 // ConsultationRate row so the rest of the app (booking, doctor profile) can
@@ -75,7 +185,7 @@ function validateFee(value) {
 function getFeeAdvisory(value) {
   const n = Number(value);
   if (Number.isFinite(n) && n > ADVISORY_THRESHOLD_FEE) {
-    return `Fees above ₱${ADVISORY_THRESHOLD_FEE.toLocaleString()} exceed typical Philippine teleconsultation rates (₱300–₱3,000, MyDoktor.ph). You can still proceed, but please verify that this amount is intentional.`;
+    return `Fees above ₱${ADVISORY_THRESHOLD_FEE.toLocaleString()} exceed typical Philippine teleconsultation rates (₱300–₱3,000). You can still proceed, but please verify that this amount is intentional.`;
   }
   return "";
 }
@@ -98,6 +208,7 @@ const defaultDayState = (overrides = {}) => ({
   start_time: "08:30",
   end_time: "18:00",
   session_length_minutes: 30,
+  buffer_minutes: 10,
   is_specific: false,
   specific_times: [{ start_time: "08:30", end_time: "12:00" }],
   ...overrides,
@@ -196,12 +307,13 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
     let nextEnd = "17:00";
     if (last?.end_time) {
       const [eh, em] = last.end_time.split(":").map(Number);
-      const startMinutes = eh * 60 + em + 60;
+      const startMinutes = eh * 60 + em + (Number(value.buffer_minutes) || 10);
       if (startMinutes < 23 * 60) {
         const nsh = Math.floor(startMinutes / 60);
         const nsm = startMinutes % 60;
         nextStart = `${String(nsh).padStart(2, "0")}:${String(nsm).padStart(2, "0")}`;
-        const endMinutes = Math.min(startMinutes + 180, 23 * 60 + 59);
+        const duration = Number(value.session_length_minutes) || 30;
+        const endMinutes = Math.min(startMinutes + duration, 23 * 60 + 59);
         const neh = Math.floor(endMinutes / 60);
         const nem = endMinutes % 60;
         nextEnd = `${String(neh).padStart(2, "0")}:${String(nem).padStart(2, "0")}`;
@@ -213,32 +325,62 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
     onChange({ ...value, specific_times: value.specific_times.filter((_, i) => i !== index) });
   };
 
+  const handleGenerateSlots = () => {
+    const generated = generateSlotsWithBuffer(
+      value.start_time,
+      value.end_time,
+      value.session_length_minutes,
+      value.buffer_minutes ?? 10
+    );
+    if (generated.length > 0) {
+      onChange({
+        ...value,
+        is_specific: true,
+        specific_times: generated,
+      });
+    }
+  };
+
   return (
     <div className="space-y-4 w-full">
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
-          <input
-            type="radio"
-            checked={!value.is_specific}
-            onChange={() => onChange({ ...value, is_specific: false })}
-            className="h-3.5 w-3.5"
-            style={{ accentColor: DocDash.teal }}
-          />
-          Standard format
-        </label>
-        <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
-          <input
-            type="radio"
-            checked={value.is_specific}
-            onChange={() => onChange({ ...value, is_specific: true })}
-            className="h-3.5 w-3.5"
-            style={{ accentColor: DocDash.teal }}
-          />
-          Specific times
-        </label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
+            <input
+              type="radio"
+              checked={!value.is_specific}
+              onChange={() => onChange({ ...value, is_specific: false })}
+              className="h-3.5 w-3.5"
+              style={{ accentColor: DocDash.teal }}
+            />
+            Standard window
+          </label>
+          <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
+            <input
+              type="radio"
+              checked={value.is_specific}
+              onChange={() => onChange({ ...value, is_specific: true })}
+              className="h-3.5 w-3.5"
+              style={{ accentColor: DocDash.teal }}
+            />
+            Specific time ranges / Discrete slots
+          </label>
+        </div>
+
+        {!value.is_specific && (
+          <button
+            type="button"
+            onClick={handleGenerateSlots}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition cursor-pointer"
+            title="Automatically slice this window into discrete consult slots factoring in session length and buffer"
+          >
+            <Sparkles size={13} />
+            Generate slots with buffer
+          </button>
+        )}
       </div>
 
-      <div className={`grid grid-cols-1 gap-2 ${value.is_specific ? 'sm:grid-cols-1' : 'sm:grid-cols-3'}`}>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {!value.is_specific && (
           <>
             <label className="block">
@@ -284,21 +426,60 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             ))}
           </select>
         </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
+            Buffer interval
+          </span>
+          <select
+            id={`${idPrefix}-buffer`}
+            className={timeInputClass}
+            value={value.buffer_minutes ?? 10}
+            onChange={(e) => onChange({ ...value, buffer_minutes: Number(e.target.value) })}
+          >
+            {BUFFER_INTERVAL_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {value.is_specific && (
         <div className="rounded-lg border p-3 mt-2 bg-slate-50 border-slate-200">
-          <p className="text-[11px] mb-2 font-medium" style={{ color: DocDash.textMute }}>Specific time ranges</p>
-          <div className="space-y-2">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[11px] font-medium" style={{ color: DocDash.textMute }}>
+              Specific time ranges ({value.specific_times?.length || 0} slot{value.specific_times?.length === 1 ? "" : "s"})
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                const generated = generateSlotsWithBuffer(
+                  value.start_time || "09:00",
+                  value.end_time || "17:00",
+                  value.session_length_minutes,
+                  value.buffer_minutes ?? 10
+                );
+                if (generated.length > 0) {
+                  onChange({ ...value, specific_times: generated });
+                }
+              }}
+              className="text-[11px] font-semibold text-teal-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw size={11} />
+              Regenerate from {value.start_time || "09:00"}–{value.end_time || "17:00"}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
             {value.specific_times.map((st, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex items-center gap-1.5 bg-white p-2 rounded-lg border border-slate-200 shadow-xs">
                 <input
                   type="time"
                   className={timeInputClass}
                   value={st.start_time}
                   onChange={(e) => handleSpecificChange(i, "start_time", e.target.value)}
                 />
-                <span className="text-xs" style={{ color: DocDash.textMute }}>to</span>
+                <span className="text-xs text-slate-400">–</span>
                 <input
                   type="time"
                   className={timeInputClass}
@@ -306,14 +487,31 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                   onChange={(e) => handleSpecificChange(i, "end_time", e.target.value)}
                 />
                 {value.specific_times.length > 1 && (
-                  <button type="button" onClick={() => removeSpecificTime(i)} className="text-red-500 hover:opacity-70 p-1 flex items-center justify-center rounded">
-                    <X size={16} />
+                  <button
+                    type="button"
+                    onClick={() => removeSpecificTime(i)}
+                    className="text-red-500 hover:bg-red-50 p-1 rounded transition shrink-0 cursor-pointer"
+                    title="Remove slot"
+                  >
+                    <X size={15} />
                   </button>
                 )}
               </div>
             ))}
           </div>
-          <button type="button" onClick={addSpecificTime} className="mt-2 text-xs font-semibold text-teal-600 hover:underline">+ Add time range</button>
+          <div className="mt-3 flex items-center gap-3">
+            <button type="button" onClick={addSpecificTime} className="text-xs font-semibold text-teal-600 hover:underline cursor-pointer">
+              + Add time range
+            </button>
+            <span className="text-slate-300">|</span>
+            <button
+              type="button"
+              onClick={() => onChange({ ...value, is_specific: false })}
+              className="text-xs text-slate-500 hover:underline cursor-pointer"
+            >
+              Back to continuous standard window
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -381,18 +579,89 @@ export default function DoctorSchedule() {
     setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
   };
 
-  const applyQuickSetupToChecked = () => {
+  const applyPreset = (presetId) => {
+    const preset = SCHEDULE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const newQuick = {
+      ...quickSetup,
+      start_time: preset.startTime,
+      end_time: preset.endTime,
+      session_length_minutes: preset.sessionLength,
+      buffer_minutes: preset.bufferMinutes,
+      is_specific: preset.isSpecific,
+      specific_times: preset.specificTimes
+        ? JSON.parse(JSON.stringify(preset.specificTimes))
+        : [{ start_time: preset.startTime, end_time: preset.endTime }],
+    };
+    setQuickSetup(newQuick);
+
     setSchedule((prev) => {
       const next = { ...prev };
       WEEKDAYS.forEach((d) => {
-        if (next[d.key].checked) {
+        const isTarget = preset.days.includes(d.key);
+        next[d.key] = {
+          ...next[d.key],
+          checked: isTarget,
+          start_time: preset.startTime,
+          end_time: preset.endTime,
+          session_length_minutes: preset.sessionLength,
+          buffer_minutes: preset.bufferMinutes,
+          is_specific: preset.isSpecific,
+          specific_times: preset.specificTimes
+            ? JSON.parse(JSON.stringify(preset.specificTimes))
+            : [{ start_time: preset.startTime, end_time: preset.endTime }],
+        };
+      });
+      return next;
+    });
+    setFieldErrors({});
+  };
+
+  const selectDayGroup = (group) => {
+    setSchedule((prev) => {
+      const next = { ...prev };
+      WEEKDAYS.forEach((d) => {
+        if (group === "weekdays") {
+          next[d.key] = { ...next[d.key], checked: ["monday", "tuesday", "wednesday", "thursday", "friday"].includes(d.key) };
+        } else if (group === "weekends") {
+          next[d.key] = { ...next[d.key], checked: ["saturday", "sunday"].includes(d.key) };
+        } else if (group === "all") {
+          next[d.key] = { ...next[d.key], checked: true };
+        } else if (group === "none") {
+          next[d.key] = { ...next[d.key], checked: false };
+        }
+      });
+      return next;
+    });
+    setFieldErrors({});
+  };
+
+  const applyQuickSetupToTarget = (target = "checked") => {
+    setSchedule((prev) => {
+      const next = { ...prev };
+      WEEKDAYS.forEach((d) => {
+        let shouldApply = false;
+        if (target === "checked" && next[d.key].checked) shouldApply = true;
+        if (target === "weekdays" && ["monday", "tuesday", "wednesday", "thursday", "friday"].includes(d.key)) {
+          shouldApply = true;
+          next[d.key].checked = true;
+        }
+        if (target === "all") {
+          shouldApply = true;
+          next[d.key].checked = true;
+        }
+
+        if (shouldApply) {
           next[d.key] = {
             ...next[d.key],
             start_time: quickSetup.start_time,
             end_time: quickSetup.end_time,
             session_length_minutes: quickSetup.session_length_minutes,
+            buffer_minutes: quickSetup.buffer_minutes ?? 10,
             is_specific: quickSetup.is_specific,
-            specific_times: quickSetup.specific_times ? JSON.parse(JSON.stringify(quickSetup.specific_times)) : [{ start_time: "08:30", end_time: "12:00" }],
+            specific_times: quickSetup.specific_times
+              ? JSON.parse(JSON.stringify(quickSetup.specific_times))
+              : [{ start_time: "08:30", end_time: "12:00" }],
           };
         }
       });
@@ -422,29 +691,37 @@ export default function DoctorSchedule() {
     setSaving(true);
     setSaveStatus("loading");
     try {
-      // Fetch all existing availability slots directly from the server to wipe clean,
-      // guaranteeing no 409 overlap conflicts with stale, orphaned, or previous slots.
-      const existingSlots = await getMyAvailability();
-      for (const slot of existingSlots) {
-        try {
-          await deleteAvailability(slot.id);
-        } catch (err) {
-          // ignore
-        }
-      }
-
+      const allSlots = [];
       for (const d of WEEKDAYS) {
         const state = schedule[d.key];
         if (state.checked) {
           const blocks = state.is_specific ? state.specific_times : [state];
           for (const b of blocks) {
-            await createAvailability({
+            allSlots.push({
               day_of_week: d.key,
               start_time: toApiTime(b.start_time),
               end_time: toApiTime(b.end_time),
               session_length_minutes: Number(state.session_length_minutes),
             });
           }
+        }
+      }
+
+      try {
+        await batchSaveAvailability(allSlots);
+      } catch (batchErr) {
+        // Fallback to sequential deletion and creation if batch fails
+        const existingSlots = await getMyAvailability();
+        for (const slot of existingSlots) {
+          try {
+            await deleteAvailability(slot.id);
+          } catch (err) {
+            // ignore
+          }
+        }
+
+        for (const slot of allSlots) {
+          await createAvailability(slot);
         }
       }
 
@@ -534,22 +811,101 @@ export default function DoctorSchedule() {
           <div className="space-y-5">
             {/* Quick setup */}
             <div className="rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
-              <div className="mb-4 flex items-center gap-2">
-                <Wand2 size={17} style={{ color: DocDash.teal }} />
-                <h2 className="text-sm font-semibold">Quick setup</h2>
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Wand2 size={17} style={{ color: DocDash.teal }} />
+                  <h2 className="text-sm font-semibold">Quick setup & Clinical Templates</h2>
+                </div>
               </div>
-              <p className="mb-4 text-xs" style={{ color: DocDash.textMute }}>
-                Set one time frame and session length, then apply it to every day you've checked below.
-              </p>
+
+              {/* Recurrent Templates Selection */}
+              <div className="mb-5 rounded-xl border border-teal-100 bg-teal-50/30 p-3.5">
+                <div className="mb-2 flex items-center gap-1.5">
+                  <Layers size={14} className="text-teal-600" />
+                  <span className="text-xs font-semibold text-teal-900">Recurrent Schedule Templates</span>
+                  <span className="text-[10px] text-teal-600 font-medium">(Click any template to auto-configure days & hours)</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {SCHEDULE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyPreset(preset.id)}
+                      className="text-left rounded-lg border border-teal-200/80 bg-white p-2.5 hover:border-teal-500 hover:shadow-xs transition group cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800 group-hover:text-teal-700">{preset.title}</span>
+                        <span className="text-[10px] font-semibold bg-teal-50 text-teal-700 rounded px-1.5 py-0.5">
+                          {preset.sessionLength}m
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 line-clamp-1">{preset.subtitle}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Day selection shortcuts */}
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium" style={{ color: DocDash.textMute }}>
+                  Day shortcuts:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => selectDayGroup("weekdays")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-200 transition cursor-pointer"
+                >
+                  Mon–Fri (Weekdays)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectDayGroup("weekends")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-200 transition cursor-pointer"
+                >
+                  Sat–Sun (Weekends)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectDayGroup("all")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-200 transition cursor-pointer"
+                >
+                  All 7 Days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectDayGroup("none")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 hover:border-red-200 transition cursor-pointer"
+                >
+                  Deselect All
+                </button>
+              </div>
+
               <TimeAndLengthFields idPrefix="quick" value={quickSetup} onChange={setQuickSetup} />
-              <button
-                type="button"
-                onClick={applyQuickSetupToChecked}
-                className="mt-4 rounded-lg px-4 py-2 text-xs font-semibold text-white transition active:brightness-90"
-                style={{ background: DocDash.teal }}
-              >
-                Apply to checked days
-              </button>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyQuickSetupToTarget("checked")}
+                  className="rounded-lg px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 cursor-pointer"
+                  style={{ background: DocDash.teal }}
+                >
+                  Apply to checked days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickSetupToTarget("weekdays")}
+                  className="rounded-lg border border-teal-600 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 transition cursor-pointer"
+                >
+                  Apply to Mon–Fri
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickSetupToTarget("all")}
+                  className="rounded-lg border border-teal-600 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 transition cursor-pointer"
+                >
+                  Apply to All 7 Days
+                </button>
+              </div>
             </div>
 
             {/* Consultation fee */}
@@ -605,7 +961,7 @@ export default function DoctorSchedule() {
                    </div>
                  )}
                  <p className="text-[11px] leading-relaxed" style={{ color: DocDash.textMute }}>
-                   Standard Philippine teleconsultations typically range from ₱300 to ₱3,000 (MyDoktor.ph, 2026). You have full autonomy to set your rate based on your specialty and experience.
+                   Standard Philippine teleconsultations typically range from ₱300 to ₱3,000. You have full autonomy to set your rate based on your specialty and experience.
                  </p>
                </div>
             </div>

@@ -54,6 +54,17 @@ export default function LogIn() {
     const [resetToken, setResetToken] = useState("");
 
     useEffect(() => {
+        if (sessionStorage.getItem("account_deleted")) {
+            sessionStorage.removeItem("account_deleted");
+            setStatusModal({
+                status: "error",
+                title: "Account Deleted",
+                message: "Your account has been deleted. You have been automatically signed out.",
+            });
+        }
+    }, []);
+
+    useEffect(() => {
         if (resetFlowParam && resetEmailParam) {
             setEmail(resetEmailParam);
             setResetToken(resetTokenParam);
@@ -312,6 +323,7 @@ export default function LogIn() {
         title={statusModal?.title}
         message={statusModal?.message}
         accent={blue_button}
+        onClose={() => setStatusModal(null)}
       />
 
       <ForgotPasswordModal

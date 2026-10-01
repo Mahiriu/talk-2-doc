@@ -123,10 +123,12 @@ function RequirementBadges({ codes, labelFor }) {
 
 function InfoRow({ Icon, label, value }) {
   return (
-    <div className="flex items-center gap-2.5 py-1.5 text-sm">
-      <Icon size={15} style={{ color: Colors.textMute }} />
+    <div className="flex items-center gap-2.5 py-1.5 text-sm min-w-0">
+      <Icon size={15} className="shrink-0" style={{ color: Colors.textMute }} />
       <span className="w-28 shrink-0" style={{ color: Colors.textMute }}>{label}</span>
-      <span className="font-medium" style={{ color: Colors.textDark }}>{value || "—"}</span>
+      <span className="font-medium min-w-0 flex-1 truncate break-all" title={value || undefined} style={{ color: Colors.textDark }}>
+        {value || "—"}
+      </span>
     </div>
   );
 }
@@ -594,18 +596,20 @@ export default function StaffVerificationDetail() {
                   >
                     <X size={16} /> Reject
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRequirements(v.status === "needs_more_info" ? v.requested_requirements : []);
-                      setReviewNotes(v.status === "needs_more_info" ? v.review_notes : "");
-                      setActiveAction("needs_more_info");
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
-                    style={{ background: Colors.blue }}
-                  >
-                    <ShieldAlert size={16} /> Request more information
-                  </button>
+                  {v.status !== "rejected" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRequirements(v.status === "needs_more_info" ? v.requested_requirements : []);
+                        setReviewNotes(v.status === "needs_more_info" ? v.review_notes : "");
+                        setActiveAction("needs_more_info");
+                      }}
+                      className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                      style={{ background: Colors.blue }}
+                    >
+                      <ShieldAlert size={16} /> Request more information
+                    </button>
+                  )}
                   {unlocked && (
                     <button
                       type="button"

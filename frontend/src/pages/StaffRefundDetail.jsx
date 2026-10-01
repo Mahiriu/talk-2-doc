@@ -179,7 +179,7 @@ export default function StaffRefundDetail() {
                 )}
                 {r.staff_notes && (
                   <div>
-                    <p className="text-xs" style={{ color: Colors.textMute }}>Staff Notes</p>
+                    <p className="text-xs" style={{ color: Colors.textMute }}>Admin Notes</p>
                     <p className="text-sm" style={{ color: Colors.textDark }}>{r.staff_notes}</p>
                   </div>
                 )}

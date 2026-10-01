@@ -382,6 +382,13 @@ class DoctorProfileOutSchema(Schema):
         return obj.user.profile_picture.url if obj.user.profile_picture else None
 
     @staticmethod
+    def resolve_verification_status(obj):
+        return bool(
+            obj.verification_status
+            or obj.identity_verifications.filter(status="approved").exists()
+        )
+
+    @staticmethod
     def resolve_member_since(obj):
         return obj.user.created_at.date()
 

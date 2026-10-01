@@ -20,6 +20,10 @@ export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest =
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (sessionStorage.getItem("account_deleted")) {
+      navigate(redirectTo);
+      return;
+    }
     const user = isAuthenticated() ? getCurrentUser() : null;
     if (!user) {
       if (!allowGuest) navigate(guestRedirectTo ?? redirectTo);

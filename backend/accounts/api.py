@@ -697,6 +697,33 @@ def update_my_staff_profile(request, data: StaffProfileUpdateSchema):
     return user
 
 
+@router.get("/staff/patient-ids", auth=JWTAuth())
+def list_patient_submitted_ids(request):
+    _require_staff(request)
+    patients = Patient.objects.select_related("user").prefetch_related("parental_consent").order_by("-user__created_at")
+    results = []
+    for p in patients:
+        u = p.user
+        consent = getattr(p, "parental_consent", None)
+        has_id = bool(p.id_front or p.id_back or (consent and (consent.id_image_front or consent.id_image_back)))
+        results.append({
+            "id": p.id,
+            "patient_name": f"{u.first_name} {u.last_name}".strip() or u.username or "Unnamed Patient",
+            "email": u.email,
+            "phone": u.phone or "—",
+            "date_of_birth": str(u.date_of_birth) if u.date_of_birth else "—",
+            "id_type": p.id_type or (consent.get_id_type_display() if consent else "—"),
+            "id_front": p.id_front.url if p.id_front else (consent.id_image_front.url if consent and consent.id_image_front else None),
+            "id_back": p.id_back.url if p.id_back else (consent.id_image_back.url if consent and consent.id_image_back else None),
+            "has_id": has_id,
+            "is_minor": bool(consent),
+            "guardian_name": consent.guardian_name if consent else None,
+            "family_role": consent.get_family_role_display() if consent else None,
+            "registered_on": u.created_at.isoformat() if u.created_at else None,
+        })
+    return results
+
+
 # change password (doctor or patient)
 @router.post("/me/change-password", auth=JWTAuth())
 def change_password(request, data: ChangePasswordSchema):

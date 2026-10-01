@@ -12,6 +12,7 @@ from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
 from ninja.pagination import paginate, PageNumberPagination
+from django.db import transaction
 from django.db.models import Q
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
 from .requirements import REQUIREMENT_CHOICES, REQUIREMENT_LABELS, VALID_REQUIREMENT_CODES
@@ -73,8 +74,15 @@ def _require_doctor(request):
 
 def _require_verified_doctor(request):
     doctor = _require_doctor(request)
-    if not doctor.verification_status:
+    is_verified = bool(
+        doctor.verification_status
+        or doctor.identity_verifications.filter(status=DoctorIdentityVerification.Status.APPROVED).exists()
+    )
+    if not is_verified:
         raise HttpError(403, "Only verified doctors can manage their schedule")
+    if not doctor.verification_status and is_verified:
+        doctor.verification_status = True
+        doctor.save(update_fields=["verification_status"])
     return doctor
 
 def _require_staff(request):
@@ -360,6 +368,29 @@ def _validate_availability_times(data):
         raise HttpError(400, "session_length_minutes must be between 5 and 240")
     if data.session_length_minutes > span_minutes:
         raise HttpError(400, "session_length_minutes must fit within the start/end time frame")
+
+@router.put("/me/availability", response=list[AvailabilityOutSchema])
+def batch_save_availability(request, data: list[AvailabilityCreateSchema]):
+    doctor = _require_verified_doctor(request)
+    for item in data:
+        _validate_availability_times(item)
+
+    with transaction.atomic():
+        doctor.availability_slots.all().delete()
+        new_slots = [
+            DoctorAvailability(
+                doctor=doctor,
+                day_of_week=item.day_of_week,
+                start_time=item.start_time,
+                end_time=item.end_time,
+                session_length_minutes=item.session_length_minutes,
+                is_active=True,
+            )
+            for item in data
+        ]
+        DoctorAvailability.objects.bulk_create(new_slots)
+
+    return doctor.availability_slots.all()
 
 @router.post("/me/availability", response=AvailabilityOutSchema)
 def create_availability(request, data: AvailabilityCreateSchema):

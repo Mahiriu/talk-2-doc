@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical, Eye } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerifications } from "../api/verificationHandler";
+import { getPatientSubmittedIds } from "../api/staffHandler";
+import { resolveMediaUrl } from "../api/axios";
 import StaffHeader from "../components/StaffHeader";
+import ImageLightboxModal from "../components/ImageLightboxModal";
 
 const Colors = {
   page: "#f7f9fb",
@@ -104,6 +107,9 @@ const PAGE_SIZE = 10;
 export default function StaffVerificationList() {
   useRoleGuard(["staff"], "/staff-login");
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const currentTab = searchParams.get("tab") === "patients" ? "patients" : "doctors";
+
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -115,28 +121,52 @@ export default function StaffVerificationList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [patientRows, setPatientRows] = useState([]);
+  const [patientLoading, setPatientLoading] = useState(false);
+  const [lightbox, setLightbox] = useState({ open: false, src: null, title: "" });
+
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
+    if (currentTab === "patients") {
+      let active = true;
+      setPatientLoading(true);
+      setError("");
+      getPatientSubmittedIds()
+        .then((data) => {
+          if (!active) return;
+          setPatientRows(data || []);
+        })
+        .catch((err) => {
+          if (active) setError(err.message);
+        })
+        .finally(() => {
+          if (active) setPatientLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    } else {
+      let active = true;
+      setLoading(true);
+      setError("");
 
-    getVerifications({ page, search: appliedSearch, status })
-      .then((data) => {
-        if (!active) return;
-        setRows(data.items ?? []);
-        setCount(data.count ?? 0);
-      })
-      .catch((err) => {
-        if (active) setError(err.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      getVerifications({ page, search: appliedSearch, status })
+        .then((data) => {
+          if (!active) return;
+          setRows(data.items ?? []);
+          setCount(data.count ?? 0);
+        })
+        .catch((err) => {
+          if (active) setError(err.message);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
 
-    return () => {
-      active = false;
-    };
-  }, [page, appliedSearch, status]);
+      return () => {
+        active = false;
+      };
+    }
+  }, [currentTab, page, appliedSearch, status]);
 
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const rangeStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
@@ -147,16 +177,54 @@ export default function StaffVerificationList() {
     setPage(1);
   };
 
+  const filteredPatients = patientRows.filter((p) => {
+    if (!appliedSearch.trim()) return true;
+    const q = appliedSearch.toLowerCase();
+    return (
+      (p.patient_name || "").toLowerCase().includes(q) ||
+      (p.email || "").toLowerCase().includes(q) ||
+      (p.phone || "").toLowerCase().includes(q) ||
+      (p.id_type || "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="users" />
+      <StaffHeader active={currentTab === "patients" ? "patient_ids" : "users"} />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <div className="mb-5">
-          <h1 className="text-xl font-bold sm:text-2xl">Verification Account List</h1>
-          <p className="text-sm" style={{ color: Colors.textMute }}>
-            Manage Doctor Verification
-          </p>
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-xl font-bold sm:text-2xl">
+              {currentTab === "patients" ? "Patient Submitted IDs" : "Doctor Verification List"}
+            </h1>
+            <p className="text-sm" style={{ color: Colors.textMute }}>
+              {currentTab === "patients"
+                ? "Review identification documents submitted by patients"
+                : "Manage Doctor Verification"}
+            </p>
+          </div>
+
+          <div className="flex rounded-xl border p-1 bg-white self-start sm:self-auto" style={{ borderColor: Colors.cardBorder }}>
+            <button
+              type="button"
+              onClick={() => { setSearchParams({}); setPage(1); setSearch(""); setAppliedSearch(""); }}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                currentTab === "doctors" ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Doctors ({count})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSearchParams({ tab: "patients" }); setPage(1); setSearch(""); setAppliedSearch(""); }}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                currentTab === "patients" ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Patients ({patientRows.length || "—"})
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -166,112 +234,211 @@ export default function StaffVerificationList() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && applySearch()}
-              placeholder="Search for..."
+              placeholder={currentTab === "patients" ? "Search patient name, email, phone, ID type..." : "Search for doctor..."}
               className="w-full rounded-full border bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
               style={{ borderColor: Colors.cardBorder }}
             />
           </div>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
-              className="flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition hover:bg-blue-50"
-              style={{ borderColor: Colors.blue, color: Colors.blue, background: Colors.blueTint }}
-            >
-              <SlidersHorizontal size={15} />
-              Filter
-            </button>
-            {filtersOpen && (
-              <div
-                className="absolute right-0 top-full z-20 mt-2 w-48 rounded-xl bg-white p-2 shadow-lg"
-                style={{ border: `1px solid ${Colors.cardBorder}` }}
+          {currentTab === "doctors" && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                className="flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition hover:bg-blue-50"
+                style={{ borderColor: Colors.blue, color: Colors.blue, background: Colors.blueTint }}
               >
-                {STATUS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setStatus(opt.value);
-                      setPage(1);
-                      setFiltersOpen(false);
-                    }}
-                    className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition hover:bg-slate-50"
-                    style={{ color: status === opt.value ? Colors.blue : Colors.textDark }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                <SlidersHorizontal size={15} />
+                Filter
+              </button>
+              {filtersOpen && (
+                <div
+                  className="absolute right-0 top-full z-20 mt-2 w-48 rounded-xl bg-white p-2 shadow-lg"
+                  style={{ border: `1px solid ${Colors.cardBorder}` }}
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setStatus(opt.value);
+                        setPage(1);
+                        setFiltersOpen(false);
+                      }}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition hover:bg-slate-50"
+                      style={{ color: status === opt.value ? Colors.blue : Colors.textDark }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[820px] text-left text-sm">
-            <thead>
-              <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Users</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>License No.</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Specialities</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Status</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Registered On</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
+          {currentTab === "patients" ? (
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead>
+                <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Patient / Submitted By</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>ID Type</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Contact Details</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Submitted ID</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Registered On</th>
                 </tr>
-              ) : error ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
-                </tr>
-              ) : rows.length ? (
-                rows.map((row) => (
-                  <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
-                    <td className="px-5 py-3.5 max-w-[200px]">
-                      <div className="flex items-center gap-3">
-                        <Avatar name={row.doctor_name} src={row.profile_picture} />
-                        <span className="font-semibold truncate block w-full" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.license_number || "—"}</td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.specialization || "—"}</td>
-                    <td className="px-5 py-3.5"><StatusBadge status={row.status} /></td>
-                    <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.applied_on)}</td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-2">
-                        <Link
-                          to={`/staff-verifications/${row.id}`}
-                          className="rounded-lg border px-4 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
-                          style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
-                        >
-                          View
-                        </Link>
-                        <span
-                          title="More actions (coming soon)"
-                          className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-lg text-slate-300"
-                        >
-                          <MoreVertical size={16} />
-                        </span>
-                      </div>
+              </thead>
+              <tbody>
+                {patientLoading ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading patient documents…</td>
+                  </tr>
+                ) : error ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
+                  </tr>
+                ) : filteredPatients.length ? (
+                  filteredPatients.map((row) => (
+                    <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
+                      <td className="px-5 py-3.5 max-w-[220px]">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={row.patient_name} />
+                          <div className="min-w-0 flex-1">
+                            <span className="font-semibold truncate block w-full" title={row.patient_name} style={{ color: Colors.textDark }}>
+                              {row.patient_name}
+                            </span>
+                            <span className="text-xs text-slate-500 truncate block w-full" title={row.email}>{row.email}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>
+                        <span className="font-medium block">{row.id_type || "Government ID"}</span>
+                        {row.guardian_name && (
+                          <span className="text-xs text-slate-500 block">Guardian: {row.guardian_name} ({row.family_role || "Guardian"})</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>
+                        <div>{row.phone || "—"}</div>
+                        {row.date_of_birth && row.date_of_birth !== "—" && (
+                          <div className="text-xs text-slate-400">DOB: {row.date_of_birth}</div>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        {row.has_id ? (
+                          <div className="flex items-center gap-2">
+                            {row.id_front && (
+                              <button
+                                type="button"
+                                onClick={() => setLightbox({ open: true, src: resolveMediaUrl(row.id_front), title: `${row.patient_name} - Front ID` })}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition"
+                              >
+                                <Eye size={13} /> Front ID
+                              </button>
+                            )}
+                            {row.id_back && (
+                              <button
+                                type="button"
+                                onClick={() => setLightbox({ open: true, src: resolveMediaUrl(row.id_back), title: `${row.patient_name} - Back ID` })}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition"
+                              >
+                                <Eye size={13} /> Back ID
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium text-amber-700 bg-amber-50">
+                            No ID attached
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>
+                        {row.registered_on ? formatDate(row.registered_on) : "—"}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                      No patient submitted IDs found.
                     </td>
                   </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
-                    No verification requests found.
-                  </td>
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead>
+                <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Users</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>License No.</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Specialities</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Status</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Registered On</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
+                  </tr>
+                ) : error ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
+                  </tr>
+                ) : rows.length ? (
+                  rows.map((row) => (
+                    <tr key={row.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
+                      <td className="px-5 py-3.5 max-w-[200px]">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={row.doctor_name} src={row.profile_picture} />
+                          <span className="font-semibold truncate block w-full" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.license_number || "—"}</td>
+                      <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.specialization || "—"}</td>
+                      <td className="px-5 py-3.5"><StatusBadge status={row.status} /></td>
+                      <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.applied_on)}</td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <Link
+                            to={`/staff-verifications/${row.id}`}
+                            className="rounded-lg border px-4 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
+                            style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                          >
+                            View
+                          </Link>
+                          <span
+                            title="More actions (coming soon)"
+                            className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-lg text-slate-300"
+                          >
+                            <MoreVertical size={16} />
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                      No verification requests found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
 
-        {count > 0 && (
+        <ImageLightboxModal
+          open={lightbox.open}
+          src={lightbox.src}
+          title={lightbox.title}
+          onClose={() => setLightbox({ open: false, src: null, title: "" })}
+        />
+
+        {currentTab === "doctors" && count > 0 && (
           <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm sm:flex-row" style={{ color: Colors.textMute }}>
             <span>
               Showing {rangeStart} to {rangeEnd} out of {count} entries

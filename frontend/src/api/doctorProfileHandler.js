@@ -58,6 +58,16 @@ export const getMyAvailability = async () => {
   }
 };
 
+// PUT replace all availability slots in a single atomic batch
+export const batchSaveAvailability = async (slotsPayload) => {
+  try {
+    const { data } = await api.put("/doctors/me/availability", slotsPayload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // POST a new availability slot for one weekday.
 export const createAvailability = async (payload) => {
   try {

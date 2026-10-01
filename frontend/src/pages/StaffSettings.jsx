@@ -4,8 +4,6 @@ import {
   Mail,
   Phone,
   Search,
-  Ticket,
-  Globe,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -56,7 +54,6 @@ function GoogleIcon() {
 const SECTIONS = [
   { key: "account", label: "Account information" },
   { key: "password", label: "Password" },
-  { key: "support", label: "Support Center" },
   { key: "activity", label: "Activity Log" },
 ];
 
@@ -428,137 +425,7 @@ function PasswordPanel() {
   );
 }
 
-// --------------------------------------------------------------------------
-// Support Center — identical to Settings.jsx's SupportPanel (no ticketing
-// backend for any role).
-// --------------------------------------------------------------------------
-const SUPPORT_CARDS = [
-  { key: "ticket", Icon: Ticket, title: "Ticket Support", description: "Reach out to our dedicated support team.", meta: "Reply within 24 hours" },
-  {
-    key: "how",
-    Icon: Globe,
-    title: "How Talk2Doc Works",
-    description: "Learn more about our website!",
-    detail:
-      "Talk2Doc connects patients with licensed doctors for real-time video consultations, prescriptions, and secure medical record management, all from one dashboard.",
-  },
-  {
-    key: "faq",
-    Icon: Globe,
-    title: "Frequently Asked Questions",
-    description: "Search frequently asked questions about Talk2Doc.",
-    detail:
-      "Q: How do I reset a user's password? Staff accounts can't reset another user's password yet — that's a coming-soon admin feature. Q: Is my data secure? Yes, records are only visible to you.",
-  },
-];
 
-function SupportPanel() {
-  const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(null);
-  const [ticketForm, setTicketForm] = useState({ subject: "", message: "" });
-  const [ticketSent, setTicketSent] = useState(false);
-
-  const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
-
-  const handleCardClick = (key) => {
-    setExpanded((prev) => (prev === key ? null : key));
-    if (key !== "ticket") setTicketSent(false);
-  };
-
-  const handleSendTicket = (e) => {
-    e.preventDefault();
-    if (!ticketForm.subject.trim() || !ticketForm.message.trim()) return;
-    setTicketSent(true);
-    setTicketForm({ subject: "", message: "" });
-  };
-
-  return (
-    <div>
-      <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
-        Support Center
-      </h2>
-      <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-        The Support Center is where you can get help with your account and services. You can submit appeals, report issues, and contact support for assistance. Our team will review your request and respond as soon as possible.
-      </p>
-
-      <div className="relative mt-5">
-        <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search here"
-          className={`${pillInput} pl-10`}
-          style={{ borderColor: Colors.cardBorder }}
-        />
-      </div>
-
-      <div className="mt-4 space-y-3">
-        {filtered.map(({ key, Icon, title, description, meta, detail }) => (
-          <div key={key} className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
-            <button type="button" onClick={() => handleCardClick(key)} className="flex w-full items-start gap-3 text-left">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "#dbeafe", color: Colors.blue }}>
-                <Icon size={16} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold" style={{ color: Colors.textDark }}>
-                  {title}
-                </span>
-                <span className="block text-xs" style={{ color: Colors.textMute }}>
-                  {description}
-                </span>
-                {meta && (
-                  <span className="mt-0.5 block text-xs font-medium" style={{ color: Colors.blue }}>
-                    {meta}
-                  </span>
-                )}
-              </span>
-              {expanded === key ? <ChevronUp size={16} style={{ color: Colors.textMute }} /> : <ChevronDown size={16} style={{ color: Colors.textMute }} />}
-            </button>
-
-            {expanded === key && key === "ticket" && (
-              <form onSubmit={handleSendTicket} className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
-                <input
-                  value={ticketForm.subject}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
-                  placeholder="Subject"
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <textarea
-                  value={ticketForm.message}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
-                  placeholder="Describe your issue"
-                  rows={3}
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <button type="submit" className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90" style={{ background: Colors.blue }}>
-                  Send
-                </button>
-                {ticketSent && (
-                  <p className="text-xs font-medium" style={{ color: Colors.blue }}>
-                    Thanks — we've received your message and typically reply within 24 hours.
-                  </p>
-                )}
-              </form>
-            )}
-
-            {expanded === key && key !== "ticket" && (
-              <p className="mt-3 border-t pt-3 text-xs" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
-                {detail}
-              </p>
-            )}
-          </div>
-        ))}
-        {!filtered.length && (
-          <p className="py-6 text-center text-sm" style={{ color: Colors.textMute }}>
-            No results for "{query}".
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
 
 // --------------------------------------------------------------------------
 // Activity Log — the staff version of Settings.jsx's AuditLogsPage. Fetched
@@ -924,7 +791,6 @@ export default function StaffSettings() {
 
             {section === "account" && <AccountPanel user={user} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
-            {section === "support" && <SupportPanel />}
           </div>
         </div>
       </main>

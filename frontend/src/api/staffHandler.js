@@ -25,3 +25,13 @@ export async function updateMyStaffProfile(payload) {
   const res = await api.patch("/accounts/staff/me/profile", payload);
   return res.data;
 }
+
+// GET list of patients and their submitted identification documents (for admin/staff).
+export const getPatientSubmittedIds = async () => {
+  try {
+    const { data } = await api.get("/accounts/staff/patient-ids");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

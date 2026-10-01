@@ -52,6 +52,20 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config;
 
+    // Check if the backend reports that the user no longer exists in the database
+    // (e.g. account was deleted in Supabase/Postgres while keeping an active local session).
+    const errorDetail = String(error.response?.data?.detail || "").toLowerCase();
+    const isUserDeleted = errorDetail.includes("user not found");
+
+    if (isUserDeleted) {
+      localStorage.removeItem("access");
+      localStorage.removeItem("refresh");
+      localStorage.removeItem("user");
+      sessionStorage.setItem("account_deleted", "true");
+      window.location.href = "/login";
+      return Promise.reject(error);
+    }
+
     // Only try to refresh on a 401, and only once per request
     // (the `_retry` flag prevents an infinite loop).
     if (error.response?.status === 401 && !original._retry) {
@@ -81,21 +95,18 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${res.data.access}`;
         return api(original);
       } catch (refreshError) {
-        // Refresh token is also dead — the session is genuinely over. Clear
-        // it out, but don't force-navigate the whole app to /login: this
-        // interceptor has no idea whether the page on screen is one a guest
-        // is allowed to be on (e.g. doctor search, or a booking flow that's
-        // mid-redirect to the register page). A hard `window.location.href`
-        // here used to fire from stray background requests and stomp on
-        // whatever in-app navigation was already happening — e.g. a guest
-        // clicking "Book Now" would briefly flash the login page as this
-        // raced against react-router's redirect to the register page.
-        // Each protected page's own useRoleGuard already re-checks auth on
-        // mount and redirects appropriately — that's the one place page
-        // access decisions should be made.
+        // Refresh token is also dead — the session is genuinely over.
+        const refreshDetail = String(refreshError.response?.data?.detail || "").toLowerCase();
+        const refreshUserDeleted = refreshDetail.includes("user not found");
+
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
         localStorage.removeItem("user");
+
+        if (refreshUserDeleted) {
+          sessionStorage.setItem("account_deleted", "true");
+          window.location.href = "/login";
+        }
         return Promise.reject(refreshError);
       }
     }

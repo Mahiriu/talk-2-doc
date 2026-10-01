@@ -17,6 +17,7 @@ import {
   Download,
 } from "lucide-react";
 
+import api from "../api/axios";
 import {
   getCurrentUser,
   saveUser,
@@ -773,39 +774,41 @@ const SUPPORT_CARDS = [
     title: "Frequently Asked Questions",
     description: "Search frequently asked questions about Talk2Doc.",
     detail:
-      "Q: How do I book an appointment? Pick a doctor from the dashboard and choose an open time slot. Q: Is my data secure? Yes, records are only visible to you and your care team.",
+      "Q: How do I reset my password? On the login page, click 'Forgot Password?', enter your email to receive a 6-digit verification code, and enter your new password. You can also update your password anytime in Settings under the Password tab. Q: How do I book an appointment? Pick a doctor from the dashboard and choose an open time slot. Q: Is my data secure? Yes, records are only visible to you and your care team.",
   },
 ];
 
 function BackupPanel() {
+  const [downloading, setDownloading] = useState(false);
+
   const handleBackup = async () => {
+    setDownloading(true);
     try {
-      const response = await window.fetch("http://127.0.0.1:8000/api/core/backup", {
-        headers: {
-          "Authorization": `Bearer ${localStorage.getItem("access_token")}`
-        }
+      const response = await api.get("/core/backup", {
+        responseType: "blob",
       });
-      if (!response.ok) throw new Error("Backup failed");
-      const blob = await response.blob();
+      const blob = new Blob([response.data], { type: "application/pdf" });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = response.headers.get("Content-Disposition")?.split("filename=")[1]?.replace(/"/g, "") || "backup.json";
+      a.download = "Talk2Doc_Medical_Summary.pdf";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
-      alert("Failed to download backup.");
+      alert("Failed to download medical summary.");
+    } finally {
+      setDownloading(false);
     }
   };
 
   return (
     <div>
       <PanelHeader
-        title="Data Backup"
-        description="Download a secure, encrypted copy of your data (e.g. medical notes and account details). Your most sensitive information remains encrypted at rest on the backend and in this backup file."
+        title="Medical Summary & Data Export"
+        description="Download a comprehensive, readable PDF copy of your clinical consultations, diagnoses, and medical prescriptions for your personal records or physician."
         onCancel={() => {}}
         onContinue={() => {}}
         hideActions
@@ -814,15 +817,16 @@ function BackupPanel() {
         <div className="mb-4 rounded-full bg-teal-100 p-4 text-teal-700">
           <Download size={32} />
         </div>
-        <h3 className="mb-2 text-lg font-bold">Secure Backup</h3>
+        <h3 className="mb-2 text-lg font-bold">Medical Summary (PDF)</h3>
         <p className="mb-6 max-w-md text-sm text-slate-500">
-          Generate and download a snapshot of your account data for your own records. Medical notes and payout methods are securely handled.
+          Generate and download a clean, human-readable PDF document summarizing your personal medical records and consultations.
         </p>
         <button
           onClick={handleBackup}
-          className="rounded-lg bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700"
+          disabled={downloading}
+          className="rounded-lg bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
         >
-          Download Backup (JSON)
+          {downloading ? "Generating PDF…" : "Download Medical Summary (PDF)"}
         </button>
       </div>
     </div>
