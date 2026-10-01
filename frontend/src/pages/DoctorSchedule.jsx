@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X, Sparkles, Clock, Layers, RotateCcw } from "lucide-react";
+import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X, Layers, RotateCcw } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
@@ -44,21 +44,21 @@ const WEEKDAYS = [
 // - 15 min: Express / follow-up consults (Doctor Anywhere standard)
 // - 30 min: Comprehensive standard consult (Barbadillo et al. 2024 median of 29.0 mins)
 const SESSION_LENGTH_OPTIONS = [
-  { value: 15, label: "15 min (Express / Follow-up)" },
-  { value: 20, label: "20 min (Brief Consult)" },
-  { value: 30, label: "30 min (Standard — Recommended)" },
+  { value: 15, label: "15 min (Express)" },
+  { value: 20, label: "20 min (Brief)" },
+  { value: 30, label: "30 min (Standard)" },
   { value: 45, label: "45 min (Comprehensive)" },
-  { value: 60, label: "60 min (Extended / Assessment)" },
-  { value: 90, label: "90 min (Specialized / In-depth)" },
+  { value: 60, label: "60 min (Extended)" },
+  { value: 90, label: "90 min (In-depth)" },
 ];
 
 const BUFFER_INTERVAL_OPTIONS = [
-  { value: 0, label: "0 min (Continuous / No buffer)" },
-  { value: 5, label: "5 min (Quick break)" },
-  { value: 10, label: "10 min (Standard rest & notes — Recommended)" },
-  { value: 15, label: "15 min (Extended buffer)" },
-  { value: 20, label: "20 min (Inter-consult break)" },
-  { value: 30, label: "30 min (Transition)" },
+  { value: 0, label: "0 min (None)" },
+  { value: 5, label: "5 min" },
+  { value: 10, label: "10 min (Recommended)" },
+  { value: 15, label: "15 min" },
+  { value: 20, label: "20 min" },
+  { value: 30, label: "30 min" },
 ];
 
 const SCHEDULE_PRESETS = [
@@ -343,8 +343,8 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
 
   return (
     <div className="space-y-4 w-full">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
             <input
               type="radio"
@@ -371,16 +371,15 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
           <button
             type="button"
             onClick={handleGenerateSlots}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition cursor-pointer"
+            className="inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-100 transition cursor-pointer whitespace-nowrap"
             title="Automatically slice this window into discrete consult slots factoring in session length and buffer"
           >
-            <Sparkles size={13} />
             Generate slots with buffer
           </button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`grid gap-3 ${value.is_specific ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-4'}`}>
         {!value.is_specific && (
           <>
             <label className="block">
@@ -446,10 +445,10 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
       </div>
 
       {value.is_specific && (
-        <div className="rounded-lg border p-3 mt-2 bg-slate-50 border-slate-200">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-[11px] font-medium" style={{ color: DocDash.textMute }}>
-              Specific time ranges ({value.specific_times?.length || 0} slot{value.specific_times?.length === 1 ? "" : "s"})
+        <div className="rounded-xl border p-3.5 sm:p-4 mt-3 bg-slate-50 border-slate-200">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold" style={{ color: DocDash.textDark }}>
+              Specific time ranges <span className="font-normal text-slate-500">({value.specific_times?.length || 0} slot{value.specific_times?.length === 1 ? "" : "s"})</span>
             </p>
             <button
               type="button"
@@ -464,33 +463,38 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                   onChange({ ...value, specific_times: generated });
                 }
               }}
-              className="text-[11px] font-semibold text-teal-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-medium text-teal-600 hover:text-teal-800 hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
-              <RotateCcw size={11} />
+              <RotateCcw size={12} />
               Regenerate from {value.start_time || "09:00"}–{value.end_time || "17:00"}
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {value.specific_times.map((st, i) => (
-              <div key={i} className="flex items-center gap-1.5 bg-white p-2 rounded-lg border border-slate-200 shadow-xs">
-                <input
-                  type="time"
-                  className={timeInputClass}
-                  value={st.start_time}
-                  onChange={(e) => handleSpecificChange(i, "start_time", e.target.value)}
-                />
-                <span className="text-xs text-slate-400">–</span>
-                <input
-                  type="time"
-                  className={timeInputClass}
-                  value={st.end_time}
-                  onChange={(e) => handleSpecificChange(i, "end_time", e.target.value)}
-                />
+              <div
+                key={i}
+                className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-xs"
+              >
+                <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                  <input
+                    type="time"
+                    className="w-full min-w-0 rounded-md border border-gray-200 bg-slate-50 px-2 py-1.5 text-xs sm:text-sm outline-none transition focus:border-teal-400 focus:bg-white focus:ring-1 focus:ring-teal-200"
+                    value={st.start_time}
+                    onChange={(e) => handleSpecificChange(i, "start_time", e.target.value)}
+                  />
+                  <span className="text-xs text-slate-400 shrink-0 font-medium">to</span>
+                  <input
+                    type="time"
+                    className="w-full min-w-0 rounded-md border border-gray-200 bg-slate-50 px-2 py-1.5 text-xs sm:text-sm outline-none transition focus:border-teal-400 focus:bg-white focus:ring-1 focus:ring-teal-200"
+                    value={st.end_time}
+                    onChange={(e) => handleSpecificChange(i, "end_time", e.target.value)}
+                  />
+                </div>
                 {value.specific_times.length > 1 && (
                   <button
                     type="button"
                     onClick={() => removeSpecificTime(i)}
-                    className="text-red-500 hover:bg-red-50 p-1 rounded transition shrink-0 cursor-pointer"
+                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1.5 rounded transition shrink-0 cursor-pointer"
                     title="Remove slot"
                   >
                     <X size={15} />
@@ -499,15 +503,19 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
               </div>
             ))}
           </div>
-          <div className="mt-3 flex items-center gap-3">
-            <button type="button" onClick={addSpecificTime} className="text-xs font-semibold text-teal-600 hover:underline cursor-pointer">
+          <div className="mt-3.5 flex flex-wrap items-center gap-3 pt-1 border-t border-slate-200/60">
+            <button
+              type="button"
+              onClick={addSpecificTime}
+              className="text-xs font-semibold text-teal-600 hover:text-teal-800 hover:underline cursor-pointer"
+            >
               + Add time range
             </button>
             <span className="text-slate-300">|</span>
             <button
               type="button"
               onClick={() => onChange({ ...value, is_specific: false })}
-              className="text-xs text-slate-500 hover:underline cursor-pointer"
+              className="text-xs text-slate-500 hover:text-slate-700 hover:underline cursor-pointer"
             >
               Back to continuous standard window
             </button>
@@ -975,7 +983,7 @@ export default function DoctorSchedule() {
                   return (
                     <div key={d.key} className="py-4 first:pt-0 last:pb-0" style={{ borderColor: DocDash.cardBorder }}>
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                        <label className="flex w-36 shrink-0 items-center gap-2.5 text-sm font-medium">
+                        <label className="flex w-32 sm:w-36 shrink-0 items-center gap-2.5 text-sm font-medium pt-1 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={state.checked}
@@ -987,7 +995,7 @@ export default function DoctorSchedule() {
                         </label>
 
                         {state.checked ? (
-                          <div className="flex-1">
+                          <div className="flex-1 min-w-0">
                             <TimeAndLengthFields idPrefix={d.key} value={state} onChange={(next) => updateDay(d.key, next)} />
                             {fieldErrors[d.key] && (
                               <p className="mt-1.5 text-xs" style={{ color: DocDash.danger }}>
