@@ -337,6 +337,26 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         is_urgent=data.status != DoctorIdentityVerification.Status.APPROVED,
     )
 
+    action_map = {
+        DoctorIdentityVerification.Status.APPROVED: ActivityLog.Action.APPROVED_VERIFICATION,
+        DoctorIdentityVerification.Status.REJECTED: ActivityLog.Action.REJECTED_VERIFICATION,
+        DoctorIdentityVerification.Status.NEEDS_MORE_INFO: ActivityLog.Action.REQUESTED_REQUIREMENTS,
+    }
+    if data.status in action_map:
+        log_activity(
+            user=request.user,
+            action=action_map[data.status],
+            entity_type="Doctor",
+            entity_id=doctor.id,
+            metadata={
+                "doctor_name": doctor.user.get_full_name(),
+                "license_number": license.license_number if license else "",
+                "review_notes": data.review_notes,
+                "requested_requirements": requirements,
+            },
+            request=request,
+        )
+
     return _attach_latest_license_and_verification(doctor)
 
 # Availability

@@ -15,6 +15,7 @@ import {
   CreditCard,
   Landmark,
   Download,
+  Clock,
 } from "lucide-react";
 
 import api from "../api/axios";
@@ -26,6 +27,9 @@ import {
   changePassword,
   setPassword,
   linkGoogleAccount,
+  requestAccountDeletion,
+  getMyDeletionRequest,
+  cancelAccountDeletion,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
@@ -75,6 +79,7 @@ function getSections(role) {
   }
   sections.push(
     { key: "backup", label: "Data Backup" },
+    { key: "deletion", label: "Account Deletion" },
     { key: "support", label: "Support Center" },
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
@@ -378,7 +383,6 @@ function PasswordPanel({ user, onSaved }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tfaEnabled, setTfaEnabled] = useState(false);
 
   const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
   const rulesMet = rules.every((r) => r.ok);
@@ -514,23 +518,6 @@ function PasswordPanel({ user, onSaved }) {
           {needsPassword ? "Password set." : "Password updated."}
         </p>
       )}
-
-      <div className="mt-6 border-t pt-5" style={{ borderColor: Colors.cardBorder }}>
-        <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Two-factor authentication (2FA)
-        </h3>
-        <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>
-          Enable two-factor authentication
-        </p>
-        <button
-          type="button"
-          onClick={() => setTfaEnabled((v) => !v)}
-          className="mt-3 rounded-full border px-5 py-2 text-sm font-semibold transition hover:bg-green-50"
-          style={{ borderColor: Colors.green, color: Colors.green }}
-        >
-          {tfaEnabled ? "Disable 2FA" : "Enable 2FA"}
-        </button>
-      </div>
     </div>
   );
 }
@@ -757,6 +744,25 @@ function PaymentMethodsPanel() {
 // There's no ticketing backend, so "sending" a ticket just confirms receipt
 // locally instead of claiming it reached a server.
 // --------------------------------------------------------------------------
+const FAQ_ITEMS = [
+  {
+    q: "How do I reset my password?",
+    a: "On the login page, click 'Forgot Password?', enter your registered email address to receive a 6-digit verification code, and choose your new password. You can also update your password anytime under the Password tab in Settings.",
+  },
+  {
+    q: "How do I book a consultation with a doctor?",
+    a: "Browse doctors from your dashboard, review their verified credentials and consultation fees, and select any open schedule slot to book your appointment.",
+  },
+  {
+    q: "Is my medical data and personal information secure?",
+    a: "Yes. In strict compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission regulations, all clinical records, consultation notes, and attachments are encrypted at rest and in transit. Access is limited strictly to you and your attending healthcare professional.",
+  },
+  {
+    q: "How does the 30-day account deletion process work?",
+    a: "When you request account deletion, Talk2Doc grants a statutory 30-day cooling-off grace period. During these 30 days, your account is queued for review and you can cancel the request at any time directly in Settings by providing a cancellation reason. Health records remain archived pursuant to Philippine statutory medical retention regulations.",
+  },
+];
+
 const SUPPORT_CARDS = [
   { key: "ticket", Icon: Ticket, title: "Ticket Support", description: "Reach out to our dedicated support team.", meta: "Reply within 24 hours" },
   {
@@ -772,8 +778,6 @@ const SUPPORT_CARDS = [
     Icon: Globe,
     title: "Frequently Asked Questions",
     description: "Search frequently asked questions about Talk2Doc.",
-    detail:
-      "Q: How do I reset my password? On the login page, click 'Forgot Password?', enter your email to receive a 6-digit verification code, and enter your new password. You can also update your password anytime in Settings under the Password tab. Q: How do I book an appointment? Pick a doctor from the dashboard and choose an open time slot. Q: Is my data secure? Yes, records are only visible to you and your care team.",
   },
 ];
 
@@ -808,9 +812,6 @@ function BackupPanel() {
       <PanelHeader
         title="Medical Summary & Data Export"
         description="Download a comprehensive, readable PDF copy of your clinical consultations, diagnoses, and medical prescriptions for your personal records or physician."
-        onCancel={() => {}}
-        onContinue={() => {}}
-        hideActions
       />
       <div className="mt-6 flex flex-col items-center justify-center rounded-xl bg-slate-50 p-8 text-center border border-slate-200">
         <div className="mb-4 rounded-full bg-teal-100 p-4 text-teal-700">
@@ -912,7 +913,7 @@ function SupportPanel() {
                   className={softInput}
                   style={{ borderColor: Colors.cardBorder }}
                 />
-                <button type="submit" className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90" style={{ background: Colors.green }}>
+                <button type="submit" className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 cursor-pointer" style={{ background: Colors.green }}>
                   Send
                 </button>
                 {ticketSent && (
@@ -923,8 +924,24 @@ function SupportPanel() {
               </form>
             )}
 
-            {expanded === key && key !== "ticket" && (
-              <p className="mt-3 border-t pt-3 text-xs" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
+            {expanded === key && key === "faq" && (
+              <div className="mt-4 border-t pt-4 space-y-3" style={{ borderColor: Colors.cardBorder }}>
+                {FAQ_ITEMS.map((item, idx) => (
+                  <div key={idx} className="rounded-xl bg-slate-50 p-4 border border-slate-200/70 transition hover:bg-slate-100/60">
+                    <p className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 font-bold text-[10px]">Q</span>
+                      {item.q}
+                    </p>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600 pl-7">
+                      {item.a}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {expanded === key && key !== "ticket" && key !== "faq" && (
+              <p className="mt-3 border-t pt-3 text-xs leading-relaxed" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
                 {detail}
               </p>
             )}
@@ -936,6 +953,290 @@ function SupportPanel() {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+function AccountDeletionPanel({ user }) {
+  const [loading, setLoading] = useState(true);
+  const [activeRequest, setActiveRequest] = useState(null);
+  const [requestType, setRequestType] = useState("deletion");
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+
+  const fetchActiveRequest = async () => {
+    setLoading(true);
+    try {
+      const data = await getMyDeletionRequest();
+      if (data && data.status === "pending") {
+        setActiveRequest(data);
+      } else {
+        setActiveRequest(null);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchActiveRequest();
+  }, []);
+
+  const handleSubmitRequest = async (e) => {
+    e.preventDefault();
+    if (!reason.trim()) {
+      setError("Please provide a reason for your request.");
+      return;
+    }
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    try {
+      const result = await requestAccountDeletion({
+        request_type: requestType,
+        reason: reason.trim(),
+      });
+      setActiveRequest(result);
+      setReason("");
+      setSuccess(
+        `Your ${requestType === "deletion" ? "deletion" : "deactivation"} request has been scheduled. You have a 30-day grace period to cancel anytime.`
+      );
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmCancel = async (e) => {
+    e.preventDefault();
+    if (!cancelReason.trim()) {
+      setCancelError("Please explain why you are cancelling this request.");
+      return;
+    }
+    setCancelError("");
+    setCancelSubmitting(true);
+    try {
+      await cancelAccountDeletion({ cancellation_reason: cancelReason.trim() });
+      setCancelModalOpen(false);
+      setCancelReason("");
+      setActiveRequest(null);
+      setSuccess("Your account deletion request has been cancelled. Your reason was recorded and forwarded to administrators.");
+    } catch (err) {
+      setCancelError(extractError(err));
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+        Checking account status...
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PanelHeader
+        title="Account Deactivation & Deletion"
+        description="Submit a request to deactivate or permanently delete your account in accordance with DPA 2012 data privacy rights."
+      />
+
+      {success && (
+        <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 text-xs font-medium text-green-800">
+          {success}
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-800">
+          {error}
+        </div>
+      )}
+
+      {activeRequest ? (
+        <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <Clock size={20} />
+            </span>
+            <div className="flex-1">
+              <h3 className="text-base font-bold text-amber-900">
+                {activeRequest.request_type === "deletion" ? "Account Deletion" : "Account Deactivation"} Scheduled
+              </h3>
+              <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
+                Your request is currently in a <strong>30-day grace period</strong>. Your account is scheduled for final execution on:
+              </p>
+              <div className="mt-2 inline-block rounded-lg bg-white px-3 py-1.5 border border-amber-300 text-xs font-bold text-amber-900 shadow-xs">
+                {activeRequest.scheduled_deletion_at ? new Date(activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" }) : "In 30 days"}
+              </div>
+
+              <div className="mt-4 rounded-xl bg-white p-3.5 border border-amber-200/80">
+                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Your Submitted Reason</p>
+                <p className="mt-1 text-xs text-slate-800 italic">"{activeRequest.reason}"</p>
+              </div>
+
+              <div className="mt-4 rounded-xl bg-amber-100/60 p-3 text-[11px] text-amber-900 leading-relaxed">
+                <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelReason("");
+                    setCancelError("");
+                    setCancelModalOpen(true);
+                  }}
+                  className="rounded-full bg-amber-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 cursor-pointer"
+                >
+                  Cancel Deletion Request
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmitRequest} className="mt-6 space-y-5">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">30-Day Grace Period Protection</h4>
+            <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+              In compliance with the Data Privacy Act of 2012 (RA 10173) and proportionality principles, account deletion requests are not instantaneous. You will have a 30-day window to log back in and cancel the request at any time if you change your mind.
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Request Type</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                  requestType === "deletion" ? "border-red-500 bg-red-50/40" : "border-slate-200 bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="request_type"
+                  value="deletion"
+                  checked={requestType === "deletion"}
+                  onChange={() => setRequestType("deletion")}
+                  className="mt-0.5"
+                />
+                <div>
+                  <span className="block text-xs font-bold text-slate-800">Account Deletion</span>
+                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                    Permanently delete account and unlink identity after 30 days.
+                  </span>
+                </div>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                  requestType === "deactivation" ? "border-amber-500 bg-amber-50/40" : "border-slate-200 bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="request_type"
+                  value="deactivation"
+                  checked={requestType === "deactivation"}
+                  onChange={() => setRequestType("deactivation")}
+                  className="mt-0.5"
+                />
+                <div>
+                  <span className="block text-xs font-bold text-slate-800">Account Deactivation</span>
+                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                    Temporarily disable account and suspend public availability.
+                  </span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Reason for request <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              rows={4}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Please explain why you want to delete or deactivate your account..."
+              className={softInput}
+              style={{ borderColor: Colors.cardBorder }}
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-full border border-red-500 px-6 py-2.5 text-xs sm:text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+            >
+              {submitting ? "Submitting Request..." : "Submit Request"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Cancellation Modal with required reason */}
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <h3 className="text-base font-bold text-slate-900">Cancel Account Deletion</h3>
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              We're glad you're staying! Please tell us why you decided to cancel your deletion request. Your reason will be logged for administrative review and quality assurance.
+            </p>
+
+            {cancelError && (
+              <p className="mt-3 text-xs font-semibold text-red-600">{cancelError}</p>
+            )}
+
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Reason for cancellation <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. My concern was addressed, I decided to keep my health records, etc."
+                className={softInput}
+                style={{ borderColor: Colors.cardBorder }}
+              />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                disabled={cancelSubmitting}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={cancelSubmitting}
+                className="rounded-full bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+              >
+                {cancelSubmitting ? "Cancelling..." : "Confirm & Undo Deletion"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1324,6 +1625,7 @@ export default function Settings() {
             {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
             {section === "backup" && <BackupPanel />}
+            {section === "deletion" && <AccountDeletionPanel user={user} />}
             {section === "support" && <SupportPanel />}
           </div>
         </div>

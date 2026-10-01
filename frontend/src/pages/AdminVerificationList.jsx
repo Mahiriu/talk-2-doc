@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical, Eye, X, ShieldCheck, UserCheck, AlertTriangle } from "lucide-react";
+import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical, Eye, X, ShieldCheck, UserCheck, AlertTriangle, Ban } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerifications } from "../api/verificationHandler";
-import { getPatientSubmittedIds } from "../api/adminHandler";
+import { getPatientSubmittedIds, suspendUser, unsuspendUser } from "../api/adminHandler";
 import { resolveMediaUrl } from "../api/axios";
 import { calculateAge } from "../utils/validators";
 import AdminHeader from "../components/AdminHeader";
 import ImageLightboxModal from "../components/ImageLightboxModal";
+import StatusModal from "../components/StatusModal";
 
 const Colors = {
   page: "#f7f9fb",
@@ -144,6 +145,80 @@ export default function AdminVerificationList() {
   const [patientLoading, setPatientLoading] = useState(false);
   const [lightbox, setLightbox] = useState({ open: false, src: null, title: "" });
   const [selectedPatient, setSelectedPatient] = useState(null);
+
+  const [suspendModal, setSuspendModal] = useState({ open: false, user: null, reason: "" });
+  const [suspendSubmitting, setSuspendSubmitting] = useState(false);
+  const [suspendError, setSuspendError] = useState("");
+  const [feedbackModal, setFeedbackModal] = useState({ open: false, title: "", message: "", status: "success" });
+
+  const refreshData = () => {
+    if (currentTab === "patients") {
+      setPatientLoading(true);
+      getPatientSubmittedIds()
+        .then((data) => setPatientRows(data || []))
+        .catch((err) => setError(err.message))
+        .finally(() => setPatientLoading(false));
+    } else {
+      setLoading(true);
+      getVerifications({ page, search: appliedSearch, status })
+        .then((data) => {
+          setRows(data.items ?? []);
+          setCount(data.count ?? 0);
+        })
+        .catch((err) => setError(err.message))
+        .finally(() => setLoading(false));
+    }
+  };
+
+  const handleOpenSuspend = (user) => {
+    setSuspendModal({ open: true, user, reason: "" });
+    setSuspendError("");
+  };
+
+  const handleConfirmSuspend = async (e) => {
+    e.preventDefault();
+    if (!suspendModal.reason.trim()) {
+      setSuspendError("Please specify a suspension reason.");
+      return;
+    }
+    setSuspendSubmitting(true);
+    setSuspendError("");
+    try {
+      await suspendUser(suspendModal.user.user_id, suspendModal.reason.trim());
+      const name = suspendModal.user.patient_name || `Dr. ${suspendModal.user.doctor_name}`;
+      setSuspendModal({ open: false, user: null, reason: "" });
+      setFeedbackModal({
+        open: true,
+        title: "Account Suspended",
+        message: `${name}'s account has been suspended and login access is blocked.`,
+        status: "success",
+      });
+      refreshData();
+    } catch (err) {
+      setSuspendError(err.message);
+    } finally {
+      setSuspendSubmitting(false);
+    }
+  };
+
+  const handleUnsuspend = async (user) => {
+    const name = user.patient_name || `Dr. ${user.doctor_name}`;
+    if (!window.confirm(`Are you sure you want to lift the suspension for ${name}?`)) {
+      return;
+    }
+    try {
+      await unsuspendUser(user.user_id);
+      setFeedbackModal({
+        open: true,
+        title: "Account Reinstated",
+        message: `${name}'s account has been reinstated and is now active.`,
+        status: "success",
+      });
+      refreshData();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -464,6 +539,11 @@ export default function AdminVerificationList() {
                                     Adult
                                   </span>
                                 )}
+                                {row.is_suspended && (
+                                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
+                                    Suspended
+                                  </span>
+                                )}
                               </div>
                               <span className="text-xs text-slate-500 truncate block w-full" title={row.email}>{row.email}</span>
                               <span className="text-xs text-slate-400 truncate block w-full">{row.phone || "No phone"}</span>
@@ -574,15 +654,38 @@ export default function AdminVerificationList() {
 
                         {/* 6. Actions */}
                         <td className="px-5 py-3.5 whitespace-nowrap text-right sm:text-left">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPatient(row)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
-                            style={{ borderColor: Colors.cardBorder, color: Colors.blue }}
-                          >
-                            <Eye size={13} />
-                            View Details
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPatient(row)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-50 cursor-pointer"
+                              style={{ borderColor: Colors.cardBorder, color: Colors.blue }}
+                            >
+                              <Eye size={13} />
+                              View Details
+                            </button>
+                            {row.user_id && (
+                              row.is_suspended ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUnsuspend(row)}
+                                  className="rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
+                                  title="Reactivate this patient's account"
+                                >
+                                  Unsuspend
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenSuspend(row)}
+                                  className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 transition cursor-pointer"
+                                  title="Suspend this patient's account"
+                                >
+                                  Suspend
+                                </button>
+                              )
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -636,23 +739,47 @@ export default function AdminVerificationList() {
                       </td>
                       <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.license_number || "—"}</td>
                       <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.specialization || "—"}</td>
-                      <td className="px-5 py-3.5"><StatusBadge status={row.status} /></td>
-                      <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.applied_on)}</td>
                       <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <StatusBadge status={row.status} />
+                          {row.is_suspended && (
+                            <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
+                              Suspended
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.applied_on)}</td>
+                      <td className="px-5 py-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-2">
                           <Link
                             to={`/admin-verifications/${row.id}`}
-                            className="rounded-lg border px-4 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
+                            className="rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
                             style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
                           >
                             View
                           </Link>
-                          <span
-                            title="More actions (coming soon)"
-                            className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-lg text-slate-300"
-                          >
-                            <MoreVertical size={16} />
-                          </span>
+                          {row.user_id && (
+                            row.is_suspended ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUnsuspend(row)}
+                                className="rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
+                                title="Reactivate this doctor's account"
+                              >
+                                Unsuspend
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSuspend(row)}
+                                className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 transition cursor-pointer"
+                                title="Suspend this doctor's account"
+                              >
+                                Suspend
+                              </button>
+                            )
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -950,6 +1077,74 @@ export default function AdminVerificationList() {
             </div>
           </div>
         )}
+
+        {/* Suspend User Modal */}
+        {suspendModal.open && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center gap-3 text-red-600 mb-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-100 text-red-600">
+                  <AlertTriangle size={20} />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Suspend Account</h3>
+                  <p className="text-xs text-slate-500">
+                    {suspendModal.user?.patient_name ? `Patient: ${suspendModal.user.patient_name}` : `Doctor: Dr. ${suspendModal.user?.doctor_name}`}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed mb-3">
+                Suspending this account will immediately revoke authentication. When this user attempts to log in, they will be blocked and will see the message provided below.
+              </p>
+
+              {suspendError && (
+                <p className="mb-3 text-xs font-semibold text-red-600">{suspendError}</p>
+              )}
+
+              <form onSubmit={handleConfirmSuspend}>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Suspension Reason <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={suspendModal.reason}
+                  onChange={(e) => setSuspendModal((prev) => ({ ...prev, reason: e.target.value }))}
+                  placeholder="Explain why this account is being suspended..."
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs outline-none focus:border-red-400 focus:bg-white focus:ring-1 focus:ring-red-200"
+                  required
+                />
+
+                <div className="mt-5 flex justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSuspendModal({ open: false, user: null, reason: "" })}
+                    disabled={suspendSubmitting}
+                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={suspendSubmitting}
+                    className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {suspendSubmitting ? "Suspending..." : "Confirm Suspension"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        <StatusModal
+          open={feedbackModal.open}
+          status={feedbackModal.status}
+          title={feedbackModal.title}
+          message={feedbackModal.message}
+          accent={Colors.blue}
+          onClose={() => setFeedbackModal({ open: false, title: "", message: "", status: "success" })}
+        />
       </main>
     </div>
   );

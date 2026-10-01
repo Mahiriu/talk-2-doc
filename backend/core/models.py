@@ -17,6 +17,15 @@ class ActivityLog(models.Model):
         FAILED_LOG_IN = "failed_log_in", "Failed Log In"
         SUCCESSFUL_LOG_IN = "successful_log_in", "Successful Log In"
         VIEWED_MEDICAL_RECORD = "viewed_medical_record", "Viewed Medical Record"
+        APPROVED_VERIFICATION = "approved_verification", "Approved Doctor Verification"
+        REJECTED_VERIFICATION = "rejected_verification", "Rejected Doctor Verification"
+        REQUESTED_REQUIREMENTS = "requested_requirements", "Requested Requirements"
+        APPROVED_REFUND = "approved_refund", "Approved Refund"
+        REJECTED_REFUND = "rejected_refund", "Rejected Refund"
+        SUSPENDED_USER = "suspended_user", "Suspended User Account"
+        UNSUSPENDED_USER = "unsuspended_user", "Unsuspended User Account"
+        REVIEWED_DELETION = "reviewed_deletion", "Reviewed Deletion Request"
+        CANCELLED_DELETION = "cancelled_deletion", "Cancelled Deletion Request"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Success"
@@ -34,10 +43,19 @@ class ActivityLog(models.Model):
         Action.FAILED_LOG_IN: "Authentication",
         Action.SUCCESSFUL_LOG_IN: "Authentication",
         Action.VIEWED_MEDICAL_RECORD: "Medical Record",
+        Action.APPROVED_VERIFICATION: "Verification",
+        Action.REJECTED_VERIFICATION: "Verification",
+        Action.REQUESTED_REQUIREMENTS: "Verification",
+        Action.APPROVED_REFUND: "Refund",
+        Action.REJECTED_REFUND: "Refund",
+        Action.SUSPENDED_USER: "User Management",
+        Action.UNSUSPENDED_USER: "User Management",
+        Action.REVIEWED_DELETION: "User Management",
+        Action.CANCELLED_DELETION: "User Management",
     }
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="activity_logs")
-    action = models.CharField(max_length=40, choices=Action.choices)
+    action = models.CharField(max_length=50, choices=Action.choices)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SUCCESS)
     details = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

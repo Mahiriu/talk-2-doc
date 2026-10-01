@@ -30,6 +30,8 @@ from .paymongo import (
 from .services import record_earning
 from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
 from core.encryption import encrypt_value, decrypt_value
+from core.models import ActivityLog
+from core.services import log_activity
 from .schemas import (
     InvoiceOutSchema,
     CheckoutOutSchema, PaymentStatusOutSchema,
@@ -697,6 +699,40 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         refund_request.payment.status = Payment.Status.REFUNDED
         refund_request.payment.save()
 
+        # Update appointment status to CANCELLED and is_paid to False
+        appointment = refund_request.appointment
+        if appointment:
+            old_status = appointment.status
+            appointment.is_paid = False
+            if appointment.status != Appointment.Status.CANCELLED:
+                appointment.status = Appointment.Status.CANCELLED
+                appointment.save(update_fields=["is_paid", "status"])
+                AppointmentStatusHistory.objects.create(
+                    appointment=appointment,
+                    from_status=old_status,
+                    to_status=Appointment.Status.CANCELLED,
+                    changed_by=request.user,
+                    reason=f"Refund approved: {refund_request.reason}",
+                )
+            else:
+                appointment.save(update_fields=["is_paid"])
+
+        log_activity(
+            user=request.user,
+            action=ActivityLog.Action.APPROVED_REFUND,
+            entity_type="RefundRequest",
+            entity_id=refund_request.id,
+            metadata={
+                "patient_name": patient_name,
+                "doctor_name": doctor_label,
+                "amount": str(refund_request.amount),
+                "currency": refund_request.currency,
+                "appointment_id": refund_request.appointment_id,
+                "staff_notes": refund_request.staff_notes,
+            },
+            request=request,
+        )
+
         notify(
             recipient=refund_request.patient.user,
             notification_type=Notification.NotificationType.REFUND_APPROVED,
@@ -722,6 +758,22 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
 
         refund_request.payment.status = Payment.Status.PAID
         refund_request.payment.save()
+
+        log_activity(
+            user=request.user,
+            action=ActivityLog.Action.REJECTED_REFUND,
+            entity_type="RefundRequest",
+            entity_id=refund_request.id,
+            metadata={
+                "patient_name": patient_name,
+                "doctor_name": doctor_label,
+                "amount": str(refund_request.amount),
+                "currency": refund_request.currency,
+                "appointment_id": refund_request.appointment_id,
+                "staff_notes": refund_request.staff_notes,
+            },
+            request=request,
+        )
 
         notify(
             recipient=refund_request.patient.user,

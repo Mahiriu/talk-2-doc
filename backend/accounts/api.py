@@ -18,8 +18,10 @@ from .schemas import (
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
     ParentalConsentSchema, ParentalConsentOutSchema,
     VerifyEmailSchema, ResendVerificationSchema,
+    SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
+    DeletionRequestReviewSchema, DeletionRequestOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -321,6 +323,10 @@ def login(request, data: LoginSchema):
             log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
         raise HttpError(401, "Invalid Credentials")
 
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
+
     if not user.is_verified:
         raise HttpError(403, "Please verify your email address before logging in.")
 
@@ -361,6 +367,9 @@ def google_auth(request, data: GoogleAuthSchema):
     user = User.objects.filter(email__iexact=email).first()
 
     if user is not None:
+        if user.is_suspended:
+            reason = user.suspension_reason or "Account suspended by administrator."
+            raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
         if user.role == User.Role.STAFF:
             raise HttpError(403, "Staff accounts must log in from the staff portal")
         
@@ -486,6 +495,10 @@ def login_staff(request, data: StaffLoginSchema):
 
     if user.role != User.Role.STAFF:
         raise HttpError(403, "This portal is for staff accounts only")
+
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
 
     log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
     refresh = RefreshToken.for_user(user)
@@ -726,12 +739,15 @@ def list_patient_submitted_ids(request):
 
         results.append({
             "id": p.id,
+            "user_id": u.id,
             "patient_name": f"{u.first_name} {u.last_name}".strip() or u.username or "Unnamed Patient",
             "email": u.email,
             "phone": u.phone or "—",
             "date_of_birth": str(dob) if dob else "—",
             "age": age,
             "is_minor": is_minor,
+            "is_suspended": u.is_suspended,
+            "suspension_reason": u.suspension_reason,
             "has_consent": bool(consent and consent.consent_given),
             "id_type": p.id_type or (consent.get_id_type_display() if consent else "—"),
             "id_front": patient_front or consent_front,
@@ -909,3 +925,160 @@ def submit_parental_consent(
     )
     log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Submitted parental consent", ActivityLog.Status.WARNING)
     return consent
+
+
+# ---------------------------------------------------------------------------
+# Account Suspension (Staff only)
+# ---------------------------------------------------------------------------
+@router.post("/staff/users/{user_id}/suspend", auth=JWTAuth())
+def suspend_user(request, user_id: int, data: SuspendUserSchema):
+    _require_staff(request)
+    target = User.objects.filter(id=user_id).first()
+    if not target:
+        raise HttpError(404, "User not found")
+    if target.role == User.Role.STAFF:
+        raise HttpError(400, "Cannot suspend staff accounts")
+
+    reason = data.reason.strip() if data.reason else "Violation of terms or suspicious activity."
+    target.is_suspended = True
+    target.suspension_reason = reason
+    target.suspended_at = timezone.now()
+    target.save()
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.SUSPENDED_USER,
+        f"Suspended {target.role} account ({target.email}): {reason}",
+        ActivityLog.Status.WARNING,
+    )
+    return {"detail": f"Account for {target.email} has been suspended.", "is_suspended": True, "suspension_reason": reason}
+
+
+@router.post("/staff/users/{user_id}/unsuspend", auth=JWTAuth())
+def unsuspend_user(request, user_id: int):
+    _require_staff(request)
+    target = User.objects.filter(id=user_id).first()
+    if not target:
+        raise HttpError(404, "User not found")
+
+    target.is_suspended = False
+    target.suspension_reason = ""
+    target.suspended_at = None
+    target.save()
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.UNSUSPENDED_USER,
+        f"Unsuspended {target.role} account ({target.email})",
+        ActivityLog.Status.SUCCESS,
+    )
+    return {"detail": f"Account for {target.email} has been reactivated.", "is_suspended": False, "suspension_reason": ""}
+
+
+# ---------------------------------------------------------------------------
+# Account Deletion / Deactivation Requests (30-day grace period)
+# ---------------------------------------------------------------------------
+@router.post("/me/deletion-request", response=DeletionRequestOutSchema, auth=JWTAuth())
+def create_deletion_request(request, data: DeletionRequestCreateSchema):
+    user = request.user
+    if user.role == User.Role.STAFF:
+        raise HttpError(400, "Staff accounts cannot request deletion here")
+
+    scheduled_date = timezone.now() + timedelta(days=30)
+    req, _ = AccountDeletionRequest.objects.update_or_create(
+        user=user,
+        status=AccountDeletionRequest.Status.PENDING,
+        defaults={
+            "request_type": data.request_type,
+            "reason": data.reason.strip(),
+            "scheduled_deletion_date": scheduled_date,
+            "cancellation_reason": "",
+            "cancelled_at": None,
+        },
+    )
+    log_activity(
+        user,
+        ActivityLog.Action.UPDATED_PROFILE,
+        f"Requested account {data.request_type} (scheduled for {scheduled_date.strftime('%B %d, %Y')})",
+        ActivityLog.Status.WARNING,
+    )
+    return req
+
+
+@router.get("/me/deletion-request", auth=JWTAuth())
+def get_my_deletion_request(request):
+    user = request.user
+    req = user.deletion_requests.filter(status=AccountDeletionRequest.Status.PENDING).first()
+    if not req:
+        return None
+    return {
+        "id": req.id,
+        "request_type": req.request_type,
+        "reason": req.reason,
+        "status": req.status,
+        "scheduled_deletion_date": req.scheduled_deletion_date.isoformat(),
+        "created_at": req.created_at.isoformat(),
+    }
+
+
+@router.post("/me/cancel-deletion", auth=JWTAuth())
+def cancel_deletion_request(request, data: DeletionRequestCancelSchema):
+    user = request.user
+    req = user.deletion_requests.filter(status=AccountDeletionRequest.Status.PENDING).first()
+    if not req:
+        raise HttpError(404, "No pending deletion request found")
+    if not data.cancellation_reason.strip():
+        raise HttpError(400, "Cancellation reason is required")
+
+    req.status = AccountDeletionRequest.Status.CANCELLED
+    req.cancellation_reason = data.cancellation_reason.strip()
+    req.cancelled_at = timezone.now()
+    req.save()
+
+    log_activity(
+        user,
+        ActivityLog.Action.CANCELLED_DELETION,
+        f"Cancelled account {req.request_type}: {data.cancellation_reason.strip()}",
+        ActivityLog.Status.SUCCESS,
+    )
+    return {"detail": "Account deletion request has been cancelled."}
+
+
+@router.get("/staff/deletion-requests", response=list[DeletionRequestOutSchema], auth=JWTAuth())
+def list_deletion_requests(request):
+    _require_staff(request)
+    return AccountDeletionRequest.objects.select_related("user", "reviewed_by").order_by("-created_at")
+
+
+@router.post("/staff/deletion-requests/{id}/review", auth=JWTAuth())
+def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema):
+    _require_staff(request)
+    req = AccountDeletionRequest.objects.select_related("user").filter(id=id).first()
+    if not req:
+        raise HttpError(404, "Deletion request not found")
+
+    if data.decision == "approved":
+        req.status = AccountDeletionRequest.Status.APPROVED
+        req.reviewed_by = request.user
+        req.reviewed_at = timezone.now()
+        req.admin_notes = data.admin_notes.strip()
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Approved deletion request for {req.user.email}",
+            ActivityLog.Status.WARNING,
+        )
+    elif data.decision == "rejected":
+        req.status = AccountDeletionRequest.Status.REJECTED
+        req.reviewed_by = request.user
+        req.reviewed_at = timezone.now()
+        req.admin_notes = data.admin_notes.strip()
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Rejected deletion request for {req.user.email}: {data.admin_notes}",
+            ActivityLog.Status.SUCCESS,
+        )
+    return {"detail": f"Request marked as {req.status}."}

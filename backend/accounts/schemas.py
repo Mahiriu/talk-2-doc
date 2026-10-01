@@ -313,4 +313,55 @@ class ResendVerificationSchema(Schema):
     email: EmailStr
 
 
+class SuspendUserSchema(Schema):
+    reason: str = ""
+
+
+class DeletionRequestCreateSchema(Schema):
+    request_type: str = "deletion"
+    reason: str = ""
+
+
+class DeletionRequestCancelSchema(Schema):
+    cancellation_reason: str
+
+
+class DeletionRequestReviewSchema(Schema):
+    decision: str
+    admin_notes: str = ""
+
+
+class DeletionRequestOutSchema(Schema):
+    id: int
+    user_id: int
+    email: str
+    role: str
+    full_name: str
+    request_type: str
+    reason: str
+    status: str
+    scheduled_deletion_date: datetime
+    cancellation_reason: str
+    cancelled_at: datetime | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    admin_notes: str
+    created_at: datetime
+
+    @staticmethod
+    def resolve_email(obj):
+        return obj.user.email
+
+    @staticmethod
+    def resolve_role(obj):
+        return obj.user.role
+
+    @staticmethod
+    def resolve_full_name(obj):
+        return obj.user.get_full_name() or obj.user.username
+
+    @staticmethod
+    def resolve_reviewed_by(obj):
+        return obj.reviewed_by.get_full_name() if obj.reviewed_by else None
+
 

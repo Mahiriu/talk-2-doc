@@ -233,3 +233,23 @@ export async function registerPatient(form, frontFile, backFile) {
   saveUser(res.data.user);
   return res.data;
 }
+
+export async function requestAccountDeletion(payload) {
+  const res = await api.post("/accounts/me/deletion-request", payload);
+  return res.data;
+}
+
+export async function getMyDeletionRequest() {
+  try {
+    const res = await api.get("/accounts/me/deletion-request");
+    return res.data;
+  } catch (err) {
+    if (err.response?.status === 404) return null;
+    throw err;
+  }
+}
+
+export async function cancelAccountDeletion(payload) {
+  const res = await api.post("/accounts/me/cancel-deletion", payload);
+  return res.data;
+}

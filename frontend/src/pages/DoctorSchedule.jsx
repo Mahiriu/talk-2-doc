@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X, Layers, RotateCcw } from "lucide-react";
+import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X, Layers } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
@@ -52,47 +52,35 @@ const SESSION_LENGTH_OPTIONS = [
   { value: 90, label: "90 min (In-depth)" },
 ];
 
-const BUFFER_INTERVAL_OPTIONS = [
-  { value: 0, label: "0 min (None)" },
-  { value: 5, label: "5 min" },
-  { value: 10, label: "10 min (Recommended)" },
-  { value: 15, label: "15 min" },
-  { value: 20, label: "20 min" },
-  { value: 30, label: "30 min" },
-];
-
 const SCHEDULE_PRESETS = [
   {
     id: "weekdays_standard",
     title: "Standard Weekdays",
-    subtitle: "Mon–Fri, 9:00 AM – 5:00 PM (30 min sessions, 10 min buffer)",
+    subtitle: "Mon–Fri, 9:00 AM – 5:00 PM (30 min sessions)",
     days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
     startTime: "09:00",
     endTime: "17:00",
     sessionLength: 30,
-    bufferMinutes: 10,
     isSpecific: false,
   },
   {
     id: "morning_clinic",
     title: "Morning Clinic",
-    subtitle: "Mon–Sat, 8:00 AM – 12:00 PM (30 min sessions, 10 min buffer)",
+    subtitle: "Mon–Sat, 8:00 AM – 12:00 PM (30 min sessions)",
     days: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
     startTime: "08:00",
     endTime: "12:00",
     sessionLength: 30,
-    bufferMinutes: 10,
     isSpecific: false,
   },
   {
     id: "afternoon_clinic",
     title: "Afternoon Clinic",
-    subtitle: "Mon–Fri, 1:00 PM – 5:00 PM (30 min sessions, 5 min buffer)",
+    subtitle: "Mon–Fri, 1:00 PM – 5:00 PM (30 min sessions)",
     days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
     startTime: "13:00",
     endTime: "17:00",
     sessionLength: 30,
-    bufferMinutes: 5,
     isSpecific: false,
   },
   {
@@ -103,7 +91,6 @@ const SCHEDULE_PRESETS = [
     startTime: "09:00",
     endTime: "18:00",
     sessionLength: 30,
-    bufferMinutes: 10,
     isSpecific: true,
     specificTimes: [
       { start_time: "09:00", end_time: "12:00" },
@@ -113,53 +100,24 @@ const SCHEDULE_PRESETS = [
   {
     id: "evening_clinic",
     title: "Evening Clinic",
-    subtitle: "Mon–Fri, 5:00 PM – 9:00 PM (20 min sessions, 10 min buffer)",
+    subtitle: "Mon–Fri, 5:00 PM – 9:00 PM (20 min sessions)",
     days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
     startTime: "17:00",
     endTime: "21:00",
     sessionLength: 20,
-    bufferMinutes: 10,
     isSpecific: false,
   },
   {
     id: "weekend_clinic",
     title: "Weekend Clinic",
-    subtitle: "Sat–Sun, 9:00 AM – 2:00 PM (30 min sessions, 15 min buffer)",
+    subtitle: "Sat–Sun, 9:00 AM – 2:00 PM (30 min sessions)",
     days: ["saturday", "sunday"],
     startTime: "09:00",
     endTime: "14:00",
     sessionLength: 30,
-    bufferMinutes: 15,
     isSpecific: false,
   },
 ];
-
-// Helper to auto-generate discrete consultation time ranges factoring in session length + buffer
-function generateSlotsWithBuffer(startTime, endTime, sessionLengthMinutes, bufferMinutes) {
-  if (!startTime || !endTime) return [];
-  const [sh, sm] = startTime.split(":").map(Number);
-  const [eh, em] = endTime.split(":").map(Number);
-  const startMin = sh * 60 + sm;
-  const endMin = eh * 60 + em;
-  const duration = Number(sessionLengthMinutes) || 30;
-  const buffer = Number(bufferMinutes) || 0;
-
-  const slots = [];
-  let cur = startMin;
-  while (cur + duration <= endMin) {
-    const slotEnd = cur + duration;
-    const sH = Math.floor(cur / 60);
-    const sM = cur % 60;
-    const eH = Math.floor(slotEnd / 60);
-    const eM = slotEnd % 60;
-    slots.push({
-      start_time: `${String(sH).padStart(2, "0")}:${String(sM).padStart(2, "0")}`,
-      end_time: `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
-    });
-    cur = slotEnd + buffer;
-  }
-  return slots;
-}
 
 // The doctor sets one standard consultation fee here; it's stored as a
 // ConsultationRate row so the rest of the app (booking, doctor profile) can
@@ -208,7 +166,6 @@ const defaultDayState = (overrides = {}) => ({
   start_time: "08:30",
   end_time: "18:00",
   session_length_minutes: 30,
-  buffer_minutes: 10,
   is_specific: false,
   specific_times: [{ start_time: "08:30", end_time: "12:00" }],
   ...overrides,
@@ -307,7 +264,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
     let nextEnd = "17:00";
     if (last?.end_time) {
       const [eh, em] = last.end_time.split(":").map(Number);
-      const startMinutes = eh * 60 + em + (Number(value.buffer_minutes) || 10);
+      const startMinutes = eh * 60 + em;
       if (startMinutes < 23 * 60) {
         const nsh = Math.floor(startMinutes / 60);
         const nsm = startMinutes % 60;
@@ -323,22 +280,6 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
   };
   const removeSpecificTime = (index) => {
     onChange({ ...value, specific_times: value.specific_times.filter((_, i) => i !== index) });
-  };
-
-  const handleGenerateSlots = () => {
-    const generated = generateSlotsWithBuffer(
-      value.start_time,
-      value.end_time,
-      value.session_length_minutes,
-      value.buffer_minutes ?? 10
-    );
-    if (generated.length > 0) {
-      onChange({
-        ...value,
-        is_specific: true,
-        specific_times: generated,
-      });
-    }
   };
 
   return (
@@ -366,20 +307,9 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             Specific time ranges / Discrete slots
           </label>
         </div>
-
-        {!value.is_specific && (
-          <button
-            type="button"
-            onClick={handleGenerateSlots}
-            className="inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-100 transition cursor-pointer whitespace-nowrap"
-            title="Automatically slice this window into discrete consult slots factoring in session length and buffer"
-          >
-            Generate slots with buffer
-          </button>
-        )}
       </div>
 
-      <div className={`grid gap-3 ${value.is_specific ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-4'}`}>
+      <div className={`grid gap-3 ${value.is_specific ? 'grid-cols-1 sm:max-w-xs' : 'grid-cols-1 sm:grid-cols-3'}`}>
         {!value.is_specific && (
           <>
             <label className="block">
@@ -425,23 +355,6 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             ))}
           </select>
         </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-            Buffer interval
-          </span>
-          <select
-            id={`${idPrefix}-buffer`}
-            className={timeInputClass}
-            value={value.buffer_minutes ?? 10}
-            onChange={(e) => onChange({ ...value, buffer_minutes: Number(e.target.value) })}
-          >
-            {BUFFER_INTERVAL_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {value.is_specific && (
@@ -450,24 +363,6 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             <p className="text-xs font-semibold" style={{ color: DocDash.textDark }}>
               Specific time ranges <span className="font-normal text-slate-500">({value.specific_times?.length || 0} slot{value.specific_times?.length === 1 ? "" : "s"})</span>
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                const generated = generateSlotsWithBuffer(
-                  value.start_time || "09:00",
-                  value.end_time || "17:00",
-                  value.session_length_minutes,
-                  value.buffer_minutes ?? 10
-                );
-                if (generated.length > 0) {
-                  onChange({ ...value, specific_times: generated });
-                }
-              }}
-              className="text-xs font-medium text-teal-600 hover:text-teal-800 hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw size={12} />
-              Regenerate from {value.start_time || "09:00"}–{value.end_time || "17:00"}
-            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {value.specific_times.map((st, i) => (
@@ -595,7 +490,6 @@ export default function DoctorSchedule() {
       start_time: preset.startTime,
       end_time: preset.endTime,
       session_length_minutes: preset.sessionLength,
-      buffer_minutes: preset.bufferMinutes,
       is_specific: preset.isSpecific,
       specific_times: preset.specificTimes
         ? JSON.parse(JSON.stringify(preset.specificTimes))
@@ -613,7 +507,6 @@ export default function DoctorSchedule() {
           start_time: preset.startTime,
           end_time: preset.endTime,
           session_length_minutes: preset.sessionLength,
-          buffer_minutes: preset.bufferMinutes,
           is_specific: preset.isSpecific,
           specific_times: preset.specificTimes
             ? JSON.parse(JSON.stringify(preset.specificTimes))
@@ -665,7 +558,6 @@ export default function DoctorSchedule() {
             start_time: quickSetup.start_time,
             end_time: quickSetup.end_time,
             session_length_minutes: quickSetup.session_length_minutes,
-            buffer_minutes: quickSetup.buffer_minutes ?? 10,
             is_specific: quickSetup.is_specific,
             specific_times: quickSetup.specific_times
               ? JSON.parse(JSON.stringify(quickSetup.specific_times))

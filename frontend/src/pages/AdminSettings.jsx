@@ -9,6 +9,11 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Ban,
 } from "lucide-react";
 
 import {
@@ -19,7 +24,7 @@ import {
   changePassword,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { updateMyAdminProfile } from "../api/adminHandler";
+import { updateMyAdminProfile, getStaffDeletionRequests, reviewStaffDeletionRequest } from "../api/adminHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
@@ -38,6 +43,10 @@ const Colors = {
   textMute: "#5c6166",
   blue: "#2563eb",
   danger: "#dc2626",
+  amberText: "#a16207",
+  amberBg: "#fef9c3",
+  greenText: "#16a34a",
+  greenBg: "#dcfce7",
 };
 
 function GoogleIcon() {
@@ -54,6 +63,7 @@ function GoogleIcon() {
 const SECTIONS = [
   { key: "account", label: "Account information" },
   { key: "password", label: "Password" },
+  { key: "deletion_requests", label: "Deletion Requests" },
   { key: "activity", label: "Activity Log" },
 ];
 
@@ -284,7 +294,6 @@ function PasswordPanel() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tfaEnabled, setTfaEnabled] = useState(false);
 
   const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
   const rulesMet = rules.every((r) => r.ok);
@@ -407,28 +416,260 @@ function PasswordPanel() {
           Password updated.
         </p>
       )}
-
-      <div className="mt-6 border-t pt-5" style={{ borderColor: Colors.cardBorder }}>
-        <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Two-factor authentication (2FA)
-        </h3>
-        <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>
-          Enable two-factor authentication
-        </p>
-        <button
-          type="button"
-          onClick={() => setTfaEnabled((v) => !v)}
-          className="mt-3 rounded-full border px-5 py-2 text-sm font-semibold transition hover:bg-blue-50"
-          style={{ borderColor: Colors.blue, color: Colors.blue }}
-        >
-          {tfaEnabled ? "Disable 2FA" : "Enable 2FA"}
-        </button>
-      </div>
     </div>
   );
 }
 
 
+
+function StaffDeletionRequestsPanel() {
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [filterStatus, setFilterStatus] = useState("all");
+
+  const [reviewModal, setReviewModal] = useState({ open: false, req: null, decision: "approved", notes: "" });
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+
+  const loadRequests = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await getStaffDeletionRequests();
+      setRequests(data || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadRequests();
+  }, []);
+
+  const handleOpenReview = (req, decision) => {
+    setReviewModal({ open: true, req, decision, notes: "" });
+    setReviewError("");
+  };
+
+  const handleConfirmReview = async (e) => {
+    e.preventDefault();
+    setReviewSubmitting(true);
+    setReviewError("");
+    try {
+      await reviewStaffDeletionRequest(reviewModal.req.id, reviewModal.decision, reviewModal.notes.trim());
+      setReviewModal({ open: false, req: null, decision: "approved", notes: "" });
+      setSuccessMsg(`Deletion request #${reviewModal.req.id} has been ${reviewModal.decision}.`);
+      loadRequests();
+    } catch (err) {
+      setReviewError(err.message);
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const filtered = requests.filter((r) => {
+    if (filterStatus === "all") return true;
+    return r.status === filterStatus;
+  });
+
+  return (
+    <div>
+      <PanelHeader
+        title="Account Deletion & Deactivation Requests"
+        description="Review 30-day grace period requests submitted by patients and doctors in compliance with DPA 2012."
+      />
+
+      {successMsg && (
+        <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-3.5 text-xs font-medium text-green-800 flex items-center justify-between">
+          <span>{successMsg}</span>
+          <button type="button" onClick={() => setSuccessMsg("")} className="text-green-600 hover:text-green-800">
+            &times;
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-medium text-red-800">
+          {error}
+        </div>
+      )}
+
+      {/* Filter Tabs */}
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {["all", "pending", "approved", "rejected", "cancelled"].map((st) => {
+          const count = st === "all" ? requests.length : requests.filter((r) => r.status === st).length;
+          const active = filterStatus === st;
+          return (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setFilterStatus(st)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
+                active
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {st} <span className="ml-1 opacity-70">({count})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full min-w-[760px] text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+              <th className="px-4 py-3 font-semibold">User</th>
+              <th className="px-4 py-3 font-semibold">Type</th>
+              <th className="px-4 py-3 font-semibold">Requested</th>
+              <th className="px-4 py-3 font-semibold">Scheduled Date</th>
+              <th className="px-4 py-3 font-semibold">Reason</th>
+              <th className="px-4 py-3 font-semibold">Status / Notes</th>
+              <th className="px-4 py-3 font-semibold text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-slate-400">Loading deletion requests...</td>
+              </tr>
+            ) : filtered.length ? (
+              filtered.map((r) => (
+                <tr key={r.id} className="hover:bg-slate-50/60 transition">
+                  <td className="px-4 py-3.5">
+                    <p className="font-semibold text-slate-800">{r.user_name}</p>
+                    <p className="text-[11px] text-slate-400">{r.user_email}</p>
+                    <span className="mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize bg-slate-100 text-slate-600">
+                      {r.user_role}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                      r.request_type === "deletion" ? "bg-red-50 text-red-700 border border-red-200" : "bg-amber-50 text-amber-700 border border-amber-200"
+                    }`}>
+                      {r.request_type}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                    {r.requested_at ? new Date(r.requested_at).toLocaleDateString() : "—"}
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-700">
+                    {r.scheduled_deletion_at ? new Date(r.scheduled_deletion_at).toLocaleDateString() : "—"}
+                  </td>
+                  <td className="px-4 py-3.5 max-w-[180px]">
+                    <p className="line-clamp-2 text-slate-700 italic" title={r.reason}>"{r.reason}"</p>
+                  </td>
+                  <td className="px-4 py-3.5 max-w-[200px]">
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      r.status === "approved" ? "bg-green-100 text-green-800" :
+                      r.status === "rejected" ? "bg-red-100 text-red-800" :
+                      r.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-800"
+                    }`}>
+                      {r.status}
+                    </span>
+                    {r.status === "cancelled" && r.cancellation_reason && (
+                      <p className="mt-1 text-[11px] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
+                        <strong>User Cancelled:</strong> "{r.cancellation_reason}"
+                      </p>
+                    )}
+                    {r.staff_notes && (
+                      <p className="mt-1 text-[11px] text-slate-500 line-clamp-2" title={r.staff_notes}>
+                        <strong>Staff Notes:</strong> "{r.staff_notes}"
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    {r.status === "pending" ? (
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReview(r, "approved")}
+                          className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReview(r, "rejected")}
+                          className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">Completed</span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-slate-400">No {filterStatus} deletion requests found.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Review Modal */}
+      {reviewModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <h3 className="text-base font-bold text-slate-900 capitalize">
+              {reviewModal.decision} Deletion Request #{reviewModal.req?.id}
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              User: {reviewModal.req?.user_name} ({reviewModal.req?.user_email})
+            </p>
+
+            {reviewError && (
+              <p className="mt-3 text-xs font-semibold text-red-600">{reviewError}</p>
+            )}
+
+            <form onSubmit={handleConfirmReview} className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Staff Review Notes (optional for approval, required for reject)
+              </label>
+              <textarea
+                rows={3}
+                value={reviewModal.notes}
+                onChange={(e) => setReviewModal((prev) => ({ ...prev, notes: e.target.value }))}
+                placeholder="Enter any administrative notes or rationale..."
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs outline-none focus:border-blue-400 focus:bg-white"
+                required={reviewModal.decision === "rejected"}
+              />
+
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewModal({ open: false, req: null, decision: "approved", notes: "" })}
+                  disabled={reviewSubmitting}
+                  className="rounded-full border border-slate-200 px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reviewSubmitting}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow-xs cursor-pointer ${
+                    reviewModal.decision === "approved" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"
+                  }`}
+                >
+                  {reviewSubmitting ? "Processing..." : `Confirm ${reviewModal.decision === "approved" ? "Approval" : "Rejection"}`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // --------------------------------------------------------------------------
 // Activity Log — the staff version of Settings.jsx's AuditLogsPage. Fetched
@@ -438,6 +679,15 @@ function PasswordPanel() {
 // list (not per-role) since this file only ever runs for staff.
 // --------------------------------------------------------------------------
 const STAFF_ACTIVITY_ACTIONS = [
+  { value: "approved_verification", label: "Approved Verification", module: "Verification" },
+  { value: "rejected_verification", label: "Rejected Verification", module: "Verification" },
+  { value: "requested_requirements", label: "Requested Requirements", module: "Verification" },
+  { value: "approved_refund", label: "Approved Refund", module: "Payment" },
+  { value: "rejected_refund", label: "Rejected Refund", module: "Payment" },
+  { value: "suspended_user", label: "Suspended User", module: "User Management" },
+  { value: "unsuspended_user", label: "Unsuspended User", module: "User Management" },
+  { value: "reviewed_deletion", label: "Reviewed Deletion Request", module: "User Management" },
+  { value: "cancelled_deletion", label: "Cancelled Deletion Request", module: "User Management" },
   { value: "updated_profile", label: "Updated Profile", module: "Profile" },
   { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
   { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
@@ -794,6 +1044,7 @@ export default function AdminSettings() {
 
             {section === "account" && <AccountPanel user={user} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
+            {section === "deletion_requests" && <StaffDeletionRequestsPanel />}
           </div>
         </div>
       </main>

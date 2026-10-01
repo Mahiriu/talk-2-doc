@@ -37,3 +37,42 @@ export const getPatientSubmittedIds = async () => {
     throw new Error(extractError(error));
   }
 };
+
+export const suspendUser = async (userId, reason) => {
+  try {
+    const { data } = await api.post(`/accounts/staff/users/${userId}/suspend`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+export const unsuspendUser = async (userId) => {
+  try {
+    const { data } = await api.post(`/accounts/staff/users/${userId}/unsuspend`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+export const getStaffDeletionRequests = async () => {
+  try {
+    const { data } = await api.get("/accounts/staff/deletion-requests");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+export const reviewStaffDeletionRequest = async (id, decision, review_notes = "") => {
+  try {
+    const { data } = await api.post(`/accounts/staff/deletion-requests/${id}/review`, {
+      decision,
+      review_notes,
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

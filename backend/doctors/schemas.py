@@ -119,16 +119,31 @@ class DoctorVerificationDocumentOutSchema(Schema):
 class VerificationListItemSchema(Schema):
     id: int
     doctor_id: int
+    user_id: int
     doctor_name: str
     profile_picture: str | None
     license_number: str | None
     specialization: str
     status: str
+    is_suspended: bool = False
+    suspension_reason: str = ""
     applied_on: datetime
 
     @staticmethod
     def resolve_doctor_id(obj):
         return obj.id
+
+    @staticmethod
+    def resolve_user_id(obj):
+        return obj.user_id
+
+    @staticmethod
+    def resolve_is_suspended(obj):
+        return obj.user.is_suspended
+
+    @staticmethod
+    def resolve_suspension_reason(obj):
+        return obj.user.suspension_reason
 
     @staticmethod
     def resolve_doctor_name(obj):
@@ -169,6 +184,7 @@ class VerificationChecklistItemSchema(Schema):
 class VerificationDetailOutSchema(Schema):
     id: int
     doctor_id: int
+    user_id: int
     doctor_name: str
     profile_picture: str | None
     gender: str
@@ -187,6 +203,8 @@ class VerificationDetailOutSchema(Schema):
     documents: list[DoctorVerificationDocumentOutSchema]
     checklist: list[VerificationChecklistItemSchema]
     status: str
+    is_suspended: bool = False
+    suspension_reason: str = ""
     review_notes: str
     requested_requirements: list[str]
     applied_on: datetime
@@ -194,6 +212,18 @@ class VerificationDetailOutSchema(Schema):
     @staticmethod
     def resolve_doctor_id(obj):
         return obj.id
+
+    @staticmethod
+    def resolve_user_id(obj):
+        return obj.user_id
+
+    @staticmethod
+    def resolve_is_suspended(obj):
+        return obj.user.is_suspended
+
+    @staticmethod
+    def resolve_suspension_reason(obj):
+        return obj.user.suspension_reason
 
     @staticmethod
     def resolve_doctor_name(obj):
