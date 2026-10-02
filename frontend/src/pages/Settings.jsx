@@ -4,7 +4,6 @@ import {
   Mail,
   Phone,
   Search,
-  Ticket,
   Globe,
   Calendar,
   ChevronLeft,
@@ -36,7 +35,6 @@ import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
-import { submitSupportTicket, getMySupportTickets } from "../api/adminHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
@@ -769,8 +767,6 @@ function PaymentMethodsPanel() {
 
 // --------------------------------------------------------------------------
 // Support Center — search filters the cards live (client-side, instant).
-// There's no ticketing backend, so "sending" a ticket just confirms receipt
-// locally instead of claiming it reached a server.
 // --------------------------------------------------------------------------
 const FAQ_ITEMS = [
   {
@@ -792,7 +788,6 @@ const FAQ_ITEMS = [
 ];
 
 const SUPPORT_CARDS = [
-  { key: "ticket", Icon: Ticket, title: "Ticket Support", description: "Reach out to our dedicated support team.", meta: "Reply within 24 hours" },
   {
     key: "how",
     Icon: Globe,
@@ -863,56 +858,10 @@ function BackupPanel() {
 
 function SupportPanel() {
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(null);
-  const [ticketForm, setTicketForm] = useState({ subject: "", message: "" });
-  const [ticketSent, setTicketSent] = useState(false);
-  const [ticketSubmitting, setTicketSubmitting] = useState(false);
-  const [ticketError, setTicketError] = useState("");
-  const [myTickets, setMyTickets] = useState([]);
-  const [loadingTickets, setLoadingTickets] = useState(false);
-
-  const loadTickets = async () => {
-    try {
-      setLoadingTickets(true);
-      const data = await getMySupportTickets();
-      setMyTickets(data || []);
-    } catch {
-      // Non-blocking
-    } finally {
-      setLoadingTickets(false);
-    }
-  };
-
   const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
 
   const handleCardClick = (key) => {
     setExpanded((prev) => (prev === key ? null : key));
-    if (key !== "ticket") {
-      setTicketSent(false);
-      setTicketError("");
-    } else {
-      loadTickets();
-    }
-  };
-
-  const handleSendTicket = async (e) => {
-    e.preventDefault();
-    if (!ticketForm.subject.trim() || !ticketForm.message.trim()) return;
-    setTicketSubmitting(true);
-    setTicketError("");
-    try {
-      await submitSupportTicket({
-        subject: ticketForm.subject.trim(),
-        message: ticketForm.message.trim(),
-      });
-      setTicketSent(true);
-      setTicketForm({ subject: "", message: "" });
-      loadTickets();
-    } catch (err) {
-      setTicketError(err.message || "Failed to submit support ticket.");
-    } finally {
-      setTicketSubmitting(false);
-    }
   };
 
   return (
@@ -921,7 +870,7 @@ function SupportPanel() {
         Support Center
       </h2>
       <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-        The Support Center is where you can get help with your account and services. You can submit appeals, report issues, and contact support for assistance. Our team will review your request and respond as soon as possible.
+        The Support Center is where you can learn more about how Talk2Doc works and browse frequently asked questions.
       </p>
 
       <div className="relative mt-5">
@@ -958,85 +907,6 @@ function SupportPanel() {
               {expanded === key ? <ChevronUp size={16} style={{ color: Colors.textMute }} /> : <ChevronDown size={16} style={{ color: Colors.textMute }} />}
             </button>
 
-            {expanded === key && key === "ticket" && (
-              <div className="mt-4 border-t pt-4 space-y-4" style={{ borderColor: Colors.cardBorder }}>
-                <form onSubmit={handleSendTicket} className="space-y-3">
-                  <input
-                    value={ticketForm.subject}
-                    onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
-                    placeholder="Subject (e.g., Billing inquiry, Account issue)"
-                    className={softInput}
-                    style={{ borderColor: Colors.cardBorder }}
-                    disabled={ticketSubmitting}
-                    required
-                  />
-                  <textarea
-                    value={ticketForm.message}
-                    onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
-                    placeholder="Describe your issue or concern in detail..."
-                    rows={3}
-                    className={softInput}
-                    style={{ borderColor: Colors.cardBorder }}
-                    disabled={ticketSubmitting}
-                    required
-                  />
-                  {ticketError && (
-                    <p className="text-xs font-semibold text-red-600">{ticketError}</p>
-                  )}
-                  {ticketSent && (
-                    <p className="text-xs font-medium" style={{ color: Colors.green }}>
-                      Thank you! Your ticket has been submitted. Our administrators have received your concern and typically reply within 24 hours.
-                    </p>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={ticketSubmitting}
-                    className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 cursor-pointer disabled:opacity-50"
-                    style={{ background: Colors.green }}
-                  >
-                    {ticketSubmitting ? "Submitting..." : "Send Ticket"}
-                  </button>
-                </form>
-
-                {myTickets.length > 0 && (
-                  <div className="mt-5 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                      Your Submitted Tickets ({myTickets.length})
-                    </h3>
-                    <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                      {myTickets.map((t) => (
-                        <div key={t.id} className="rounded-lg border bg-slate-50/70 p-3 text-xs" style={{ borderColor: Colors.cardBorder }}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-800">
-                              #{t.id} — {t.subject}
-                            </span>
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              t.status === "resolved" ? "bg-green-100 text-green-800" :
-                              t.status === "in_progress" ? "bg-blue-100 text-blue-800" :
-                              t.status === "closed" ? "bg-slate-200 text-slate-700" :
-                              "bg-amber-100 text-amber-800"
-                            }`}>
-                              {t.status.replace("_", " ")}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-slate-600 line-clamp-2">{t.message}</p>
-                          {t.admin_response && (
-                            <div className="mt-2 rounded bg-teal-50 border border-teal-200 p-2 text-[11px] text-teal-900">
-                              <span className="font-semibold block">Admin Response:</span>
-                              {t.admin_response}
-                            </div>
-                          )}
-                          <span className="mt-1.5 block text-[10px] text-slate-400">
-                            Submitted on {new Date(t.created_at).toLocaleDateString()}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
             {expanded === key && key === "faq" && (
               <div className="mt-4 border-t pt-4 space-y-3" style={{ borderColor: Colors.cardBorder }}>
                 {FAQ_ITEMS.map((item, idx) => (
@@ -1053,7 +923,7 @@ function SupportPanel() {
               </div>
             )}
 
-            {expanded === key && key !== "ticket" && key !== "faq" && (
+            {expanded === key && key !== "faq" && (
               <p className="mt-3 border-t pt-3 text-xs leading-relaxed" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
                 {detail}
               </p>
