@@ -411,11 +411,6 @@ export default function WaitingRoom({
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Patient Details
             </h2>
-            {patientDetails?.gender && (
-              <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200">
-                {patientDetails.gender}
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
             <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
