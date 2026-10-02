@@ -6,6 +6,7 @@ import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import Hero from "../assets/hero-pic.png";
 import { PH_REGIONS } from "../utils/phRegions";
+import { TELEHEALTH_SPECIALIZATIONS } from "./PatientOverview";
 
 import Feat1 from "../assets/feat-card-1.png";
 import Feat2 from "../assets/feat-card-2.png";
@@ -45,6 +46,7 @@ const ImagePlaceholder = ({label, className=""}) => (
 const Landing = () => {
   const [openFaq, setOpenFaq] = useState(0);
   const [region, setRegion] = useState("");
+  const [specialization, setSpecialization] = useState("");
   const navigate = useNavigate();
 
 return (
@@ -63,11 +65,15 @@ return (
     <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center">
       <div className="flex flex-col gap-3 md:contents">
       <div className="relative flex-1 min-w-0">
-      <select className="w-full appearance-none rounded-full bg-white px-5 py-3 pr-9 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
-      <option>What do you need help with?</option>
-      <option>General consultation</option>
-      <option>Follow-up visit</option>
-      <option>Lab results review</option>
+      <select
+        value={specialization}
+        onChange={(e) => setSpecialization(e.target.value)}
+        className="w-full appearance-none rounded-full bg-white px-5 py-3 pr-9 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400"
+      >
+        <option value="">Specializations</option>
+        {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
+          <option key={spec} value={spec}>{spec}</option>
+        ))}
       </select>
       <ChevronDown size={16} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
       </div>
@@ -86,7 +92,7 @@ return (
       </div>
       </div>
     <button
-    onClick={()=> navigate("/patient-overview", { state: { region } })}
+    onClick={()=> navigate("/patient-overview", { state: { region, specialization } })}
     className="mx-auto md:mx-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
     </div>
     </div>
@@ -173,13 +179,6 @@ of going to the clinic or hospital. Choose your preferred doctor, date, and time
         People have been looking for these specialties.
       </p>
     </div>
-    <button
-      type="button"
-      onClick={() => navigate("/patient-overview")}
-      className="self-end shrink-0 rounded-full border border-teal-200 bg-teal-50 px-4 py-2 text-xs sm:text-sm font-semibold text-teal-600 hover:cursor-pointer hover:bg-teal-100 transition-all duration-300 sm:self-auto"
-    >
-      View All
-    </button>
   </div>
 
 <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6 sm:gap-x-5 mt-8">

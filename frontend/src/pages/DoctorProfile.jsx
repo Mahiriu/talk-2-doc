@@ -18,6 +18,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
+import { TELEHEALTH_SPECIALIZATIONS } from "./PatientOverview";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
@@ -368,7 +369,24 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           </div>
           <div>
             <label className={labelClass}>Specialization</label>
-            <input className={inputClass} value={form.specialization} onChange={set("specialization")} />
+            <div className="relative">
+              <select
+                className={`${inputClass} appearance-none pr-8`}
+                value={form.specialization}
+                onChange={set("specialization")}
+              >
+                <option value="">Select your specialization</option>
+                {form.specialization && !TELEHEALTH_SPECIALIZATIONS.includes(form.specialization) && (
+                  <option value={form.specialization}>{form.specialization}</option>
+                )}
+                {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
+                  <option key={spec} value={spec}>
+                    {spec}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
           </div>
           <div>
             <label className={labelClass}>Education</label>

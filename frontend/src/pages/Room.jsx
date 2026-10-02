@@ -205,7 +205,7 @@ export default function Room() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 w-full min-w-0">
         <WaitingRoom
           backTo="/appointments"
           roomAvailable={appointment.room_available}

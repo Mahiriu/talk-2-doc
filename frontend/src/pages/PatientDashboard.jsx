@@ -217,7 +217,7 @@ export default function PatientDashboard() {
   const [tab, setTab] = useState("upcoming");
 
   const user = getCurrentUser();
-  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : "Patient";
+  const firstName = user?.first_name?.trim() || "Patient";
 
   // Fetched appointment state (replaces sample_Upcoming / sample_Recent)
   const [upcoming, setUpcoming] = useState([]);
@@ -292,11 +292,8 @@ export default function PatientDashboard() {
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">
-              <span style={{ color: Colors.green }}>Welcome back</span>,
+              <span style={{ color: Colors.green }}>Welcome back</span>, {firstName}
             </h1>
-            <p className="text-2xl font-bold sm:text-3xl" style={{ color: Colors.textDark }}>
-              {displayName}
-            </p>
           </div>
           <button
             onClick={() => navigate("/patient-overview")}

@@ -109,18 +109,21 @@ function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
 
 function DetailRow({ icon: Icon, label, value }) {
   return (
-    <div className="flex items-start gap-3 py-3">
+    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full">
       <span
         className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
         style={{ background: Colors.tealTint, color: Colors.teal }}
       >
         <Icon size={15} />
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 max-w-full">
         <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: Colors.textMute }}>
           {label}
         </p>
-        <p className="mt-0.5 text-sm font-medium leading-relaxed break-words" style={{ color: Colors.textDark }}>
+        <p
+          className="mt-0.5 text-sm font-medium leading-relaxed break-words break-all [overflow-wrap:anywhere] max-w-full"
+          style={{ color: Colors.textDark }}
+        >
           {value || "Not on file"}
         </p>
       </div>
@@ -400,10 +403,10 @@ export default function WaitingRoom({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.4fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] w-full max-w-full min-w-0">
         {/* Patient details panel — always the patient's own info, since that's
             the context relevant to the visit regardless of who's viewing. */}
-        <div className="flex h-fit flex-col rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+        <div className="flex h-fit flex-col rounded-2xl bg-white p-5 shadow-sm sm:p-6 min-w-0 max-w-full overflow-hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Patient Details

@@ -14,6 +14,7 @@ from .schemas import (
     SupportTicketOutSchema,
 )
 from .services import log_activity
+from .encryption import decrypt_value
 
 router = Router()
 
@@ -151,7 +152,7 @@ def download_backup(request):
             .order_by("-visit_date", "-created_at")
         )
 
-        story.append(Paragraph(f"Medical Records & Clinical Summaries ({records.count()})", h2_style))
+        story.append(Paragraph("Prescription and Clinical Summaries", h2_style))
         if not records.exists():
             story.append(Paragraph("No consultation records found on file.", body_style))
         else:
@@ -159,12 +160,16 @@ def download_backup(request):
                 doc_name = f"Dr. {emr.doctor.user.get_full_name()}" if emr.doctor and emr.doctor.user else "Consulting Doctor"
                 visit_d = emr.visit_date or (emr.appointment.schedule_date if emr.appointment else emr.created_at.date())
 
+                decrypted_notes = decrypt_value(emr.notes) if emr.notes else "None"
+                from xml.sax.saxutils import escape as xml_escape
+                safe_notes = xml_escape(decrypted_notes).replace("\n", "<br/>")
+
                 emr_data = [
                     [Paragraph("Visit Date:", bold_label), Paragraph(str(visit_d), body_style)],
                     [Paragraph("Doctor:", bold_label), Paragraph(f"{doc_name} ({emr.doctor.specialization or 'General Practice'})", body_style)],
                     [Paragraph("Chief Complaint:", bold_label), Paragraph(emr.chief_complaint or "None specified", body_style)],
                     [Paragraph("Diagnosis:", bold_label), Paragraph(emr.diagnosis or "None noted", body_style)],
-                    [Paragraph("Clinical Notes:", bold_label), Paragraph(emr.notes or "None", body_style)],
+                    [Paragraph("Clinical Notes:", bold_label), Paragraph(safe_notes or "None", body_style)],
                 ]
 
                 prescriptions = list(emr.prescriptions.all())

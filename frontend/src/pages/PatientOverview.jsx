@@ -59,6 +59,8 @@ const SPECIALIZATIONS = [
   { label: "Rheumatology", keywords: ["rheumatolog"] },
 ];
 
+export const TELEHEALTH_SPECIALIZATIONS = SPECIALIZATIONS.map((s) => s.label);
+
 // Specialization keywords are deliberately word-start stems (e.g. "cardiolog"
 // so it also catches "Cardiologist"), so only the leading edge is
 // word-bounded — except entries ending in "$", which mark a short/ambiguous
@@ -244,7 +246,7 @@ export default function PatientOverview() {
   // Neither specialization nor region has a reliable backend field to filter
   // on (both are free text on the doctor's profile), so both are applied
   // client-side against the already-fetched list via keyword matching.
-  const [specialization, setSpecialization] = useState("");
+  const [specialization, setSpecialization] = useState(location.state?.specialization || "");
   const [region, setRegion] = useState(location.state?.region || "");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);

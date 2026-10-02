@@ -158,8 +158,7 @@ function ChartMessage({ children }) {
 export default function DoctorDashboard() {
   useRoleGuard(["doctor"]);
   const user = getCurrentUser();
-  const fullName = user ? `${user.first_name} ${user.last_name}`.trim() : "Doctor";
-  const displayName = user ? `Dr. ${fullName}` : "Doctor";
+  const firstName = user?.first_name?.trim() || "Doctor";
 
   // Fetched dashboard state (replaces the sample_* constants)
   const [stats, setStats] = useState(() => buildStats()); // placeholder cards with "—"
@@ -225,11 +224,8 @@ export default function DoctorDashboard() {
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-6">
           <h1 className="text-lg sm:text-xl font-bold leading-tight">
-            <span style={{ color: DocDash.green }}>Welcome back</span>,
+            <span style={{ color: DocDash.green }}>Welcome back</span>, {firstName}
           </h1>
-          <p className="text-lg sm:text-xl font-bold" style={{ color: DocDash.textDark }}>
-            {displayName}
-          </p>
         </div>
 
         {/* Error banner — shows if the dashboard fetch failed */}

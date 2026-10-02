@@ -311,17 +311,14 @@ export default function LogIn() {
         </div>
 
         <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account as Patient?{" "}
+            Don't have an account? Register here as{" "}
             <Link to="/patient-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
-        </p>
-
-        <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account as Doctor?{" "}
+              Patient
+            </Link>{" "}
+            or{" "}
             <Link to="/doctor-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
+              Doctor
+            </Link>
         </p>
 
       </div>

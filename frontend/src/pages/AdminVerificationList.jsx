@@ -15,6 +15,8 @@ const Colors = {
   cardBorder: "#eef0f2",
   textDark: "#1f2731",
   textMute: "#5c6166",
+  teal: "#0d9488",
+  tealTint: "#ccfbf1",
   blue: "#2563eb",
   blueTint: "#dbeafe",
   green: "#16a34a",
@@ -143,8 +145,26 @@ export default function AdminVerificationList() {
 
   const [patientRows, setPatientRows] = useState([]);
   const [patientLoading, setPatientLoading] = useState(false);
+  const [patientPage, setPatientPage] = useState(1);
+  const [openActionId, setOpenActionId] = useState(null);
+  const [viewingIdPatient, setViewingIdPatient] = useState(null);
   const [lightbox, setLightbox] = useState({ open: false, src: null, title: "" });
   const [selectedPatient, setSelectedPatient] = useState(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (!e.target.closest(".actions-dropdown-container")) {
+        setOpenActionId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    setPatientPage(1);
+    setOpenActionId(null);
+  }, [patientFilter, search, appliedSearch]);
 
   const [suspendModal, setSuspendModal] = useState({ open: false, user: null, reason: "" });
   const [suspendSubmitting, setSuspendSubmitting] = useState(false);
@@ -344,6 +364,15 @@ export default function AdminVerificationList() {
     );
   });
 
+  const PATIENT_PAGE_SIZE = 10;
+  const patientTotalPages = Math.max(1, Math.ceil(filteredPatients.length / PATIENT_PAGE_SIZE));
+  const patientRangeStart = filteredPatients.length === 0 ? 0 : (patientPage - 1) * PATIENT_PAGE_SIZE + 1;
+  const patientRangeEnd = Math.min(patientPage * PATIENT_PAGE_SIZE, filteredPatients.length);
+  const paginatedPatients = filteredPatients.slice(
+    (patientPage - 1) * PATIENT_PAGE_SIZE,
+    patientPage * PATIENT_PAGE_SIZE
+  );
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
       <AdminHeader active={currentTab === "patients" ? "patient_ids" : "users"} />
@@ -506,195 +535,172 @@ export default function AdminVerificationList() {
 
         <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           {currentTab === "patients" ? (
-            <table className="w-full min-w-[880px] text-left text-sm">
+            <table className="w-full min-w-[960px] text-left text-sm">
               <thead>
                 <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Patient Identity</th>
-                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Age / DOB</th>
-                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Guardian &amp; Relationship</th>
-                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Consent / ID Proof</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Patient's Name</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Age</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Guardian</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Consent/ID Proof</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Registration Date</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Account Status</th>
                   <th className="px-5 py-3 font-medium text-right sm:text-left" style={{ color: Colors.textMute }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {patientLoading ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading patient documents…</td>
+                    <td colSpan={7} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading patient documents…</td>
                   </tr>
                 ) : error ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
+                    <td colSpan={7} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>{error}</td>
                   </tr>
-                ) : filteredPatients.length ? (
-                  filteredPatients.map((row) => {
+                ) : paginatedPatients.length ? (
+                  paginatedPatients.map((row) => {
                     const isMinor = getIsMinor(row);
                     const age = getPatientAge(row);
                     return (
                       <tr key={row.id} className="hover:bg-slate-50/50 transition-colors" style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
-                        {/* 1. Patient Identity (with Minor badge) */}
+                        {/* 1. Patient's Name: only fetch full name, email and mobile number */}
                         <td className="px-5 py-3.5 max-w-[240px]">
                           <div className="flex items-center gap-3">
                             <Avatar name={row.patient_name} />
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-semibold truncate max-w-[140px] block" title={row.patient_name} style={{ color: Colors.textDark }}>
-                                  {row.patient_name}
-                                </span>
-                                {isMinor ? (
-                                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
-                                    Minor (&lt;18)
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600">
-                                    Adult
-                                  </span>
-                                )}
-                                {row.is_suspended && (
-                                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
-                                    Suspended
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-xs text-slate-500 truncate block w-full" title={row.email}>{row.email}</span>
-                              <span className="text-xs text-slate-400 truncate block w-full">{row.phone || "No phone"}</span>
+                              <span className="font-semibold truncate block" title={row.patient_name} style={{ color: Colors.textDark }}>
+                                {row.patient_name}
+                              </span>
+                              <span className="text-xs text-slate-500 truncate block w-full" title={row.email}>
+                                {row.email}
+                              </span>
+                              <span className="text-xs text-slate-400 truncate block w-full">
+                                {row.phone && row.phone !== "—" ? row.phone : "No mobile number"}
+                              </span>
                             </div>
                           </div>
                         </td>
 
-                        {/* 2. Age / DOB */}
+                        {/* 2. Age: properly fetch birthdate and age */}
                         <td className="px-5 py-3.5 whitespace-nowrap">
                           <div className="font-medium" style={{ color: Colors.textDark }}>
-                            {age !== null ? `${age} yrs old` : "—"}
+                            {age !== null && age !== undefined ? `${age} yrs old` : "—"}
                           </div>
                           <div className="text-xs text-slate-400">
                             DOB: {formatBirthDate(row.date_of_birth)}
                           </div>
                         </td>
 
-                        {/* 3. Guardian & Relationship */}
-                        <td className="px-5 py-3.5 max-w-[220px]">
-                          {isMinor ? (
-                            row.guardian_name ? (
-                              <div className="min-w-0">
-                                <span className="font-medium block text-slate-800 truncate" title={row.guardian_name}>
-                                  {row.guardian_name}
-                                </span>
-                                <span className="text-xs text-slate-500 block truncate">
-                                  Role: <strong className="font-semibold text-slate-700">{row.family_role || "Guardian"}</strong>
-                                </span>
-                                <div className="mt-1">
-                                  {row.has_consent ? (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
-                                      ✓ Consent on file
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
-                                      ⚠️ Pending Consent
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200">
-                                ⚠️ No Guardian Listed
-                              </span>
-                            )
+                        {/* 3. Guardian: medium-rounded rectangle Gray: Adult, Red: No Guardian Listed */}
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          {!isMinor ? (
+                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                              Adult
+                            </span>
+                          ) : row.guardian_name ? (
+                            <span className="inline-flex flex-col rounded-md px-2.5 py-1 text-xs bg-slate-50 text-slate-700 border border-slate-200" title={`Guardian: ${row.guardian_name}`}>
+                              <span className="font-semibold truncate max-w-[150px]">{row.guardian_name}</span>
+                              <span className="text-[10px] text-slate-500">{row.family_role || "Guardian"}</span>
+                            </span>
                           ) : (
-                            <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-600">
-                              Self-authorized (Adult)
+                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium bg-red-100 text-red-700 border border-red-200">
+                              No Guardian Listed
                             </span>
                           )}
                         </td>
 
-                        {/* 4. Consent / ID Proof */}
-                        <td className="px-5 py-3.5">
-                          <div className="text-xs font-medium text-slate-700 mb-1 truncate max-w-[180px]">
-                            {row.id_type && row.id_type !== "—" ? row.id_type : (row.has_id ? "Government ID" : "—")}
+                        {/* 4. Consent/ID Proof: valid ID type on top, and green button saying View ID */}
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          <div className="text-xs font-medium text-slate-700 mb-1.5 truncate max-w-[180px]">
+                            {row.id_type && row.id_type !== "—" ? row.id_type : (row.has_id ? "Valid ID" : "No ID attached")}
                           </div>
                           {row.has_id ? (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {row.id_front && (
-                                <button
-                                  type="button"
-                                  onClick={() => setLightbox({ open: true, src: resolveMediaUrl(row.id_front), title: `${row.patient_name} - Front ID` })}
-                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition"
-                                >
-                                  <Eye size={12} /> Front
-                                </button>
-                              )}
-                              {row.id_back && (
-                                <button
-                                  type="button"
-                                  onClick={() => setLightbox({ open: true, src: resolveMediaUrl(row.id_back), title: `${row.patient_name} - Back ID` })}
-                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 transition"
-                                >
-                                  <Eye size={12} /> Back
-                                </button>
-                              )}
-                              {row.guardian_id_front && row.guardian_id_front !== row.id_front && (
-                                <button
-                                  type="button"
-                                  onClick={() => setLightbox({ open: true, src: resolveMediaUrl(row.guardian_id_front), title: `${row.patient_name} - Guardian ID Front` })}
-                                  className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition"
-                                >
-                                  <Eye size={12} /> Guardian Front
-                                </button>
-                              )}
-                              {row.guardian_id_back && row.guardian_id_back !== row.id_back && (
-                                <button
-                                  type="button"
-                                  onClick={() => setLightbox({ open: true, src: resolveMediaUrl(row.guardian_id_back), title: `${row.patient_name} - Guardian ID Back` })}
-                                  className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition"
-                                >
-                                  <Eye size={12} /> Guardian Back
-                                </button>
-                              )}
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setViewingIdPatient(row)}
+                              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 cursor-pointer"
+                              style={{ background: Colors.green }}
+                            >
+                              <Eye size={13} />
+                              View ID
+                            </button>
                           ) : (
-                            <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200">
-                              No ID attached
-                            </span>
+                            <span className="text-xs text-slate-400">No ID submitted</span>
                           )}
                         </td>
 
-                        {/* 5. Registration Date */}
+                        {/* 5. Registration Date: properly fetch registration date */}
                         <td className="px-5 py-3.5 whitespace-nowrap text-xs" style={{ color: Colors.textMute }}>
                           {row.registered_on ? formatDate(row.registered_on) : "—"}
                         </td>
 
-                        {/* 6. Actions */}
+                        {/* 6. Account Status: medium-rounded rectangles Green: Active, Yellow: Minor, Red: Suspended */}
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          {row.is_suspended ? (
+                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-red-100 text-red-700 border border-red-200" title={row.suspension_reason || "Suspended"}>
+                              Suspended
+                            </span>
+                          ) : isMinor ? (
+                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-yellow-100 text-yellow-800 border border-yellow-200">
+                              Minor
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-green-100 text-green-700 border border-green-200">
+                              Active
+                            </span>
+                          )}
+                        </td>
+
+                        {/* 7. Actions: responsive dropdown with View Details, Suspend, and Cancel */}
                         <td className="px-5 py-3.5 whitespace-nowrap text-right sm:text-left">
-                          <div className="flex items-center gap-2">
+                          <div className="relative inline-block text-left actions-dropdown-container">
                             <button
                               type="button"
-                              onClick={() => setSelectedPatient(row)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-50 cursor-pointer"
-                              style={{ borderColor: Colors.cardBorder, color: Colors.blue }}
+                              onClick={() => setOpenActionId(openActionId === row.id ? null : row.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-50 cursor-pointer"
+                              style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
                             >
-                              <Eye size={13} />
-                              View Details
+                              Actions
+                              <ChevronDown size={14} className="text-slate-400" />
                             </button>
-                            {row.user_id && (
-                              row.is_suspended ? (
+                            {openActionId === row.id && (
+                              <div className="absolute right-0 top-full mt-1 w-36 rounded-xl border bg-white py-1 shadow-lg z-30" style={{ borderColor: Colors.cardBorder }}>
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenUnsuspend(row)}
-                                  className="rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
-                                  title="Reactivate this patient's account"
+                                  onClick={() => {
+                                    setSelectedPatient(row);
+                                    setOpenActionId(null);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                                 >
-                                  Unsuspend
+                                  <Eye size={13} className="text-teal-600" />
+                                  View Details
                                 </button>
-                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenSuspend(row)}
-                                  className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 transition cursor-pointer"
-                                  title="Suspend this patient's account"
+                                  onClick={() => {
+                                    if (row.is_suspended) {
+                                      handleOpenUnsuspend(row);
+                                    } else {
+                                      handleOpenSuspend(row);
+                                    }
+                                    setOpenActionId(null);
+                                  }}
+                                  className={`flex w-full items-center gap-2 px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                                    row.is_suspended ? "text-green-600 hover:bg-green-50" : "text-red-600 hover:bg-red-50"
+                                  }`}
                                 >
-                                  Suspend
+                                  <Ban size={13} />
+                                  {row.is_suspended ? "Unsuspend" : "Suspend"}
                                 </button>
-                              )
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenActionId(null)}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-slate-400 hover:bg-slate-50 transition cursor-pointer border-t border-slate-100"
+                                >
+                                  <X size={13} />
+                                  Cancel
+                                </button>
+                              </div>
                             )}
                           </div>
                         </td>
@@ -703,7 +709,7 @@ export default function AdminVerificationList() {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                    <td colSpan={7} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
                       {patientFilter === "minors"
                         ? "No minor patients found."
                         : patientFilter === "adults"
@@ -1033,16 +1039,161 @@ export default function AdminVerificationList() {
           </div>
         )}
 
-        {currentTab === "patients" && patientRows.length > 0 && (
+        {/* Dedicated View ID Modal for displaying both Front and Back of the patient's ID with dedicated 'x' button */}
+        {viewingIdPatient && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"
+            onClick={() => setViewingIdPatient(null)}
+          >
+            <div
+              className="relative flex w-full max-w-3xl max-h-[90vh] flex-col rounded-2xl bg-white p-6 shadow-2xl overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header with Title and dedicated 'x' button for exiting view of IDs */}
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-800">
+                    {viewingIdPatient.patient_name}'s Identification
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Valid ID Type: <strong className="text-slate-700">{viewingIdPatient.id_type || "Government ID"}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingIdPatient(null)}
+                  aria-label="Close ID view"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* ID Previews: Display both front and back of the ID */}
+              <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="flex flex-col rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <span className="text-xs font-semibold text-slate-700 mb-2">Front of ID</span>
+                  {viewingIdPatient.id_front ? (
+                    <img
+                      src={resolveMediaUrl(viewingIdPatient.id_front)}
+                      alt="Front ID"
+                      className="max-h-72 w-full rounded-lg object-contain bg-white border border-slate-200 cursor-pointer"
+                      onClick={() => setLightbox({ open: true, src: resolveMediaUrl(viewingIdPatient.id_front), title: `${viewingIdPatient.patient_name} - Front ID` })}
+                    />
+                  ) : (
+                    <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-xs text-slate-400">
+                      No Front ID image submitted
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <span className="text-xs font-semibold text-slate-700 mb-2">Back of ID</span>
+                  {viewingIdPatient.id_back ? (
+                    <img
+                      src={resolveMediaUrl(viewingIdPatient.id_back)}
+                      alt="Back ID"
+                      className="max-h-72 w-full rounded-lg object-contain bg-white border border-slate-200 cursor-pointer"
+                      onClick={() => setLightbox({ open: true, src: resolveMediaUrl(viewingIdPatient.id_back), title: `${viewingIdPatient.patient_name} - Back ID` })}
+                    />
+                  ) : (
+                    <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-xs text-slate-400">
+                      No Back ID image submitted
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* If minor with guardian ID, show guardian IDs if present */}
+              {viewingIdPatient.is_minor && (viewingIdPatient.guardian_id_front || viewingIdPatient.guardian_id_back) && (
+                <div className="mt-5 pt-4 border-t border-slate-100">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                    Guardian Identification ({viewingIdPatient.guardian_name || "Guardian"})
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {viewingIdPatient.guardian_id_front && (
+                      <div className="flex flex-col rounded-xl border border-purple-200 bg-purple-50/50 p-4">
+                        <span className="text-xs font-semibold text-purple-800 mb-2">Guardian Front ID</span>
+                        <img
+                          src={resolveMediaUrl(viewingIdPatient.guardian_id_front)}
+                          alt="Guardian Front ID"
+                          className="max-h-72 w-full rounded-lg object-contain bg-white border border-purple-200 cursor-pointer"
+                          onClick={() => setLightbox({ open: true, src: resolveMediaUrl(viewingIdPatient.guardian_id_front), title: `${viewingIdPatient.patient_name} - Guardian ID Front` })}
+                        />
+                      </div>
+                    )}
+                    {viewingIdPatient.guardian_id_back && (
+                      <div className="flex flex-col rounded-xl border border-purple-200 bg-purple-50/50 p-4">
+                        <span className="text-xs font-semibold text-purple-800 mb-2">Guardian Back ID</span>
+                        <img
+                          src={resolveMediaUrl(viewingIdPatient.guardian_id_back)}
+                          alt="Guardian Back ID"
+                          className="max-h-72 w-full rounded-lg object-contain bg-white border border-purple-200 cursor-pointer"
+                          onClick={() => setLightbox({ open: true, src: resolveMediaUrl(viewingIdPatient.guardian_id_back), title: `${viewingIdPatient.patient_name} - Guardian ID Back` })}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-6 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewingIdPatient(null)}
+                  className="rounded-lg border px-5 py-2 text-sm font-semibold transition hover:bg-slate-100 cursor-pointer"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {currentTab === "patients" && filteredPatients.length > 0 && (
           <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm sm:flex-row" style={{ color: Colors.textMute }}>
             <span>
-              Showing {filteredPatients.length} of {patientRows.length} patient records
+              Showing {patientRangeStart} to {patientRangeEnd} out of {filteredPatients.length} entries
               {patientFilter !== "all" && (
-                <span className="ml-1 text-xs font-semibold text-blue-600">
+                <span className="ml-1 text-xs font-semibold text-teal-600">
                   ({PATIENT_FILTER_OPTIONS.find((opt) => opt.value === patientFilter)?.label || patientFilter})
                 </span>
               )}
             </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPatientPage((p) => Math.max(1, p - 1))}
+                disabled={patientPage <= 1}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white disabled:opacity-40 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              {pageWindow(patientPage, patientTotalPages).map((p, idx) =>
+                p === "…" ? (
+                  <span key={`patient-ellipsis-${idx}`} className="px-1">…</span>
+                ) : (
+                  <button
+                    key={`patient-p-${p}`}
+                    type="button"
+                    onClick={() => setPatientPage(p)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-semibold cursor-pointer transition"
+                    style={p === patientPage ? { background: Colors.teal, color: "white" } : { color: Colors.textDark }}
+                  >
+                    {p}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setPatientPage((p) => Math.min(patientTotalPages, p + 1))}
+                disabled={patientPage >= patientTotalPages}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white disabled:opacity-40 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
           </div>
         )}
 

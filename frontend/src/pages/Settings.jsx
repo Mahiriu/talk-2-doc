@@ -330,40 +330,42 @@ function AccountPanel({ user, role, onSaved }) {
           </div>
         </SettingsRow>
 
-        <SettingsRow label="Quick Log In">
-          <div>
-            <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
-              Link Google
-            </p>
-            {user?.auth_provider === "google" ? (
-              <div
-                className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
-                style={{ borderColor: Colors.cardBorder, color: Colors.green, background: Colors.greenTint }}
-              >
-                <GoogleIcon />
-                Google account linked
-              </div>
-            ) : linking ? (
-              <div
-                className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
-                style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
-              >
-                Linking…
-              </div>
-            ) : (
-              <GoogleAuthButton
-                text="continue_with"
-                onSuccess={handleGoogleLinkSuccess}
-                onError={() => setLinkMsg("Google sign-in failed. Please try again.")}
-              />
-            )}
-            {linkMsg && (
-              <p className="mt-1 text-xs" style={{ color: user?.auth_provider === "google" ? Colors.green : Colors.textMute }}>
-                {linkMsg}
+        {role === "patient" && (
+          <SettingsRow label="Quick Log In">
+            <div>
+              <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                Link Google
               </p>
-            )}
-          </div>
-        </SettingsRow>
+              {user?.auth_provider === "google" ? (
+                <div
+                  className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.green, background: Colors.greenTint }}
+                >
+                  <GoogleIcon />
+                  Google account linked
+                </div>
+              ) : linking ? (
+                <div
+                  className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                >
+                  Linking…
+                </div>
+              ) : (
+                <GoogleAuthButton
+                  text="continue_with"
+                  onSuccess={handleGoogleLinkSuccess}
+                  onError={() => setLinkMsg("Google sign-in failed. Please try again.")}
+                />
+              )}
+              {linkMsg && (
+                <p className="mt-1 text-xs" style={{ color: user?.auth_provider === "google" ? Colors.green : Colors.textMute }}>
+                  {linkMsg}
+                </p>
+              )}
+            </div>
+          </SettingsRow>
+        )}
       </div>
 
       <StatusModal

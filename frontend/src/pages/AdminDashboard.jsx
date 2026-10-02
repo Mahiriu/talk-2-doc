@@ -327,7 +327,7 @@ export default function AdminDashboard() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5">
-          <h1 className="text-lg font-bold" style={{ color: Colors.textDark }}>Welcome, {user.first_name || "there"}</h1>
+          <h1 className="text-lg font-bold" style={{ color: Colors.textDark }}>Welcome {user?.first_name || "Admin"}</h1>
           <p className="text-sm" style={{ color: Colors.textMute }}>Here's what's happening across Talk2Doc.</p>
         </div>
 
