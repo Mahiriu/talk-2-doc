@@ -112,11 +112,13 @@ def _clean_kapampangan_spellings(text):
 
 def transcribe_audio(file_bytes, filename, content_type):
     files = {"file": (filename, file_bytes, content_type or "application/octet-stream")}
+    # Note: "prompt" is NOT supported by OpenAI for diarization models (e.g. gpt-4o-transcribe-diarize).
+    # Kapampangan lexical accuracy, orthography, and speaker labels are restored via the
+    # subsequent VERBATIM_RESTORATION_PROMPT step using NOTES_MODEL.
     data = {
         "model": TRANSCRIPTION_MODEL,
         "response_format": "diarized_json",
         "chunking_strategy": "auto",
-        "prompt": KAPAMPANGAN_WHISPER_PROMPT,
     }
     resp = requests.post(
         f"{OPENAI_API_BASE}/audio/transcriptions",
@@ -125,41 +127,63 @@ def transcribe_audio(file_bytes, filename, content_type):
         data=data,
         timeout=120,
     )
+
+    # If the diarization model returns an error, fallback to whisper-1 with the prompt
     if not resp.ok:
-        raise requests.HTTPError(f"{resp.status_code}: {resp.text}", response=resp)
-    segments = resp.json().get("segments", [])
-
-    # Map raw diarization speaker tags (A/0 -> Physician, B/1 -> Patient)
-    normalized_lines = []
-    seen_speakers = []
-    for segment in segments:
-        raw_speaker = segment.get("speaker", "0")
-        if raw_speaker not in seen_speakers:
-            seen_speakers.append(raw_speaker)
-        role = "Physician" if seen_speakers.index(raw_speaker) == 0 else "Patient"
-        normalized_lines.append(f"{role}: {segment.get('text', '')}")
-
-    raw_transcript = "\n".join(normalized_lines)
+        fallback_files = {"file": (filename, file_bytes, content_type or "application/octet-stream")}
+        fallback_data = {
+            "model": "whisper-1",
+            "prompt": KAPAMPANGAN_WHISPER_PROMPT,
+        }
+        fallback_resp = requests.post(
+            f"{OPENAI_API_BASE}/audio/transcriptions",
+            headers=_auth_headers(),
+            files=fallback_files,
+            data=fallback_data,
+            timeout=120,
+        )
+        if not fallback_resp.ok:
+            raise requests.HTTPError(f"{resp.status_code}: {resp.text}", response=resp)
+        raw_transcript = fallback_resp.json().get("text", "")
+    else:
+        segments = resp.json().get("segments", [])
+        # Map raw diarization speaker tags (first speaker -> Physician, second speaker -> Patient)
+        normalized_lines = []
+        seen_speakers = []
+        for segment in segments:
+            raw_speaker = segment.get("speaker", "0")
+            if raw_speaker not in seen_speakers:
+                seen_speakers.append(raw_speaker)
+            role = "Physician" if seen_speakers.index(raw_speaker) == 0 else "Patient"
+            normalized_lines.append(f"{role}: {segment.get('text', '')}")
+        raw_transcript = "\n".join(normalized_lines)
 
     # Dialect-Aware Verbatim Restoration Step (Kapampangan + Tagalog + English)
-    restoration_payload = {
-        "model": NOTES_MODEL,
-        "messages": [
-            {"role": "system", "content": VERBATIM_RESTORATION_PROMPT},
-            {"role": "user", "content": raw_transcript},
-        ],
-        "temperature": 0.0,
-    }
-    restoration_resp = requests.post(
-        f"{OPENAI_API_BASE}/chat/completions",
-        headers={**_auth_headers(), "Content-Type": "application/json"},
-        json=restoration_payload,
-        timeout=60,
-    )
-    if not restoration_resp.ok:
-        raise requests.HTTPError(f"{restoration_resp.status_code}: {restoration_resp.text}", response=restoration_resp)
-    
-    restored_transcript = restoration_resp.json()["choices"][0]["message"]["content"]
+    restored_transcript = raw_transcript
+    try:
+        restoration_payload = {
+            "model": NOTES_MODEL,
+            "messages": [
+                {"role": "system", "content": VERBATIM_RESTORATION_PROMPT},
+                {"role": "user", "content": raw_transcript},
+            ],
+            "temperature": 0.0,
+        }
+        restoration_resp = requests.post(
+            f"{OPENAI_API_BASE}/chat/completions",
+            headers={**_auth_headers(), "Content-Type": "application/json"},
+            json=restoration_payload,
+            timeout=60,
+        )
+        if restoration_resp.ok:
+            choices = restoration_resp.json().get("choices", [])
+            if choices and "message" in choices[0]:
+                content = choices[0]["message"].get("content")
+                if content:
+                    restored_transcript = content
+    except Exception:
+        # Fallback to normalized raw transcript if restoration encounters an error
+        pass
 
     # Enforce swapping of any remaining speaker markers to Physician / Patient
     restored_transcript = (

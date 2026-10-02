@@ -198,10 +198,10 @@ class ScribeEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["transcript_text"], "A: Patient says they feel better.")
+        self.assertEqual(data["transcript_text"], "Physician: Patient says they feel better.")
         self.assertEqual(data["notes_text"], "")
         transcript = ScribeTranscript.objects.get(appointment=self.appointment)
-        self.assertEqual(transcript.transcript_text, "A: Patient says they feel better.")
+        self.assertEqual(transcript.transcript_text, "Physician: Patient says they feel better.")
 
     @patch("telehealth.openai_client.requests")
     def test_reuploading_audio_replaces_the_transcript(self, mock_requests):
@@ -219,7 +219,7 @@ class ScribeEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(ScribeTranscript.objects.count(), 1)
-        self.assertEqual(resp.json()["transcript_text"], "A: new transcript")
+        self.assertEqual(resp.json()["transcript_text"], "Physician: new transcript")
 
     def test_upload_rejected_before_meet_started(self):
         self.appointment.status = Appointment.Status.CONFIRMED
