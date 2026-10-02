@@ -1019,18 +1019,68 @@ def create_deletion_request(request, data: DeletionRequestCreateSchema):
         ActivityLog.Status.WARNING,
     )
 
-    user_name = user.get_full_name() or user.email
-    for staff_user in User.objects.filter(role=User.Role.STAFF):
+    user_name = f"{user.first_name} {user.last_name}".strip() or user.username or user.email
+    reason_str = data.reason.strip() or "No reason provided"
+    admin_users = User.objects.filter(
+        Q(role=User.Role.STAFF) | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct()
+
+    for staff_user in admin_users:
         notify(
             recipient=staff_user,
             notification_type=Notification.NotificationType.DELETION_REQUESTED,
             title="Account Deletion Requested",
-            body=f"{user.role.capitalize()} {user_name} requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')}).",
+            body=f"{user.role.capitalize()} {user_name} requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')}). Reason: {reason_str}",
             link="/admin-settings?section=deletion_requests",
             is_urgent=True,
         )
+        if staff_user.email:
+            _send_admin_deletion_request_email(staff_user, user, data.reason, scheduled_date)
 
     return req
+
+
+def _send_admin_deletion_request_email(admin_user, requesting_user, reason, scheduled_date):
+    user_name = f"{requesting_user.first_name} {requesting_user.last_name}".strip() or requesting_user.username or requesting_user.email
+    admin_name = admin_user.first_name or "Administrator"
+    subject = f"[Talk2Doc Alert] Account Deletion Requested by {requesting_user.role.capitalize()} {user_name}"
+    scheduled_str = scheduled_date.strftime("%B %d, %Y")
+    reason_str = reason.strip() or "No reason provided"
+
+    html_message = (
+        f"<p>Hello {admin_name},</p>"
+        f"<p>A user has submitted an account deletion request under the Data Privacy Act of 2012 (RA 10173):</p>"
+        f"<ul>"
+        f"<li><strong>User:</strong> {user_name} ({requesting_user.email})</li>"
+        f"<li><strong>Role:</strong> {requesting_user.role.capitalize()}</li>"
+        f"<li><strong>Reason:</strong> {reason_str}</li>"
+        f"<li><strong>Scheduled Deletion Date:</strong> {scheduled_str} (30-day grace period)</li>"
+        f"</ul>"
+        f"<p>You can review and manage this request in the <a href=\"{settings.FRONTEND_URL}/admin-settings?section=deletion_requests\">Admin Deletion Requests Panel</a>.</p>"
+        f"<p>— Talk2Doc System</p>"
+    )
+
+    message = (
+        f"Hello {admin_name},\n\n"
+        f"A user has submitted an account deletion request under the Data Privacy Act of 2012 (RA 10173):\n\n"
+        f"User: {user_name} ({requesting_user.email})\n"
+        f"Role: {requesting_user.role.capitalize()}\n"
+        f"Reason: {reason_str}\n"
+        f"Scheduled Deletion Date: {scheduled_str} (30-day grace period)\n\n"
+        f"Review this request at: {settings.FRONTEND_URL}/admin-settings?section=deletion_requests\n\n"
+        f"— Talk2Doc System"
+    )
+    try:
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [admin_user.email],
+            html_message=html_message,
+            fail_silently=True,
+        )
+    except Exception:
+        logger.exception("Failed to send admin deletion notification email to %s", admin_user.email)
 
 
 @router.get("/me/deletion-request", auth=JWTAuth())
@@ -1074,13 +1124,16 @@ def cancel_deletion_request(request, data: DeletionRequestCancelSchema):
         ActivityLog.Status.SUCCESS,
     )
 
-    user_name = user.get_full_name() or user.email
-    for staff_user in User.objects.filter(role=User.Role.STAFF):
+    user_name = f"{user.first_name} {user.last_name}".strip() or user.username or user.email
+    admin_users = User.objects.filter(
+        Q(role=User.Role.STAFF) | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct()
+    for staff_user in admin_users:
         notify(
             recipient=staff_user,
             notification_type=Notification.NotificationType.DELETION_CANCELLED,
             title="Account Deletion Cancelled",
-            body=f"{user.role.capitalize()} {user_name} cancelled their account deletion request.",
+            body=f"{user.role.capitalize()} {user_name} cancelled their account deletion request. Reason: {data.cancellation_reason.strip() or 'None specified'}",
             link="/admin-settings?section=deletion_requests",
             is_urgent=False,
         )
