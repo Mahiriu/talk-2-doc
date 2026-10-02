@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, MoreVertical, Eye, X, ShieldCheck, UserCheck, AlertTriangle, Ban } from "lucide-react";
+import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronDown, Eye, X, ShieldCheck, UserCheck, AlertTriangle, Ban, CheckCircle2 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerifications } from "../api/verificationHandler";
 import { getPatientSubmittedIds, suspendUser, unsuspendUser } from "../api/adminHandler";
@@ -48,28 +48,6 @@ function formatBirthDate(val) {
   const d = new Date(`${val}T00:00:00`);
   if (Number.isNaN(d.getTime())) return val;
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
-
-function statusMeta(status) {
-  switch (status) {
-    case "approved":
-      return { label: "Verified", bg: Colors.greenTint, color: Colors.green };
-    case "rejected":
-      return { label: "Reject", bg: Colors.dangerBg, color: Colors.danger };
-    case "needs_more_info":
-      return { label: "Needs Info", bg: Colors.blueTint, color: Colors.blue };
-    default:
-      return { label: "Pending", bg: Colors.amberBg, color: Colors.amberText };
-  }
-}
-
-function StatusBadge({ status }) {
-  const { label, bg, color } = statusMeta(status);
-  return (
-    <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium" style={{ background: bg, color }}>
-      {label}
-    </span>
-  );
 }
 
 function nicknNames(name) {
@@ -126,7 +104,7 @@ const PAGE_SIZE = 10;
 export default function AdminVerificationList() {
   useRoleGuard(["staff"], "/admin-login");
 
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const currentTab = searchParams.get("tab") === "patients" ? "patients" : "doctors";
 
   const [search, setSearch] = useState("");
