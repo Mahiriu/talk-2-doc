@@ -22,7 +22,11 @@ class ActivityLogOutSchema(Schema):
 
 
 class SupportTicketCreateSchema(Schema):
-    subject: str
+    first_name: str = ""
+    last_name: str = ""
+    email: str = ""
+    phone: str = ""
+    subject: str = ""
     message: str
 
 
@@ -33,10 +37,11 @@ class SupportTicketUpdateSchema(Schema):
 
 class SupportTicketOutSchema(Schema):
     id: int
-    user_id: int
+    user_id: int | None = None
     user_email: str
     user_name: str
     user_role: str
+    phone: str = ""
     subject: str
     message: str
     status: str
@@ -46,16 +51,28 @@ class SupportTicketOutSchema(Schema):
 
     @staticmethod
     def resolve_user_id(obj):
-        return obj.user_id
+        return obj.user_id if obj.user else None
 
     @staticmethod
     def resolve_user_email(obj):
-        return obj.user.email
+        return obj.user.email if obj.user else obj.email
 
     @staticmethod
     def resolve_user_name(obj):
-        return obj.user.get_full_name() or obj.user.email
+        if obj.user:
+            return obj.user.get_full_name() or obj.user.email
+        return obj.name or obj.email or "Visitor"
 
     @staticmethod
     def resolve_user_role(obj):
-        return obj.user.role
+        if obj.user:
+            return obj.user.role
+        return "visitor"
+
+    @staticmethod
+    def resolve_phone(obj):
+        if obj.phone:
+            return obj.phone
+        if obj.user and obj.user.phone:
+            return obj.user.phone
+        return ""

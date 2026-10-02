@@ -78,8 +78,12 @@ function getSections(role) {
   }
   sections.push(
     { key: "backup", label: "Data Backup" },
-    { key: "deletion", label: "Account Deletion" },
-    { key: "support", label: "Support Center" },
+    { key: "deletion", label: "Account Deletion" }
+  );
+  if (role === "patient") {
+    sections.push({ key: "support", label: "Support Center" });
+  }
+  sections.push(
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
   return sections;
@@ -203,7 +207,6 @@ function AccountPanel({ user, role, onSaved }) {
         // registered, so there's nothing for this call to send for it.
         const updated = await updateMyDoctorProfile({
           email: form.email.trim(),
-          gender: form.gender,
         });
         updatedUser = {
           ...user,
@@ -211,7 +214,6 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: updated.last_name,
           email: updated.email,
           phone: form.phone.trim(),
-          gender: updated.gender,
         };
       } else {
         const updated = await updateMyPatientProfile({
@@ -308,25 +310,27 @@ function AccountPanel({ user, role, onSaved }) {
           )}
         </SettingsRow>
 
-        <SettingsRow label="Sex / Gender">
-          <div className="relative">
-            <select
-              className={`${pillInput} appearance-none pr-9 bg-white cursor-pointer`}
-              style={{ borderColor: Colors.cardBorder }}
-              value={form.gender}
-              onChange={set("gender")}
-            >
-              <option value="">Select Sex / Gender…</option>
-              <option value="Female">Female</option>
-              <option value="Male">Male</option>
-              <option value="Other">Other</option>
-            </select>
-            <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          </div>
-          <div className="mt-1 text-xs" style={{ color: Colors.textMute }}>
-            Used for clinical consultations and demographic health records.
-          </div>
-        </SettingsRow>
+        {role === "patient" && (
+          <SettingsRow label="Sex / Gender">
+            <div className="relative">
+              <select
+                className={`${pillInput} appearance-none pr-9 bg-white cursor-pointer`}
+                style={{ borderColor: Colors.cardBorder }}
+                value={form.gender}
+                onChange={set("gender")}
+              >
+                <option value="">Select Sex / Gender…</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Other">Other</option>
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
+            <div className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+              Used for clinical consultations and demographic health records.
+            </div>
+          </SettingsRow>
+        )}
 
         {role === "patient" && (
           <SettingsRow label="Quick Log In">
@@ -1565,7 +1569,7 @@ export default function Settings() {
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
             {section === "backup" && <BackupPanel />}
             {section === "deletion" && <AccountDeletionPanel user={user} />}
-            {section === "support" && <SupportPanel />}
+            {section === "support" && role === "patient" && <SupportPanel />}
           </div>
         </div>
       </main>

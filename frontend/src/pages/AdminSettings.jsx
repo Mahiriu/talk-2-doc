@@ -28,6 +28,8 @@ import {
   updateMyAdminProfile,
   getStaffDeletionRequests,
   reviewStaffDeletionRequest,
+  getStaffSupportTickets,
+  updateStaffSupportTicket,
 } from "../api/adminHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import AdminHeader from "../components/AdminHeader";
@@ -58,6 +60,7 @@ const SECTIONS = [
   { key: "account", label: "Account information" },
   { key: "password", label: "Password" },
   { key: "deletion_requests", label: "Deletion Requests" },
+  { key: "support_queries", label: "Support Queries" },
   { key: "activity", label: "Activity Log" },
 ];
 
@@ -656,6 +659,311 @@ function StaffDeletionRequestsPanel() {
 }
 
 // --------------------------------------------------------------------------
+// Support Queries & Concerns Panel (Staff only)
+// --------------------------------------------------------------------------
+function StaffSupportQueriesPanel() {
+  const [tickets, setTickets] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [search, setSearch] = useState("");
+  const [actionModal, setActionModal] = useState({ open: false, ticket: null, status: "open", admin_response: "" });
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [statusFeedback, setStatusFeedback] = useState({ open: false, title: "", message: "", status: "success" });
+
+  const loadTickets = async () => {
+    setLoading(true);
+    try {
+      const data = await getStaffSupportTickets({
+        status: filterStatus === "all" ? undefined : filterStatus,
+        search: search.trim() || undefined,
+      });
+      setTickets(data || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTickets();
+  }, [filterStatus]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    loadTickets();
+  };
+
+  const handleOpenAction = (ticket) => {
+    setActionModal({
+      open: true,
+      ticket,
+      status: ticket.status || "open",
+      admin_response: ticket.admin_response || "",
+    });
+    setActionError("");
+  };
+
+  const handleSaveAction = async (e) => {
+    e.preventDefault();
+    if (!actionModal.ticket) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      await updateStaffSupportTicket(actionModal.ticket.id, {
+        status: actionModal.status,
+        admin_response: actionModal.admin_response.trim(),
+      });
+      const ticketId = actionModal.ticket.id;
+      const willNotify = Boolean(actionModal.admin_response.trim());
+      setActionModal({ open: false, ticket: null, status: "open", admin_response: "" });
+      setStatusFeedback({
+        open: true,
+        title: "Inquiry Updated",
+        message: willNotify
+          ? `Response saved! An in-app notification and email alert have been sent to the user.`
+          : `Support inquiry #${ticketId} status updated to ${actionModal.status.replace("_", " ")}.`,
+        status: "success",
+      });
+      loadTickets();
+    } catch (err) {
+      setActionError(err.message || "Failed to update inquiry.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openCount = tickets.filter((t) => t.status === "open").length;
+  const inProgressCount = tickets.filter((t) => t.status === "in_progress").length;
+  const resolvedCount = tickets.filter((t) => t.status === "resolved").length;
+
+  return (
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+            Support Center Queries & Concerns
+          </h2>
+          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+            Review inquiries submitted from the Landing Page Support Center and send responses to notify users.
+          </p>
+        </div>
+      </div>
+
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "all", label: "All" },
+            { id: "open", label: `Open (${openCount})` },
+            { id: "in_progress", label: `In Progress (${inProgressCount})` },
+            { id: "resolved", label: `Resolved (${resolvedCount})` },
+            { id: "closed", label: "Closed" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterStatus(tab.id)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                filterStatus === tab.id
+                  ? "bg-teal-600 text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="relative w-full md:w-64">
+          <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search queries..."
+            className="w-full rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-xs outline-none focus:border-teal-500 focus:bg-white"
+          />
+        </form>
+      </div>
+
+      {/* Queries Table */}
+      <div className="overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+        <table className="w-full min-w-[760px] text-left text-xs">
+          <thead className="bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider">
+            <tr>
+              <th className="px-4 py-3">Inquiry #</th>
+              <th className="px-4 py-3">Sender Details</th>
+              <th className="px-4 py-3">Query / Concern</th>
+              <th className="px-4 py-3">Date</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-slate-400">Loading support queries...</td>
+              </tr>
+            ) : tickets.length ? (
+              tickets.map((t) => (
+                <tr key={t.id} className="hover:bg-slate-50/60 transition">
+                  <td className="px-4 py-3.5 whitespace-nowrap font-bold text-slate-800">
+                    #{t.id}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <p className="font-semibold text-slate-800">{t.user_name}</p>
+                    <p className="text-[11px] text-slate-500">{t.user_email}</p>
+                    {t.phone && <p className="text-[11px] text-slate-400">Tel: {t.phone}</p>}
+                    <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize ${
+                      t.user_role === "doctor" ? "bg-teal-100 text-teal-800" :
+                      t.user_role === "patient" ? "bg-blue-100 text-blue-800" :
+                      "bg-purple-100 text-purple-800"
+                    }`}>
+                      {t.user_role}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 max-w-[260px]">
+                    <p className="font-semibold text-slate-800 truncate" title={t.subject}>{t.subject}</p>
+                    <p className="text-slate-600 line-clamp-2 mt-0.5" title={t.message}>{t.message}</p>
+                    {t.admin_response && (
+                      <p className="text-[10px] text-teal-700 mt-1 line-clamp-1">
+                        <strong>Reply:</strong> {t.admin_response}
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                    {t.created_at ? new Date(t.created_at).toLocaleDateString() : "—"}
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap">
+                    <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      t.status === "resolved" ? "bg-green-100 text-green-800" :
+                      t.status === "in_progress" ? "bg-blue-100 text-blue-800" :
+                      t.status === "closed" ? "bg-slate-100 text-slate-700" :
+                      "bg-amber-100 text-amber-800"
+                    }`}>
+                      {t.status.replace("_", " ")}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAction(t)}
+                      className="rounded-md border border-teal-300 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 transition cursor-pointer"
+                    >
+                      Reply / Review
+                    </button>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-slate-400">No {filterStatus === "all" ? "" : filterStatus} support queries found.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Action Modal */}
+      {actionModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b pb-3 mb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Respond to Inquiry #{actionModal.ticket?.id}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  From: {actionModal.ticket?.user_name} ({actionModal.ticket?.user_email}) {actionModal.ticket?.phone ? `• ${actionModal.ticket?.phone}` : ""} — <span className="capitalize font-semibold">{actionModal.ticket?.user_role}</span>
+                </p>
+              </div>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                actionModal.ticket?.status === "resolved" ? "bg-green-100 text-green-800" :
+                actionModal.ticket?.status === "in_progress" ? "bg-blue-100 text-blue-800" :
+                actionModal.ticket?.status === "closed" ? "bg-slate-100 text-slate-700" :
+                "bg-amber-100 text-amber-800"
+              }`}>
+                {actionModal.ticket?.status.replace("_", " ")}
+              </span>
+            </div>
+
+            <div className="rounded-lg bg-slate-50 p-3 mb-4 border border-slate-200">
+              <p className="text-xs font-bold text-slate-800">{actionModal.ticket?.subject}</p>
+              <p className="mt-1 text-xs text-slate-600 whitespace-pre-line leading-relaxed">{actionModal.ticket?.message}</p>
+            </div>
+
+            {actionError && (
+              <p className="mb-3 text-xs font-semibold text-red-600">{actionError}</p>
+            )}
+
+            <form onSubmit={handleSaveAction}>
+              <div className="mb-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Update Status
+                </label>
+                <select
+                  value={actionModal.status}
+                  onChange={(e) => setActionModal((prev) => ({ ...prev, status: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs outline-none focus:border-teal-500"
+                >
+                  <option value="open">Open</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+
+              <div className="mb-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Admin Reply / Response Notes
+                </label>
+                <textarea
+                  rows={4}
+                  value={actionModal.admin_response}
+                  onChange={(e) => setActionModal((prev) => ({ ...prev, admin_response: e.target.value }))}
+                  placeholder="Enter your reply to the user. This will notify them in-app and send an email alert..."
+                  className="w-full rounded-lg border border-slate-200 bg-white p-3 text-xs outline-none focus:border-teal-500"
+                />
+                <p className="mt-1 text-[11px] text-teal-700">
+                  Replying automatically sends an in-app notification and email response to the sender.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActionModal({ open: false, ticket: null, status: "open", admin_response: "" })}
+                  disabled={submitting}
+                  className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-full bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? "Saving & Notifying..." : "Save & Reply"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <StatusModal
+        open={statusFeedback.open}
+        status={statusFeedback.status}
+        title={statusFeedback.title}
+        message={statusFeedback.message}
+        onClose={() => setStatusFeedback({ open: false, title: "", message: "", status: "success" })}
+      />
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
 // Activity Log — the staff version of Settings.jsx's AuditLogsPage. Fetched
 // from the same real backend (GET /core/activity-logs), which is already
 // scoped to `user=request.user` server-side — a staff account only ever
@@ -1042,6 +1350,7 @@ export default function AdminSettings() {
             {section === "account" && <AccountPanel user={user} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
             {section === "deletion_requests" && <StaffDeletionRequestsPanel />}
+            {(section === "support_queries" || section === "support_tickets") && <StaffSupportQueriesPanel />}
           </div>
         </div>
       </main>

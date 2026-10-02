@@ -77,9 +77,9 @@ export const reviewStaffDeletionRequest = async (id, decision, review_notes = ""
   }
 };
 
-export const submitSupportTicket = async ({ subject, message }) => {
+export const submitSupportTicket = async (payload) => {
   try {
-    const { data } = await api.post("/core/support-tickets", { subject, message });
+    const { data } = await api.post("/core/support-tickets", payload);
     return data;
   } catch (error) {
     throw new Error(extractError(error));

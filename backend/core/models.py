@@ -80,8 +80,11 @@ class SupportTicket(models.Model):
         RESOLVED = "resolved", "Resolved"
         CLOSED = "closed", "Closed"
 
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="support_tickets")
-    subject = models.CharField(max_length=200)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name="support_tickets")
+    name = models.CharField(max_length=150, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=20, blank=True, default="")
+    subject = models.CharField(max_length=200, blank=True, default="")
     message = models.TextField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
     admin_response = models.TextField(blank=True, default="")
@@ -92,4 +95,5 @@ class SupportTicket(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"Ticket #{self.id}: {self.subject} ({self.user.email})"
+        ident = self.user.email if self.user else (self.email or self.name or "Visitor")
+        return f"Ticket #{self.id}: {self.subject} ({ident})"
