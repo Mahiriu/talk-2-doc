@@ -750,6 +750,8 @@ def list_patient_submitted_ids(request):
             "is_minor": is_minor,
             "is_suspended": u.is_suspended,
             "suspension_reason": u.suspension_reason,
+            "is_active": u.is_active,
+            "is_deleted": not u.is_active,
             "has_consent": bool(consent and consent.consent_given),
             "id_type": p.id_type or (consent.get_id_type_display() if consent else "—"),
             "id_front": patient_front or consent_front,

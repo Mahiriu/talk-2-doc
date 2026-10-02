@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronDown, Eye, X, ShieldCheck, UserCheck, AlertTriangle, Ban, CheckCircle2 } from "lucide-react";
+import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronDown, Eye, X, Check, ShieldCheck, UserCheck, AlertTriangle, Ban, CheckCircle2 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerifications } from "../api/verificationHandler";
 import { getPatientSubmittedIds, suspendUser, unsuspendUser } from "../api/adminHandler";
@@ -558,51 +558,51 @@ export default function AdminVerificationList() {
                           </div>
                         </td>
 
-                        {/* 2. Age: properly fetch birthdate and age */}
+                        {/* 2. Age: properly fetch age, and swap DOB with text indicating whether Adult or Minor */}
                         <td className="px-5 py-3.5 whitespace-nowrap">
                           <div className="font-medium" style={{ color: Colors.textDark }}>
                             {age !== null && age !== undefined ? `${age} yrs old` : "—"}
                           </div>
-                          <div className="text-xs text-slate-400">
-                            DOB: {formatBirthDate(row.date_of_birth)}
+                          <div className="text-xs text-slate-500 font-medium">
+                            {isMinor ? "Minor" : "Adult"}
                           </div>
                         </td>
 
-                        {/* 3. Guardian: medium-rounded rectangle Gray: Adult, Red: No Guardian Listed */}
+                        {/* 3. Guardian: Gray N/A for Adult, Green check mark for Minor with guardian, Red X for Minor without guardian */}
                         <td className="px-5 py-3.5 whitespace-nowrap">
                           {!isMinor ? (
-                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                              Adult
-                            </span>
-                          ) : row.guardian_name ? (
-                            <span className="inline-flex flex-col rounded-md px-2.5 py-1 text-xs bg-slate-50 text-slate-700 border border-slate-200" title={`Guardian: ${row.guardian_name}`}>
-                              <span className="font-semibold truncate max-w-[150px]">{row.guardian_name}</span>
-                              <span className="text-[10px] text-slate-500">{row.family_role || "Guardian"}</span>
+                            <span className="text-xs text-slate-400 font-medium">N/A</span>
+                          ) : (row.guardian_name || row.has_consent) ? (
+                            <span
+                              className="inline-flex items-center justify-center text-green-600"
+                              title={row.guardian_name ? `Guardian: ${row.guardian_name}${row.family_role ? ` (${row.family_role})` : ""}` : "Guardian listed"}
+                            >
+                              <Check size={18} className="stroke-[2.5]" />
                             </span>
                           ) : (
-                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium bg-red-100 text-red-700 border border-red-200">
-                              No Guardian Listed
+                            <span
+                              className="inline-flex items-center justify-center text-red-500"
+                              title="No Guardian Listed"
+                            >
+                              <X size={18} className="stroke-[2.5]" />
                             </span>
                           )}
                         </td>
 
-                        {/* 4. Consent/ID Proof: valid ID type on top, and green button saying View ID */}
+                        {/* 4. Consent/ID Proof: View ID button if ID submitted, else grayed-out N/A */}
                         <td className="px-5 py-3.5 whitespace-nowrap">
-                          <div className="text-xs font-medium text-slate-700 mb-1.5 truncate max-w-[180px]">
-                            {row.id_type && row.id_type !== "—" ? row.id_type : (row.has_id ? "Valid ID" : "No ID attached")}
-                          </div>
                           {row.has_id ? (
                             <button
                               type="button"
                               onClick={() => setViewingIdPatient(row)}
-                              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 cursor-pointer"
                               style={{ background: Colors.green }}
                             >
                               <Eye size={13} />
                               View ID
                             </button>
                           ) : (
-                            <span className="text-xs text-slate-400">No ID submitted</span>
+                            <span className="text-xs text-slate-400 font-medium">N/A</span>
                           )}
                         </td>
 
@@ -611,15 +611,15 @@ export default function AdminVerificationList() {
                           {row.registered_on ? formatDate(row.registered_on) : "—"}
                         </td>
 
-                        {/* 6. Account Status: medium-rounded rectangles Green: Active, Yellow: Minor, Red: Suspended */}
+                        {/* 6. Account Status: Active, Suspended, and Deleted */}
                         <td className="px-5 py-3.5 whitespace-nowrap">
-                          {row.is_suspended ? (
+                          {Boolean(row.is_deleted || row.is_active === false || row.status === "deleted" || row.account_status === "deleted") ? (
+                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                              Deleted
+                            </span>
+                          ) : row.is_suspended ? (
                             <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-red-100 text-red-700 border border-red-200" title={row.suspension_reason || "Suspended"}>
                               Suspended
-                            </span>
-                          ) : isMinor ? (
-                            <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-yellow-100 text-yellow-800 border border-yellow-200">
-                              Minor
                             </span>
                           ) : (
                             <span className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold bg-green-100 text-green-700 border border-green-200">
