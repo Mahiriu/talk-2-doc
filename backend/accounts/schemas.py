@@ -348,6 +348,14 @@ class DeletionRequestOutSchema(Schema):
     admin_notes: str
     created_at: datetime
 
+    # Direct aliases for frontend admin table compatibility
+    user_name: str = ""
+    user_email: str = ""
+    user_role: str = ""
+    requested_at: datetime | None = None
+    scheduled_deletion_at: datetime | None = None
+    staff_notes: str = ""
+
     @staticmethod
     def resolve_email(obj):
         return obj.user.email
@@ -358,7 +366,31 @@ class DeletionRequestOutSchema(Schema):
 
     @staticmethod
     def resolve_full_name(obj):
-        return obj.user.get_full_name() or obj.user.username
+        return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.username or obj.user.email
+
+    @staticmethod
+    def resolve_user_name(obj):
+        return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.username or obj.user.email
+
+    @staticmethod
+    def resolve_user_email(obj):
+        return obj.user.email
+
+    @staticmethod
+    def resolve_user_role(obj):
+        return obj.user.role
+
+    @staticmethod
+    def resolve_requested_at(obj):
+        return obj.created_at
+
+    @staticmethod
+    def resolve_scheduled_deletion_at(obj):
+        return obj.scheduled_deletion_date
+
+    @staticmethod
+    def resolve_staff_notes(obj):
+        return obj.admin_notes
 
     @staticmethod
     def resolve_reviewed_by(obj):

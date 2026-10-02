@@ -22,6 +22,8 @@ class Notification(models.Model):
         SCRIBE_CONSENT_RESPONSE = "scribe_consent_response", "AI Scribe Consent Response"
         DELETION_REQUESTED = "deletion_requested", "Account Deletion Requested"
         DELETION_CANCELLED = "deletion_cancelled", "Account Deletion Cancelled"
+        DELETION_REJECTED = "deletion_rejected", "Account Deletion Rejected"
+        DELETION_APPROVED = "deletion_approved", "Account Deletion Approved"
         SUPPORT_TICKET_SUBMITTED = "support_ticket_submitted", "Support Ticket Submitted"
 
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")

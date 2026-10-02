@@ -1083,6 +1083,39 @@ def _send_admin_deletion_request_email(admin_user, requesting_user, reason, sche
         logger.exception("Failed to send admin deletion notification email to %s", admin_user.email)
 
 
+def _send_user_deletion_rejected_email(user, admin_notes):
+    name = user.first_name or "there"
+    subject = "[Talk2Doc] Update regarding your Account Deletion Request"
+    notes_str = admin_notes.strip() or "No specific rationale was provided."
+
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>Your account deletion request has been reviewed by the Talk2Doc administrative team and was <strong>rejected</strong>.</p>"
+        f"<p><strong>Administrator Notes:</strong> {notes_str}</p>"
+        f"<p>Your account remains active and available for use. If you have questions or need further clarification, you may reach out to our support team.</p>"
+        f"<p>— Talk2Doc Team</p>"
+    )
+
+    message = (
+        f"Hi {name},\n\n"
+        f"Your account deletion request has been reviewed by the Talk2Doc administrative team and was rejected.\n\n"
+        f"Administrator Notes: {notes_str}\n\n"
+        f"Your account remains active and available for use. If you have questions or need further clarification, you may reach out to our support team.\n\n"
+        f"— Talk2Doc Team"
+    )
+    try:
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            html_message=html_message,
+            fail_silently=True,
+        )
+    except Exception:
+        logger.exception("Failed to send deletion rejected email to user %s", user.id)
+
+
 @router.get("/me/deletion-request", auth=JWTAuth())
 def get_my_deletion_request(request):
     user = request.user
@@ -1168,6 +1201,14 @@ def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema)
             f"Approved deletion request for {req.user.email} (scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')})",
             ActivityLog.Status.WARNING,
         )
+        notify(
+            recipient=req.user,
+            notification_type=Notification.NotificationType.DELETION_APPROVED,
+            title="Account Deletion Request Approved",
+            body=f"Your account deletion request has been approved. Scheduled deletion date: {req.scheduled_deletion_date.strftime('%B %d, %Y')}.",
+            link="/settings?section=deletion",
+            is_urgent=True,
+        )
         return {"detail": f"Account deletion scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')}. User remains active during the 30-day period."}
     elif data.decision == "rejected":
         req.status = AccountDeletionRequest.Status.REJECTED
@@ -1181,5 +1222,19 @@ def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema)
             f"Rejected deletion request for {req.user.email}: {data.admin_notes}",
             ActivityLog.Status.SUCCESS,
         )
-        return {"detail": f"Request marked as rejected."}
+
+        # Notify the user that their account deletion request was rejected
+        reason_text = f" Reason: {data.admin_notes.strip()}" if data.admin_notes.strip() else ""
+        notify(
+            recipient=req.user,
+            notification_type=Notification.NotificationType.DELETION_REJECTED,
+            title="Account Deletion Request Rejected",
+            body=f"Your account deletion request has been reviewed and rejected by the administrator.{reason_text}",
+            link="/settings?section=deletion",
+            is_urgent=True,
+        )
+        if req.user.email:
+            _send_user_deletion_rejected_email(req.user, data.admin_notes)
+
+        return {"detail": "Request marked as rejected and user has been notified."}
     return {"detail": f"Request marked as {req.status}."}

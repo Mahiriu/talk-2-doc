@@ -512,69 +512,78 @@ function StaffDeletionRequestsPanel() {
                 <td colSpan={6} className="py-8 text-center text-slate-400">Loading deletion requests...</td>
               </tr>
             ) : filtered.length ? (
-              filtered.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50/60 transition">
-                  <td className="px-4 py-3.5">
-                    <p className="font-semibold text-slate-800">{r.user_name}</p>
-                    <p className="text-[11px] text-slate-400">{r.user_email}</p>
-                    <span className="mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize bg-slate-100 text-slate-600">
-                      {r.user_role}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
-                    {r.requested_at ? new Date(r.requested_at).toLocaleDateString() : "—"}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-700">
-                    {r.scheduled_deletion_at ? new Date(r.scheduled_deletion_at).toLocaleDateString() : "—"}
-                  </td>
-                  <td className="px-4 py-3.5 max-w-[200px]">
-                    <p className="line-clamp-2 text-slate-700 italic" title={r.reason}>"{r.reason}"</p>
-                  </td>
-                  <td className="px-4 py-3.5 max-w-[220px]">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                      r.status === "approved" ? "bg-green-100 text-green-800" :
-                      r.status === "rejected" ? "bg-red-100 text-red-800" :
-                      r.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-800"
-                    }`}>
-                      {r.status}
-                    </span>
-                    {r.status === "cancelled" && r.cancellation_reason && (
-                      <p className="mt-1 text-[11px] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
-                        <strong>User Cancelled:</strong> "{r.cancellation_reason}"
-                      </p>
-                    )}
-                    {r.staff_notes && (
-                      <p className="mt-1 text-[11px] text-slate-500 line-clamp-2" title={r.staff_notes}>
-                        <strong>Staff Notes:</strong> "{r.staff_notes}"
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                    {r.status === "pending" ? (
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReview(r, "approved")}
-                          className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReview(r, "rejected")}
-                          className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 capitalize">
+              filtered.map((r) => {
+                const userName = r.user_name || r.full_name || (r.email ? r.email.split("@")[0] : "—");
+                const userEmail = r.user_email || r.email || "—";
+                const userRole = r.user_role || r.role || "—";
+                const requestedDate = r.requested_at || r.created_at;
+                const scheduledDate = r.scheduled_deletion_at || r.scheduled_deletion_date;
+                const staffNotes = r.staff_notes || r.admin_notes;
+
+                return (
+                  <tr key={r.id} className="hover:bg-slate-50/60 transition">
+                    <td className="px-4 py-3.5">
+                      <p className="font-semibold text-slate-800">{userName}</p>
+                      <p className="text-[11px] text-slate-400">{userEmail}</p>
+                      <span className="mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize bg-slate-100 text-slate-600">
+                        {userRole}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                      {requestedDate ? new Date(requestedDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-700">
+                      {scheduledDate ? new Date(scheduledDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                    </td>
+                    <td className="px-4 py-3.5 max-w-[200px]">
+                      <p className="line-clamp-2 text-slate-700 italic" title={r.reason}>"{r.reason}"</p>
+                    </td>
+                    <td className="px-4 py-3.5 max-w-[220px]">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        r.status === "approved" ? "bg-green-100 text-green-800" :
+                        r.status === "rejected" ? "bg-red-100 text-red-800" :
+                        r.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-800"
+                      }`}>
                         {r.status}
                       </span>
-                    )}
-                  </td>
-                </tr>
-              ))
+                      {r.status === "cancelled" && r.cancellation_reason && (
+                        <p className="mt-1 text-[11px] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
+                          <strong>User Cancelled:</strong> "{r.cancellation_reason}"
+                        </p>
+                      )}
+                      {staffNotes && (
+                        <p className="mt-1 text-[11px] text-slate-500 line-clamp-2" title={staffNotes}>
+                          <strong>Staff Notes:</strong> "{staffNotes}"
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      {r.status === "pending" ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReview(r, "approved")}
+                            className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReview(r, "rejected")}
+                            className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 capitalize">
+                          {r.status}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
             ) : (
               <tr>
                 <td colSpan={6} className="py-8 text-center text-slate-400">No {filterStatus} deletion requests found.</td>
@@ -592,7 +601,7 @@ function StaffDeletionRequestsPanel() {
               {reviewModal.decision === "approved" ? "Approve 30-Day Scheduled Deletion" : "Reject Deletion Request"} #{reviewModal.req?.id}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              User: {reviewModal.req?.user_name} ({reviewModal.req?.user_email})
+              User: {reviewModal.req?.user_name || reviewModal.req?.full_name || reviewModal.req?.email || "—"} ({reviewModal.req?.user_email || reviewModal.req?.email || "—"})
             </p>
 
             {reviewModal.decision === "approved" && (

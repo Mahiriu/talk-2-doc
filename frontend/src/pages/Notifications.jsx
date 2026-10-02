@@ -62,6 +62,8 @@ const TYPE_META = {
   refund_rejected: { Icon: Banknote, bg: Colors.dangerTint, color: Colors.danger },
   deletion_requested: { Icon: AlertCircle, bg: Colors.dangerTint, color: Colors.danger },
   deletion_cancelled: { Icon: Bell, bg: Colors.blueTint, color: Colors.blue },
+  deletion_rejected: { Icon: AlertCircle, bg: Colors.dangerTint, color: Colors.danger },
+  deletion_approved: { Icon: ShieldCheck, bg: "#dcfce7", color: Colors.green },
   support_ticket_submitted: { Icon: MessageCircle, bg: "#ccfbf1", color: "#0d9488" },
 };
 const DEFAULT_META = { Icon: Bell, bg: "#f3f4f6", color: Colors.textMute };
