@@ -642,14 +642,6 @@ export default function WaitingRoom({
             otherInCall={isDoctor ? patientInCall : doctorInCall}
             scribeConsent={scribeConsent}
             onPresenceChange={onCallPresence}
-            onScribeNotice={() => {
-              if (!isDoctor) {
-                pushToast({
-                  title: "AI Scribe opened",
-                  message: `${otherName} has opened AI Scribe to document this consultation.`,
-                });
-              }
-            }}
           />
         </div>
       )}

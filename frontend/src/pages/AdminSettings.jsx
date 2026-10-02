@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Mail,
   Phone,
@@ -24,53 +24,50 @@ import {
   changePassword,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { updateMyAdminProfile, getStaffDeletionRequests, reviewStaffDeletionRequest } from "../api/adminHandler";
+import {
+  updateMyAdminProfile,
+  getStaffDeletionRequests,
+  reviewStaffDeletionRequest,
+  getStaffSupportTickets,
+  updateStaffSupportTicket,
+} from "../api/adminHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
 import DatePicker from "../components/DatePicker";
 
-// Same format as the patient/doctor Settings.jsx, reskinned with the staff
-// portal's blue accent (matches StaffDashboard.jsx/StaffLogIn.jsx) instead
-// of the patient/doctor green, so it reads as part of the staff portal
-// rather than a copy-pasted patient page.
+// Styled to match the portal's primary palette: shades of teal, green, and white.
 const Colors = {
   page: "#f7f9fb",
   cardBorder: "#eef0f2",
   fieldBg: "#f7f9fb",
   textDark: "#1f2731",
   textMute: "#5c6166",
-  blue: "#2563eb",
+  teal: "#0d9488",
+  tealDark: "#0f766e",
+  tealLight: "#ccfbf1",
+  tealBg: "#f0fdfa",
+  green: "#16a34a",
+  greenText: "#15803d",
+  greenBg: "#dcfce7",
   danger: "#dc2626",
   amberText: "#a16207",
   amberBg: "#fef9c3",
-  greenText: "#16a34a",
-  greenBg: "#dcfce7",
 };
-
-function GoogleIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
-      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
-      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
-    </svg>
-  );
-}
 
 const SECTIONS = [
   { key: "account", label: "Account information" },
   { key: "password", label: "Password" },
   { key: "deletion_requests", label: "Deletion Requests" },
+  { key: "support_tickets", label: "Support Tickets" },
   { key: "activity", label: "Activity Log" },
 ];
 
 const pillInput =
-  "w-full rounded-full border bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
+  "w-full rounded-full border bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
 const softInput =
-  "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
+  "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
 
 function SettingsRow({ label, children }) {
   return (
@@ -108,8 +105,8 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
             type="button"
             onClick={onContinue}
             disabled={continueDisabled}
-            className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent sm:text-sm"
-            style={{ borderColor: Colors.blue, color: Colors.blue }}
+            className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent sm:text-sm"
+            style={{ borderColor: Colors.teal, color: Colors.teal }}
           >
             {continueLabel}
           </button>
@@ -137,7 +134,6 @@ function AccountPanel({ user, onSaved }) {
   );
   const [form, setForm] = useState(initial);
   const [verifyMsg, setVerifyMsg] = useState("");
-  const [linkMsg, setLinkMsg] = useState("");
   const [modal, setModal] = useState({ open: false });
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -215,13 +211,13 @@ function AccountPanel({ user, onSaved }) {
               <span className="text-xs font-medium" style={{ color: "#d97706" }}>
                 Your email address is not verified yet.
               </span>
-              <button type="button" onClick={() => setVerifyMsg("We've sent a new verification link to your email.")} className="text-xs font-semibold" style={{ color: Colors.blue }}>
+              <button type="button" onClick={() => setVerifyMsg("We've sent a new verification link to your email.")} className="text-xs font-semibold" style={{ color: Colors.teal }}>
                 Verify now
               </button>
             </div>
           )}
           {verifyMsg && (
-            <p className="mt-1 text-xs" style={{ color: Colors.blue }}>
+            <p className="mt-1 text-xs" style={{ color: Colors.teal }}>
               {verifyMsg}
             </p>
           )}
@@ -233,32 +229,10 @@ function AccountPanel({ user, onSaved }) {
             <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} onChange={set("phone")} placeholder="Add a phone number" />
           </div>
           {form.phone && (
-            <p className="mt-1 text-xs font-medium" style={{ color: Colors.blue }}>
+            <p className="mt-1 text-xs font-medium" style={{ color: Colors.teal }}>
               Verified
             </p>
           )}
-        </SettingsRow>
-
-        <SettingsRow label="Quick Log In">
-          <div>
-            <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
-              Link Google
-            </p>
-            <button
-              type="button"
-              onClick={() => setLinkMsg("Google sign-in isn't available yet.")}
-              className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition hover:bg-slate-50"
-              style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
-            >
-              <GoogleIcon />
-              Link your Google account
-            </button>
-            {linkMsg && (
-              <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>
-                {linkMsg}
-              </p>
-            )}
-          </div>
         </SettingsRow>
       </div>
 
@@ -267,7 +241,7 @@ function AccountPanel({ user, onSaved }) {
         status={modal.status}
         title={modal.title}
         message={modal.message}
-        accent={Colors.blue}
+        accent={Colors.teal}
         onClose={() => setModal({ open: false })}
       />
     </div>
@@ -400,7 +374,7 @@ function PasswordPanel() {
       </p>
       <ul className="mt-1 space-y-0.5 pl-5 text-xs">
         {rules.map((r) => (
-          <li key={r.label} className="list-disc transition-colors" style={{ color: r.ok ? Colors.blue : Colors.textMute }}>
+          <li key={r.label} className="list-disc transition-colors" style={{ color: r.ok ? Colors.teal : Colors.textMute }}>
             {r.label}
           </li>
         ))}
@@ -412,7 +386,7 @@ function PasswordPanel() {
         </p>
       )}
       {success && (
-        <p className="mt-3 text-sm font-medium" style={{ color: Colors.blue }}>
+        <p className="mt-3 text-sm font-medium" style={{ color: Colors.greenText }}>
           Password updated.
         </p>
       )}
@@ -479,8 +453,8 @@ function StaffDeletionRequestsPanel() {
   return (
     <div>
       <PanelHeader
-        title="Account Deletion & Deactivation Requests"
-        description="Review 30-day grace period requests submitted by patients and doctors in compliance with DPA 2012."
+        title="Account Deletion Requests"
+        description="Review 30-day grace period account deletion requests submitted by patients and doctors in compliance with DPA 2012."
       />
 
       {successMsg && (
@@ -500,7 +474,7 @@ function StaffDeletionRequestsPanel() {
 
       {/* Filter Tabs */}
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {["all", "pending", "approved", "completed", "rejected", "cancelled"].map((st) => {
+        {["all", "pending", "approved", "rejected", "cancelled"].map((st) => {
           const count = st === "all" ? requests.length : requests.filter((r) => r.status === st).length;
           const active = filterStatus === st;
           return (
@@ -510,11 +484,11 @@ function StaffDeletionRequestsPanel() {
               onClick={() => setFilterStatus(st)}
               className={`rounded-full px-3 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
                 active
-                  ? "bg-blue-600 text-white shadow-xs"
+                  ? "bg-teal-600 text-white shadow-xs"
                   : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               }`}
             >
-              {st === "completed" ? "Deactivated" : st} <span className="ml-1 opacity-70">({count})</span>
+              {st} <span className="ml-1 opacity-70">({count})</span>
             </button>
           );
         })}
@@ -525,7 +499,6 @@ function StaffDeletionRequestsPanel() {
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
               <th className="px-4 py-3 font-semibold">User</th>
-              <th className="px-4 py-3 font-semibold">Type</th>
               <th className="px-4 py-3 font-semibold">Requested</th>
               <th className="px-4 py-3 font-semibold">Scheduled Date</th>
               <th className="px-4 py-3 font-semibold">Reason</th>
@@ -536,7 +509,7 @@ function StaffDeletionRequestsPanel() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-400">Loading deletion requests...</td>
+                <td colSpan={6} className="py-8 text-center text-slate-400">Loading deletion requests...</td>
               </tr>
             ) : filtered.length ? (
               filtered.map((r) => (
@@ -548,30 +521,22 @@ function StaffDeletionRequestsPanel() {
                       {r.user_role}
                     </span>
                   </td>
-                  <td className="px-4 py-3.5">
-                    <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold capitalize ${
-                      r.request_type === "deletion" ? "bg-red-50 text-red-700 border border-red-200" : "bg-amber-50 text-amber-700 border border-amber-200"
-                    }`}>
-                      {r.request_type}
-                    </span>
-                  </td>
                   <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
                     {r.requested_at ? new Date(r.requested_at).toLocaleDateString() : "—"}
                   </td>
                   <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-700">
                     {r.scheduled_deletion_at ? new Date(r.scheduled_deletion_at).toLocaleDateString() : "—"}
                   </td>
-                  <td className="px-4 py-3.5 max-w-[180px]">
+                  <td className="px-4 py-3.5 max-w-[200px]">
                     <p className="line-clamp-2 text-slate-700 italic" title={r.reason}>"{r.reason}"</p>
                   </td>
-                  <td className="px-4 py-3.5 max-w-[200px]">
+                  <td className="px-4 py-3.5 max-w-[220px]">
                     <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                       r.status === "approved" ? "bg-green-100 text-green-800" :
-                      r.status === "completed" ? "bg-emerald-100 text-emerald-800" :
                       r.status === "rejected" ? "bg-red-100 text-red-800" :
                       r.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-800"
                     }`}>
-                      {r.status === "completed" && r.request_type === "deactivation" ? "Deactivated" : r.status}
+                      {r.status}
                     </span>
                     {r.status === "cancelled" && r.cancellation_reason && (
                       <p className="mt-1 text-[11px] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
@@ -592,7 +557,7 @@ function StaffDeletionRequestsPanel() {
                           onClick={() => handleOpenReview(r, "approved")}
                           className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
                         >
-                          {r.request_type === "deactivation" ? "Deactivate" : "Approve 30-Day"}
+                          Approve
                         </button>
                         <button
                           type="button"
@@ -604,7 +569,7 @@ function StaffDeletionRequestsPanel() {
                       </div>
                     ) : (
                       <span className="text-[11px] text-slate-400 capitalize">
-                        {r.status === "completed" ? "Deactivated" : r.status}
+                        {r.status}
                       </span>
                     )}
                   </td>
@@ -612,7 +577,7 @@ function StaffDeletionRequestsPanel() {
               ))
             ) : (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-400">No {filterStatus} deletion requests found.</td>
+                <td colSpan={6} className="py-8 text-center text-slate-400">No {filterStatus} deletion requests found.</td>
               </tr>
             )}
           </tbody>
@@ -624,9 +589,7 @@ function StaffDeletionRequestsPanel() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <h3 className="text-base font-bold text-slate-900 capitalize">
-              {reviewModal.decision === "approved"
-                ? (reviewModal.req?.request_type === "deactivation" ? "Deactivate Account Instantly" : "Approve 30-Day Scheduled Deletion")
-                : `Reject ${reviewModal.req?.request_type === "deactivation" ? "Deactivation" : "Deletion"} Request`} #{reviewModal.req?.id}
+              {reviewModal.decision === "approved" ? "Approve 30-Day Scheduled Deletion" : "Reject Deletion Request"} #{reviewModal.req?.id}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               User: {reviewModal.req?.user_name} ({reviewModal.req?.user_email})
@@ -634,15 +597,9 @@ function StaffDeletionRequestsPanel() {
 
             {reviewModal.decision === "approved" && (
               <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 leading-relaxed">
-                {reviewModal.req?.request_type === "deactivation" ? (
-                  <p>
-                    <strong className="text-slate-800">Instant Deactivation:</strong> Approving this request will immediately suspend the user's account, logging them out and preventing any further logins.
-                  </p>
-                ) : (
-                  <p>
-                    <strong className="text-slate-800">30-Day Cooling-off Schedule:</strong> Approving confirms the 30-day deletion schedule. The account remains active for the remaining days unless the user cancels the deletion request.
-                  </p>
-                )}
+                <p>
+                  <strong className="text-slate-800">30-Day Cooling-off Schedule:</strong> Approving confirms the 30-day deletion schedule. The account remains active for the remaining days unless the user cancels the deletion request.
+                </p>
               </div>
             )}
 
@@ -659,7 +616,7 @@ function StaffDeletionRequestsPanel() {
                 value={reviewModal.notes}
                 onChange={(e) => setReviewModal((prev) => ({ ...prev, notes: e.target.value }))}
                 placeholder="Enter any administrative notes or rationale..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs outline-none focus:border-blue-400 focus:bg-white"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs outline-none focus:border-teal-500 focus:bg-white"
                 required={reviewModal.decision === "rejected"}
               />
 
@@ -681,13 +638,308 @@ function StaffDeletionRequestsPanel() {
                 >
                   {reviewSubmitting
                     ? "Processing..."
-                    : `Confirm ${reviewModal.decision === "approved" ? (reviewModal.req?.request_type === "deactivation" ? "Instant Deactivation" : "Approval") : "Rejection"}`}
+                    : `Confirm ${reviewModal.decision === "approved" ? "Approval" : "Rejection"}`}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
+// Support Tickets Management Panel (Staff only)
+// --------------------------------------------------------------------------
+function StaffSupportTicketsPanel() {
+  const [tickets, setTickets] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [search, setSearch] = useState("");
+  const [actionModal, setActionModal] = useState({ open: false, ticket: null, status: "open", admin_response: "" });
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [statusFeedback, setStatusFeedback] = useState({ open: false, title: "", message: "", status: "success" });
+
+  const loadTickets = async () => {
+    setLoading(true);
+    try {
+      const data = await getStaffSupportTickets({
+        status: filterStatus === "all" ? undefined : filterStatus,
+        search: search.trim() || undefined,
+      });
+      setTickets(data || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTickets();
+  }, [filterStatus]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    loadTickets();
+  };
+
+  const handleOpenAction = (ticket) => {
+    setActionModal({
+      open: true,
+      ticket,
+      status: ticket.status || "open",
+      admin_response: ticket.admin_response || "",
+    });
+    setActionError("");
+  };
+
+  const handleSaveAction = async (e) => {
+    e.preventDefault();
+    if (!actionModal.ticket) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      await updateStaffSupportTicket(actionModal.ticket.id, {
+        status: actionModal.status,
+        admin_response: actionModal.admin_response.trim(),
+      });
+      setActionModal({ open: false, ticket: null, status: "open", admin_response: "" });
+      setStatusFeedback({
+        open: true,
+        title: "Ticket Updated",
+        message: `Support ticket #${actionModal.ticket.id} status updated to ${actionModal.status.replace("_", " ")}.`,
+        status: "success",
+      });
+      loadTickets();
+    } catch (err) {
+      setActionError(err.message || "Failed to update ticket.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openCount = tickets.filter((t) => t.status === "open").length;
+  const inProgressCount = tickets.filter((t) => t.status === "in_progress").length;
+  const resolvedCount = tickets.filter((t) => t.status === "resolved").length;
+
+  return (
+    <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+            Support Tickets
+          </h2>
+          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+            Manage inquiries, feedback, and support concerns submitted by patients and doctors.
+          </p>
+        </div>
+      </div>
+
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "all", label: "All" },
+            { id: "open", label: `Open (${openCount})` },
+            { id: "in_progress", label: `In Progress (${inProgressCount})` },
+            { id: "resolved", label: `Resolved (${resolvedCount})` },
+            { id: "closed", label: "Closed" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterStatus(tab.id)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                filterStatus === tab.id
+                  ? "bg-teal-600 text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="relative w-full md:w-64">
+          <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tickets..."
+            className="w-full rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-xs outline-none focus:border-teal-500 focus:bg-white"
+          />
+        </form>
+      </div>
+
+      {/* Tickets Table */}
+      <div className="overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+        <table className="w-full min-w-[760px] text-left text-xs">
+          <thead className="bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider">
+            <tr>
+              <th className="px-4 py-3">Ticket</th>
+              <th className="px-4 py-3">User</th>
+              <th className="px-4 py-3">Subject & Concern</th>
+              <th className="px-4 py-3">Date</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-slate-400">Loading support tickets...</td>
+              </tr>
+            ) : tickets.length ? (
+              tickets.map((t) => (
+                <tr key={t.id} className="hover:bg-slate-50/60 transition">
+                  <td className="px-4 py-3.5 whitespace-nowrap font-bold text-slate-800">
+                    #{t.id}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <p className="font-semibold text-slate-800">{t.user_name}</p>
+                    <p className="text-[11px] text-slate-400">{t.user_email}</p>
+                    <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize ${
+                      t.user_role === "doctor" ? "bg-teal-100 text-teal-800" : "bg-blue-100 text-blue-800"
+                    }`}>
+                      {t.user_role}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 max-w-[260px]">
+                    <p className="font-semibold text-slate-800 truncate" title={t.subject}>{t.subject}</p>
+                    <p className="text-slate-600 line-clamp-2 mt-0.5" title={t.message}>{t.message}</p>
+                    {t.admin_response && (
+                      <p className="text-[10px] text-teal-700 mt-1 line-clamp-1">
+                        <strong>Response:</strong> {t.admin_response}
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                    {t.created_at ? new Date(t.created_at).toLocaleDateString() : "—"}
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap">
+                    <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      t.status === "resolved" ? "bg-green-100 text-green-800" :
+                      t.status === "in_progress" ? "bg-blue-100 text-blue-800" :
+                      t.status === "closed" ? "bg-slate-100 text-slate-700" :
+                      "bg-amber-100 text-amber-800"
+                    }`}>
+                      {t.status.replace("_", " ")}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAction(t)}
+                      className="rounded-md border border-teal-300 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 transition cursor-pointer"
+                    >
+                      Respond
+                    </button>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-slate-400">No {filterStatus === "all" ? "" : filterStatus} support tickets found.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Ticket Action Modal */}
+      {actionModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b pb-3 mb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Review Ticket #{actionModal.ticket?.id}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  From: {actionModal.ticket?.user_name} ({actionModal.ticket?.user_email}) — <span className="capitalize font-semibold">{actionModal.ticket?.user_role}</span>
+                </p>
+              </div>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                actionModal.ticket?.status === "resolved" ? "bg-green-100 text-green-800" :
+                actionModal.ticket?.status === "in_progress" ? "bg-blue-100 text-blue-800" :
+                actionModal.ticket?.status === "closed" ? "bg-slate-100 text-slate-700" :
+                "bg-amber-100 text-amber-800"
+              }`}>
+                {actionModal.ticket?.status.replace("_", " ")}
+              </span>
+            </div>
+
+            <div className="rounded-lg bg-slate-50 p-3 mb-4 border border-slate-200">
+              <p className="text-xs font-bold text-slate-800">{actionModal.ticket?.subject}</p>
+              <p className="mt-1 text-xs text-slate-600 whitespace-pre-line leading-relaxed">{actionModal.ticket?.message}</p>
+            </div>
+
+            {actionError && (
+              <p className="mb-3 text-xs font-semibold text-red-600">{actionError}</p>
+            )}
+
+            <form onSubmit={handleSaveAction}>
+              <div className="mb-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Update Status
+                </label>
+                <select
+                  value={actionModal.status}
+                  onChange={(e) => setActionModal((prev) => ({ ...prev, status: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs outline-none focus:border-teal-500"
+                >
+                  <option value="open">Open</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+
+              <div className="mb-4">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Admin Response / Resolution Notes
+                </label>
+                <textarea
+                  rows={4}
+                  value={actionModal.admin_response}
+                  onChange={(e) => setActionModal((prev) => ({ ...prev, admin_response: e.target.value }))}
+                  placeholder="Enter response or resolution notes visible to the user..."
+                  className="w-full rounded-lg border border-slate-200 bg-white p-3 text-xs outline-none focus:border-teal-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActionModal({ open: false, ticket: null, status: "open", admin_response: "" })}
+                  disabled={submitting}
+                  className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-full bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <StatusModal
+        open={statusFeedback.open}
+        status={statusFeedback.status}
+        title={statusFeedback.title}
+        message={statusFeedback.message}
+        onClose={() => setStatusFeedback({ open: false, title: "", message: "", status: "success" })}
+      />
     </div>
   );
 }
@@ -876,7 +1128,7 @@ function ActivityLogPage({ user, onBack }) {
               ))}
             </select>
 
-            <button type="button" onClick={applyFilters} className="rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90" style={{ background: Colors.blue }}>
+            <button type="button" onClick={applyFilters} className="rounded-full px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 hover:bg-teal-700" style={{ background: Colors.teal }}>
               Filter
             </button>
           </div>
@@ -964,8 +1216,8 @@ function ActivityLogPage({ user, onBack }) {
                   key={p}
                   type="button"
                   onClick={() => setPage(p)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-semibold"
-                  style={p === page ? { background: Colors.blue, color: "white" } : { color: Colors.textDark }}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-semibold cursor-pointer"
+                  style={p === page ? { background: Colors.teal, color: "white" } : { color: Colors.textDark }}
                 >
                   {p}
                 </button>
@@ -991,13 +1243,23 @@ function ActivityLogPage({ user, onBack }) {
 export default function AdminSettings() {
   useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [user, setUser] = useState(() => getCurrentUser());
-  const [section, setSection] = useState("account");
+  const initialSection = searchParams.get("section") || "account";
+  const [section, setSection] = useState(initialSection);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   // On mobile each section is its own full-screen view (list, then detail);
   // on md+ screens the list and detail panel always show side by side, so
   // this flag only ever matters below the md breakpoint.
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(searchParams.get("section")));
+
+  useEffect(() => {
+    const s = searchParams.get("section");
+    if (s && s !== section) {
+      setSection(s);
+      setMobileDetailOpen(true);
+    }
+  }, [searchParams]);
 
   const confirmLogout = () => {
     logout();
@@ -1021,7 +1283,7 @@ export default function AdminSettings() {
           ← Back
         </button>
 
-        <h1 className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-6 text-xl font-bold sm:text-2xl`} style={{ color: Colors.blue }}>
+        <h1 className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-6 text-xl font-bold sm:text-2xl`} style={{ color: Colors.tealDark }}>
           Settings
         </h1>
 
@@ -1035,8 +1297,11 @@ export default function AdminSettings() {
                 key={key}
                 type="button"
                 onClick={() => { setSection(key); setMobileDetailOpen(true); }}
-                className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-slate-50 md:px-3 md:py-2 md:text-sm"
-                style={{ color: section === key ? Colors.blue : Colors.textDark }}
+                className={`w-full rounded-lg px-4 py-3.5 text-left text-base transition md:px-3 md:py-2 md:text-sm cursor-pointer ${
+                  section === key
+                    ? "bg-teal-50 text-teal-800 font-bold"
+                    : "text-slate-700 font-medium hover:bg-slate-50"
+                }`}
               >
                 {label}
               </button>
@@ -1066,6 +1331,7 @@ export default function AdminSettings() {
             {section === "account" && <AccountPanel user={user} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
             {section === "deletion_requests" && <StaffDeletionRequestsPanel />}
+            {section === "support_tickets" && <StaffSupportTicketsPanel />}
           </div>
         </div>
       </main>

@@ -149,6 +149,9 @@ export default function AdminVerificationList() {
   const [suspendModal, setSuspendModal] = useState({ open: false, user: null, reason: "" });
   const [suspendSubmitting, setSuspendSubmitting] = useState(false);
   const [suspendError, setSuspendError] = useState("");
+  const [unsuspendModal, setUnsuspendModal] = useState({ open: false, user: null });
+  const [unsuspendSubmitting, setUnsuspendSubmitting] = useState(false);
+  const [unsuspendError, setUnsuspendError] = useState("");
   const [feedbackModal, setFeedbackModal] = useState({ open: false, title: "", message: "", status: "success" });
 
   const refreshData = () => {
@@ -201,13 +204,19 @@ export default function AdminVerificationList() {
     }
   };
 
-  const handleUnsuspend = async (user) => {
-    const name = user.patient_name || `Dr. ${user.doctor_name}`;
-    if (!window.confirm(`Are you sure you want to lift the suspension for ${name}?`)) {
-      return;
-    }
+  const handleOpenUnsuspend = (user) => {
+    setUnsuspendModal({ open: true, user });
+    setUnsuspendError("");
+  };
+
+  const handleConfirmUnsuspend = async () => {
+    if (!unsuspendModal.user) return;
+    setUnsuspendSubmitting(true);
+    setUnsuspendError("");
+    const name = unsuspendModal.user.patient_name || `Dr. ${unsuspendModal.user.doctor_name}`;
     try {
-      await unsuspendUser(user.user_id);
+      await unsuspendUser(unsuspendModal.user.user_id);
+      setUnsuspendModal({ open: false, user: null });
       setFeedbackModal({
         open: true,
         title: "Account Reinstated",
@@ -216,7 +225,9 @@ export default function AdminVerificationList() {
       });
       refreshData();
     } catch (err) {
-      alert(err.message);
+      setUnsuspendError(err.message || "Failed to unsuspend account.");
+    } finally {
+      setUnsuspendSubmitting(false);
     }
   };
 
@@ -668,7 +679,7 @@ export default function AdminVerificationList() {
                               row.is_suspended ? (
                                 <button
                                   type="button"
-                                  onClick={() => handleUnsuspend(row)}
+                                  onClick={() => handleOpenUnsuspend(row)}
                                   className="rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
                                   title="Reactivate this patient's account"
                                 >
@@ -761,7 +772,7 @@ export default function AdminVerificationList() {
                             row.is_suspended ? (
                               <button
                                 type="button"
-                                onClick={() => handleUnsuspend(row)}
+                                onClick={() => handleOpenUnsuspend(row)}
                                 className="rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
                                 title="Reactivate this doctor's account"
                               >
@@ -1131,6 +1142,52 @@ export default function AdminVerificationList() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Unsuspend User Confirmation Modal */}
+        {unsuspendModal.open && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center gap-3 text-teal-700 mb-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+                  <CheckCircle2 size={20} />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Lift Account Suspension</h3>
+                  <p className="text-xs text-slate-500">
+                    {unsuspendModal.user?.patient_name ? `Patient: ${unsuspendModal.user.patient_name}` : `Doctor: Dr. ${unsuspendModal.user?.doctor_name}`}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed mb-4">
+                Are you sure you want to lift the suspension for this user? Reinstating this account will immediately restore their access to log in, schedule appointments, or participate in consultations.
+              </p>
+
+              {unsuspendError && (
+                <p className="mb-3 text-xs font-semibold text-red-600">{unsuspendError}</p>
+              )}
+
+              <div className="mt-5 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setUnsuspendModal({ open: false, user: null })}
+                  disabled={unsuspendSubmitting}
+                  className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmUnsuspend}
+                  disabled={unsuspendSubmitting}
+                  className="rounded-full bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {unsuspendSubmitting ? "Reinstating..." : "Confirm Unsuspend"}
+                </button>
+              </div>
             </div>
           </div>
         )}

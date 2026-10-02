@@ -366,10 +366,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Experience (years)</label>
             <input type="number" min="0" className={inputClass} value={form.work_experience_years} onChange={set("work_experience_years")} />
           </div>
-          <div className="sm:col-span-2">
-            <label className={labelClass}>Address</label>
-            <input className={inputClass} value={form.address} onChange={set("address")} />
-          </div>
           <div>
             <label className={labelClass}>Specialization</label>
             <input className={inputClass} value={form.specialization} onChange={set("specialization")} />
@@ -921,7 +917,6 @@ export default function DoctorProfile() {
 
                 <div className="mt-6 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-2" style={{ borderColor: DocDash.cardBorder }}>
                   <FieldRow label="Gender" value={profile.gender} />
-                  <FieldRow label="Address" value={profile.address} />
                   <FieldRow label="Experience" value={profile.work_experience_years != null ? `${profile.work_experience_years} years` : null} />
                   <FieldRow label="Education" value={profile.education} />
                   <FieldRow label="License number" value={profile.license_number} />

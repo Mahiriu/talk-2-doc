@@ -124,8 +124,8 @@ export default function DoctorEarningsPanel() {
             <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Gross</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Net</th>
+              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Fee (1.5%)</th>
+              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Net (Wallet)</th>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
             </tr>
           </thead>

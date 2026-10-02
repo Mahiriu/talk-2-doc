@@ -167,6 +167,7 @@ function useLiveKitCall(appointmentId) {
   const [remoteMicMuted, setRemoteMicMuted] = useState(false);
   const [remoteCameraMuted, setRemoteCameraMuted] = useState(false);
   const [remoteScribeNotice, setRemoteScribeNotice] = useState(false);
+  const scribeNoticeShownRef = useRef(false);
   const roomRef = useRef(null);
 
   useEffect(() => {
@@ -212,7 +213,11 @@ function useLiveKitCall(appointmentId) {
         const text = new TextDecoder().decode(payload);
         const data = JSON.parse(text);
         if (data.type === "AI_SCRIBE_OPENED") {
-          setRemoteScribeNotice(true);
+          // Occur only once per session, does not appear multiple times
+          if (!scribeNoticeShownRef.current) {
+            scribeNoticeShownRef.current = true;
+            setRemoteScribeNotice(true);
+          }
         }
       } catch {
         // ignore malformed data
@@ -323,7 +328,10 @@ function useLiveKitCall(appointmentId) {
     retryAudio,
     broadcastData,
     remoteScribeNotice,
-    dismissRemoteScribeNotice: () => setRemoteScribeNotice(false),
+    dismissRemoteScribeNotice: () => {
+      scribeNoticeShownRef.current = true;
+      setRemoteScribeNotice(false);
+    },
     localVideoTrack,
     remoteVideoTrack: remote.videoTrack,
     remoteAudioTrack: remote.audioTrack,
@@ -705,7 +713,6 @@ export default function CallStub({
   otherInCall = false,
   onPresenceChange,
   scribeConsent,
-  onScribeNotice,
 }) {
   const call = useLiveKitCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
@@ -733,11 +740,7 @@ export default function CallStub({
   const scribeCloseTimeoutRef = useRef(null);
   const presenceLeaveTimerRef = useRef(null);
 
-  useEffect(() => {
-    if (call.remoteScribeNotice) {
-      onScribeNotice?.();
-    }
-  }, [call.remoteScribeNotice, onScribeNotice]);
+
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);

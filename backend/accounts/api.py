@@ -36,6 +36,8 @@ from appointments.models import Appointment
 from doctors.models import DoctorLicense
 from core.models import ActivityLog
 from core.services import log_activity
+from notifications.models import Notification
+from notifications.services import notify
 
 router = Router()
 
@@ -801,15 +803,19 @@ def set_password(request, data: SetPasswordSchema):
 @router.get("/doctors", response=list[DoctorOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_doctors(request, search: str = None, specialization: str = None):
-    # Only staff-verified doctors with at least one enabled payout method are
-    # visible/bookable here — an unverified doctor is limited to profile
-    # setup, and a verified doctor who hasn't set up a payment method yet has
-    # no way to actually get paid for a booking, so neither should be
-    # discoverable by patients yet. distinct() guards against the payout
-    # join duplicating a doctor row when they've enabled more than one method.
+    # Only staff-verified, non-suspended doctors with an enabled payout method,
+    # configured consultation rate(s), and active schedule slots are visible
+    # and bookable by patients. distinct() guards against joins duplicating rows.
     qs = (
         Doctor.objects.select_related("user")
-        .filter(verification_status=True, payout_details__is_enabled=True)
+        .filter(
+            verification_status=True,
+            user__is_suspended=False,
+            payout_details__is_enabled=True,
+            consultation_rates__isnull=False,
+            consultation_rates__rate_amount__isnull=False,
+            availability_slots__is_active=True,
+        )
         .distinct()
         .order_by("id")
     )
@@ -833,7 +839,15 @@ def list_doctors(request, search: str = None, specialization: str = None):
 def get_doctor(request, id: int):
     doctor = (
         Doctor.objects.select_related("user")
-        .filter(id=id, verification_status=True, payout_details__is_enabled=True)
+        .filter(
+            id=id,
+            verification_status=True,
+            user__is_suspended=False,
+            payout_details__is_enabled=True,
+            consultation_rates__isnull=False,
+            consultation_rates__rate_amount__isnull=False,
+            availability_slots__is_active=True,
+        )
         .distinct()
         .first()
     )
@@ -976,7 +990,7 @@ def unsuspend_user(request, user_id: int):
 
 
 # ---------------------------------------------------------------------------
-# Account Deletion / Deactivation Requests (30-day grace period)
+# Account Deletion Requests (30-day grace period)
 # ---------------------------------------------------------------------------
 @router.post("/me/deletion-request", response=DeletionRequestOutSchema, auth=JWTAuth())
 def create_deletion_request(request, data: DeletionRequestCreateSchema):
@@ -989,7 +1003,7 @@ def create_deletion_request(request, data: DeletionRequestCreateSchema):
         user=user,
         status=AccountDeletionRequest.Status.PENDING,
         defaults={
-            "request_type": data.request_type,
+            "request_type": AccountDeletionRequest.RequestType.DELETION,
             "reason": data.reason.strip(),
             "scheduled_deletion_date": scheduled_date,
             "cancellation_reason": "",
@@ -999,9 +1013,21 @@ def create_deletion_request(request, data: DeletionRequestCreateSchema):
     log_activity(
         user,
         ActivityLog.Action.UPDATED_PROFILE,
-        f"Requested account {data.request_type} (scheduled for {scheduled_date.strftime('%B %d, %Y')})",
+        f"Requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')})",
         ActivityLog.Status.WARNING,
     )
+
+    user_name = user.get_full_name() or user.email
+    for staff_user in User.objects.filter(role=User.Role.STAFF):
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.DELETION_REQUESTED,
+            title="Account Deletion Requested",
+            body=f"{user.role.capitalize()} {user_name} requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')}).",
+            link="/admin-settings?section=deletion_requests",
+            is_urgent=True,
+        )
+
     return req
 
 
@@ -1042,9 +1068,21 @@ def cancel_deletion_request(request, data: DeletionRequestCancelSchema):
     log_activity(
         user,
         ActivityLog.Action.CANCELLED_DELETION,
-        f"Cancelled account {req.request_type}: {data.cancellation_reason.strip()}",
+        f"Cancelled account deletion: {data.cancellation_reason.strip()}",
         ActivityLog.Status.SUCCESS,
     )
+
+    user_name = user.get_full_name() or user.email
+    for staff_user in User.objects.filter(role=User.Role.STAFF):
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.DELETION_CANCELLED,
+            title="Account Deletion Cancelled",
+            body=f"{user.role.capitalize()} {user_name} cancelled their account deletion request.",
+            link="/admin-settings?section=deletion_requests",
+            is_urgent=False,
+        )
+
     return {"detail": "Account deletion request has been cancelled."}
 
 
@@ -1066,32 +1104,16 @@ def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema)
         req.reviewed_at = timezone.now()
         req.admin_notes = data.admin_notes.strip()
 
-        if req.request_type == AccountDeletionRequest.RequestType.DEACTIVATION:
-            # When admin allows user's request for deactivation, it deactivates instantly
-            req.user.is_suspended = True
-            req.user.suspension_reason = f"Account deactivated per user request ({req.reason or 'User requested deactivation'})."
-            req.user.suspended_at = timezone.now()
-            req.user.save(update_fields=["is_suspended", "suspension_reason", "suspended_at"])
-            req.status = AccountDeletionRequest.Status.COMPLETED
-            req.save()
-            log_activity(
-                request.user,
-                ActivityLog.Action.REVIEWED_DELETION,
-                f"Approved deactivation request for {req.user.email} (instantly deactivated)",
-                ActivityLog.Status.WARNING,
-            )
-            return {"detail": f"Account deactivation approved. {req.user.email} has been deactivated immediately."}
-        else:
-            # If account deletion, account remains active for the remaining 30 days unless user cancels
-            req.status = AccountDeletionRequest.Status.APPROVED
-            req.save()
-            log_activity(
-                request.user,
-                ActivityLog.Action.REVIEWED_DELETION,
-                f"Approved deletion request for {req.user.email} (scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')})",
-                ActivityLog.Status.WARNING,
-            )
-            return {"detail": f"Account deletion scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')}. User remains active during the 30-day period."}
+        # Account deletion: account remains active for the remaining 30 days unless user cancels
+        req.status = AccountDeletionRequest.Status.APPROVED
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Approved deletion request for {req.user.email} (scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')})",
+            ActivityLog.Status.WARNING,
+        )
+        return {"detail": f"Account deletion scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')}. User remains active during the 30-day period."}
     elif data.decision == "rejected":
         req.status = AccountDeletionRequest.Status.REJECTED
         req.reviewed_by = request.user
@@ -1101,7 +1123,7 @@ def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema)
         log_activity(
             request.user,
             ActivityLog.Action.REVIEWED_DELETION,
-            f"Rejected {req.request_type} request for {req.user.email}: {data.admin_notes}",
+            f"Rejected deletion request for {req.user.email}: {data.admin_notes}",
             ActivityLog.Status.SUCCESS,
         )
         return {"detail": f"Request marked as rejected."}

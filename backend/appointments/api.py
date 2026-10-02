@@ -99,7 +99,13 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
     candidates = Appointment.objects.filter(
         doctor=doctor,
         schedule_date__in=nearby_dates,
-        status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
+        status__in=[
+            Appointment.Status.PENDING_PAYMENT,
+            Appointment.Status.PENDING,
+            Appointment.Status.CONFIRMED,
+            Appointment.Status.IN_PROGRESS,
+            Appointment.Status.COMPLETED,
+        ],
     )
 
     for appt in candidates:
@@ -186,7 +192,13 @@ def list_booked_slots(request, doctor: int, date: date):
     return Appointment.objects.filter(
         doctor=doctor_obj,
         schedule_date=date,
-        status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.PENDING, Appointment.Status.CONFIRMED],
+        status__in=[
+            Appointment.Status.PENDING_PAYMENT,
+            Appointment.Status.PENDING,
+            Appointment.Status.CONFIRMED,
+            Appointment.Status.IN_PROGRESS,
+            Appointment.Status.COMPLETED,
+        ],
     )
 
 

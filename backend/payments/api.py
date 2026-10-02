@@ -631,10 +631,12 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
     if data.decision == RefundRequest.Status.REJECTED and not (data.staff_notes or "").strip():
         raise HttpError(400, "staff_notes is required when rejecting")
 
-    patient_name = refund_request.patient.user.get_full_name()
-    doctor_label = f"Dr. {refund_request.doctor.user.get_full_name()}"
+    patient_user = getattr(refund_request.patient, "user", None) if refund_request.patient else None
+    patient_name = patient_user.get_full_name() if patient_user else "Patient"
+    doctor_user = getattr(refund_request.doctor, "user", None) if refund_request.doctor else None
+    doctor_label = f"Dr. {doctor_user.get_full_name()}" if doctor_user else "Doctor"
     fee_label = _refund_fee_label(refund_request)
-    request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y")
+    request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y") if refund_request.requested_at else "recent"
 
     if data.decision == RefundRequest.Status.APPROVED:
         # Option B: Automated via PayMongo Refund API (One-click in Talk2Doc)
@@ -712,8 +714,9 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         # directly) reuses Payment.save()'s existing hook, which voids the
         # matching DoctorEarning — the mechanism that actually diminishes
         # this specific doctor's totals.
-        refund_request.payment.status = Payment.Status.REFUNDED
-        refund_request.payment.save()
+        if refund_request.payment:
+            refund_request.payment.status = Payment.Status.REFUNDED
+            refund_request.payment.save()
 
         # Update appointment status to CANCELLED and is_paid to False
         appointment = refund_request.appointment
@@ -733,38 +736,37 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
             else:
                 appointment.save(update_fields=["is_paid"])
 
-        log_activity(
-            user=request.user,
-            action=ActivityLog.Action.APPROVED_REFUND,
-            entity_type="RefundRequest",
-            entity_id=refund_request.id,
-            metadata={
-                "patient_name": patient_name,
-                "doctor_name": doctor_label,
-                "amount": str(refund_request.amount),
-                "currency": refund_request.currency,
-                "appointment_id": refund_request.appointment_id,
-                "staff_notes": refund_request.staff_notes,
-            },
-            request=request,
-        )
+        try:
+            log_activity(
+                request.user,
+                ActivityLog.Action.APPROVED_REFUND,
+                f"Approved refund of {refund_request.currency} {refund_request.amount} for {patient_name} ({doctor_label})",
+                ActivityLog.Status.SUCCESS,
+            )
+        except Exception as exc:
+            logger.warning("Could not log activity for refund approval: %s", exc)
 
-        notify(
-            recipient=refund_request.patient.user,
-            notification_type=Notification.NotificationType.REFUND_APPROVED,
-            title="Refund approved",
-            body=f"Your {fee_label} refund for your consultation with {doctor_label} has been approved.",
-            link="/appointments",
-            is_urgent=True,
-        )
-        notify(
-            recipient=refund_request.doctor.user,
-            notification_type=Notification.NotificationType.REFUND_APPROVED,
-            title="Refund issued",
-            body=f"A {fee_label} refund was issued to {patient_name} (requested {request_date}).",
-            link="/appointments",
-            is_urgent=True,
-        )
+        try:
+            if patient_user:
+                notify(
+                    recipient=patient_user,
+                    notification_type=Notification.NotificationType.REFUND_APPROVED,
+                    title="Refund approved",
+                    body=f"Your {fee_label} refund for your consultation with {doctor_label} has been approved.",
+                    link="/appointments",
+                    is_urgent=True,
+                )
+            if doctor_user:
+                notify(
+                    recipient=doctor_user,
+                    notification_type=Notification.NotificationType.REFUND_APPROVED,
+                    title="Refund issued",
+                    body=f"A {fee_label} refund was issued to {patient_name} (requested {request_date}).",
+                    link="/appointments",
+                    is_urgent=True,
+                )
+        except Exception as exc:
+            logger.warning("Could not send notifications for refund approval: %s", exc)
     else:
         refund_request.status = RefundRequest.Status.REJECTED
         refund_request.staff_notes = (data.staff_notes or "").strip()
@@ -772,40 +774,40 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         refund_request.reviewed_at = timezone.now()
         refund_request.save()
 
-        refund_request.payment.status = Payment.Status.PAID
-        refund_request.payment.save()
+        if refund_request.payment:
+            refund_request.payment.status = Payment.Status.PAID
+            refund_request.payment.save()
 
-        log_activity(
-            user=request.user,
-            action=ActivityLog.Action.REJECTED_REFUND,
-            entity_type="RefundRequest",
-            entity_id=refund_request.id,
-            metadata={
-                "patient_name": patient_name,
-                "doctor_name": doctor_label,
-                "amount": str(refund_request.amount),
-                "currency": refund_request.currency,
-                "appointment_id": refund_request.appointment_id,
-                "staff_notes": refund_request.staff_notes,
-            },
-            request=request,
-        )
+        try:
+            log_activity(
+                request.user,
+                ActivityLog.Action.REJECTED_REFUND,
+                f"Rejected refund of {refund_request.currency} {refund_request.amount} for {patient_name} ({doctor_label}): {refund_request.staff_notes}",
+                ActivityLog.Status.WARNING,
+            )
+        except Exception as exc:
+            logger.warning("Could not log activity for refund rejection: %s", exc)
 
-        notify(
-            recipient=refund_request.patient.user,
-            notification_type=Notification.NotificationType.REFUND_REJECTED,
-            title="Refund request declined",
-            body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}",
-            link="/appointments",
-            is_urgent=True,
-        )
-        notify(
-            recipient=refund_request.doctor.user,
-            notification_type=Notification.NotificationType.REFUND_REJECTED,
-            title="Refund request declined",
-            body=f"The refund request from {patient_name} (requested {request_date}) was declined. No change to your earnings.",
-            link="/appointments",
-        )
+        try:
+            if patient_user:
+                notify(
+                    recipient=patient_user,
+                    notification_type=Notification.NotificationType.REFUND_REJECTED,
+                    title="Refund request declined",
+                    body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}",
+                    link="/appointments",
+                    is_urgent=True,
+                )
+            if doctor_user:
+                notify(
+                    recipient=doctor_user,
+                    notification_type=Notification.NotificationType.REFUND_REJECTED,
+                    title="Refund request declined",
+                    body=f"The refund request from {patient_name} (requested {request_date}) was declined. No change to your earnings.",
+                    link="/appointments",
+                )
+        except Exception as exc:
+            logger.warning("Could not send notifications for refund rejection: %s", exc)
 
     return refund_request
 

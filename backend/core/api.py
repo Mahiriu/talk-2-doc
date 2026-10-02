@@ -1,8 +1,19 @@
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
+from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
-from .models import ActivityLog
-from .schemas import ActivityLogOutSchema
+from django.db.models import Q
+from accounts.models import User
+from notifications.models import Notification
+from notifications.services import notify
+from .models import ActivityLog, SupportTicket
+from .schemas import (
+    ActivityLogOutSchema,
+    SupportTicketCreateSchema,
+    SupportTicketUpdateSchema,
+    SupportTicketOutSchema,
+)
+from .services import log_activity
 
 router = Router()
 
@@ -195,3 +206,93 @@ def download_backup(request):
     response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
+
+
+# ---------------------------------------------------------------------------
+# Support Tickets (User Submission & Staff Management)
+# ---------------------------------------------------------------------------
+
+def _require_staff(request):
+    if not request.user.is_authenticated or request.user.role != User.Role.STAFF:
+        raise HttpError(403, "Staff access required")
+
+
+@router.post("/support-tickets", response=SupportTicketOutSchema, auth=JWTAuth())
+def create_support_ticket(request, data: SupportTicketCreateSchema):
+    subject = data.subject.strip()
+    message = data.message.strip()
+    if not subject:
+        raise HttpError(400, "Subject is required")
+    if not message:
+        raise HttpError(400, "Message concern is required")
+
+    ticket = SupportTicket.objects.create(
+        user=request.user,
+        subject=subject,
+        message=message,
+        status=SupportTicket.Status.OPEN,
+    )
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.SUBMITTED_TICKET,
+        f"Submitted support ticket #{ticket.id}: {subject}",
+        ActivityLog.Status.SUCCESS,
+    )
+
+    user_display = request.user.get_full_name() or request.user.email
+    for staff_user in User.objects.filter(role=User.Role.STAFF):
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.SUPPORT_TICKET_SUBMITTED,
+            title="Support Ticket Received",
+            body=f"[{request.user.role.capitalize()}] {user_display}: {subject}",
+            link="/admin-settings?section=support_tickets",
+            is_urgent=False,
+        )
+
+    return ticket
+
+
+@router.get("/my-support-tickets", response=list[SupportTicketOutSchema], auth=JWTAuth())
+def list_my_support_tickets(request):
+    return SupportTicket.objects.filter(user=request.user).select_related("user").order_by("-created_at")
+
+
+@router.get("/staff/support-tickets", response=list[SupportTicketOutSchema], auth=JWTAuth())
+def list_staff_support_tickets(request, status: str = None, search: str = None):
+    _require_staff(request)
+    qs = SupportTicket.objects.select_related("user").order_by("-created_at")
+
+    if status and status != "all":
+        qs = qs.filter(status=status)
+
+    if search:
+        qs = qs.filter(
+            Q(subject__icontains=search) |
+            Q(message__icontains=search) |
+            Q(user__email__icontains=search) |
+            Q(user__first_name__icontains=search) |
+            Q(user__last_name__icontains=search)
+        )
+
+    return qs
+
+
+@router.patch("/staff/support-tickets/{ticket_id}", response=SupportTicketOutSchema, auth=JWTAuth())
+def update_staff_support_ticket(request, ticket_id: int, data: SupportTicketUpdateSchema):
+    _require_staff(request)
+    ticket = SupportTicket.objects.select_related("user").filter(id=ticket_id).first()
+    if not ticket:
+        raise HttpError(404, "Support ticket not found")
+
+    if data.status is not None:
+        if data.status not in SupportTicket.Status.values:
+            raise HttpError(400, f"Invalid status: {data.status}")
+        ticket.status = data.status
+
+    if data.admin_response is not None:
+        ticket.admin_response = data.admin_response.strip()
+
+    ticket.save()
+    return ticket

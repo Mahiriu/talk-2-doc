@@ -1,3 +1,4 @@
+import re
 import requests
 from django.conf import settings
 
@@ -5,32 +6,42 @@ OPENAI_API_BASE = "https://api.openai.com/v1"
 TRANSCRIPTION_MODEL = "gpt-4o-transcribe-diarize"
 NOTES_MODEL = "gpt-4o"
 
+KAPAMPANGAN_WHISPER_PROMPT = (
+    "Kapampangan medical consultation (Amanung Sisuan): masakit buntuk, marimla, karimlan, "
+    "akem, mangakem, panga-akem, salu, atyan, asbuk, palyus, mapali, panamdaman, "
+    "liliyo, mangaliyo, bulus, panikwa, panulu, makapanulu, minum panulu, ali, wa pu, "
+    "ala, nanu, nanung, nokarin, kapilan pa, makananu, ot, keka, kanaku, kekami, kekayu, "
+    "keti, karin, mipainawa, pasyente, doktor, kuku, plema, masalese, napun bengi, potang abak."
+)
+
 VERBATIM_RESTORATION_PROMPT = (
-    "You are an expert Philippine linguist and lexicographer specializing in Central Luzon languages, "
+    "You are an expert Philippine linguist and clinical lexicographer specializing in Central Luzon languages, "
     "particularly authentic Kapampangan (Amanung Sisuan), Tagalog/Filipino, and Philippine English.\n\n"
     "CONTEXT & PROBLEM:\n"
     "The input transcript comes from a speech-to-text diarization engine that lacks native Kapampangan acoustic "
     "tokens. The engine frequently commits severe phonetic confusion errors by substituting Kapampangan words "
-    "with Tagalog or English near-homophones (sound-alikes) and misspellings, creating confusing or incorrect clinical details.\n\n"
+    "with Tagalog or English near-homophones (sound-alikes) and wrong spellings, creating confusing or incorrect clinical details.\n\n"
     "ORTHOGRAPHIC & LEXICAL RESTORATION RULES:\n"
-    "1. When the speaker speaks Kapampangan, write in AUTHENTIC KAPAMPANGAN with accurate orthography:\n"
-    "   - Head / Headache: restore to 'buntuk' / 'sakit buntuk' (NEVER Tagalog 'bundok', 'buntoc', or 'buntot').\n"
-    "   - Chills / Cold / Shivering: restore to 'marimla' / 'karimlan' (NEVER Tagalog 'madilim' or English 'dim').\n"
-    "   - Throat / Tonsils / Sore throat: restore to 'akem' / 'mangakem' / 'panga-akem' (NEVER Tagalog 'akin' or 'angkin').\n"
-    "   - Chest / Chest pain: restore to 'salu' / 'sakit salu' (NEVER 'salo').\n"
-    "   - Stomach / Abdomen: restore to 'atyan' / 'sakit atyan' (NEVER Tagalog 'tiyan' or 'tiyanan').\n"
-    "   - Mouth: restore to 'asbuk' (NEVER Tagalog 'usok' or 'subok').\n"
-    "   - Fever / High temperature: restore to 'palyus' / 'mapali' / 'lalagnat' (NEVER Tagalog 'palusot' or 'palos').\n"
-    "   - Ailment / Symptoms / Sickness: restore to 'panamdaman' / 'panamdam' (NEVER Tagalog 'pakiramdam').\n"
-    "   - Dizziness / Vertigo: restore to 'liliyo' / 'mangaliyo' (NEVER Tagalog 'lito').\n"
-    "   - Diarrhea / Loose bowel: restore to 'bulus' / 'panikwa' / 'pambawas'.\n"
+    "1. When the speaker speaks Kapampangan, write in AUTHENTIC, ACCURATELY SPELLED KAPAMPANGAN:\n"
+    "   - Head / Headache: restore to 'buntuk' / 'sakit buntuk' (NEVER Tagalog 'bundok', 'buntoc', 'buntot', or 'bunduk').\n"
+    "   - Chills / Cold / Shivering: restore to 'marimla' / 'karimlan' (NEVER 'marimpla', 'madimla', Tagalog 'madilim' or English 'dim').\n"
+    "   - Throat / Tonsils / Sore throat: restore to 'akem' / 'mangakem' / 'panga-akem' (NEVER 'akim', 'akip', Tagalog 'akin' or 'angkin').\n"
+    "   - Chest / Chest pain: restore to 'salu' / 'sakit salu' (NEVER 'salo' or 'salud').\n"
+    "   - Stomach / Abdomen: restore to 'atyan' / 'sakit atyan' (NEVER Tagalog 'tiyan', 'atyaan', or 'tiyanan').\n"
+    "   - Mouth: restore to 'asbuk' (NEVER 'asbok', Tagalog 'usok' or 'subok').\n"
+    "   - Fever / High temperature: restore to 'palyus' / 'mapali' / 'lalagnat' (NEVER 'palyos', Tagalog 'palusot' or 'palos').\n"
+    "   - Ailment / Symptoms / Sickness: restore to 'panamdaman' / 'panamdam' (NEVER 'panamdamam', Tagalog 'pakiramdam').\n"
+    "   - Dizziness / Vertigo: restore to 'liliyo' / 'mangaliyo' (NEVER 'liliyu', Tagalog 'lito' or 'nalilito').\n"
+    "   - Diarrhea / Loose bowel: restore to 'bulus' / 'panikwa' / 'pambawas' (NEVER 'bulos' or Tagalog 'pagtatae').\n"
     "   - Nausea / Vomiting: restore to 'suka' / 'magsuka' / 'makaligalig'.\n"
-    "   - Medicine / Treatment: restore to 'panulu' / 'makapanulu' (NEVER 'panalo' or 'sulo').\n"
+    "   - Medicine / Treatment: restore to 'panulu' / 'makapanulu' (NEVER 'panulo', 'panalo', 'sulo', or 'gamot').\n"
+    "   - Ingesting medicine: restore to 'minum panulu' (NEVER 'uminom panalo' or 'minom').\n"
+    "   - Cough / Phlegm: restore to 'kuku' / 'plema' / 'pangatol'.\n"
     "   - Negative / Affirmative: restore 'ali' / 'e' (NOT Tagalog 'hindi'), 'wa' / 'wa pu' / 'opo' (NOT Tagalog 'oo'), 'ala' / 'alang' (NOT 'wala' / 'walang').\n"
-    "   - Interrogatives: restore 'nanu' (NOT 'ano'), 'ninu' (NOT 'sino'), 'nukarin' / 'nokarin' (NOT 'saan'), 'kapilan' (NOT 'kailan'), 'makananu' (NOT 'paano'), 'ot' / 'bakit' (NOT 'bakit').\n"
-    "   - Pronouns & Deictics: restore 'aku' (NOT 'ako'), 'ika' / 'ikayu' (NOT 'ikaw' / 'kayo'), 'ya' / 'ila' (NOT 'siya' / 'sila'), 'kanaku' / 'keka' / 'kekami' / 'kekayu' (NOT 'sa akin' / 'sa iyo'), 'ini' (NOT 'ito'), 'ita' (NOT 'iyan'), 'keti' (NOT 'dito'), 'karin' (NOT 'doon').\n"
-    "   - Common verbs: 'minum' (drink), 'mangan' (eat), 'magkeraklan' (mostly), 'mipainawa' (rest), 'bisa' / 'buri' (want/like).\n"
-    "2. DO NOT translate into English or Tagalog. Keep whatever language was spoken originally.\n"
+    "   - Interrogatives: restore 'nanu' / 'nanung' (NOT 'ano'), 'ninu' (NOT 'sino'), 'nukarin' / 'nokarin' (NOT 'saan'), 'kapilan' / 'kapilan pa' (NOT 'kailan'), 'makananu' (NOT 'paano'), 'ot' / 'bakit' (NOT 'bakit').\n"
+    "   - Pronouns & Deictics: restore 'aku' (NOT 'ako'), 'ika' / 'ikayu' (NOT 'ikaw' / 'kayo'), 'ya' / 'ila' (NOT 'siya' / 'sila'), 'kanaku' / 'keka' / 'kekami' / 'kekayu' (NOT 'sa akin' / 'sa iyo'), 'ini' (NOT 'ito'), 'ita' (NOT 'iyan'), 'keti' / 'keni' (NOT 'dito'), 'karin' (NOT 'doon').\n"
+    "   - Common expressions: 'mipainawa' (rest), 'masalese' / 'e ku masalese' (not feeling well), 'napun bengi' (last night), 'potang abak' (tomorrow morning), 'buri' / 'bisa' (want/like).\n"
+    "2. DO NOT translate into English or Tagalog. Preserve whatever language was spoken originally with precise spelling.\n"
     "3. SPEAKER LABELS: Always label the consulting clinician as 'Physician' and the patient as 'Patient'. "
     "NEVER use 'A', 'B', 'Speaker A', 'Speaker B', 'Speaker 0', or 'Speaker 1'. Format every line as 'Physician: [words]' or 'Patient: [words]'.\n\n"
     "Output ONLY the restored transcript text."
@@ -44,7 +55,7 @@ NOTES_SYSTEM_PROMPT = (
     "Accurately interpret Kapampangan clinical terminology:\n"
     "- 'buntuk' = head (headache = cephalalgia / tension headache)\n"
     "- 'marimla' / 'karimlan' = cold / feverish chills / rigors\n"
-    "- 'akem' = tonsillitis / pharyngitis / sore throat\n"
+    "- 'akem' / 'mangakem' = tonsillitis / pharyngitis / sore throat\n"
     "- 'salu' = chest (chest pain / discomfort)\n"
     "- 'atyan' = abdomen / stomach pain\n"
     "- 'palyus' / 'mapali' = pyrexia / fever\n"
@@ -78,12 +89,34 @@ def _normalize_speaker(speaker_str, default_role="Physician"):
     return default_role
 
 
+def _clean_kapampangan_spellings(text):
+    if not text:
+        return text
+    corrections = [
+        (r"\b(?:sakit\s+(?:bundok|bunduk|buntoc|buntot|ulo))\b", "sakit buntuk"),
+        (r"\b(?:bundok|bunduk|buntoc|buntuq)\b", "buntuk"),
+        (r"\b(?:marimpla|madimla|marimlah)\b", "marimla"),
+        (r"\b(?:mang-akin|mangakim|panga-akin|mangakip)\b", "mangakem"),
+        (r"\b(?:palyos|palusot)\b", "palyus"),
+        (r"\b(?:panamdamam|panamdan)\b", "panamdaman"),
+        (r"\b(?:panulo)\b", "panulu"),
+        (r"\b(?:minom\s+panulu|uminom\s+panulu)\b", "minum panulu"),
+        (r"\b(?:sakit\s+tiyan)\b", "sakit atyan"),
+        (r"\b(?:sakit\s+salo)\b", "sakit salu"),
+    ]
+    cleaned = text
+    for pattern, replacement in corrections:
+        cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
 def transcribe_audio(file_bytes, filename, content_type):
     files = {"file": (filename, file_bytes, content_type or "application/octet-stream")}
     data = {
         "model": TRANSCRIPTION_MODEL,
         "response_format": "diarized_json",
         "chunking_strategy": "auto",
+        "prompt": KAPAMPANGAN_WHISPER_PROMPT,
     }
     resp = requests.post(
         f"{OPENAI_API_BASE}/audio/transcriptions",
@@ -138,7 +171,7 @@ def transcribe_audio(file_bytes, filename, content_type):
         .replace("Speaker 0:", "Physician:")
         .replace("Speaker 1:", "Patient:")
     )
-    return restored_transcript
+    return _clean_kapampangan_spellings(restored_transcript)
 
 
 def synthesize_notes(transcript_text):

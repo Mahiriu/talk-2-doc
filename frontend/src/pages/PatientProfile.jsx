@@ -3,9 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   X,
   VenusAndMars,
-  HeartHandshake,
   CalendarDays,
-  MapPin,
   Phone,
   Mail,
   Stethoscope,
@@ -532,10 +530,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Mobile Number</label>
             <input className={inputClass} maxLength={11} value={form.phone} onChange={set("phone")} />
           </div>
-          <div>
-            <label className={labelClass}>Address</label>
-            <input className={inputClass} value={form.address} onChange={set("address")} />
-          </div>
         </div>
 
         {error && (
@@ -874,9 +868,7 @@ export default function PatientProfile() {
 
               <div className="mt-5 space-y-3">
                 <FieldRow icon={VenusAndMars} label="Gender" value={user?.gender} />
-                <FieldRow icon={HeartHandshake} label="Status" value={user?.status} />
                 <FieldRow icon={CalendarDays} label="Birthdate" value={formatBirthdate(user?.date_of_birth)} />
-                <FieldRow icon={MapPin} label="Address" value={user?.address} />
                 <FieldRow icon={Phone} label="Mobile Number" value={maskPhone(user?.phone)} />
                 <FieldRow icon={Mail} label="Email" value={user?.email} />
               </div>

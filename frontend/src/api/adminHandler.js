@@ -76,3 +76,45 @@ export const reviewStaffDeletionRequest = async (id, decision, review_notes = ""
     throw new Error(extractError(error));
   }
 };
+
+export const submitSupportTicket = async ({ subject, message }) => {
+  try {
+    const { data } = await api.post("/core/support-tickets", { subject, message });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+export const getMySupportTickets = async () => {
+  try {
+    const { data } = await api.get("/core/my-support-tickets");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+export const getStaffSupportTickets = async ({ status, search } = {}) => {
+  try {
+    const params = {};
+    if (status) params.status = status;
+    if (search) params.search = search;
+    const { data } = await api.get("/core/staff/support-tickets", { params });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+export const updateStaffSupportTicket = async (id, { status, admin_response }) => {
+  try {
+    const { data } = await api.patch(`/core/staff/support-tickets/${id}`, {
+      status,
+      admin_response,
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

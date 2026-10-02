@@ -57,11 +57,12 @@ class DoctorEarningsTests(TestCase):
 
         earning = DoctorEarning.objects.get(appointment=appointment)
         self.assertEqual(earning.status, DoctorEarning.Status.PENDING)
-        self.assertEqual(earning.net_amount, Decimal("1000.00"))
+        self.assertEqual(earning.platform_fee, Decimal("15.00"))
+        self.assertEqual(earning.net_amount, Decimal("985.00"))
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["total_earned"], Decimal("1000.00"))
-        self.assertEqual(summary["pending_payout"], Decimal("1000.00"))
+        self.assertEqual(summary["total_earned"], Decimal("985.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("985.00"))
         self.assertEqual(summary["paid_out"], Decimal("0.00"))
         self.assertEqual(summary["appointment_count"], 1)
 
@@ -128,8 +129,8 @@ class DoctorEarningsTests(TestCase):
         self.assertEqual(earning.status, DoctorEarning.Status.PAID)
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["total_earned"], Decimal("1000.00"))
-        self.assertEqual(summary["paid_out"], Decimal("1000.00"))
+        self.assertEqual(summary["total_earned"], Decimal("985.00"))
+        self.assertEqual(summary["paid_out"], Decimal("985.00"))
 
     def test_summary_sums_pending_and_paid_but_not_void(self):
         self._make_paid_appointment(fee=1000)
@@ -141,9 +142,9 @@ class DoctorEarningsTests(TestCase):
         voided_payment.save(update_fields=["status"])
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["pending_payout"], Decimal("1000.00"))
-        self.assertEqual(summary["paid_out"], Decimal("500.00"))
-        self.assertEqual(summary["total_earned"], Decimal("1500.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("985.00"))
+        self.assertEqual(summary["paid_out"], Decimal("492.50"))
+        self.assertEqual(summary["total_earned"], Decimal("1477.50"))
         self.assertEqual(summary["appointment_count"], 2)
 
 
@@ -165,8 +166,8 @@ class RefundReviewTests(TestCase):
         self.payment = Payment.objects.create(
             appointment=self.appointment,
             amount=50000,
-            checkout_session_id="cs_test123",
-            payment_intent_id="pi_test123",
+            checkout_session_id="cs_live_real123",
+            payment_intent_id="pi_live_real123",
             status=Payment.Status.PAID,
         )
         DoctorEarning.objects.create(
@@ -219,7 +220,7 @@ class RefundReviewTests(TestCase):
         # Must return clean 400 rather than crashing with 500 NameError
         self.assertEqual(resp.status_code, 400)
         data = resp.json()
-        self.assertIn("PayMongo Refund API error", data.get("detail", ""))
+        self.assertIn("The amount you are trying to refund is higher than your remaining balance", data.get("detail", ""))
 
     @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
     @patch("payments.api.create_refund")

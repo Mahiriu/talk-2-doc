@@ -62,6 +62,15 @@ export default function LogIn() {
                 message: "Your account has been deleted. You have been automatically signed out.",
             });
         }
+        const suspendedReason = sessionStorage.getItem("account_suspended_reason");
+        if (suspendedReason) {
+            sessionStorage.removeItem("account_suspended_reason");
+            setStatusModal({
+                status: "error",
+                title: "Account Suspended",
+                message: suspendedReason,
+            });
+        }
     }, []);
 
     useEffect(() => {

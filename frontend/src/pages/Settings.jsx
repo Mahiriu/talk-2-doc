@@ -36,6 +36,7 @@ import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
+import { submitSupportTicket, getMySupportTickets } from "../api/adminHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
@@ -863,19 +864,53 @@ function SupportPanel() {
   const [expanded, setExpanded] = useState(null);
   const [ticketForm, setTicketForm] = useState({ subject: "", message: "" });
   const [ticketSent, setTicketSent] = useState(false);
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
+  const [ticketError, setTicketError] = useState("");
+  const [myTickets, setMyTickets] = useState([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
+
+  const loadTickets = async () => {
+    try {
+      setLoadingTickets(true);
+      const data = await getMySupportTickets();
+      setMyTickets(data || []);
+    } catch {
+      // Non-blocking
+    } finally {
+      setLoadingTickets(false);
+    }
+  };
 
   const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
 
   const handleCardClick = (key) => {
     setExpanded((prev) => (prev === key ? null : key));
-    if (key !== "ticket") setTicketSent(false);
+    if (key !== "ticket") {
+      setTicketSent(false);
+      setTicketError("");
+    } else {
+      loadTickets();
+    }
   };
 
-  const handleSendTicket = (e) => {
+  const handleSendTicket = async (e) => {
     e.preventDefault();
     if (!ticketForm.subject.trim() || !ticketForm.message.trim()) return;
-    setTicketSent(true);
-    setTicketForm({ subject: "", message: "" });
+    setTicketSubmitting(true);
+    setTicketError("");
+    try {
+      await submitSupportTicket({
+        subject: ticketForm.subject.trim(),
+        message: ticketForm.message.trim(),
+      });
+      setTicketSent(true);
+      setTicketForm({ subject: "", message: "" });
+      loadTickets();
+    } catch (err) {
+      setTicketError(err.message || "Failed to submit support ticket.");
+    } finally {
+      setTicketSubmitting(false);
+    }
   };
 
   return (
@@ -922,31 +957,82 @@ function SupportPanel() {
             </button>
 
             {expanded === key && key === "ticket" && (
-              <form onSubmit={handleSendTicket} className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
-                <input
-                  value={ticketForm.subject}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
-                  placeholder="Subject"
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <textarea
-                  value={ticketForm.message}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
-                  placeholder="Describe your issue"
-                  rows={3}
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <button type="submit" className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 cursor-pointer" style={{ background: Colors.green }}>
-                  Send
-                </button>
-                {ticketSent && (
-                  <p className="text-xs font-medium" style={{ color: Colors.green }}>
-                    Thanks — we've received your message and typically reply within 24 hours.
-                  </p>
+              <div className="mt-4 border-t pt-4 space-y-4" style={{ borderColor: Colors.cardBorder }}>
+                <form onSubmit={handleSendTicket} className="space-y-3">
+                  <input
+                    value={ticketForm.subject}
+                    onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
+                    placeholder="Subject (e.g., Billing inquiry, Account issue)"
+                    className={softInput}
+                    style={{ borderColor: Colors.cardBorder }}
+                    disabled={ticketSubmitting}
+                    required
+                  />
+                  <textarea
+                    value={ticketForm.message}
+                    onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
+                    placeholder="Describe your issue or concern in detail..."
+                    rows={3}
+                    className={softInput}
+                    style={{ borderColor: Colors.cardBorder }}
+                    disabled={ticketSubmitting}
+                    required
+                  />
+                  {ticketError && (
+                    <p className="text-xs font-semibold text-red-600">{ticketError}</p>
+                  )}
+                  {ticketSent && (
+                    <p className="text-xs font-medium" style={{ color: Colors.green }}>
+                      Thank you! Your ticket has been submitted. Our administrators have received your concern and typically reply within 24 hours.
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={ticketSubmitting}
+                    className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 cursor-pointer disabled:opacity-50"
+                    style={{ background: Colors.green }}
+                  >
+                    {ticketSubmitting ? "Submitting..." : "Send Ticket"}
+                  </button>
+                </form>
+
+                {myTickets.length > 0 && (
+                  <div className="mt-5 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                      Your Submitted Tickets ({myTickets.length})
+                    </h3>
+                    <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                      {myTickets.map((t) => (
+                        <div key={t.id} className="rounded-lg border bg-slate-50/70 p-3 text-xs" style={{ borderColor: Colors.cardBorder }}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-800">
+                              #{t.id} — {t.subject}
+                            </span>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              t.status === "resolved" ? "bg-green-100 text-green-800" :
+                              t.status === "in_progress" ? "bg-blue-100 text-blue-800" :
+                              t.status === "closed" ? "bg-slate-200 text-slate-700" :
+                              "bg-amber-100 text-amber-800"
+                            }`}>
+                              {t.status.replace("_", " ")}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-slate-600 line-clamp-2">{t.message}</p>
+                          {t.admin_response && (
+                            <div className="mt-2 rounded bg-teal-50 border border-teal-200 p-2 text-[11px] text-teal-900">
+                              <span className="font-semibold block">Admin Response:</span>
+                              {t.admin_response}
+                            </div>
+                          )}
+                          <span className="mt-1.5 block text-[10px] text-slate-400">
+                            Submitted on {new Date(t.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 )}
-              </form>
+              </div>
             )}
 
             {expanded === key && key === "faq" && (
@@ -985,7 +1071,6 @@ function SupportPanel() {
 function AccountDeletionPanel({ user }) {
   const [loading, setLoading] = useState(true);
   const [activeRequest, setActiveRequest] = useState(null);
-  const [requestType, setRequestType] = useState("deletion");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -1027,15 +1112,13 @@ function AccountDeletionPanel({ user }) {
     setSubmitting(true);
     try {
       const result = await requestAccountDeletion({
-        request_type: requestType,
+        request_type: "deletion",
         reason: reason.trim(),
       });
       setActiveRequest(result);
       setReason("");
       setSuccess(
-        requestType === "deletion"
-          ? "Your deletion request has been scheduled. Your account remains active for the 30-day grace period, and you can cancel anytime."
-          : "Your deactivation request has been submitted for administrator approval. Once approved, it will deactivate immediately."
+        "Your deletion request has been submitted. Your account remains active for the 30-day grace period, and you can cancel anytime."
       );
     } catch (err) {
       setError(extractError(err));
@@ -1057,7 +1140,7 @@ function AccountDeletionPanel({ user }) {
       setCancelModalOpen(false);
       setCancelReason("");
       setActiveRequest(null);
-      setSuccess("Your account request has been cancelled. Your reason was recorded and forwarded to administrators.");
+      setSuccess("Your account deletion request has been cancelled. Your reason was recorded and forwarded to administrators.");
     } catch (err) {
       setCancelError(extractError(err));
     } finally {
@@ -1076,8 +1159,8 @@ function AccountDeletionPanel({ user }) {
   return (
     <div>
       <PanelHeader
-        title="Account Deactivation & Deletion"
-        description="Submit a request to deactivate or permanently delete your account in accordance with DPA 2012 data privacy rights."
+        title="Account Deletion"
+        description="Submit a request to permanently delete your account in accordance with DPA 2012 data privacy rights. Requests enter a 30-day grace period before final deletion."
       />
 
       {success && (
@@ -1100,8 +1183,7 @@ function AccountDeletionPanel({ user }) {
             </span>
             <div className="flex-1">
               <h3 className="text-base font-bold text-amber-900">
-                {activeRequest.request_type === "deletion" ? "Account Deletion" : "Account Deactivation"}{" "}
-                {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
+                Account Deletion {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
                 {activeRequest.status === "approved"
@@ -1133,7 +1215,7 @@ function AccountDeletionPanel({ user }) {
                   }}
                   className="rounded-full bg-amber-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 cursor-pointer"
                 >
-                  Cancel Request
+                  Cancel Deletion Request
                 </button>
               </div>
             </div>
@@ -1142,68 +1224,21 @@ function AccountDeletionPanel({ user }) {
       ) : (
         <form onSubmit={handleSubmitRequest} className="mt-6 space-y-5">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">Account Lifecycle & Grace Period Protection</h4>
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">30-Day Grace Period Protection</h4>
             <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests remain active for 30 days, allowing you to cancel anytime if you change your mind. Account deactivations take effect immediately upon administrator approval.
+              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests remain active for 30 days before permanent deletion, allowing you to cancel anytime if you change your mind.
             </p>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Request Type</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-                  requestType === "deletion" ? "border-red-500 bg-red-50/40" : "border-slate-200 bg-white"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="request_type"
-                  value="deletion"
-                  checked={requestType === "deletion"}
-                  onChange={() => setRequestType("deletion")}
-                  className="mt-0.5"
-                />
-                <div>
-                  <span className="block text-xs font-bold text-slate-800">Account Deletion</span>
-                  <span className="block text-[11px] text-slate-500 mt-0.5">
-                    Remains active for 30 days while scheduled for deletion; cancelable anytime.
-                  </span>
-                </div>
-              </label>
-
-              <label
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-                  requestType === "deactivation" ? "border-amber-500 bg-amber-50/40" : "border-slate-200 bg-white"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="request_type"
-                  value="deactivation"
-                  checked={requestType === "deactivation"}
-                  onChange={() => setRequestType("deactivation")}
-                  className="mt-0.5"
-                />
-                <div>
-                  <span className="block text-xs font-bold text-slate-800">Account Deactivation</span>
-                  <span className="block text-[11px] text-slate-500 mt-0.5">
-                    Immediately deactivates your account upon administrator approval.
-                  </span>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Reason for request <span className="text-red-500">*</span>
+              Reason for deletion <span className="text-red-500">*</span>
             </label>
             <textarea
               rows={4}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Please explain why you want to delete or deactivate your account..."
+              placeholder="Please explain why you want to delete your account..."
               className={softInput}
               style={{ borderColor: Colors.cardBorder }}
             />
@@ -1215,7 +1250,7 @@ function AccountDeletionPanel({ user }) {
               disabled={submitting}
               className="rounded-full border border-red-500 px-6 py-2.5 text-xs sm:text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? "Submitting Request..." : "Submit Request"}
+              {submitting ? "Submitting..." : "Request Account Deletion"}
             </button>
           </div>
         </form>

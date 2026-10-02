@@ -56,12 +56,23 @@ api.interceptors.response.use(
     // (e.g. account was deleted in Supabase/Postgres while keeping an active local session).
     const errorDetail = String(error.response?.data?.detail || "").toLowerCase();
     const isUserDeleted = errorDetail.includes("user not found");
+    const isSuspended = errorDetail.includes("suspended");
 
     if (isUserDeleted) {
       localStorage.removeItem("access");
       localStorage.removeItem("refresh");
       localStorage.removeItem("user");
       sessionStorage.setItem("account_deleted", "true");
+      window.location.href = "/login";
+      return Promise.reject(error);
+    }
+
+    if (isSuspended) {
+      const rawDetail = error.response?.data?.detail || "Your account has been suspended by an administrator.";
+      localStorage.removeItem("access");
+      localStorage.removeItem("refresh");
+      localStorage.removeItem("user");
+      sessionStorage.setItem("account_suspended_reason", rawDetail);
       window.location.href = "/login";
       return Promise.reject(error);
     }
@@ -98,6 +109,7 @@ api.interceptors.response.use(
         // Refresh token is also dead — the session is genuinely over.
         const refreshDetail = String(refreshError.response?.data?.detail || "").toLowerCase();
         const refreshUserDeleted = refreshDetail.includes("user not found");
+        const refreshSuspended = refreshDetail.includes("suspended");
 
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
@@ -105,6 +117,12 @@ api.interceptors.response.use(
 
         if (refreshUserDeleted) {
           sessionStorage.setItem("account_deleted", "true");
+          window.location.href = "/login";
+        } else if (refreshSuspended) {
+          sessionStorage.setItem(
+            "account_suspended_reason",
+            refreshError.response?.data?.detail || "Your account has been suspended by an administrator."
+          );
           window.location.href = "/login";
         }
         return Promise.reject(refreshError);
