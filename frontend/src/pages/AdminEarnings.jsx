@@ -229,7 +229,7 @@ export default function AdminEarnings() {
         <h1 className="text-xl font-bold sm:text-2xl">Overall Earnings</h1>
         <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
           Earnings gained by every verified doctor as soon as a patient's payment succeeds. Unpaid or failed payments never
-          count, and refunded ones are subtracted automatically. Click a doctor to see their specific breakdown.
+          count. Click a doctor to see their specific breakdown.
         </p>
 
         <div className="mt-4">
