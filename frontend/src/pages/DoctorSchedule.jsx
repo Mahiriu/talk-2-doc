@@ -821,58 +821,37 @@ export default function DoctorSchedule() {
                 ======================================================== */}
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-teal-600">01 //</span>
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles size={16} className="text-teal-600" />
-                    <h2 className="text-sm font-bold text-slate-900">Quick Setup & Clinical Presets</h2>
-                  </div>
+                <div className="flex items-center gap-1.5">
+                  <Wand2 size={16} className="text-teal-600" />
+                  <h2 className="text-sm font-bold text-slate-900">Quick Setup & Clinical Presets</h2>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-400">
-                  Select a template to auto-populate
+                  Auto-populate or batch configure hours
                 </span>
               </div>
 
-              {/* 6 Clinical Presets Cards (Clean, tactical grid) */}
-              <div className="mb-5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {/* Simplified Clinical Templates */}
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-slate-700 block">
+                  Clinical Templates <span className="font-normal text-slate-400">(Click to auto-configure):</span>
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                   {SCHEDULE_PRESETS.map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
                       onClick={() => applyPreset(preset.id)}
-                      className="group flex flex-col justify-between rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 text-left transition hover:border-teal-400 hover:bg-white hover:shadow-xs cursor-pointer"
+                      className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 text-left transition hover:border-teal-400 hover:bg-white hover:shadow-2xs active:scale-95 cursor-pointer"
+                      title={preset.subtitle}
                     >
-                      <div className="flex items-start justify-between gap-1 mb-1.5">
-                        <span className="text-xs font-bold text-slate-800 group-hover:text-teal-700 transition">
-                          {preset.title}
-                        </span>
-                        <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 border border-teal-200/60 shrink-0">
+                      <span className="text-xs font-bold text-slate-800 group-hover:text-teal-700 transition truncate">
+                        {preset.title}
+                      </span>
+                      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
+                        <span className="font-medium truncate">{preset.subtitle.split("(")[0].trim()}</span>
+                        <span className="rounded bg-teal-50 px-1 py-0.2 font-bold text-teal-700 shrink-0 ml-1">
                           {preset.sessionLength}m
                         </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-slate-200/60">
-                        <span className="text-[11px] text-slate-500 font-medium truncate">
-                          {preset.isSpecific
-                            ? "Split Shift (Dual)"
-                            : `${formatTime12h(preset.startTime)} – ${formatTime12h(preset.endTime)}`}
-                        </span>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          {WEEKDAYS.map((d) => {
-                            const isIncluded = preset.days.includes(d.key);
-                            return (
-                              <span
-                                key={d.key}
-                                className={`text-[9px] font-bold px-0.5 ${
-                                  isIncluded ? "text-teal-600" : "text-slate-300"
-                                }`}
-                              >
-                                {d.abbr}
-                              </span>
-                            );
-                          })}
-                        </div>
                       </div>
                     </button>
                   ))}
@@ -880,16 +859,12 @@ export default function DoctorSchedule() {
               </div>
 
               {/* Custom Batch Configurator */}
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 space-y-4">
+              <div className="mt-4 pt-4 border-t border-slate-100 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Wand2 size={14} className="text-teal-600" />
-                    <span className="text-xs font-bold text-slate-800">
-                      Batch Configure Custom Hours
-                    </span>
-                  </div>
-                  {/* Day shortcut buttons */}
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Custom Batch Hours:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
                     <span className="text-[11px] font-medium text-slate-400 mr-1">Select:</span>
                     <button
                       type="button"
@@ -928,7 +903,7 @@ export default function DoctorSchedule() {
                   onChange={setQuickSetup}
                 />
 
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => applyQuickSetupToTarget("checked")}
@@ -961,12 +936,9 @@ export default function DoctorSchedule() {
                 ======================================================== */}
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-teal-600">02 //</span>
-                  <div className="flex items-center gap-1.5">
-                    <Banknote size={16} className="text-teal-600" />
-                    <h2 className="text-sm font-bold text-slate-900">Consultation Rate</h2>
-                  </div>
+                <div className="flex items-center gap-1.5">
+                  <Banknote size={16} className="text-teal-600" />
+                  <h2 className="text-sm font-bold text-slate-900">Consultation Rate</h2>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-400">
                   Philippine Teleconsultation (PHP)
@@ -1035,12 +1007,9 @@ export default function DoctorSchedule() {
                 ======================================================== */}
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-teal-600">03 //</span>
-                  <div className="flex items-center gap-1.5">
-                    <Clock size={16} className="text-teal-600" />
-                    <h2 className="text-sm font-bold text-slate-900">Weekly Availability Timetable</h2>
-                  </div>
+                <div className="flex items-center gap-1.5">
+                  <Clock size={16} className="text-teal-600" />
+                  <h2 className="text-sm font-bold text-slate-900">Weekly Availability Timetable</h2>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-400">
                   {activeDaysCount} of 7 days scheduled
@@ -1085,14 +1054,14 @@ export default function DoctorSchedule() {
                     );
                   }
 
-                  // ACTIVE DAY: Elevated card with teal left accent
+                  // ACTIVE DAY: Elevated card
                   return (
                     <div
                       key={d.key}
                       className={`rounded-xl border bg-white p-4 sm:p-5 shadow-2xs transition ${
                         hasError
                           ? "border-red-300 ring-1 ring-red-100"
-                          : "border-slate-200 border-l-4 border-l-teal-500"
+                          : "border-slate-200"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
