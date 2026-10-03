@@ -177,7 +177,8 @@ export default function Navbar({ active }) {
   return (
     <header
       ref={rootRef}
-      className="sticky top-0 z-40 border-b border-white/60 bg-[#d9ebef]/90 shadow-sm backdrop-blur"
+      className="sticky top-0 z-40 border-b border-slate-200/70 shadow-xs"
+      style={{ backgroundColor: "#D9EBEF" }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <Link to="/" className="shrink-0" onClick={() => setMenuOpen(false)}>

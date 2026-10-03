@@ -8,8 +8,8 @@ import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/
 import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHandler";
 
 const Colors = {
-  headerBg: "#d9ebef",
-  cardBorder: "#eef0f2",
+  headerBg: "#D9EBEF",
+  cardBorder: "#cce3e8",
   textDark: "#1f2731",
   blue: "#2563eb",
 };
