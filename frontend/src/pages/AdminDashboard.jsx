@@ -277,18 +277,18 @@ function UserOverviewDonut({ overview = {} }) {
   const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg, color: Colors.mutedBg }];
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-start gap-6 sm:gap-10 lg:gap-12 py-1">
-      <div className="relative h-44 w-44 shrink-0 flex items-center justify-center">
-        <PieChart width={176} height={176}>
+    <div className="flex flex-col sm:flex-row items-center justify-center gap-8 sm:gap-12 lg:gap-16 py-3">
+      <div className="relative h-52 w-52 shrink-0 flex items-center justify-center">
+        <PieChart width={208} height={208}>
           {hasData && <Tooltip content={<PieTooltip />} />}
           <Pie
             data={pieData}
             dataKey="value"
             nameKey="label"
-            cx={88}
-            cy={88}
-            innerRadius={54}
-            outerRadius={78}
+            cx={104}
+            cy={104}
+            innerRadius={64}
+            outerRadius={94}
             paddingAngle={hasData ? 2 : 0}
             stroke="#ffffff"
             strokeWidth={2}
@@ -296,23 +296,23 @@ function UserOverviewDonut({ overview = {} }) {
           />
         </PieChart>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-2xl font-bold tracking-tight" style={{ color: Colors.textDark }}>
+          <span className="text-3xl font-bold tracking-tight" style={{ color: Colors.textDark }}>
             {totalUsers.toLocaleString()}
           </span>
-          <span className="text-[11px] font-medium" style={{ color: Colors.textMute }}>
+          <span className="text-xs font-medium" style={{ color: Colors.textMute }}>
             Total Users
           </span>
         </div>
       </div>
 
-      <ul className="w-full max-w-[180px] space-y-2.5 sm:w-auto sm:min-w-[160px] sm:max-w-[190px]">
+      <ul className="w-full max-w-[220px] space-y-3.5 sm:w-auto sm:min-w-[190px] sm:max-w-[230px]">
         {slices.map((s) => (
-          <li key={s.key} className="flex items-center justify-between gap-6 text-sm">
-            <span className="flex items-center gap-2 min-w-0" style={{ color: Colors.textDark }}>
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.fill }} />
-              {s.label}
+          <li key={s.key} className="flex items-center justify-between gap-6">
+            <span className="flex items-center gap-3 min-w-0" style={{ color: Colors.textDark }}>
+              <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: s.fill }} />
+              <span className="text-base font-medium">{s.label}</span>
             </span>
-            <span className="font-semibold text-slate-800 font-mono text-sm">
+            <span className="text-base font-bold text-slate-800 font-mono">
               {s.value.toLocaleString()}
             </span>
           </li>
