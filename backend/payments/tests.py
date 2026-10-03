@@ -9,6 +9,7 @@ from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Doctor, Patient, User
 from appointments.models import Appointment
+from notifications.models import Notification
 from .api import _earnings_summary_for, _mark_paid
 from .models import DoctorEarning, Payment, RefundRequest
 from .paymongo import get_payment_id_from_checkout_session
@@ -200,6 +201,17 @@ class RefundReviewTests(TestCase):
         self.assertEqual(self.payment.status, Payment.Status.REFUNDED)
         earning = DoctorEarning.objects.get(appointment=self.appointment)
         self.assertEqual(earning.status, DoctorEarning.Status.VOID)
+        # Doctor's earnings summary must reflect the deduction (excluded void)
+        summary = _earnings_summary_for(self.doctor)
+        self.assertEqual(summary["total_earned"], Decimal("0.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("0.00"))
+        # Notifications must be sent to both patient and doctor
+        patient_notif = Notification.objects.filter(recipient=self.patient.user).latest("created_at")
+        self.assertEqual(patient_notif.title, "Refund Successful")
+        self.assertIn("successful", patient_notif.body)
+        doctor_notif = Notification.objects.filter(recipient=self.doctor.user).latest("created_at")
+        self.assertEqual(doctor_notif.title, "Refund Approved - Funds Deducted")
+        self.assertIn("deducted from your earnings", doctor_notif.body)
         mock_create_refund.assert_called_once_with(
             amount=50000,
             payment_id="pay_test_paid_123",

@@ -89,7 +89,7 @@ export default function AdminRefundDetail() {
         status: "success",
         title: decision === "approved" ? "Refund approved!" : "Refund declined",
         message: decision === "approved"
-          ? "The Talk2Doc team is processing the refund. Both the patient and doctor will be notified once it has been completed."
+          ? "The refund has been approved. The amount has been deducted from the doctor's earnings, and both patient and doctor have been notified."
           : "The refund request was declined. Both patient and doctor have been notified.",
       });
       load();

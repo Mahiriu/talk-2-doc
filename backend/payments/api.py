@@ -710,13 +710,18 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         refund_request.reviewed_by = request.user
         refund_request.reviewed_at = timezone.now()
         refund_request.save()
-        # Flipping to REFUNDED here (rather than editing DoctorEarning
-        # directly) reuses Payment.save()'s existing hook, which voids the
-        # matching DoctorEarning — the mechanism that actually diminishes
-        # this specific doctor's totals.
         if refund_request.payment:
             refund_request.payment.status = Payment.Status.REFUNDED
             refund_request.payment.save()
+
+        # Deduct from doctor's earnings: void any DoctorEarning for this appointment
+        # so it no longer counts towards the doctor's pending payout or total earnings.
+        earning = DoctorEarning.objects.filter(appointment=refund_request.appointment).first()
+        if not earning and refund_request.payment:
+            earning = DoctorEarning.objects.filter(appointment=refund_request.payment.appointment).first()
+        if earning and earning.status != DoctorEarning.Status.VOID:
+            earning.status = DoctorEarning.Status.VOID
+            earning.save(update_fields=["status"])
 
         # Update appointment status to CANCELLED and is_paid to False
         appointment = refund_request.appointment
@@ -751,8 +756,8 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                 notify(
                     recipient=patient_user,
                     notification_type=Notification.NotificationType.REFUND_APPROVED,
-                    title="Refund approved",
-                    body=f"Your {fee_label} refund for your consultation with {doctor_label} has been approved.",
+                    title="Refund Successful",
+                    body=f"Your {fee_label} refund for your consultation with {doctor_label} was successful.",
                     link="/appointments",
                     is_urgent=True,
                 )
@@ -760,9 +765,9 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                 notify(
                     recipient=doctor_user,
                     notification_type=Notification.NotificationType.REFUND_APPROVED,
-                    title="Refund issued",
-                    body=f"A {fee_label} refund was issued to {patient_name} (requested {request_date}).",
-                    link="/appointments",
+                    title="Refund Approved - Funds Deducted",
+                    body=f"A refund of {fee_label} for {patient_name} has been approved and deducted from your earnings.",
+                    link="/doctor-dashboard",
                     is_urgent=True,
                 )
         except Exception as exc:
