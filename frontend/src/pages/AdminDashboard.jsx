@@ -243,22 +243,44 @@ function SpecializationList({ items }) {
   );
 }
 
-function UserOverviewDonut({ overview }) {
+function PieTooltip({ active, payload }) {
+  if (!active || !payload || !payload.length) return null;
+  const item = payload[0];
+  if (!item) return null;
+  return (
+    <div className="rounded-lg bg-white px-3 py-1.5 text-xs shadow-md border border-slate-200 z-50">
+      <div className="font-semibold text-slate-800">{item.name}</div>
+      <div className="text-slate-500">{Number(item.value || 0).toLocaleString()} users</div>
+    </div>
+  );
+}
+
+function UserOverviewDonut({ overview = {} }) {
+  const safeOverview = {
+    total: Number(overview?.total || 0),
+    patients: Number(overview?.patients || 0),
+    doctors: Number(overview?.doctors || 0),
+    staff: Number(overview?.staff || 0),
+  };
+
   const slices = [
-    { key: "patients", label: "Patients", value: overview.patients, fill: Colors.patients },
-    { key: "doctors", label: "Physicians", value: overview.doctors, fill: Colors.doctors },
-    { key: "staff", label: "Admin", value: overview.staff, fill: Colors.staff },
+    { key: "patients", label: "Patients", value: safeOverview.patients, fill: Colors.patients, color: Colors.patients },
+    { key: "doctors", label: "Physicians", value: safeOverview.doctors, fill: Colors.doctors, color: Colors.doctors },
+    { key: "staff", label: "Admin", value: safeOverview.staff, fill: Colors.staff, color: Colors.staff },
   ];
-  const hasData = overview.total > 0;
+
+  const totalUsers = safeOverview.total || slices.reduce((acc, s) => acc + s.value, 0);
+  const hasData = totalUsers > 0;
   // recharts v3 deprecated per-slice color via <Cell> children (it silently
   // renders nothing under 3.8.1) — the supported replacement is a `fill`
   // field directly on each datum, which Pie reads itself.
-  const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg }];
+  const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg, color: Colors.mutedBg }];
 
   return (
-    <div className="flex flex-col items-center sm:flex-row sm:items-center sm:gap-6">
-      <div className="relative h-44 w-44 shrink-0">
+    <div className="flex flex-col sm:flex-row items-center justify-start gap-6 sm:gap-8 lg:gap-10 py-1">
+      <div className="relative h-44 w-44 shrink-0 flex items-center justify-center">
         <PieChart width={176} height={176}>
+          {hasData && <Tooltip content={<PieTooltip />} />}
           <Pie
             data={pieData}
             dataKey="value"
@@ -273,22 +295,46 @@ function UserOverviewDonut({ overview }) {
             isAnimationActive={false}
           />
         </PieChart>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-xl font-bold" style={{ color: Colors.textDark }}>{overview.total.toLocaleString()}</span>
-          <span className="text-[11px]" style={{ color: Colors.textMute }}>Total Users</span>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-2xl font-bold tracking-tight" style={{ color: Colors.textDark }}>
+            {totalUsers.toLocaleString()}
+          </span>
+          <span className="text-[11px] font-medium" style={{ color: Colors.textMute }}>
+            Total Users
+          </span>
         </div>
       </div>
-      <ul className="mt-4 w-full space-y-2 sm:mt-0">
-        {slices.map((s) => (
-          <li key={s.key} className="flex items-center justify-between gap-2 text-sm">
-            <span className="flex items-center gap-2 min-w-0" style={{ color: Colors.textDark }}>
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
-              {s.label}
-            </span>
-            <span className="font-semibold" style={{ color: Colors.textMute }}>{s.value.toLocaleString()}</span>
-          </li>
-        ))}
-      </ul>
+
+      <div className="w-full max-w-sm flex-1">
+        <ul className="space-y-2.5">
+          {slices.map((s) => {
+            const pct = totalUsers > 0 ? ((s.value / totalUsers) * 100).toFixed(1) : "0.0";
+            return (
+              <li
+                key={s.key}
+                className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 transition-colors hover:bg-slate-50"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.fill }} />
+                    <span className="font-semibold text-slate-800 truncate">{s.label}</span>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono">
+                    <span className="text-[11px] text-slate-400 font-normal">({pct}%)</span>
+                    <span className="font-bold text-slate-900">{s.value.toLocaleString()}</span>
+                  </div>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{ width: `${pct}%`, background: s.fill }}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -315,11 +361,11 @@ export default function AdminDashboard() {
 
   if (!user || user.role !== "staff") return null;
 
-  const stats = dashboard?.stats;
-  const trend = dashboard?.appointment_trend ?? [];
-  const specializations = dashboard?.specializations ?? [];
+  const stats = dashboard?.stats ?? {};
+  const trend = Array.isArray(dashboard?.appointment_trend) ? dashboard.appointment_trend : [];
+  const specializations = Array.isArray(dashboard?.specializations) ? dashboard.specializations : [];
   const userOverview = dashboard?.user_overview ?? { total: 0, patients: 0, doctors: 0, staff: 0 };
-  const consultations = dashboard?.consultations;
+  const consultations = dashboard?.consultations ?? { value: "0", sub: "Completed sessions" };
 
   return (
     <div className="min-h-screen" style={{ background: Colors.page }}>
@@ -338,16 +384,28 @@ export default function AdminDashboard() {
         )}
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatCard label="Total Patients" value={loading ? "—" : stats.total_patients.value} sub={loading ? "" : stats.total_patients.sub} />
+          <StatCard
+            label="Total Patients"
+            value={loading ? "—" : (stats?.total_patients?.value ?? "—")}
+            sub={loading ? "" : (stats?.total_patients?.sub ?? "")}
+          />
           <DoctorStatCard
             label="Total Doctors"
-            value={loading ? "—" : stats.total_doctors.value}
-            sub={loading ? "" : stats.total_doctors.sub}
-            verified={loading ? undefined : stats.total_doctors.verified}
-            unverified={loading ? undefined : stats.total_doctors.unverified}
+            value={loading ? "—" : (stats?.total_doctors?.value ?? "—")}
+            sub={loading ? "" : (stats?.total_doctors?.sub ?? "")}
+            verified={loading ? undefined : stats?.total_doctors?.verified}
+            unverified={loading ? undefined : stats?.total_doctors?.unverified}
           />
-          <StatCard label="Total Appointments" value={loading ? "—" : stats.total_appointments.value} sub={loading ? "" : stats.total_appointments.sub} />
-          <StatCard label="Deleted Accounts" value={loading ? "—" : stats.deleted_accounts.value} sub={loading ? "" : stats.deleted_accounts.sub} />
+          <StatCard
+            label="Total Appointments"
+            value={loading ? "—" : (stats?.total_appointments?.value ?? "—")}
+            sub={loading ? "" : (stats?.total_appointments?.sub ?? "")}
+          />
+          <StatCard
+            label="Deleted Accounts"
+            value={loading ? "—" : (stats?.deleted_accounts?.value ?? "—")}
+            sub={loading ? "" : (stats?.deleted_accounts?.sub ?? "")}
+          />
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -388,8 +446,8 @@ export default function AdminDashboard() {
               <p className="mt-4 text-xs" style={{ color: Colors.textMute }}>Loading…</p>
             ) : (
               <div className="mt-4">
-                <div className="text-3xl font-bold" style={{ color: Colors.textDark }}>{consultations.value}</div>
-                <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{consultations.sub}</p>
+                <div className="text-3xl font-bold" style={{ color: Colors.textDark }}>{consultations?.value ?? "0"}</div>
+                <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{consultations?.sub ?? "Completed sessions"}</p>
               </div>
             )}
           </Panel>
