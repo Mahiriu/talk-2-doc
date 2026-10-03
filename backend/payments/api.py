@@ -39,6 +39,7 @@ from .schemas import (
     EarningOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
     OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
     RefundRequestOutSchema, RefundReviewInSchema,
+    TransactionFeeLogOutSchema, TransactionFeeSummaryOutSchema,
 )
 
 """
@@ -384,6 +385,71 @@ def _all_methods_for(doctor):
         })
     return out
 
+@router.get("/transaction-fee-logs", response=TransactionFeeSummaryOutSchema)
+def list_transaction_fee_logs(request):
+    _require_role(request, "staff")
+    payments = (
+        Payment.objects.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUNDED])
+        .select_related("appointment__patient__user", "appointment__doctor__user")
+        .order_by("-paid_at", "-created_at")
+    )
+
+    logs = []
+    total_gross = Decimal("0.00")
+    total_fees = Decimal("0.00")
+
+    for p in payments:
+        appt = p.appointment
+        patient_user = getattr(appt.patient, "user", None) if appt and appt.patient else None
+        patient_name = patient_user.get_full_name() if patient_user else "Patient"
+
+        doctor_user = getattr(appt.doctor, "user", None) if appt and appt.doctor else None
+        doctor_name = doctor_user.get_full_name() if doctor_user else "Doctor"
+
+        amount_pesos = (Decimal(p.amount) / Decimal(100)).quantize(Decimal("0.01"))
+        transfer_fee = (amount_pesos * Decimal("0.015")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+        if p.status == Payment.Status.PAID:
+            total_gross += amount_pesos
+            total_fees += transfer_fee
+
+        provider_raw = (p.provider or "").lower()
+        if provider_raw in ("paymongo", "qrph"):
+            payment_method = "PayMongo (QR Ph)"
+        elif provider_raw == "gcash":
+            payment_method = "GCash"
+        elif provider_raw == "maya":
+            payment_method = "Maya"
+        elif provider_raw in ("simulation", "mock", "test"):
+            payment_method = "Simulation (Test)"
+        else:
+            payment_method = "PayMongo (QR Ph / E-Wallet)"
+
+        logs.append({
+            "id": p.id,
+            "appointment_id": appt.id if appt else 0,
+            "patient_name": patient_name,
+            "doctor_name": doctor_name,
+            "amount": amount_pesos,
+            "fee_percent": 1.5,
+            "transfer_fee": transfer_fee,
+            "payment_method": payment_method,
+            "status": p.status,
+            "paid_at": p.paid_at or p.created_at,
+            "created_at": p.created_at,
+            "currency": p.currency or "PHP",
+        })
+
+    return {
+        "total_gross_volume": total_gross,
+        "total_transfer_fees": total_fees,
+        "transaction_count": len([l for l in logs if l["status"] == Payment.Status.PAID]),
+        "currency": "PHP",
+        "logs": logs,
+    }
+
 @router.get("/payout-details", response=list[PayoutMethodSchema])
 def get_payout_details(request):
     _require_role(request, "doctor")
@@ -513,6 +579,14 @@ def doctor_earnings_summary(request, doctor_id: int):
         "profile_picture": doctor.user.profile_picture.url if doctor.user.profile_picture else None,
         **summary,
     }
+
+@router.get("/doctors/{doctor_id}/payout-details", response=list[PayoutMethodSchema])
+def staff_doctor_payout_details(request, doctor_id: int):
+    _require_role(request, "staff")
+    doctor = Doctor.objects.filter(id=doctor_id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    return _all_methods_for(doctor)
 
 @router.get("/doctors/{doctor_id}/earnings", response=list[EarningOutSchema])
 def doctor_earnings(request, doctor_id: int):

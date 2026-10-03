@@ -5,6 +5,7 @@ from unittest.mock import patch
 import requests
 
 from django.test import TestCase
+from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Doctor, Patient, User
@@ -132,6 +133,7 @@ class DoctorEarningsTests(TestCase):
         summary = _earnings_summary_for(self.doctor)
         self.assertEqual(summary["total_earned"], Decimal("1000.00"))
         self.assertEqual(summary["paid_out"], Decimal("1000.00"))
+
 
     def test_summary_sums_pending_and_paid_but_not_void(self):
         self._make_paid_appointment(fee=1000)
@@ -288,4 +290,77 @@ class PaymongoPaymentIdResolutionTests(TestCase):
         }
         payment_id = get_payment_id_from_checkout_session("cs_123")
         self.assertEqual(payment_id, "pay_paid_2")
+class DoctorPayoutDetailsStaffTests(TestCase):
+    def setUp(self):
+        self.staff_user = _make_user("staff_payout@test.com", "staff")
+        self.doctor = Doctor.objects.create(user=_make_user("doc_payout@test.com", "doctor"))
+
+    def _auth_header(self, user):
+        token = RefreshToken.for_user(user).access_token
+        return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+    def test_staff_can_view_doctor_payout_details(self):
+        from payments.models import DoctorPayoutDetail
+        from core.encryption import encrypt_value
+        DoctorPayoutDetail.objects.create(
+            doctor=self.doctor,
+            method="gcash",
+            is_enabled=True,
+            account_name="Dr. Test",
+            account_number=encrypt_value("09123456789"),
+        )
+        resp = self.client.get(
+            f"/api/payments/doctors/{self.doctor.id}/payout-details",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(len(data), 3)
+        gcash = next(d for d in data if d["method"] == "gcash")
+        self.assertTrue(gcash["is_enabled"])
+        self.assertEqual(gcash["account_name"], "Dr. Test")
+        self.assertEqual(gcash["account_number"], "09123456789")
+
+
+class TransactionFeeLogsTests(TestCase):
+    def setUp(self):
+        self.staff_user = _make_user("staff_fee@test.com", "staff")
+        self.doctor = Doctor.objects.create(user=_make_user("doc_fee@test.com", "doctor"))
+        self.patient = Patient.objects.create(user=_make_user("pat_fee@test.com", "patient"))
+        self.appointment = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_type="video",
+            schedule_date=date(2026, 1, 1),
+            schedule_time=time(9, 0),
+            consultation_fee=1000,
+            status=Appointment.Status.CONFIRMED,
+            is_paid=True,
+        )
+        self.payment = Payment.objects.create(
+            appointment=self.appointment,
+            amount=100000,
+            checkout_session_id="cs_test_123",
+            status=Payment.Status.PAID,
+            paid_at=timezone.now(),
+        )
+
+    def _auth_header(self, user):
+        token = RefreshToken.for_user(user).access_token
+        return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+    def test_staff_can_view_transaction_fee_logs(self):
+        resp = self.client.get(
+            "/api/payments/transaction-fee-logs",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("total_gross_volume", data)
+        self.assertIn("total_transfer_fees", data)
+        self.assertIn("logs", data)
+        self.assertGreaterEqual(len(data["logs"]), 1)
+        first_log = data["logs"][0]
+        self.assertEqual(first_log["transfer_fee"], "15.00")
+        self.assertEqual(first_log["amount"], "1000.00")
 

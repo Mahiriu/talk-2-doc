@@ -52,9 +52,12 @@ function useInactivityTimer() {
     const handleActivity = () => {
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
-        logout();
-        navigate("/login");
-      }, 15 * 60 * 1000);
+        const token = localStorage.getItem("access");
+        if (token) {
+          logout();
+          navigate("/login");
+        }
+      }, 60 * 60 * 1000);
     };
 
     handleActivity();

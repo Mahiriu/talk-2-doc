@@ -176,3 +176,24 @@ class InvoiceOutSchema(Schema):
     vatable_sales: Decimal
     vat_exempt_sales: Decimal
     discount: Decimal
+
+class TransactionFeeLogOutSchema(Schema):
+    id: int
+    appointment_id: int
+    patient_name: str
+    doctor_name: str
+    amount: Decimal
+    fee_percent: float = 1.5
+    transfer_fee: Decimal
+    payment_method: str
+    status: str
+    paid_at: Optional[datetime] = None
+    created_at: datetime
+    currency: str = "PHP"
+
+class TransactionFeeSummaryOutSchema(Schema):
+    total_gross_volume: Decimal
+    total_transfer_fees: Decimal
+    transaction_count: int
+    currency: str = "PHP"
+    logs: list[TransactionFeeLogOutSchema]
