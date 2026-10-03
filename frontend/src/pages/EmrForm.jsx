@@ -506,6 +506,7 @@ export default function EmrForm() {
   }, [appointmentId, emrId, standalone]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
@@ -684,6 +685,23 @@ export default function EmrForm() {
           {/* Header */}
           <Card title="Patient & Visit">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Patient Demographics */}
+              <div className="space-y-1.5 py-0.5">
+                <p className="text-xs sm:text-sm">
+                  <span className="font-semibold" style={{ color: Colors.textMute }}>Name: </span>
+                  <span className="font-medium" style={{ color: Colors.textDark }}>{patientName || "—"}</span>
+                </p>
+                <p className="text-xs sm:text-sm">
+                  <span className="font-semibold" style={{ color: Colors.textMute }}>Birthdate: </span>
+                  <span className="font-medium" style={{ color: Colors.textDark }}>{formatDate(patientDob)}</span>
+                </p>
+                <p className="text-xs sm:text-sm">
+                  <span className="font-semibold" style={{ color: Colors.textMute }}>Age: </span>
+                  <span className="font-medium" style={{ color: Colors.textDark }}>{patientAge ?? "—"}</span>
+                </p>
+              </div>
+
+              {/* Patient type */}
               <Field label="Patient type">
                 <div className="flex gap-2">
                   {[
@@ -707,6 +725,7 @@ export default function EmrForm() {
                 </div>
               </Field>
 
+              {/* Record name & Date of visit on the same row */}
               <Field label="Record name">
                 <input
                   value={form.name}
@@ -714,13 +733,6 @@ export default function EmrForm() {
                   className={softInput}
                   placeholder={standalone ? "e.g. Follow-up — right knee" : "Optional label for this record"}
                 />
-              </Field>
-
-              <Field label="Name">
-                <p className="text-sm font-medium">{patientName}</p>
-              </Field>
-              <Field label="Birthdate">
-                <p className="text-sm font-medium">{formatDate(patientDob)}</p>
               </Field>
 
               <Field label="Date of visit">
@@ -735,9 +747,6 @@ export default function EmrForm() {
                 ) : (
                   <p className="text-sm font-medium">{formatDate(visitDateDisplay)}</p>
                 )}
-              </Field>
-              <Field label="Age">
-                <p className="text-sm font-medium">{patientAge ?? "—"}</p>
               </Field>
 
               <Field label="Facility" className="sm:col-span-2">
