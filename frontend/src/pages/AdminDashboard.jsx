@@ -277,7 +277,7 @@ function UserOverviewDonut({ overview = {} }) {
   const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg, color: Colors.mutedBg }];
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-start gap-6 sm:gap-8 lg:gap-10 py-1">
+    <div className="flex flex-col sm:flex-row items-center justify-start gap-6 sm:gap-10 lg:gap-12 py-1">
       <div className="relative h-44 w-44 shrink-0 flex items-center justify-center">
         <PieChart width={176} height={176}>
           {hasData && <Tooltip content={<PieTooltip />} />}
@@ -305,36 +305,19 @@ function UserOverviewDonut({ overview = {} }) {
         </div>
       </div>
 
-      <div className="w-full max-w-sm flex-1">
-        <ul className="space-y-2.5">
-          {slices.map((s) => {
-            const pct = totalUsers > 0 ? ((s.value / totalUsers) * 100).toFixed(1) : "0.0";
-            return (
-              <li
-                key={s.key}
-                className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 transition-colors hover:bg-slate-50"
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.fill }} />
-                    <span className="font-semibold text-slate-800 truncate">{s.label}</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono">
-                    <span className="text-[11px] text-slate-400 font-normal">({pct}%)</span>
-                    <span className="font-bold text-slate-900">{s.value.toLocaleString()}</span>
-                  </div>
-                </div>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{ width: `${pct}%`, background: s.fill }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <ul className="w-full max-w-[180px] space-y-2.5 sm:w-auto sm:min-w-[160px] sm:max-w-[190px]">
+        {slices.map((s) => (
+          <li key={s.key} className="flex items-center justify-between gap-6 text-sm">
+            <span className="flex items-center gap-2 min-w-0" style={{ color: Colors.textDark }}>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.fill }} />
+              {s.label}
+            </span>
+            <span className="font-semibold text-slate-800 font-mono text-sm">
+              {s.value.toLocaleString()}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
