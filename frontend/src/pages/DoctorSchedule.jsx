@@ -11,7 +11,6 @@ import {
   Loader2,
   Copy,
   Clock,
-  Sparkles,
 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -60,73 +59,6 @@ const SESSION_LENGTH_OPTIONS = [
   { value: 90, label: "90 min (In-depth)" },
 ];
 
-const SCHEDULE_PRESETS = [
-  {
-    id: "weekdays_standard",
-    title: "Standard Weekdays",
-    subtitle: "Mon–Fri, 9:00 AM – 5:00 PM (30 min sessions)",
-    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
-    startTime: "09:00",
-    endTime: "17:00",
-    sessionLength: 30,
-    isSpecific: false,
-  },
-  {
-    id: "morning_clinic",
-    title: "Morning Clinic",
-    subtitle: "Mon–Sat, 8:00 AM – 12:00 PM (30 min sessions)",
-    days: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
-    startTime: "08:00",
-    endTime: "12:00",
-    sessionLength: 30,
-    isSpecific: false,
-  },
-  {
-    id: "afternoon_clinic",
-    title: "Afternoon Clinic",
-    subtitle: "Mon–Fri, 1:00 PM – 5:00 PM (30 min sessions)",
-    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
-    startTime: "13:00",
-    endTime: "17:00",
-    sessionLength: 30,
-    isSpecific: false,
-  },
-  {
-    id: "split_shift",
-    title: "Split Shift (Dual Clinic)",
-    subtitle: "Mon–Fri, 9:00 AM – 12:00 PM & 2:00 PM – 6:00 PM",
-    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
-    startTime: "09:00",
-    endTime: "18:00",
-    sessionLength: 30,
-    isSpecific: true,
-    specificTimes: [
-      { start_time: "09:00", end_time: "12:00" },
-      { start_time: "14:00", end_time: "18:00" },
-    ],
-  },
-  {
-    id: "evening_clinic",
-    title: "Evening Clinic",
-    subtitle: "Mon–Fri, 5:00 PM – 9:00 PM (20 min sessions)",
-    days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
-    startTime: "17:00",
-    endTime: "21:00",
-    sessionLength: 20,
-    isSpecific: false,
-  },
-  {
-    id: "weekend_clinic",
-    title: "Weekend Clinic",
-    subtitle: "Sat–Sun, 9:00 AM – 2:00 PM (30 min sessions)",
-    days: ["saturday", "sunday"],
-    startTime: "09:00",
-    endTime: "14:00",
-    sessionLength: 30,
-    isSpecific: false,
-  },
-];
-
 const STANDARD_RATE_LABEL = "Standard Consultation";
 const STANDARD_RATE_DEFAULT_DURATION = 30;
 const STANDARD_RATE_CURRENCY = "PHP";
@@ -153,17 +85,6 @@ function getFeeAdvisory(value) {
   return "";
 }
 
-const formatTime12h = (t) => {
-  if (!t) return "";
-  const parts = t.split(":");
-  const h = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (Number.isNaN(h) || Number.isNaN(m)) return t;
-  const period = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 || 12;
-  return `${hour12}:${String(m).padStart(2, "0")} ${period}`;
-};
-
 const toInputTime = (t) => (t ? t.slice(0, 5) : "");
 const toApiTime = (t) => (t && t.length === 5 ? `${t}:00` : t);
 
@@ -178,14 +99,15 @@ const defaultDayState = (overrides = {}) => ({
   ...overrides,
 });
 
-function buildScheduleFromSlots(slots) {
+function buildScheduleFromSlots(slots = []) {
   const schedule = {};
   WEEKDAYS.forEach((d) => {
     schedule[d.key] = defaultDayState();
   });
 
   const grouped = {};
-  slots.forEach((s) => {
+  (slots || []).forEach((s) => {
+    if (!s || !s.day_of_week) return;
     if (!grouped[s.day_of_week]) grouped[s.day_of_week] = [];
     grouped[s.day_of_week].push(s);
   });
@@ -522,42 +444,6 @@ export default function DoctorSchedule() {
     setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
   };
 
-  const applyPreset = (presetId) => {
-    const preset = SCHEDULE_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    const newQuick = {
-      ...quickSetup,
-      start_time: preset.startTime,
-      end_time: preset.endTime,
-      session_length_minutes: preset.sessionLength,
-      is_specific: preset.isSpecific,
-      specific_times: preset.specificTimes
-        ? JSON.parse(JSON.stringify(preset.specificTimes))
-        : [{ start_time: preset.startTime, end_time: preset.endTime }],
-    };
-    setQuickSetup(newQuick);
-
-    setSchedule((prev) => {
-      const next = { ...prev };
-      WEEKDAYS.forEach((d) => {
-        const isTarget = preset.days.includes(d.key);
-        next[d.key] = {
-          ...next[d.key],
-          checked: isTarget,
-          start_time: preset.startTime,
-          end_time: preset.endTime,
-          session_length_minutes: preset.sessionLength,
-          is_specific: preset.isSpecific,
-          specific_times: preset.specificTimes
-            ? JSON.parse(JSON.stringify(preset.specificTimes))
-            : [{ start_time: preset.startTime, end_time: preset.endTime }],
-        };
-      });
-      return next;
-    });
-    setFieldErrors({});
-  };
-
   const selectDayGroup = (group) => {
     setSchedule((prev) => {
       const next = { ...prev };
@@ -817,86 +703,48 @@ export default function DoctorSchedule() {
         ) : (
           <div className="space-y-6">
             {/* ========================================================
-                SECTION 01: QUICK SETUP & CLINICAL PRESETS
+                SECTION 01: BATCH HOURS CONFIGURATION
                 ======================================================== */}
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
-              <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-1.5">
                   <Wand2 size={16} className="text-teal-600" />
-                  <h2 className="text-sm font-bold text-slate-900">Quick Setup & Clinical Presets</h2>
+                  <h2 className="text-sm font-bold text-slate-900">Batch Hours Configuration</h2>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-400">
-                  Auto-populate or batch configure hours
-                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-medium text-slate-400 mr-1">Select:</span>
+                  <button
+                    type="button"
+                    onClick={() => selectDayGroup("weekdays")}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
+                  >
+                    Mon–Fri
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDayGroup("weekends")}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
+                  >
+                    Sat–Sun
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDayGroup("all")}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
+                  >
+                    All 7 Days
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDayGroup("none")}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-600 hover:border-red-200 hover:bg-red-50 transition cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
               </div>
 
-              {/* Simplified Clinical Templates */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-slate-700 block">
-                  Clinical Templates <span className="font-normal text-slate-400">(Click to auto-configure):</span>
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {SCHEDULE_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => applyPreset(preset.id)}
-                      className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 text-left transition hover:border-teal-400 hover:bg-white hover:shadow-2xs active:scale-95 cursor-pointer"
-                      title={preset.subtitle}
-                    >
-                      <span className="text-xs font-bold text-slate-800 group-hover:text-teal-700 transition truncate">
-                        {preset.title}
-                      </span>
-                      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
-                        <span className="font-medium truncate">{preset.subtitle.split("(")[0].trim()}</span>
-                        <span className="rounded bg-teal-50 px-1 py-0.2 font-bold text-teal-700 shrink-0 ml-1">
-                          {preset.sessionLength}m
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Custom Batch Configurator */}
-              <div className="mt-4 pt-4 border-t border-slate-100 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
-                    Custom Batch Hours:
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] font-medium text-slate-400 mr-1">Select:</span>
-                    <button
-                      type="button"
-                      onClick={() => selectDayGroup("weekdays")}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
-                    >
-                      Mon–Fri
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectDayGroup("weekends")}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
-                    >
-                      Sat–Sun
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectDayGroup("all")}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
-                    >
-                      All 7 Days
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectDayGroup("none")}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-600 hover:border-red-200 hover:bg-red-50 transition cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-
+              <div className="space-y-3.5">
                 <TimeAndLengthFields
                   idPrefix="quick"
                   value={quickSetup}
@@ -1046,9 +894,6 @@ export default function DoctorSchedule() {
                           <span className="hidden sm:inline text-[11px] text-slate-400 group-hover:text-teal-600 transition font-medium">
                             Click to activate
                           </span>
-                          <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-500">
-                            UNAVAILABLE
-                          </span>
                         </div>
                       </div>
                     );
@@ -1075,9 +920,11 @@ export default function DoctorSchedule() {
                           <span className="text-xs sm:text-sm font-bold text-slate-900">
                             {d.label}
                           </span>
-                          <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 border border-teal-200/60">
-                            ACTIVE
-                          </span>
+                          <span
+                            className="h-2.5 w-2.5 rounded-full bg-green-500 ring-2 ring-green-100 shrink-0"
+                            title="Selected"
+                            aria-label="Selected"
+                          />
                         </div>
 
                         <div className="flex items-center gap-2">
