@@ -71,15 +71,22 @@ class EarningOutSchema(Schema):
 class OwedDoctorSchema(Schema):
     doctor_id: int
     doctor_name: str
+    specialization: Optional[str] = ""
+    profile_picture: Optional[str] = None
     pending_count: int
     total_owed: Decimal
     currency: str
     has_payout_detail: bool
+    payout_method: Optional[str] = None
+    account_name: Optional[str] = None
+    account_number: Optional[str] = None
+    bank_name: Optional[str] = None
 
 class PayoutCreateSchema(Schema):
     doctor_id: int
     reference: Optional[str] = None
     notes: Optional[str] = None
+    method: Optional[str] = None
 
 from core.encryption import decrypt_value
 

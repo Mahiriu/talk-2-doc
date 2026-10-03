@@ -549,13 +549,20 @@ def payouts_owed(request):
     out = []
     for r in rows:
         doctor = Doctor.objects.select_related("user").get(id=r["doctor"])
+        detail = doctor.payout_details.filter(is_enabled=True).first()
         out.append({
             "doctor_id": doctor.id,
             "doctor_name": doctor.user.get_full_name(),
+            "specialization": doctor.specialization or "",
+            "profile_picture": doctor.user.profile_picture.url if (doctor.user and doctor.user.profile_picture) else None,
             "pending_count": r["pending_count"],
             "total_owed": r["total_owed"],
             "currency": r["currency"],
-            "has_payout_detail": doctor.payout_details.filter(is_enabled=True).exists(),
+            "has_payout_detail": bool(detail),
+            "payout_method": detail.get_method_display() if detail else None,
+            "account_name": detail.account_name if detail else None,
+            "account_number": decrypt_value(detail.account_number) if (detail and detail.account_number) else None,
+            "bank_name": detail.bank_name if detail else None,
         })
     return out
 
@@ -623,7 +630,10 @@ def create_payout(request, data: PayoutCreateSchema):
             raise HttpError(400, "This doctor has no pending earnings")
 
         total = sum((e.gross_amount for e in earnings), Decimal("0.00"))
-        detail = doctor.payout_details.filter(is_enabled=True).first()
+        if data.method:
+            detail = doctor.payout_details.filter(is_enabled=True, method=data.method).first() or doctor.payout_details.filter(is_enabled=True).first()
+        else:
+            detail = doctor.payout_details.filter(is_enabled=True).first()
 
         payout = Payout.objects.create(
             doctor=doctor,
@@ -643,11 +653,12 @@ def create_payout(request, data: PayoutCreateSchema):
             e.payout = payout
             e.save(update_fields=["status", "payout"])
 
+    method_str = f" to your {detail.get_method_display()}" if detail else ""
     notify(
         recipient=doctor.user,
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
         title="Payout sent",
-        body=f"You've been paid {total} {payout.currency} for {len(earnings)} consultation(s).",
+        body=f"Your payout of {total} {payout.currency} has been sent{method_str} for {len(earnings)} consultation(s).",
         link="/appointments",
     )
     return payout

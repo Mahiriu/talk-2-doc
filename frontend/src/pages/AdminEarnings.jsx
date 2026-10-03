@@ -10,6 +10,7 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  CheckCircle2,
 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -19,6 +20,8 @@ import {
   getDoctorEarnings,
   getDoctorPayoutDetails,
   getTransactionFeeLogs,
+  getOwedPayouts,
+  createDoctorPayout,
 } from "../api/paymentHandler";
 import { resolveMediaUrl } from "../api/axios";
 import AdminHeader from "../components/AdminHeader";
@@ -36,6 +39,7 @@ const Colors = {
 };
 
 const DOCTORS_PAGE_SIZE = 5;
+const PAYOUT_PAGE_SIZE = 5;
 const EARNINGS_PAGE_SIZE = 5;
 const LOGS_PAGE_SIZE = 10;
 const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Landmark };
@@ -184,6 +188,224 @@ const EARNING_STATUS_STYLES = {
   paid: { background: "#dcfce7", color: "#16a34a" },
   void: { background: "#fee2e2", color: Colors.danger },
 };
+
+function ConfirmPayoutModal({ doctor, onClose, onConfirmed }) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [doctorMethods, setDoctorMethods] = useState([]);
+  const [methodsLoading, setMethodsLoading] = useState(true);
+  const [selectedMethod, setSelectedMethod] = useState(null);
+
+  useEffect(() => {
+    if (!doctor?.doctor_id) return;
+    let active = true;
+    setMethodsLoading(true);
+    getDoctorPayoutDetails(doctor.doctor_id)
+      .then((methods) => {
+        if (!active) return;
+        const enabled = (methods || []).filter((m) => m.is_enabled);
+        setDoctorMethods(enabled);
+        if (enabled.length > 0) {
+          setSelectedMethod(enabled[0]);
+        }
+      })
+      .catch(() => {
+        // Fallback to data already on doctor if available
+      })
+      .finally(() => {
+        if (active) setMethodsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [doctor]);
+
+  if (!doctor) return null;
+
+  const handleConfirm = async () => {
+    setError("");
+    setSubmitting(true);
+    try {
+      await createDoctorPayout({
+        doctor_id: doctor.doctor_id,
+        method: selectedMethod?.method || undefined,
+      });
+      onConfirmed(doctor);
+    } catch (err) {
+      setError(err.message || "Failed to disburse payout. Please try again.");
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-base font-bold" style={{ color: Colors.textDark }}>
+            Confirm Doctor Payout
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer disabled:opacity-40"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
+            {error}
+          </div>
+        )}
+
+        <div className="space-y-4">
+          {/* Doctor Information */}
+          <div className="flex items-center gap-3 rounded-xl border p-3.5 bg-slate-50/60" style={{ borderColor: Colors.cardBorder }}>
+            <DoctorAvatar name={doctor.doctor_name} src={doctor.profile_picture} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                Dr. {doctor.doctor_name}
+              </p>
+              <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+                {doctor.specialization || "General Medicine"}
+              </p>
+            </div>
+          </div>
+
+          {/* Amount to be given */}
+          <div className="rounded-xl border p-4 text-center bg-emerald-50/40" style={{ borderColor: "#bbf7d0" }}>
+            <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
+              Payout Amount
+            </p>
+            <p className="mt-1 text-2xl font-black text-emerald-600">
+              {formatMoney(doctor.total_owed, doctor.currency)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-emerald-700">
+              For {doctor.pending_count} completed consultation{doctor.pending_count === 1 ? "" : "s"}
+            </p>
+          </div>
+
+          {/* Selected Payment Method */}
+          <div className="rounded-xl border p-3.5" style={{ borderColor: Colors.cardBorder }}>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: Colors.textMute }}>
+                Selected Payment Method
+              </p>
+              {doctorMethods.length > 1 && (
+                <span className="text-[11px] text-slate-500">
+                  {doctorMethods.length} enabled
+                </span>
+              )}
+            </div>
+
+            {methodsLoading ? (
+              <p className="py-2 text-center text-xs text-slate-500">Loading payment method…</p>
+            ) : doctorMethods.length > 0 ? (
+              <div className="space-y-2">
+                {doctorMethods.length > 1 && (
+                  <div className="space-y-1.5">
+                    {doctorMethods.map((m) => {
+                      const isSelected = selectedMethod?.method === m.method;
+                      return (
+                        <button
+                          key={m.method}
+                          type="button"
+                          onClick={() => setSelectedMethod(m)}
+                          className={`w-full rounded-xl border p-2.5 text-left text-xs transition cursor-pointer flex items-center justify-between ${
+                            isSelected ? "border-emerald-500 bg-emerald-50/30" : "border-slate-200 bg-white hover:bg-slate-50"
+                          }`}
+                        >
+                          <div>
+                            <span className="font-semibold text-slate-800">{m.label}</span>
+                            {m.account_number && <span className="ml-2 font-mono text-slate-500">{m.account_number}</span>}
+                          </div>
+                          <span className={`h-2.5 w-2.5 rounded-full ${isSelected ? "bg-emerald-600" : "border border-slate-300"}`} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {selectedMethod && (
+                  <div className="rounded-lg bg-slate-50 p-2.5 space-y-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Method:</span>
+                      <span className="font-semibold text-slate-800">{selectedMethod.label}</span>
+                    </div>
+                    {selectedMethod.account_name && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Account Name:</span>
+                        <span className="font-medium text-slate-800">{selectedMethod.account_name}</span>
+                      </div>
+                    )}
+                    {selectedMethod.account_number && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Account Number:</span>
+                        <span className="font-mono font-medium text-slate-800">{selectedMethod.account_number}</span>
+                      </div>
+                    )}
+                    {selectedMethod.method === "bank" && selectedMethod.bank_name && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Bank Name:</span>
+                        <span className="font-medium text-slate-800">{selectedMethod.bank_name}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : doctor.payout_method ? (
+              <div className="space-y-1 text-xs rounded-lg bg-slate-50 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Method:</span>
+                  <span className="font-semibold text-slate-800">{doctor.payout_method}</span>
+                </div>
+                {doctor.account_name && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Account Name:</span>
+                    <span className="font-medium text-slate-800">{doctor.account_name}</span>
+                  </div>
+                )}
+                {doctor.account_number && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Account Number:</span>
+                    <span className="font-mono font-medium text-slate-800">{doctor.account_number}</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                Doctor has not configured payment methods in Settings. The payout record will still be created once confirmed.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Buttons: Cancel & Confirm */}
+        <div className="mt-6 flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-full border px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            style={{ borderColor: Colors.cardBorder }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={submitting}
+            className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+          >
+            {submitting ? "Sending Payout…" : "Confirm"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function DoctorEarningsModal({ doctorId, onClose }) {
   const [detail, setDetail] = useState(null);
@@ -405,11 +627,20 @@ export default function AdminEarnings() {
   useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
 
+  // Overall Doctors
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedDoctorId, setSelectedDoctorId] = useState(null);
   const [doctorPage, setDoctorPage] = useState(1);
+
+  // Doctor Owed Payouts State
+  const [owedDoctors, setOwedDoctors] = useState([]);
+  const [owedLoading, setOwedLoading] = useState(true);
+  const [owedError, setOwedError] = useState("");
+  const [payoutPage, setPayoutPage] = useState(1);
+  const [payoutTargetDoctor, setPayoutTargetDoctor] = useState(null);
+  const [payoutSuccessMessage, setPayoutSuccessMessage] = useState("");
 
   // Platform Fee Logs State
   const [feeSummary, setFeeSummary] = useState(null);
@@ -433,6 +664,17 @@ export default function AdminEarnings() {
         if (active) setLoading(false);
       });
 
+    getOwedPayouts()
+      .then((data) => {
+        if (active) setOwedDoctors(data || []);
+      })
+      .catch((err) => {
+        if (active) setOwedError(err.message);
+      })
+      .finally(() => {
+        if (active) setOwedLoading(false);
+      });
+
     getTransactionFeeLogs()
       .then((data) => {
         if (active) setFeeSummary(data);
@@ -449,6 +691,20 @@ export default function AdminEarnings() {
     };
   }, []);
 
+  const handlePayoutConfirmed = (doc) => {
+    setPayoutTargetDoctor(null);
+    setPayoutSuccessMessage(
+      `Payout of ${formatMoney(doc.total_owed, doc.currency)} successfully sent to Dr. ${doc.doctor_name}!`
+    );
+    // Refresh both owed payouts and overall earnings:
+    getOwedPayouts()
+      .then((data) => setOwedDoctors(data || []))
+      .catch(() => {});
+    getOverallEarnings()
+      .then((data) => setRows(data || []))
+      .catch(() => {});
+  };
+
   const grandTotal = rows.reduce((sum, r) => sum + Number(r.total_earned || 0), 0);
   const currency = rows[0]?.currency || feeSummary?.currency || "PHP";
 
@@ -459,6 +715,14 @@ export default function AdminEarnings() {
   const pagedDoctors = rows.slice(doctorPageStart, doctorPageStart + DOCTORS_PAGE_SIZE);
   const doctorRangeStart = rows.length ? doctorPageStart + 1 : 0;
   const doctorRangeEnd = Math.min(doctorPageStart + DOCTORS_PAGE_SIZE, rows.length);
+
+  // Paginated Owed Payouts (5 items per page max)
+  const totalPayoutPages = Math.max(1, Math.ceil(owedDoctors.length / PAYOUT_PAGE_SIZE));
+  const safePayoutPage = Math.min(payoutPage, totalPayoutPages);
+  const payoutPageStart = (safePayoutPage - 1) * PAYOUT_PAGE_SIZE;
+  const pagedOwedDoctors = owedDoctors.slice(payoutPageStart, payoutPageStart + PAYOUT_PAGE_SIZE);
+  const payoutRangeStart = owedDoctors.length ? payoutPageStart + 1 : 0;
+  const payoutRangeEnd = Math.min(payoutPageStart + PAYOUT_PAGE_SIZE, owedDoctors.length);
 
   // Filtered Fee Logs
   const filteredLogs = useMemo(() => {
@@ -619,7 +883,131 @@ export default function AdminEarnings() {
           />
         </div>
 
-        {/* Section 2: Platform Payment Transfer Fee Logs */}
+        {/* Section 2: Payout for Doctors */}
+        <div className="mt-10">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+                Payout for Doctors
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+                Review and disburse accumulated pending earnings directly to verified doctors.
+              </p>
+            </div>
+            <span className="text-xs text-slate-500">
+              {owedDoctors.length} doctor{owedDoctors.length === 1 ? "" : "s"} with balance
+            </span>
+          </div>
+
+          {payoutSuccessMessage && (
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 border border-emerald-200">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                <span>{payoutSuccessMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayoutSuccessMessage("")}
+                className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* Table Card */}
+          <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead>
+                <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Current Balance</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment Method</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {owedLoading ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                      Loading pending doctor payouts…
+                    </td>
+                  </tr>
+                ) : owedError ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-sm" style={{ color: Colors.danger }}>
+                      {owedError}
+                    </td>
+                  </tr>
+                ) : pagedOwedDoctors.length ? (
+                  pagedOwedDoctors.map((doc) => (
+                    <tr
+                      key={doc.doctor_id}
+                      style={{ borderTop: `1px solid ${Colors.cardBorder}` }}
+                      className="transition hover:bg-slate-50/60"
+                    >
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <DoctorAvatar name={doc.doctor_name} src={doc.profile_picture} />
+                          <div>
+                            <p className="font-semibold" style={{ color: Colors.textDark }}>
+                              Dr. {doc.doctor_name}
+                            </p>
+                            {doc.specialization && (
+                              <p className="text-xs text-slate-500">{doc.specialization}</p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 font-medium text-slate-700">
+                        {doc.pending_count} consult{doc.pending_count === 1 ? "" : "s"}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 font-semibold text-emerald-700">
+                        {formatMoney(doc.total_owed, doc.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4">
+                        {doc.payout_method ? (
+                          <span className="inline-block rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                            {doc.payout_method}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">Not configured</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setPayoutTargetDoctor(doc)}
+                          className="rounded-full bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 active:scale-95 cursor-pointer"
+                        >
+                          Payout
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                      No doctors to be payed out right now.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <TablePagination
+            current={safePayoutPage}
+            totalPages={totalPayoutPages}
+            count={owedDoctors.length}
+            rangeStart={payoutRangeStart}
+            rangeEnd={payoutRangeEnd}
+            onPageChange={setPayoutPage}
+          />
+        </div>
+
+        {/* Section 3: Platform Payment Transfer Fee Logs */}
         <div className="mt-10">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -756,6 +1144,15 @@ export default function AdminEarnings() {
           key={selectedDoctorId}
           doctorId={selectedDoctorId}
           onClose={() => setSelectedDoctorId(null)}
+        />
+      )}
+
+      {payoutTargetDoctor && (
+        <ConfirmPayoutModal
+          key={payoutTargetDoctor.doctor_id}
+          doctor={payoutTargetDoctor}
+          onClose={() => setPayoutTargetDoctor(null)}
+          onConfirmed={handlePayoutConfirmed}
         />
       )}
     </div>

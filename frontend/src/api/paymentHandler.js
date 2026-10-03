@@ -210,3 +210,31 @@ export const getInvoice = async (appointmentId) => {
     throw new Error(extractError(error));
   }
 };
+
+// -- Staff: doctor payouts queue & disbursement -----------------------------
+
+// GET all doctors who currently have pending earnings owed to them
+export const getOwedPayouts = async () => {
+  try {
+    const { data } = await api.get("/payments/payouts/owed");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST create and send payout to a doctor, marking their pending earnings as paid
+export const createDoctorPayout = async ({ doctor_id, reference = "", notes = "", method }) => {
+  try {
+    const { data } = await api.post("/payments/payouts", {
+      doctor_id,
+      reference,
+      notes,
+      method: method || undefined,
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
