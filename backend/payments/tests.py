@@ -195,6 +195,9 @@ class RefundReviewTests(TestCase):
             **self._auth_header(self.staff_user),
         )
         self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["transfer_fee"], "7.50")
+        self.assertEqual(data["net_refund_amount"], "492.50")
         self.refund_request.refresh_from_db()
         self.assertEqual(self.refund_request.status, RefundRequest.Status.APPROVED)
         self.payment.refresh_from_db()
@@ -209,9 +212,11 @@ class RefundReviewTests(TestCase):
         patient_notif = Notification.objects.filter(recipient=self.patient.user).latest("created_at")
         self.assertEqual(patient_notif.title, "Refund Successful")
         self.assertIn("successful", patient_notif.body)
+        self.assertIn("1.5%", patient_notif.body)
         doctor_notif = Notification.objects.filter(recipient=self.doctor.user).latest("created_at")
         self.assertEqual(doctor_notif.title, "Refund Approved - Funds Deducted")
         self.assertIn("deducted from your earnings", doctor_notif.body)
+        self.assertIn("1.5%", doctor_notif.body)
         mock_create_refund.assert_called_once_with(
             amount=50000,
             payment_id="pay_test_paid_123",

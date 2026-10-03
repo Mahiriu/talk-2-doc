@@ -1,7 +1,8 @@
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 from ninja import Schema
+from .constants import PLATFORM_FEE_PERCENT
 
 class CheckoutOutSchema(Schema):
     checkout_url: str
@@ -109,6 +110,9 @@ class RefundRequestOutSchema(Schema):
     staff_notes: str
     requested_at: datetime
     reviewed_at: Optional[datetime] = None
+    fee_percent: float = 1.5
+    transfer_fee: Decimal = Decimal("0.00")
+    net_refund_amount: Decimal = Decimal("0.00")
 
     @staticmethod
     def resolve_patient_name(obj):
@@ -125,6 +129,21 @@ class RefundRequestOutSchema(Schema):
     @staticmethod
     def resolve_schedule_date(obj):
         return obj.appointment.schedule_date
+
+    @staticmethod
+    def resolve_transfer_fee(obj):
+        amt = Decimal(obj.amount)
+        return (amt * Decimal(str(PLATFORM_FEE_PERCENT)) / Decimal(100)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+    @staticmethod
+    def resolve_net_refund_amount(obj):
+        amt = Decimal(obj.amount)
+        fee = (amt * Decimal(str(PLATFORM_FEE_PERCENT)) / Decimal(100)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        return amt - fee
 
 class RefundReviewInSchema(Schema):
     decision: str

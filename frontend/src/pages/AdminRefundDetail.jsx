@@ -89,7 +89,7 @@ export default function AdminRefundDetail() {
         status: "success",
         title: decision === "approved" ? "Refund approved!" : "Refund declined",
         message: decision === "approved"
-          ? "The refund has been approved. The amount has been deducted from the doctor's earnings, and both patient and doctor have been notified."
+          ? "The refund has been approved. The amount has been deducted from the doctor's earnings, and both patient and doctor have been notified (a 1.5% transfer processing fee may apply)."
           : "The refund request was declined. Both patient and doctor have been notified.",
       });
       load();
@@ -117,6 +117,8 @@ export default function AdminRefundDetail() {
   }
 
   const r = refund;
+  const transferFee = r.transfer_fee != null ? Number(r.transfer_fee) : Number((Number(r.amount || 0) * 0.015).toFixed(2));
+  const netAmount = r.net_refund_amount != null ? Number(r.net_refund_amount) : Number((Number(r.amount || 0) - transferFee).toFixed(2));
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
@@ -141,7 +143,12 @@ export default function AdminRefundDetail() {
                 <InfoRow Icon={Stethoscope} label="Doctor" value={`Dr. ${r.doctor_name}`} />
                 <InfoRow Icon={Calendar} label="Scheduled for" value={formatDate(r.schedule_date)} />
                 <InfoRow Icon={Banknote} label="Refund amount" value={formatFee(r.amount, r.currency)} />
+                <InfoRow Icon={Banknote} label="Transfer fee (1.5%)" value={formatFee(transferFee, r.currency)} />
+                <InfoRow Icon={Banknote} label="Net refund transfer" value={formatFee(netAmount, r.currency)} />
               </div>
+              <p className="mt-3 text-xs text-amber-800 bg-amber-50 rounded-lg p-2.5 border border-amber-200/70">
+                Notice: A standard 1.5% payment rail processing fee may be included upon refund transfer processing.
+              </p>
             </div>
 
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>

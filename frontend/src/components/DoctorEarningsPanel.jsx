@@ -115,9 +115,14 @@ export default function DoctorEarningsPanel() {
         <StatTile label="Paid Out" value={formatMoney(summary?.paid_out, summary?.currency)} accent={Colors.blue} />
       </div>
 
-      <h3 className="mt-6 text-sm font-semibold" style={{ color: Colors.textDark }}>
-        Recent Earnings
-      </h3>
+      <div className="mt-6 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+        <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+          Recent Earnings
+        </h3>
+        <p className="text-xs text-slate-500">
+          Fee: 1.5% PayMongo transfer rail (1.34% + 12% VAT). Net credited to wallet.
+        </p>
+      </div>
       <div className="mt-3 overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
         <table className="w-full min-w-[480px] text-left text-sm">
           <thead>
