@@ -5,6 +5,7 @@ import {
   SlidersHorizontal,
   Check,
   Calendar,
+  Clock,
   DoorOpen,
   ChevronLeft,
   ChevronRight,
