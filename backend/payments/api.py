@@ -278,7 +278,7 @@ def _mark_paid(payment):
             appointment.is_paid = True
             appointment.paid_at = timezone.now()
             if appointment.status == Appointment.Status.PENDING_PAYMENT:
-                appointment.status = Appointment.Status.CONFIRMED
+                appointment.status = Appointment.Status.PENDING_CONFIRMATION
             appointment.save()
             record_earning(appointment)
 
@@ -288,7 +288,7 @@ def _mark_paid(payment):
                     changed_by=None,
                     old_status=old_status,
                     new_status=appointment.status,
-                    reason="Payment Confirmed",
+                    reason="Payment received - pending doctor confirmation",
                 )
 
     if is_late:
@@ -318,23 +318,24 @@ def _notify_payment_confirmed(appointment):
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
-        title="New Appointment",
-        body=f"{patient_name} booked and paid for a consultation on {appointment.schedule_date}.",
+        title="New Appointment Awaiting Confirmation",
+        body=f"{patient_name} booked and paid for a consultation on {appointment.schedule_date}. Please review and confirm.",
         link="/appointments",
+        is_urgent=True,
     )
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
-        title="Payment received",
-        body=f"Payment of {fee_label} received from {patient_name} for consultation.",
+        title="Payment received (in escrow)",
+        body=f"Payment of {fee_label} received from {patient_name} for consultation (held in escrow).",
         link="/appointments",
     )
 
     notify(
         recipient=patient,
-        notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
-        title="Appointment confirmed",
-        body=f"Your payment was received and your appointment on {appointment.schedule_date} is confirmed.",
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Payment received",
+        body=f"Your payment was received. Your appointment on {appointment.schedule_date} is pending doctor confirmation.",
         link="/appointments",
     )
     notify(

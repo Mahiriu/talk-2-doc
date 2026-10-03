@@ -8,9 +8,12 @@ class Appointment(models.Model):
     class Status(models.TextChoices):
         PENDING_PAYMENT = "pending_payment", "Pending Payment"
         PENDING = "pending", "Pending"
+        PENDING_CONFIRMATION = "pending_confirmation", "Pending Confirmation"
         CONFIRMED = "confirmed", "Confirmed"
+        CANCELLATION_REQUESTED = "cancellation_requested", "Cancellation Requested"
         IN_PROGRESS = "in_progress", "In Progress"
         CANCELLED = "cancelled", "Cancelled"
+        CANCELED_REFUNDED = "canceled_refunded", "Canceled & Refunded"
         COMPLETED = "completed", "Completed"
 
     class ScribeConsent(models.TextChoices):
@@ -27,7 +30,11 @@ class Appointment(models.Model):
     duration_minutes = models.IntegerField(default=30)
     consultation_fee = models.IntegerField(null=True, blank=True)
     currency = models.CharField(max_length=10, default="PHP")
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.PENDING)
+    is_reschedule = models.BooleanField(default=False)
+    reschedule_date = models.DateField(null=True, blank=True)
+    reschedule_time = models.TimeField(null=True, blank=True)
+    reschedule_reason = models.TextField(blank=True)
     cancellation_reason = models.TextField(blank=True)
     is_paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)

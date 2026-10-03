@@ -15,10 +15,24 @@ import DeletionBlockedModal from "../components/DeletionBlockedModal";
 // completed or cancelled, so it's what gates the button rather than
 // re-deriving status/time logic here.
 function explainMeetUnavailable(a) {
-  if (a.status === "cancelled") {
+  if (a.status === "cancelled" || a.status === "canceled_refunded") {
     return {
       title: "Appointment cancelled",
       message: "This appointment was cancelled, so the call is no longer available.",
+    };
+  }
+  if (a.status === "pending_confirmation") {
+    return {
+      title: "Pending confirmation",
+      message: a.is_reschedule
+        ? "Your reschedule request is currently awaiting doctor review."
+        : "Your appointment is awaiting confirmation from your doctor.",
+    };
+  }
+  if (a.status === "cancellation_requested") {
+    return {
+      title: "Cancellation requested",
+      message: "Cancellation request is being reviewed by the clinic.",
     };
   }
   if (a.status === "completed") {
@@ -127,9 +141,21 @@ function CardView({ a, doctor, onBlockedJoin }) {
               {date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
             </span>
           </div>
-          <p className="mt-1 truncate text-xs" style={{ color: Colors.textMute }}>
-            {a.consultation_type}
-          </p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+              {a.consultation_type}
+            </p>
+            {a.status === "pending_confirmation" && (
+              <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200">
+                {a.is_reschedule ? "Reschedule Pending" : "Pending Confirmation"}
+              </span>
+            )}
+            {a.status === "cancellation_requested" && (
+              <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-medium text-red-700 border border-red-200">
+                Cancellation Pending
+              </span>
+            )}
+          </div>
         </div>
       </div>
       <div className="mt-2 flex justify-end">
@@ -263,14 +289,14 @@ export default function PatientDashboard() {
 
     const load = async () => {
       try {
-        const data = await getPatientAppointments({ status: "pending,confirmed,in_progress,cancelled,completed" });
+        const data = await getPatientAppointments();
         if (!active) return;
 
         // Cancelled/completed appointments are no longer actionable, so they
         // always land in "Recent" (history) regardless of their scheduled
         // date — "Upcoming" is reserved for calls the patient can still join.
         const now = new Date();
-        const isEnded = (a) => a.status === "cancelled" || a.status === "completed";
+        const isEnded = (a) => a.status === "cancelled" || a.status === "canceled_refunded" || a.status === "completed";
         setUpcoming(data.filter((a) => !isEnded(a) && appointmentDateTime(a) >= now));
         setRecent(data.filter((a) => isEnded(a) || appointmentDateTime(a) < now));
 

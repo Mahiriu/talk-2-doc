@@ -30,7 +30,7 @@ def _is_meet_available(obj):
     # (e.g. they started a few minutes late).
     if obj.status == "in_progress":
         return True
-    if obj.status in ("pending", "confirmed"):
+    if obj.status == "confirmed":
         return _is_within_meet_window(obj)
     return False
 
@@ -40,7 +40,7 @@ def _room_expires_at(obj):
 
 
 def _is_room_available(obj):
-    if not obj.is_paid or obj.status == "cancelled":
+    if not obj.is_paid or obj.status in ("cancelled", "canceled_refunded"):
         return False
     if obj.status == "completed":
         # Archived rooms stay viewable indefinitely (read-only) instead of
@@ -75,6 +75,10 @@ class AppointmentOutSchema(Schema):
     consultation_fee: int | None
     currency: str
     status: str
+    is_reschedule: bool = False
+    reschedule_date: date | None = None
+    reschedule_time: time | None = None
+    reschedule_reason: str = ""
     cancellation_reason: str
     created_at: datetime
     has_emr: bool
@@ -238,6 +242,24 @@ class AppointmentStatusUpdateSchema(Schema):
     status: str
     reason: str = ""
     refund_reason: str = ""
+
+class RejectAppointmentSchema(Schema):
+    reason: str = "Doctor unavailable at scheduled time"
+
+class RescheduleRequestSchema(Schema):
+    schedule_date: date
+    schedule_time: time
+    reason: str = ""
+
+class RescheduleReviewSchema(Schema):
+    decision: str  # "accept" or "reject"
+    reason: str = ""
+
+class CancellationRequestSchema(Schema):
+    reason: str
+
+class VoidPaymentSchema(Schema):
+    notes: str = ""
 
 class ScribeConsentUpdateSchema(Schema):
     consent: str

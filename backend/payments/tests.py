@@ -54,7 +54,7 @@ class DoctorEarningsTests(TestCase):
         # Earning must appear the moment payment succeeds — no need for the
         # appointment to ever reach COMPLETED.
         appointment = self._make_paid_appointment(fee=1000)
-        self.assertEqual(appointment.status, Appointment.Status.CONFIRMED)
+        self.assertEqual(appointment.status, Appointment.Status.PENDING_CONFIRMATION)
 
         earning = DoctorEarning.objects.get(appointment=appointment)
         self.assertEqual(earning.status, DoctorEarning.Status.PENDING)

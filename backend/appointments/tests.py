@@ -355,3 +355,215 @@ class DoctorDeletionRestrictionTests(TestCase):
         self.assertIn(self.doctor.id, doctor_ids)
 
 
+class AppointmentConfirmationWorkflowTests(TestCase):
+    def setUp(self):
+        from datetime import date, time
+        from payments.models import Payment
+
+        self.doctor_user = User.objects.create_user(
+            username="doc_wf", email="doc_wf@test.com", password="pass1234",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        self.rate = ConsultationRate.objects.create(
+            doctor=self.doctor, label="Checkup", rate_amount=1000, duration_minutes=30
+        )
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time=time(8, 0), end_time=time(18, 0), is_active=True
+        )
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="tuesday", start_time=time(8, 0), end_time=time(18, 0), is_active=True
+        )
+
+        self.patient_user = User.objects.create_user(
+            username="pat_wf", email="pat_wf@test.com", password="pass1234",
+            first_name="Jane", last_name="Doe", role=User.Role.PATIENT,
+            date_of_birth=date(1995, 5, 10),
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def _make_appointment(self, status=Appointment.Status.PENDING_CONFIRMATION, schedule_date=None, schedule_time=None):
+        from datetime import date, time
+        from payments.models import Payment
+        d = schedule_date or date(2026, 10, 5) # Monday
+        t = schedule_time or time(10, 0)
+        appt = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_rate=self.rate,
+            consultation_type="Checkup",
+            schedule_date=d,
+            schedule_time=t,
+            duration_minutes=30,
+            consultation_fee=1000,
+            currency="PHP",
+            status=status,
+            is_paid=True,
+        )
+        Payment.objects.create(
+            appointment=appt,
+            amount=100000,
+            currency="PHP",
+            status=Payment.Status.PAID,
+            provider="simulation",
+        )
+        return appt
+
+    def test_step2_doctor_accepts_appointment(self):
+        appt = self._make_appointment()
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/accept",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+
+    def test_step2_doctor_rejects_triggers_auto_refund(self):
+        appt = self._make_appointment()
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/reject",
+            data=json.dumps({"reason": "Doctor in surgery"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
+        self.assertFalse(appt.is_paid)
+        self.assertEqual(appt.cancellation_reason, "Doctor in surgery")
+
+    def test_step3_patient_reschedule_flow_accepted(self):
+        from datetime import date, time
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=date(2026, 10, 5), schedule_time=time(10, 0))
+
+        # Patient requests reschedule to Tuesday 11:00
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-request",
+            data=json.dumps({
+                "schedule_date": "2026-10-06",
+                "schedule_time": "11:00:00",
+                "reason": "Need to move slot",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.PENDING_CONFIRMATION)
+        self.assertTrue(appt.is_reschedule)
+        self.assertEqual(str(appt.reschedule_date), "2026-10-06")
+
+        # Doctor accepts reschedule
+        resp_doc = self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-review",
+            data=json.dumps({"decision": "accept"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_doc.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+        self.assertFalse(appt.is_reschedule)
+        self.assertEqual(str(appt.schedule_date), "2026-10-06")
+        self.assertEqual(appt.schedule_time, time(11, 0))
+
+    def test_step3_patient_reschedule_flow_rejected(self):
+        from datetime import date, time
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=date(2026, 10, 5), schedule_time=time(10, 0))
+
+        # Patient requests reschedule
+        self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-request",
+            data=json.dumps({
+                "schedule_date": "2026-10-06",
+                "schedule_time": "11:00:00",
+                "reason": "Change of plans",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        appt.refresh_from_db()
+
+        # Doctor rejects reschedule
+        resp_doc = self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-review",
+            data=json.dumps({"decision": "reject", "reason": "Clinic is fully booked"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_doc.status_code, 200)
+        appt.refresh_from_db()
+        # Reverts to original slot and confirmed
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+        self.assertFalse(appt.is_reschedule)
+        self.assertEqual(str(appt.schedule_date), "2026-10-05")
+        self.assertEqual(appt.schedule_time, time(10, 0))
+
+    def test_step3_patient_cancellation_and_doctor_void_payment(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+
+        # Patient requests cancellation
+        resp_cancel = self.client.post(
+            f"/api/appointments/{appt.id}/request-cancellation",
+            data=json.dumps({"reason": "Personal emergency"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp_cancel.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLATION_REQUESTED)
+
+        # Doctor reviews and clicks Void Payment
+        resp_void = self.client.post(
+            f"/api/appointments/{appt.id}/void-payment",
+            data=json.dumps({"notes": "Approved full refund"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_void.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
+        self.assertFalse(appt.is_paid)
+
+    def test_step3_doctor_declines_cancellation_reverts_confirmed(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        self.client.post(
+            f"/api/appointments/{appt.id}/request-cancellation",
+            data=json.dumps({"reason": "Changed my mind"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLATION_REQUESTED)
+
+        # Doctor declines cancellation
+        resp_dec = self.client.post(
+            f"/api/appointments/{appt.id}/decline-cancellation",
+            data=json.dumps({"reason": "Too close to consultation time"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_dec.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+
+    def test_step2_pending_confirmation_expiration_auto_refunds(self):
+        from datetime import date, time, timedelta
+        from appointments.services import expire_stale_pending_confirmation
+
+        # Appointment scheduled in past
+        appt = self._make_appointment(
+            status=Appointment.Status.PENDING_CONFIRMATION,
+            schedule_date=timezone.now().date() - timedelta(days=1),
+            schedule_time=time(9, 0),
+        )
+        count = expire_stale_pending_confirmation(doctor=self.doctor)
+        self.assertEqual(count, 1)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
+        self.assertFalse(appt.is_paid)
+
+
+
