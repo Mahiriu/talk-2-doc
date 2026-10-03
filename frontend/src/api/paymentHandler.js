@@ -144,6 +144,16 @@ export const getDoctorEarnings = async (doctorId) => {
   }
 };
 
+// GET all platform payment transfer fee logs and totals (Staff Overall Earnings).
+export const getTransactionFeeLogs = async () => {
+  try {
+    const { data } = await api.get("/payments/transaction-fee-logs");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // -- Staff: refund request queue ------------------------------------------
 
 // GET a paginated, optionally status-filtered list of refund requests
