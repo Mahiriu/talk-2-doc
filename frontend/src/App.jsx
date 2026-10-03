@@ -1,20 +1,26 @@
-import React, { useEffect, useRef } from "react";
-import {Routes, Route, Navigate, useLocation, useNavigate} from "react-router-dom";
+import { useEffect, useRef } from "react";
+import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
 import { logout } from "./api/authService";
+
+function LegacyParamRedirect({ toPrefix }) {
+    const { id } = useParams();
+    return <Navigate to={`${toPrefix}/${id}`} replace />;
+}
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
 import PatientRegister from "./pages/PatientRegister";
-import StaffLogIn from "./pages/StaffLogIn";
-import StaffDashboard from "./pages/StaffDashboard";
-import StaffSettings from "./pages/StaffSettings";
-import StaffEarnings from "./pages/StaffEarnings";
-import StaffVerificationList from "./pages/StaffVerificationList";
-import StaffVerificationDetail from "./pages/StaffVerificationDetail";
-import StaffRefunds from "./pages/StaffRefunds";
-import StaffRefundDetail from "./pages/StaffRefundDetail";
+import AdminLogIn from "./pages/AdminLogIn";
+import AdminDashboard from "./pages/AdminDashboard";
+import AdminSettings from "./pages/AdminSettings";
+import AdminEarnings from "./pages/AdminEarnings";
+import AdminVerificationList from "./pages/AdminVerificationList";
+import AdminVerificationDetail from "./pages/AdminVerificationDetail";
+import AdminRefunds from "./pages/AdminRefunds";
+import AdminRefundDetail from "./pages/AdminRefundDetail";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
@@ -86,20 +92,31 @@ function App  () {
         <ScrollToTop/>
         <ToastNotifications/>
         <PageTransition>
+        <ErrorBoundary>
         <Routes>
             <Route path="/" element={<Landing/>}/>
             <Route path="/verify-email" element={<VerifyEmail/>}/>
             <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
             <Route path="/patient-register" element={<PatientRegister/>}/>
-            <Route path="/staff-login" element={<StaffLogIn/>}/>
-            <Route path="/staff-dashboard" element={<StaffDashboard/>}/>
-            <Route path="/staff-settings" element={<StaffSettings/>}/>
-            <Route path="/staff-earnings" element={<StaffEarnings/>}/>
-            <Route path="/staff-verifications" element={<StaffVerificationList/>}/>
-            <Route path="/staff-verifications/:id" element={<StaffVerificationDetail/>}/>
-            <Route path="/staff-refunds" element={<StaffRefunds/>}/>
-            <Route path="/staff-refunds/:id" element={<StaffRefundDetail/>}/>
+            <Route path="/admin-login" element={<AdminLogIn/>}/>
+            <Route path="/admin-dashboard" element={<AdminDashboard/>}/>
+            <Route path="/admin-settings" element={<AdminSettings/>}/>
+            <Route path="/admin-earnings" element={<AdminEarnings/>}/>
+            <Route path="/admin-verifications" element={<AdminVerificationList/>}/>
+            <Route path="/admin-verifications/:id" element={<AdminVerificationDetail/>}/>
+            <Route path="/admin-refunds" element={<AdminRefunds/>}/>
+            <Route path="/admin-refunds/:id" element={<AdminRefundDetail/>}/>
+
+            {/* Legacy redirect aliases for backward compatibility */}
+            <Route path="/staff-login" element={<Navigate to="/admin-login" replace />} />
+            <Route path="/staff-dashboard" element={<Navigate to="/admin-dashboard" replace />} />
+            <Route path="/staff-settings" element={<Navigate to="/admin-settings" replace />} />
+            <Route path="/staff-earnings" element={<Navigate to="/admin-earnings" replace />} />
+            <Route path="/staff-verifications" element={<Navigate to="/admin-verifications" replace />} />
+            <Route path="/staff-verifications/:id" element={<LegacyParamRedirect toPrefix="/admin-verifications" />} />
+            <Route path="/staff-refunds" element={<Navigate to="/admin-refunds" replace />} />
+            <Route path="/staff-refunds/:id" element={<LegacyParamRedirect toPrefix="/admin-refunds" />} />
             <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
             <Route path="/doctor-profile" element={<DoctorProfile/>}/>
             <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
@@ -123,6 +140,7 @@ function App  () {
             <Route path="ToS" element={<ToS/>}/>
             <Route path="cookies-policy" element={<CookiesPolicy/>}/>
         </Routes>
+        </ErrorBoundary>
         </PageTransition>
         </>
     );

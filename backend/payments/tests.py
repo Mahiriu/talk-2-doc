@@ -9,6 +9,7 @@ from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Doctor, Patient, User
 from appointments.models import Appointment
+from notifications.models import Notification
 from .api import _earnings_summary_for, _mark_paid
 from .models import DoctorEarning, Payment, RefundRequest
 from .paymongo import get_payment_id_from_checkout_session
@@ -53,15 +54,16 @@ class DoctorEarningsTests(TestCase):
         # Earning must appear the moment payment succeeds — no need for the
         # appointment to ever reach COMPLETED.
         appointment = self._make_paid_appointment(fee=1000)
-        self.assertEqual(appointment.status, Appointment.Status.CONFIRMED)
+        self.assertEqual(appointment.status, Appointment.Status.PENDING_CONFIRMATION)
 
         earning = DoctorEarning.objects.get(appointment=appointment)
         self.assertEqual(earning.status, DoctorEarning.Status.PENDING)
-        self.assertEqual(earning.net_amount, Decimal("1000.00"))
+        self.assertEqual(earning.platform_fee, Decimal("15.00"))
+        self.assertEqual(earning.net_amount, Decimal("985.00"))
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["total_earned"], Decimal("1000.00"))
-        self.assertEqual(summary["pending_payout"], Decimal("1000.00"))
+        self.assertEqual(summary["total_earned"], Decimal("985.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("985.00"))
         self.assertEqual(summary["paid_out"], Decimal("0.00"))
         self.assertEqual(summary["appointment_count"], 1)
 
@@ -128,8 +130,8 @@ class DoctorEarningsTests(TestCase):
         self.assertEqual(earning.status, DoctorEarning.Status.PAID)
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["total_earned"], Decimal("1000.00"))
-        self.assertEqual(summary["paid_out"], Decimal("1000.00"))
+        self.assertEqual(summary["total_earned"], Decimal("985.00"))
+        self.assertEqual(summary["paid_out"], Decimal("985.00"))
 
     def test_summary_sums_pending_and_paid_but_not_void(self):
         self._make_paid_appointment(fee=1000)
@@ -141,9 +143,9 @@ class DoctorEarningsTests(TestCase):
         voided_payment.save(update_fields=["status"])
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["pending_payout"], Decimal("1000.00"))
-        self.assertEqual(summary["paid_out"], Decimal("500.00"))
-        self.assertEqual(summary["total_earned"], Decimal("1500.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("985.00"))
+        self.assertEqual(summary["paid_out"], Decimal("492.50"))
+        self.assertEqual(summary["total_earned"], Decimal("1477.50"))
         self.assertEqual(summary["appointment_count"], 2)
 
 
@@ -165,8 +167,8 @@ class RefundReviewTests(TestCase):
         self.payment = Payment.objects.create(
             appointment=self.appointment,
             amount=50000,
-            checkout_session_id="cs_test123",
-            payment_intent_id="pi_test123",
+            checkout_session_id="cs_live_real123",
+            payment_intent_id="pi_live_real123",
             status=Payment.Status.PAID,
         )
         DoctorEarning.objects.create(
@@ -193,12 +195,28 @@ class RefundReviewTests(TestCase):
             **self._auth_header(self.staff_user),
         )
         self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["transfer_fee"], "7.50")
+        self.assertEqual(data["net_refund_amount"], "492.50")
         self.refund_request.refresh_from_db()
         self.assertEqual(self.refund_request.status, RefundRequest.Status.APPROVED)
         self.payment.refresh_from_db()
         self.assertEqual(self.payment.status, Payment.Status.REFUNDED)
         earning = DoctorEarning.objects.get(appointment=self.appointment)
         self.assertEqual(earning.status, DoctorEarning.Status.VOID)
+        # Doctor's earnings summary must reflect the deduction (excluded void)
+        summary = _earnings_summary_for(self.doctor)
+        self.assertEqual(summary["total_earned"], Decimal("0.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("0.00"))
+        # Notifications must be sent to both patient and doctor
+        patient_notif = Notification.objects.filter(recipient=self.patient.user).latest("created_at")
+        self.assertEqual(patient_notif.title, "Refund Successful")
+        self.assertIn("successful", patient_notif.body)
+        self.assertIn("1.5%", patient_notif.body)
+        doctor_notif = Notification.objects.filter(recipient=self.doctor.user).latest("created_at")
+        self.assertEqual(doctor_notif.title, "Refund Approved - Funds Deducted")
+        self.assertIn("deducted from your earnings", doctor_notif.body)
+        self.assertIn("1.5%", doctor_notif.body)
         mock_create_refund.assert_called_once_with(
             amount=50000,
             payment_id="pay_test_paid_123",
@@ -219,7 +237,7 @@ class RefundReviewTests(TestCase):
         # Must return clean 400 rather than crashing with 500 NameError
         self.assertEqual(resp.status_code, 400)
         data = resp.json()
-        self.assertIn("Refund request could not be processed", data.get("detail", ""))
+        self.assertIn("The amount you are trying to refund is higher than your remaining balance", data.get("detail", ""))
 
     @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
     @patch("payments.api.create_refund")

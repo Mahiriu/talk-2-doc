@@ -372,7 +372,15 @@ export default function PatientRegister() {
                             triggerClassName={inputBox}
                         />
                         {form.DoB && calculateAge(form.DoB) !== null && (
-                            <p className="mt-1 text-xs text-gray-500">Age: {calculateAge(form.DoB)} years old</p>
+                            <div className="mt-1">
+                                <p className="text-xs text-gray-500 font-medium">Age: {calculateAge(form.DoB)} years old</p>
+                                {calculateAge(form.DoB) < 18 && (
+                                    <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 leading-snug">
+                                        <span className="font-semibold block">⚠️ Minor Patient Registration</span>
+                                        Patients under 18 require parental or legal guardian consent before telehealth consultations can be scheduled.
+                                    </div>
+                                )}
+                            </div>
                         )}
                     </Field>
                     <Field label="Phone Number">

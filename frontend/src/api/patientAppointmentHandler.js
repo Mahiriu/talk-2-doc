@@ -67,3 +67,27 @@ export const createReview = async (appointmentId, { rating, comment = "", displa
     throw new Error(extractError(error));
   }
 };
+
+// POST patient requests appointment reschedule ($0 extra fee) -> pending_confirmation (is_reschedule=true)
+export const requestReschedule = async (appointmentId, { schedule_date, schedule_time, reason = "" }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/reschedule-request`, {
+      schedule_date,
+      schedule_time,
+      reason,
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST patient requests cancellation -> cancellation_requested
+export const requestCancellation = async (appointmentId, { reason }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/request-cancellation`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

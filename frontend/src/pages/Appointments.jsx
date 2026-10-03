@@ -9,6 +9,10 @@ import {
   DoorOpen,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  X,
+  XCircle,
+  CalendarClock,
   Banknote,
   Archive,
   FileText,
@@ -16,8 +20,22 @@ import {
   ScrollText,
   Star,
 } from "lucide-react";
-import { getDoctorAppointments, getDoctorById, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
-import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { getMeetingWindow } from "../utils/meetingWindow";
+import {
+  getDoctorAppointments,
+  getDoctorById,
+  updateAppointmentStatus,
+  acceptAppointment,
+  rejectAppointment,
+  reviewReschedule,
+  voidPayment,
+  declineCancellation,
+} from "../api/doctorAppointmentHandler";
+import {
+  getPatientAppointments,
+  getCancellationStatus,
+  requestCancellation,
+} from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
@@ -25,8 +43,8 @@ import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import RateAppointmentModal from "../components/RateAppointmentModal";
 import TranscriptModal from "../components/TranscriptModal";
+import RescheduleModal from "../components/RescheduleModal";
 import Navbar from "../components/Navbar";
-import RefundRequestFields from "../components/RefundRequestFields";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 
 const Colors = {
@@ -51,9 +69,10 @@ const Colors = {
 // this filter, since they're no longer active.
 const STATUS_OPTIONS = [
   { value: "", label: "All Status" },
-  { value: "pending,confirmed", label: "Pending" },
+  { value: "pending_confirmation,confirmed", label: "Pending & Confirmed" },
   { value: "in_progress", label: "Started" },
-  { value: "cancelled", label: "Cancelled" },
+  { value: "cancellation_requested", label: "Cancellation Requests" },
+  { value: "cancelled,canceled_refunded", label: "Cancelled & Refunded" },
 ];
 
 function nicknNames(name) {
@@ -117,23 +136,42 @@ function formatLongDate(dateStr) {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
-// Maps the backend's five-value status onto the four buckets a doctor
-// scanning the list cares about: pending, started, completed, cancelled.
-function statusMeta(status) {
+function statusMeta(status, isReschedule, cancellationReason) {
   switch (status) {
+    case "pending_confirmation":
+      return isReschedule
+        ? { label: "Reschedule Pending", bg: "#fef3c7", color: "#b45309" }
+        : { label: "Pending Confirmation", bg: Colors.amberBg, color: Colors.amberText };
+    case "confirmed":
+      return { label: "Confirmed", bg: Colors.greenTint, color: Colors.green };
+    case "rescheduled":
+      return { label: "Rescheduled", bg: "#e0f2fe", color: "#0284c7" };
     case "in_progress":
       return { label: "Started", bg: Colors.blueTint, color: Colors.blue };
     case "completed":
       return { label: "Completed", bg: Colors.greenTint, color: Colors.green };
+    case "cancellation_requested":
+      return { label: "Cancellation Requested", bg: "#fee2e2", color: Colors.danger };
+    case "rejected":
+      return { label: "Rejected", bg: "#fee2e2", color: Colors.danger };
+    case "canceled_refunded":
     case "cancelled":
+      if (
+        cancellationReason &&
+        (cancellationReason.toLowerCase().includes("doctor decline") ||
+          cancellationReason.toLowerCase().includes("doctor reject") ||
+          cancellationReason.toLowerCase().includes("doctor unavailable"))
+      ) {
+        return { label: "Rejected", bg: "#fee2e2", color: Colors.danger };
+      }
       return { label: "Cancelled", bg: "#fef2f2", color: Colors.danger };
-    default: // pending, confirmed
+    default:
       return { label: "Pending", bg: Colors.amberBg, color: Colors.amberText };
   }
 }
 
-function StatusBadge({ status }) {
-  const { label, bg, color } = statusMeta(status);
+function StatusBadge({ status, isReschedule, cancellationReason }) {
+  const { label, bg, color } = statusMeta(status, isReschedule, cancellationReason);
   return (
     <span
       className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
@@ -142,6 +180,29 @@ function StatusBadge({ status }) {
       {label}
     </span>
   );
+}
+
+function checkStartingSoonOrLive(a) {
+  if (!a) return { isStarting: false, isLive: false };
+  if (a.status === "in_progress" || Boolean(a.meeting_started_at) || a.doctor_in_call) {
+    return { isStarting: true, isLive: true };
+  }
+  if (a.status === "confirmed" && a.schedule_date && a.schedule_time) {
+    try {
+      const { early, end } = getMeetingWindow(
+        a.schedule_date,
+        a.schedule_time,
+        a.duration_minutes || 30
+      );
+      const now = Date.now();
+      if (now >= early.getTime() && now <= end.getTime()) {
+        return { isStarting: true, isLive: false };
+      }
+    } catch {
+      return { isStarting: false, isLive: false };
+    }
+  }
+  return { isStarting: false, isLive: false };
 }
 
 export default function Appointments() {
@@ -168,13 +229,41 @@ export default function Appointments() {
 
   const [cancelId, setCancelId] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
-  const [refundReason, setRefundReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelSaving, setCancelSaving] = useState(false);
+
+  const [rejectId, setRejectId] = useState(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectSaving, setRejectSaving] = useState(false);
+
+  const [rescheduleReviewId, setRescheduleReviewId] = useState(null);
+  const [rescheduleRejectReason, setRescheduleRejectReason] = useState("");
+  const [rescheduleReviewSaving, setRescheduleReviewSaving] = useState(false);
+
+  const [voidPaymentId, setVoidPaymentId] = useState(null);
+  const [voidSaving, setVoidSaving] = useState(false);
+
+  const [declineCancelId, setDeclineCancelId] = useState(null);
+  const [declineCancelReason, setDeclineCancelReason] = useState("");
+  const [declineCancelSaving, setDeclineCancelSaving] = useState(false);
+
+  const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [rescheduleAppointment, setRescheduleAppointment] = useState(null);
 
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
+  const [openActionsId, setOpenActionsId] = useState(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (openActionsId !== null && !e.target.closest(`[data-actions-dropdown="${openActionsId}"]`)) {
+        setOpenActionsId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [openActionsId]);
 
   // Patient-only: how many of the 3 weekly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
@@ -194,8 +283,25 @@ export default function Appointments() {
   }, [isDoctor]);
 
   const explainRoomUnavailable = (a) => {
-    if (a.status === "cancelled") {
-      return { title: "Appointment cancelled", message: "This appointment was cancelled, so its room is no longer available." };
+    if (a.status === "pending_confirmation") {
+      return {
+        title: "Awaiting Doctor Confirmation",
+        message: a.is_reschedule
+          ? "Your reschedule request is currently awaiting review by the doctor. The room will be available once accepted."
+          : "You cannot access the consultation room until your doctor has accepted the appointment request.",
+      };
+    }
+    if (a.status === "cancellation_requested") {
+      return {
+        title: "Cancellation requested",
+        message: "This appointment has an active cancellation request under review.",
+      };
+    }
+    if (a.status === "cancelled" || a.status === "canceled_refunded") {
+      return {
+        title: "Appointment cancelled",
+        message: "This appointment was cancelled, so its room is no longer available.",
+      };
     }
     const expires = new Date(`${a.room_expires_at}T00:00:00`);
     const expiresLabel = Number.isNaN(expires.getTime())
@@ -279,15 +385,82 @@ export default function Appointments() {
   const openCancel = (appointmentId) => {
     setCancelId(appointmentId);
     setCancelReason("");
-    setRefundReason("");
     setCancelError("");
   };
 
   const closeCancel = () => {
     setCancelId(null);
     setCancelReason("");
-    setRefundReason("");
     setCancelError("");
+  };
+
+  const handleDoctorAccept = async (appointmentId) => {
+    setActionLoadingId(appointmentId);
+    try {
+      const updated = await acceptAppointment(appointmentId);
+      handleStatusChange(updated);
+    } catch (err) {
+      alert(err.message || "Failed to accept appointment.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleDoctorReject = async (e, appointmentId) => {
+    e.preventDefault();
+    setRejectSaving(true);
+    try {
+      const updated = await rejectAppointment(appointmentId, { reason: rejectReason.trim() });
+      handleStatusChange(updated);
+      setRejectId(null);
+      setRejectReason("");
+    } catch (err) {
+      alert(err.message || "Failed to decline appointment.");
+    } finally {
+      setRejectSaving(false);
+    }
+  };
+
+  const handleDoctorRescheduleReview = async (appointmentId, decision, reason = "") => {
+    setRescheduleReviewSaving(true);
+    try {
+      const updated = await reviewReschedule(appointmentId, { decision, reason: reason.trim() });
+      handleStatusChange(updated);
+      setRescheduleReviewId(null);
+      setRescheduleRejectReason("");
+    } catch (err) {
+      alert(err.message || "Failed to review reschedule request.");
+    } finally {
+      setRescheduleReviewSaving(false);
+    }
+  };
+
+  const handleDoctorVoidPayment = async (appointmentId) => {
+    setVoidSaving(true);
+    try {
+      const updated = await voidPayment(appointmentId);
+      handleStatusChange(updated);
+      setVoidPaymentId(null);
+    } catch (err) {
+      alert(err.message || "Failed to void payment.");
+    } finally {
+      setVoidSaving(false);
+    }
+  };
+
+  const handleDoctorDeclineCancellation = async (e, appointmentId) => {
+    e.preventDefault();
+    setDeclineCancelSaving(true);
+    try {
+      const updated = await declineCancellation(appointmentId, { reason: declineCancelReason.trim() });
+      handleStatusChange(updated);
+      setDeclineCancelId(null);
+      setDeclineCancelReason("");
+    } catch (err) {
+      alert(err.message || "Failed to decline cancellation.");
+    } finally {
+      setDeclineCancelSaving(false);
+    }
   };
 
   const submitCancel = async (e, appointment) => {
@@ -295,12 +468,17 @@ export default function Appointments() {
     setCancelSaving(true);
     setCancelError("");
     try {
-      const updated = await updateAppointmentStatus(appointment.id, {
-        status: "cancelled",
-        reason: cancelReason,
-        refund_reason: !isDoctor && appointment.is_paid ? refundReason : "",
-      });
-      handleStatusChange(updated);
+      if (!isDoctor && appointment.status === "confirmed") {
+        // Step 3 Branch 2: Patient Requests Cancellation -> moves to CANCELLATION_REQUESTED
+        const updated = await requestCancellation(appointment.id, { reason: cancelReason.trim() });
+        handleStatusChange(updated);
+      } else {
+        const updated = await updateAppointmentStatus(appointment.id, {
+          status: "cancelled",
+          reason: cancelReason,
+        });
+        handleStatusChange(updated);
+      }
       closeCancel();
       refreshCancellationStatus();
     } catch (err) {
@@ -332,12 +510,18 @@ export default function Appointments() {
             style={
               cancellationStatus.limit_reached
                 ? { background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }
-                : { background: Colors.blueTint, border: "1px solid #bfdbfe", color: Colors.blue }
+                : { background: "#f8fafc", border: `1px solid ${Colors.cardBorder}`, color: Colors.textMute }
             }
           >
-            {cancellationStatus.limit_reached
-              ? `You've used all ${cancellationStatus.max} cancellations allowed this week, so the Cancel and refund buttons are grayed out below. This limit refreshes on ${formatLongDate(cancellationStatus.refreshes_at)}.`
-              : `You have ${cancellationStatus.remaining} of ${cancellationStatus.max} cancellations left this week. Resets on ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+            {cancellationStatus.limit_reached ? (
+              <span className="font-medium text-red-700">
+                You've used all {cancellationStatus.max} cancellations allowed this week. The Cancel and refund options are temporarily disabled until {formatLongDate(cancellationStatus.refreshes_at)}.
+              </span>
+            ) : (
+              <span>
+                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this week. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>.
+              </span>
+            )}
           </div>
         )}
 
@@ -438,9 +622,11 @@ export default function Appointments() {
                 : doctor?.profile_picture
                 ? resolveMediaUrl(doctor.profile_picture)
                 : null;
-              const isCancellable = ["pending", "confirmed", "in_progress"].includes(a.status);
+              const canPatientReschedule = !isDoctor && a.status === "confirmed";
               const cancellationBlocked = !isDoctor && !!cancellationStatus?.limit_reached;
-              const canCancel = isCancellable && !cancellationBlocked;
+              const canCancel = !isDoctor
+                ? a.status === "confirmed" && !cancellationBlocked
+                : ["confirmed", "in_progress"].includes(a.status);
               const isCancelling = cancelId === a.id;
               return (
                 <div
@@ -480,7 +666,7 @@ export default function Appointments() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                     <MeetingTimer
                       scheduleDate={a.schedule_date}
                       scheduleTime={a.schedule_time}
@@ -489,141 +675,450 @@ export default function Appointments() {
                       meetingStartedAt={a.meeting_started_at}
                       compact
                     />
-                    {isDoctor && view === "archive" && a.has_scribe_transcript ? (
-                      <button
-                        type="button"
-                        onClick={() => setTranscriptAppointment(a)}
-                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
-                        style={{ background: Colors.greenTint, color: Colors.green }}
-                      >
-                        <ScrollText size={13} />
-                        View Transcript
-                      </button>
-                    ) : (
-                      <StatusBadge status={a.status} />
-                    )}
-                    <RefundStatusBadge status={a.refund_status} />
-                    {canCancel && (
-                      <button
-                        type="button"
-                        onClick={() => (isCancelling ? closeCancel() : openCancel(a.id))}
-                        className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-red-50"
-                        style={{ borderColor: "#fecaca", color: Colors.danger }}
-                      >
-                        {isCancelling ? "Never Mind" : "Cancel"}
-                      </button>
-                    )}
-                    {isCancellable && cancellationBlocked && (
-                      <button
-                        type="button"
-                        disabled
-                        title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling and refund requests are disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
-                        className="cursor-not-allowed rounded-lg border px-3 py-1.5 text-xs font-medium"
-                        style={{ borderColor: "#e5e7eb", color: "#9ca3af", background: "#f9fafb" }}
-                      >
-                        Cancel
-                      </button>
-                    )}
-                    {a.room_available ? (
-                      <Link
-                        to={`/room/${a.id}`}
-                        state={{ appointment: a }}
-                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition active:scale-95"
-                        style={
-                          view === "archive"
-                            ? { background: "#f3f4f6", color: Colors.textMute }
-                            : { background: Colors.blue, color: "#fff" }
+                    <StatusBadge
+                      status={a.status}
+                      isReschedule={a.is_reschedule}
+                      cancellationReason={a.cancellation_reason}
+                    />
+                    {(a.status === "cancelled" || a.status === "canceled_refunded") && (a.is_paid || a.refund_status || a.status === "canceled_refunded") && (
+                      <RefundStatusBadge
+                        status={
+                          a.refund_status
+                            ? a.refund_status
+                            : a.status === "canceled_refunded"
+                            ? "approved"
+                            : a.is_paid
+                            ? "pending"
+                            : null
                         }
-                      >
-                        <DoorOpen size={13} />
-                        {view === "archive" ? "View Conversation" : "Go to Room"}
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setRoomNotice(explainRoomUnavailable(a))}
-                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-gray-200"
-                        style={{ background: "#f3f4f6", color: "#9ca3af" }}
-                      >
-                        <DoorOpen size={13} />
-                        Go to Room
-                      </button>
+                      />
                     )}
-                    {view === "archive" && isDoctor && (
-                      <Link
-                        to={`/emr/${a.id}`}
-                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-                        style={{ background: Colors.green }}
-                      >
-                        {a.has_emr ? <FileText size={13} /> : <FilePlus2 size={13} />}
-                        {a.has_emr ? "View/Edit EMR" : "Create EMR"}
-                      </Link>
-                    )}
-                    {view === "archive" && !isDoctor && a.status === "completed" && (
-                      a.has_review ? (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium"
-                          style={{ background: Colors.greenTint, color: Colors.green }}
-                        >
-                          <Star size={13} fill="currentColor" />
-                          Reviewed
-                        </span>
-                      ) : (
+
+                    {/* Actions Dropdown */}
+                    {(() => {
+                      const { isStarting, isLive } = checkStartingSoonOrLive(a);
+                      const isActionsOpen = openActionsId === a.id;
+
+                      return (
+                        <div className="relative" data-actions-dropdown={a.id}>
+                          <button
+                            type="button"
+                            onClick={() => setOpenActionsId(isActionsOpen ? null : a.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 hover:bg-slate-50 transition active:scale-95 cursor-pointer"
+                            aria-haspopup="true"
+                            aria-expanded={isActionsOpen}
+                          >
+                            Actions
+                            {isStarting && (
+                              <span className="inline-flex items-center rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none animate-pulse">
+                                {isLive ? "Live" : "Ready"}
+                              </span>
+                            )}
+                            <ChevronDown
+                              size={14}
+                              className={`text-slate-400 transition-transform duration-200 ${
+                                isActionsOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+
+                          {isActionsOpen && (
+                            <div className="absolute right-0 top-full mt-1.5 z-30 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                              <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                                Actions
+                              </div>
+
+                              <div className="space-y-0.5">
+                                {/* Go to Room */}
+                                {a.room_available ? (
+                                  <Link
+                                    to={`/room/${a.id}`}
+                                    state={{ appointment: a }}
+                                    onClick={() => setOpenActionsId(null)}
+                                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition"
+                                  >
+                                    <span className="inline-flex items-center gap-2">
+                                      <DoorOpen size={14} className="text-blue-600" />
+                                      {view === "archive" ? "View Conversation" : "Go to Room"}
+                                    </span>
+                                    {isStarting && (
+                                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                        {isLive ? "Live" : "Ready"}
+                                      </span>
+                                    )}
+                                  </Link>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenActionsId(null);
+                                      setRoomNotice(explainRoomUnavailable(a));
+                                    }}
+                                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition cursor-pointer"
+                                  >
+                                    <span className="inline-flex items-center gap-2">
+                                      <DoorOpen size={14} className="text-slate-400" />
+                                      Go to Room
+                                    </span>
+                                    {isStarting && (
+                                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                        {isLive ? "Live" : "Ready"}
+                                      </span>
+                                    )}
+                                  </button>
+                                )}
+
+                                {/* Reschedule */}
+                                {canPatientReschedule && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenActionsId(null);
+                                      setRescheduleAppointment(a);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 transition cursor-pointer"
+                                  >
+                                    <CalendarClock size={14} className="text-teal-600" />
+                                    Reschedule Meeting
+                                  </button>
+                                )}
+
+                                {/* Cancel */}
+                                {canCancel && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenActionsId(null);
+                                      isCancelling ? closeCancel() : openCancel(a.id);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                  >
+                                    <XCircle size={14} />
+                                    {isCancelling ? "Never Mind" : "Cancel"}
+                                  </button>
+                                )}
+                                {!isDoctor && a.status === "confirmed" && cancellationBlocked && (
+                                  <div
+                                    title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-300 cursor-not-allowed"
+                                  >
+                                    <XCircle size={14} />
+                                    Cancel (Limit Reached)
+                                  </div>
+                                )}
+
+                                {/* Doctor Archive Actions */}
+                                {view === "archive" && isDoctor && (
+                                  <>
+                                    <Link
+                                      to={`/emr/${a.id}`}
+                                      onClick={() => setOpenActionsId(null)}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition"
+                                    >
+                                      {a.has_emr ? <FileText size={14} /> : <FilePlus2 size={14} />}
+                                      {a.has_emr ? "View/Edit EMR" : "Create EMR"}
+                                    </Link>
+                                    {a.has_scribe_transcript && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenActionsId(null);
+                                          setTranscriptAppointment(a);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
+                                      >
+                                        <ScrollText size={14} />
+                                        View Transcript
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+
+                                {/* Patient Archive Actions */}
+                                {view === "archive" && !isDoctor && a.status === "completed" && (
+                                  a.has_review ? (
+                                    <div className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-600">
+                                      <Star size={14} fill="currentColor" />
+                                      Reviewed
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionsId(null);
+                                        setRatingAppointment(a);
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                                    >
+                                      <Star size={14} />
+                                      Rate Doctor
+                                    </button>
+                                  )
+                                )}
+                              </div>
+
+                              {/* Close Actions Button */}
+                              <div className="border-t border-slate-100 pt-1 mt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenActionsId(null)}
+                                  className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+                                >
+                                  <X size={13} />
+                                  Close Actions
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Step 2 Path A & B Doctor: Initial Booking Awaiting Confirmation */}
+                  {isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
+                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
+                        <p className="text-amber-700 text-[11px] mt-0.5">Unreviewed requests automatically expire and refund after 24 hours.</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setRatingAppointment(a)}
-                          className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-                          style={{ background: "#f59e0b" }}
+                          disabled={actionLoadingId === a.id}
+                          onClick={() => handleDoctorAccept(a.id)}
+                          className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
                         >
-                          <Star size={13} />
-                          Rate Doctor
+                          {actionLoadingId === a.id ? "Accepting…" : "Accept"}
                         </button>
-                      )
-                    )}
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => setRejectId(rejectId === a.id ? null : a.id)}
+                          className="rounded-lg border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 2 Path B Doctor Decline Form */}
+                  {isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && rejectId === a.id && (
+                    <form onSubmit={(e) => handleDoctorReject(e, a.id)} className="w-full rounded-xl border border-red-200 bg-red-50/50 p-3 text-xs sm:basis-full">
+                      <label className="block font-medium text-red-950 mb-1">Reason for declining</label>
+                      <input
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        required
+                        placeholder="e.g. Schedule full, doctor unavailable..."
+                        className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-400"
+                      />
+                      <p className="text-[11px] text-red-700 mt-1">Declining triggers an automatic full refund back to the patient's payment channel.</p>
+                      <div className="mt-2.5 flex justify-end gap-2">
+                        <button type="button" onClick={() => { setRejectId(null); setRejectReason(""); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600">
+                          Cancel
+                        </button>
+                        <button type="submit" disabled={rejectSaving} className="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+                          {rejectSaving ? "Declining…" : "Confirm Decline & Refund"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Step 2 Patient: Initial Booking Pending Confirmation Notice */}
+                  {!isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
+                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
+                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment is securely held in escrow. Your doctor will review and confirm this booking. If not confirmed within 24 hours, you will receive an automatic full refund.
+                    </div>
+                  )}
+
+                  {/* Step 3 Branch 1 Doctor: Reschedule Request Review */}
+                  {isDoctor && a.status === "pending_confirmation" && a.is_reschedule && (
+                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-950 sm:basis-full space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-amber-900">Reschedule Requested:</span> Patient requested to move session to{" "}
+                          <strong>{formatShortDate(a.reschedule_date)} at {formatTime(a.reschedule_time)}</strong>
+                          <span className="text-slate-600 text-[11px] block mt-0.5">
+                            Original slot: {formatShortDate(a.schedule_date)} at {formatTime(a.schedule_time)}
+                          </span>
+                          {a.reschedule_reason && (
+                            <p className="text-slate-700 italic text-[11px] mt-1">
+                              Reason: "{a.reschedule_reason}"
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={rescheduleReviewSaving}
+                            onClick={() => handleDoctorRescheduleReview(a.id, "accept")}
+                            className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
+                          >
+                            {rescheduleReviewSaving ? "Saving…" : "Accept Reschedule"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRescheduleReviewId(rescheduleReviewId === a.id ? null : a.id)}
+                            className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Decline Reschedule
+                          </button>
+                        </div>
+                      </div>
+                      {rescheduleReviewId === a.id && (
+                        <div className="pt-2 border-t border-amber-200/60 mt-2">
+                          <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                            Decline reason (optional — consultation will remain at original slot):
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              value={rescheduleRejectReason}
+                              onChange={(e) => setRescheduleRejectReason(e.target.value)}
+                              placeholder="e.g. Schedule conflict at requested time"
+                              className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={rescheduleReviewSaving}
+                              onClick={() => handleDoctorRescheduleReview(a.id, "reject", rescheduleRejectReason)}
+                              className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                            >
+                              Keep Original Slot
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step 3 Branch 1 Patient: Reschedule Request in Review */}
+                  {!isDoctor && a.status === "pending_confirmation" && a.is_reschedule && (
+                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
+                      <span className="font-semibold text-amber-950">Reschedule Pending Doctor Review:</span> You requested to move this consultation to{" "}
+                      <strong>{formatShortDate(a.reschedule_date)} at {formatTime(a.reschedule_time)}</strong>.
+                      Your original booking on {formatShortDate(a.schedule_date)} at {formatTime(a.schedule_time)} remains confirmed until the doctor accepts.
+                    </div>
+                  )}
+
+                  {/* Step 3 Branch 2 Doctor: Cancellation Request Review */}
+                  {isDoctor && a.status === "cancellation_requested" && (
+                    <div className="w-full rounded-xl bg-red-50/70 border border-red-200 p-3.5 text-xs text-red-950 sm:basis-full space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-red-900">Cancellation Requested:</span> Patient requested to cancel this consultation.
+                          {a.cancellation_reason && (
+                            <p className="text-slate-700 italic text-[11px] mt-0.5">
+                              Reason: "{a.cancellation_reason}"
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={voidSaving}
+                            onClick={() => handleDoctorVoidPayment(a.id)}
+                            className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {voidSaving ? "Voiding…" : "Void Payment & Refund"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeclineCancelId(declineCancelId === a.id ? null : a.id)}
+                            className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Decline Request
+                          </button>
+                        </div>
+                      </div>
+                      {declineCancelId === a.id && (
+                        <div className="pt-2 border-t border-red-200/60 mt-2">
+                          <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                            Decline reason (optional — consultation will stay confirmed):
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              value={declineCancelReason}
+                              onChange={(e) => setDeclineCancelReason(e.target.value)}
+                              placeholder="e.g. Outside cancellation window"
+                              className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={declineCancelSaving}
+                              onClick={(e) => handleDoctorDeclineCancellation(e, a.id)}
+                              className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                            >
+                              Decline & Keep Confirmed
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step 3 Branch 2 Patient: Cancellation Requested Notice */}
+                  {!isDoctor && a.status === "cancellation_requested" && (
+                    <div className="w-full rounded-xl bg-slate-100 border border-slate-200 p-3 text-xs text-slate-700 sm:basis-full">
+                      <span className="font-semibold text-slate-800">Cancellation Requested:</span> Your request has been sent to the doctor. Once approved, payment will be voided and automatically refunded back to your account.
+                    </div>
+                  )}
+
+                  {/* Status: Canceled & Refunded Notice */}
+                  {a.status === "canceled_refunded" && (
+                    <div className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 sm:basis-full">
+                      <span className="font-semibold text-slate-700">Cancelled & Refunded:</span> This appointment was cancelled and a full refund was released back to your payment account.
+                      {a.cancellation_reason && (
+                        <span className="block text-[11px] text-slate-500 mt-0.5">Reason: {a.cancellation_reason}</span>
+                      )}
+                    </div>
+                  )}
 
                   {isCancelling && (
                     <form
                       onSubmit={(e) => submitCancel(e, a)}
-                      className="w-full rounded-xl p-3 text-sm sm:basis-full"
-                      style={{ border: "1px solid #fecaca", background: "#fef2f2" }}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm sm:basis-full"
                     >
-                      <label className="block text-xs font-medium" style={{ color: Colors.danger }}>
-                        Reason for cancellation
+                      <label className="block text-xs font-medium text-slate-700">
+                        Reason for cancellation {!isDoctor && a.status === "confirmed" ? "request" : ""}
                       </label>
                       <input
                         value={cancelReason}
                         onChange={(e) => setCancelReason(e.target.value)}
                         required
                         autoFocus
-                        className="mt-1 w-full rounded-lg border border-red-200 px-2.5 py-1.5 text-sm"
-                        placeholder="e.g. Patient requested reschedule"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        placeholder="e.g. Patient schedule conflict, personal emergency"
                       />
-                      {!isDoctor && a.is_paid && (
-                        <RefundRequestFields
-                          fee={a.consultation_fee}
-                          currency={a.currency}
-                          doctorName={displayName}
-                          value={refundReason}
-                          onChange={setRefundReason}
-                        />
+                      {!isDoctor && a.status === "confirmed" && (
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Submitting this request will send it to the doctor to void payment and issue a full refund to your account.
+                        </p>
                       )}
-                      {cancelError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{cancelError}</p>}
-                      <div className="mt-3 flex justify-end gap-2">
+                      {!isDoctor && a.is_paid && a.status !== "confirmed" && (
+                        <p className="mt-1.5 text-xs text-slate-500">
+                          Cancelling this paid appointment will automatically initiate a full refund back to your payment account.
+                        </p>
+                      )}
+                      {cancelError && <p className="mt-2 text-xs text-red-600">{cancelError}</p>}
+                      <div className="mt-3.5 flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={closeCancel}
-                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
+                          className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
                         >
                           Back
                         </button>
                         <button
                           type="submit"
                           disabled={cancelSaving}
-                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                          style={{ background: Colors.danger }}
+                          className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
                         >
-                          {cancelSaving ? "Cancelling…" : "Confirm Cancellation"}
+                          {cancelSaving
+                            ? "Submitting…"
+                            : !isDoctor && a.status === "confirmed"
+                            ? "Request Cancellation & Refund"
+                            : "Confirm Cancellation"}
                         </button>
                       </div>
                     </form>
@@ -691,6 +1186,21 @@ export default function Appointments() {
         open={!!transcriptAppointment}
         appointment={transcriptAppointment}
         onClose={() => setTranscriptAppointment(null)}
+      />
+
+      <RescheduleModal
+        open={!!rescheduleAppointment}
+        appointment={rescheduleAppointment}
+        doctorName={
+          rescheduleAppointment && doctorsById[rescheduleAppointment.doctor_id]
+            ? `Dr. ${doctorsById[rescheduleAppointment.doctor_id].first_name} ${doctorsById[rescheduleAppointment.doctor_id].last_name}`.trim()
+            : ""
+        }
+        onClose={() => setRescheduleAppointment(null)}
+        onSuccess={(updated) => {
+          handleStatusChange(updated);
+          setRescheduleAppointment(null);
+        }}
       />
     </div>
   );

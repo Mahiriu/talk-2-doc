@@ -3,9 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   X,
   VenusAndMars,
-  HeartHandshake,
   CalendarDays,
-  MapPin,
   Phone,
   Mail,
   Stethoscope,
@@ -227,14 +225,24 @@ function DoctorRow({ doctor, info }) {
             {timeLabel}
           </p>
         </div>
-        <Link
-          to={`/room/${info.appointment.id}`}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition"
-          style={{ background: Colors.blue }}
-        >
-          <DoorOpen size={13} />
-          Go to Room
-        </Link>
+        {info.appointment.room_available ? (
+          <Link
+            to={`/room/${info.appointment.id}`}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition"
+            style={{ background: Colors.blue }}
+          >
+            <DoorOpen size={13} />
+            Go to Room
+          </Link>
+        ) : (
+          <span
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-slate-400 bg-slate-100 cursor-not-allowed"
+            title="Room access is only available once confirmed by the doctor"
+          >
+            <DoorOpen size={13} />
+            Go to Room
+          </span>
+        )}
       </div>
     </div>
   );
@@ -531,10 +539,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <div>
             <label className={labelClass}>Mobile Number</label>
             <input className={inputClass} maxLength={11} value={form.phone} onChange={set("phone")} />
-          </div>
-          <div>
-            <label className={labelClass}>Address</label>
-            <input className={inputClass} value={form.address} onChange={set("address")} />
           </div>
         </div>
 
@@ -874,9 +878,7 @@ export default function PatientProfile() {
 
               <div className="mt-5 space-y-3">
                 <FieldRow icon={VenusAndMars} label="Gender" value={user?.gender} />
-                <FieldRow icon={HeartHandshake} label="Status" value={user?.status} />
                 <FieldRow icon={CalendarDays} label="Birthdate" value={formatBirthdate(user?.date_of_birth)} />
-                <FieldRow icon={MapPin} label="Address" value={user?.address} />
                 <FieldRow icon={Phone} label="Mobile Number" value={maskPhone(user?.phone)} />
                 <FieldRow icon={Mail} label="Email" value={user?.email} />
               </div>

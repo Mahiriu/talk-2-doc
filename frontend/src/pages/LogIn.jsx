@@ -62,6 +62,15 @@ export default function LogIn() {
                 message: "Your account has been deleted. You have been automatically signed out.",
             });
         }
+        const suspendedReason = sessionStorage.getItem("account_suspended_reason");
+        if (suspendedReason) {
+            sessionStorage.removeItem("account_suspended_reason");
+            setStatusModal({
+                status: "error",
+                title: "Account Suspended",
+                message: suspendedReason,
+            });
+        }
     }, []);
 
     useEffect(() => {
@@ -302,17 +311,14 @@ export default function LogIn() {
         </div>
 
         <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account as Patient?{" "}
+            Don't have an account? Register here as{" "}
             <Link to="/patient-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
-        </p>
-
-        <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account as Doctor?{" "}
+              Patient
+            </Link>{" "}
+            or{" "}
             <Link to="/doctor-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
+              Doctor
+            </Link>
         </p>
 
       </div>

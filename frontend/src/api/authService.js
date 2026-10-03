@@ -165,12 +165,13 @@ export async function setPassword(newPassword) {
 // Log in a staff/admin account. Separate endpoint from login() — the backend
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.
-export async function loginStaff(email, password) {
+export async function loginAdmin(email, password) {
   const res = await api.post("/accounts/staff/login", { email, password });
   saveTokens(res.data);
   saveUser(res.data.user);
   return res.data;
 }
+export const loginStaff = loginAdmin;
 
 // --- Forgot password (unauthenticated) --------------------------------------
 // Three-step flow: request a code -> verify it -> confirm with a new
@@ -230,5 +231,25 @@ export async function registerPatient(form, frontFile, backFile) {
   // lands on their dashboard already logged in (no separate login step).
   saveTokens(res.data);
   saveUser(res.data.user);
+  return res.data;
+}
+
+export async function requestAccountDeletion(payload) {
+  const res = await api.post("/accounts/me/deletion-request", payload);
+  return res.data;
+}
+
+export async function getMyDeletionRequest() {
+  try {
+    const res = await api.get("/accounts/me/deletion-request");
+    return res.data;
+  } catch (err) {
+    if (err.response?.status === 404) return null;
+    throw err;
+  }
+}
+
+export async function cancelAccountDeletion(payload) {
+  const res = await api.post("/accounts/me/cancel-deletion", payload);
   return res.data;
 }

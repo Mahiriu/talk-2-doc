@@ -17,7 +17,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerificationDetail, reviewVerification, getVerificationRequirements } from "../api/verificationHandler";
 import { extractError } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import ImageLightboxModal from "../components/ImageLightboxModal";
 import RequirementsDropdown from "../components/RequirementsDropdown";
@@ -133,8 +133,8 @@ function InfoRow({ Icon, label, value }) {
   );
 }
 
-export default function StaffVerificationDetail() {
-  useRoleGuard(["staff"], "/staff-login");
+export default function AdminVerificationDetail() {
+  useRoleGuard(["staff"], "/admin-login");
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -197,7 +197,7 @@ export default function StaffVerificationDetail() {
   if (loading) {
     return (
       <div className="min-h-screen w-full" style={{ background: Colors.page }}>
-        <StaffHeader active="users" />
+        <AdminHeader active="users" />
         <p className="p-8 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</p>
       </div>
     );
@@ -206,7 +206,7 @@ export default function StaffVerificationDetail() {
   if (error || !verification) {
     return (
       <div className="min-h-screen w-full" style={{ background: Colors.page }}>
-        <StaffHeader active="users" />
+        <AdminHeader active="users" />
         <p className="p-8 text-center text-sm" style={{ color: Colors.danger }}>{error || "Verification not found."}</p>
       </div>
     );
@@ -216,10 +216,10 @@ export default function StaffVerificationDetail() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="users" />
+      <AdminHeader active="users" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <button type="button" onClick={() => navigate("/staff-verifications")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
+        <button type="button" onClick={() => navigate("/admin-verifications")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
           ← Back to list
         </button>
 
@@ -266,7 +266,7 @@ export default function StaffVerificationDetail() {
               <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>License Details</h3>
               <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                 <div>
-                  <p className="text-xs" style={{ color: Colors.textMute }}>License number</p>
+                  <p className="text-xs" style={{ color: Colors.textMute }}>PRC License Number</p>
                   <p className="text-sm font-semibold" style={{ color: Colors.green }}>{v.license_number || "—"}</p>
                 </div>
                 <div>

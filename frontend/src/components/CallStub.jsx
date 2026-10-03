@@ -166,29 +166,16 @@ function useLiveKitCall(appointmentId) {
   // too in case that ever changes.
   const [remoteMicMuted, setRemoteMicMuted] = useState(false);
   const [remoteCameraMuted, setRemoteCameraMuted] = useState(false);
+  const [remoteScribeNotice, setRemoteScribeNotice] = useState(false);
+  const scribeNoticeShownRef = useRef(false);
   const roomRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
-    // Distinguishes a disconnect we asked for (unmount, or bailing out of a
-    // connect that resolved after the component already unmounted) from one
-    // LiveKit itself initiated (kicked, room closed, network failure) — only
-    // the latter should surface as an error to the user.
     let selfInitiated = false;
-    // disconnectOnPageLeave defaults to true in livekit-client, which hangs
-    // up the call the instant the page fires 'pagehide'/'freeze' — mobile
-    // Safari does this the moment the tab is backgrounded (switching apps,
-    // even just a notification banner triggering a brief suspend), not only
-    // on an actual tab close. That turned any backgrounding into a fatal
-    // "connection ended unexpectedly" instead of a call that just keeps
-    // running like a normal phone/video call app. Our own unmount cleanup
-    // below still disconnects cleanly on in-app navigation.
     const room = new Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: false });
     roomRef.current = room;
 
-    // publication.isMuted reflects current state at the moment we subscribe —
-    // covers a participant who joined (or the other side's page refreshed)
-    // already muted/camera-off, not just live toggles from here on.
     const onTrackSubscribed = (track, publication) => {
       if (track.source === Track.Source.Camera) {
         setRemote((prev) => ({ ...prev, videoTrack: track }));
@@ -205,11 +192,6 @@ function useLiveKitCall(appointmentId) {
         setRemote((prev) => (prev.audioTrack === track ? { ...prev, audioTrack: null } : prev));
       }
     };
-    // The actual live signal for "did the other side just mute/unmute" —
-    // fires immediately over the LiveKit room's own signaling connection
-    // (not polling), for both mic-mute-in-place and camera-unpublish alike.
-    // Ignore events for our own local participant — our own mic/camera
-    // state is already tracked directly via micOn/cameraOn below.
     const onTrackMuted = (publication, participant) => {
       if (participant.isLocal) return;
       if (publication.source === Track.Source.Camera) setRemoteCameraMuted(true);
@@ -226,6 +208,21 @@ function useLiveKitCall(appointmentId) {
       setStatus("error");
     };
     const onAudioPlaybackChanged = () => setAudioBlocked(!room.canPlaybackAudio);
+    const onDataReceived = (payload) => {
+      try {
+        const text = new TextDecoder().decode(payload);
+        const data = JSON.parse(text);
+        if (data.type === "AI_SCRIBE_OPENED") {
+          // Occur only once per session, does not appear multiple times
+          if (!scribeNoticeShownRef.current) {
+            scribeNoticeShownRef.current = true;
+            setRemoteScribeNotice(true);
+          }
+        }
+      } catch {
+        // ignore malformed data
+      }
+    };
 
     room.on(RoomEvent.TrackSubscribed, onTrackSubscribed);
     room.on(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
@@ -233,6 +230,7 @@ function useLiveKitCall(appointmentId) {
     room.on(RoomEvent.TrackUnmuted, onTrackUnmuted);
     room.on(RoomEvent.Disconnected, onDisconnected);
     room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
+    room.on(RoomEvent.DataReceived, onDataReceived);
 
     (async () => {
       try {
@@ -245,8 +243,6 @@ function useLiveKitCall(appointmentId) {
           await room.disconnect();
           return;
         }
-
-
 
         if (cancelled) return;
         setStatus("joined");
@@ -266,6 +262,7 @@ function useLiveKitCall(appointmentId) {
       room.off(RoomEvent.TrackUnmuted, onTrackUnmuted);
       room.off(RoomEvent.Disconnected, onDisconnected);
       room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
+      room.off(RoomEvent.DataReceived, onDataReceived);
       room.disconnect().catch(() => {});
       roomRef.current = null;
     };
@@ -309,6 +306,17 @@ function useLiveKitCall(appointmentId) {
       .catch(() => {});
   }, []);
 
+  const broadcastData = useCallback((data) => {
+    const room = roomRef.current;
+    if (!room || !room.localParticipant) return;
+    try {
+      const payload = new TextEncoder().encode(JSON.stringify(data));
+      room.localParticipant.publishData(payload, { reliable: true });
+    } catch (err) {
+      console.error("Failed to broadcast data over LiveKit:", err);
+    }
+  }, []);
+
   return {
     status,
     error,
@@ -318,11 +326,15 @@ function useLiveKitCall(appointmentId) {
     toggleCamera,
     audioBlocked,
     retryAudio,
+    broadcastData,
+    remoteScribeNotice,
+    dismissRemoteScribeNotice: () => {
+      scribeNoticeShownRef.current = true;
+      setRemoteScribeNotice(false);
+    },
     localVideoTrack,
     remoteVideoTrack: remote.videoTrack,
     remoteAudioTrack: remote.audioTrack,
-    // OR'd with track presence so a fully unpublished track (no publication
-    // to read .isMuted from at all) still counts as "off".
     remoteCameraOff: !remote.videoTrack || remoteCameraMuted,
     remoteMicOff: !remote.audioTrack || remoteMicMuted,
   };
@@ -728,6 +740,8 @@ export default function CallStub({
   const scribeCloseTimeoutRef = useRef(null);
   const presenceLeaveTimerRef = useRef(null);
 
+
+
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -785,6 +799,7 @@ export default function CallStub({
     setScribeStarted(true);
     setScribeMounted(true);
     requestAnimationFrame(() => requestAnimationFrame(() => setScribeOpen(true)));
+    call.broadcastData({ type: "AI_SCRIBE_OPENED" });
   };
 
   const closeScribe = () => {
@@ -1040,6 +1055,35 @@ export default function CallStub({
           {isDoctor ? (ending ? "Ending…" : "End Meeting") : "Leave Call"}
         </button>
       </div>
+
+      {/* Real-time notice modal when doctor opens AI Scribe */}
+      {!isDoctor && call.remoteScribeNotice && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 text-slate-800 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
+                <Captions size={22} />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">AI Scribe Activated</h3>
+                <p className="text-xs text-slate-500">Live Consultation Note-Taking</p>
+              </div>
+            </div>
+            <p className="mt-3.5 text-xs sm:text-sm leading-relaxed text-slate-600">
+              <strong>{otherName}</strong> has opened AI Scribe to assist in capturing and drafting clinical notes for this consultation. All notes will be reviewed, edited, and verified by your physician.
+            </p>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={call.dismissRemoteScribeNotice}
+                className="rounded-full bg-teal-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 cursor-pointer"
+              >
+                Understood
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

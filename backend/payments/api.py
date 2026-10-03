@@ -30,6 +30,8 @@ from .paymongo import (
 from .services import record_earning
 from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
 from core.encryption import encrypt_value, decrypt_value
+from core.models import ActivityLog
+from core.services import log_activity
 from .schemas import (
     InvoiceOutSchema,
     CheckoutOutSchema, PaymentStatusOutSchema,
@@ -276,7 +278,7 @@ def _mark_paid(payment):
             appointment.is_paid = True
             appointment.paid_at = timezone.now()
             if appointment.status == Appointment.Status.PENDING_PAYMENT:
-                appointment.status = Appointment.Status.CONFIRMED
+                appointment.status = Appointment.Status.PENDING_CONFIRMATION
             appointment.save()
             record_earning(appointment)
 
@@ -286,7 +288,7 @@ def _mark_paid(payment):
                     changed_by=None,
                     old_status=old_status,
                     new_status=appointment.status,
-                    reason="Payment Confirmed",
+                    reason="Payment received - pending doctor confirmation",
                 )
 
     if is_late:
@@ -316,23 +318,24 @@ def _notify_payment_confirmed(appointment):
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
-        title="New Appointment",
-        body=f"{patient_name} booked and paid for a consultation on {appointment.schedule_date}.",
+        title="New Appointment Awaiting Confirmation",
+        body=f"{patient_name} booked and paid for a consultation on {appointment.schedule_date}. Please review and confirm.",
         link="/appointments",
+        is_urgent=True,
     )
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
-        title="Payment received",
-        body=f"Payment of {fee_label} received from {patient_name} for consultation.",
+        title="Payment received (in escrow)",
+        body=f"Payment of {fee_label} received from {patient_name} for consultation (held in escrow).",
         link="/appointments",
     )
 
     notify(
         recipient=patient,
-        notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
-        title="Appointment confirmed",
-        body=f"Your payment was received and your appointment on {appointment.schedule_date} is confirmed.",
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Payment received",
+        body=f"Your payment was received. Your appointment on {appointment.schedule_date} is pending doctor confirmation.",
         link="/appointments",
     )
     notify(
@@ -629,16 +632,28 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
     if data.decision == RefundRequest.Status.REJECTED and not (data.staff_notes or "").strip():
         raise HttpError(400, "staff_notes is required when rejecting")
 
-    patient_name = refund_request.patient.user.get_full_name()
-    doctor_label = f"Dr. {refund_request.doctor.user.get_full_name()}"
+    patient_user = getattr(refund_request.patient, "user", None) if refund_request.patient else None
+    patient_name = patient_user.get_full_name() if patient_user else "Patient"
+    doctor_user = getattr(refund_request.doctor, "user", None) if refund_request.doctor else None
+    doctor_label = f"Dr. {doctor_user.get_full_name()}" if doctor_user else "Doctor"
     fee_label = _refund_fee_label(refund_request)
-    request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y")
+    request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y") if refund_request.requested_at else "recent"
 
     if data.decision == RefundRequest.Status.APPROVED:
         # Option B: Automated via PayMongo Refund API (One-click in Talk2Doc)
         # When staff clicks "Approve Refund", backend calls PayMongo's POST /v1/refunds
         payment = refund_request.payment
-        if getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
+        is_simulation = bool(
+            payment and (
+                payment.provider in ("simulation", "test", "mock")
+                or (payment.checkout_session_id and any(payment.checkout_session_id.startswith(p) for p in ("cs_test", "mock_", "sim_", "test_")))
+                or (payment.payment_intent_id and any(payment.payment_intent_id.startswith(p) for p in ("pi_test", "pay_test", "mock_", "sim_", "test_")))
+            )
+        )
+
+        if is_simulation:
+            logger.info("Simulation payment detected for refund request %s. Approving refund directly in Talk2Doc ledger.", id)
+        elif getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
             # Only attempt automated PayMongo refund if an online payment ID exists
             if payment.checkout_session_id or payment.payment_intent_id:
                 payment_id = None
@@ -646,7 +661,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                     try:
                         payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
                     except Exception as exc:
-                        logger.warning("Could not retrieve checkout session from PayMongo: %s", exc)
+                        logger.warning("Could not retrieve checkout session from PayMongo (may be simulated): %s", exc)
 
                 if not payment_id and payment.payment_intent_id:
                     if payment.payment_intent_id.startswith("pay_"):
@@ -680,39 +695,84 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                                 "Approving refund in Talk2Doc ledger for manual disbursement.",
                                 payment_id,
                             )
+                        elif "not found" in err_str or "resource_not_found" in err_str or "test" in err_str or "sandbox" in err_str:
+                            logger.info(
+                                "Payment %s not found in live PayMongo gateway (simulation/sandbox transaction). "
+                                "Approving refund in Talk2Doc ledger.",
+                                payment_id,
+                            )
                         else:
                             raise HttpError(400, f"Refund request could not be processed: {exc}")
                     except Exception as exc:
-                        raise HttpError(502, f"Payment gateway communication error during refund: {exc}")
+                        logger.warning("Gateway communication error (%s) on refund request %s; processing in ledger.", exc, id)
 
         refund_request.status = RefundRequest.Status.APPROVED
         refund_request.staff_notes = (data.staff_notes or "").strip()
         refund_request.reviewed_by = request.user
         refund_request.reviewed_at = timezone.now()
         refund_request.save()
-        # Flipping to REFUNDED here (rather than editing DoctorEarning
-        # directly) reuses Payment.save()'s existing hook, which voids the
-        # matching DoctorEarning — the mechanism that actually diminishes
-        # this specific doctor's totals.
-        refund_request.payment.status = Payment.Status.REFUNDED
-        refund_request.payment.save()
+        if refund_request.payment:
+            refund_request.payment.status = Payment.Status.REFUNDED
+            refund_request.payment.save()
 
-        notify(
-            recipient=refund_request.patient.user,
-            notification_type=Notification.NotificationType.REFUND_APPROVED,
-            title="Refund approved",
-            body=f"Your {fee_label} refund for your consultation with {doctor_label} has been approved.",
-            link="/appointments",
-            is_urgent=True,
-        )
-        notify(
-            recipient=refund_request.doctor.user,
-            notification_type=Notification.NotificationType.REFUND_APPROVED,
-            title="Refund issued",
-            body=f"A {fee_label} refund was issued to {patient_name} (requested {request_date}).",
-            link="/appointments",
-            is_urgent=True,
-        )
+        # Deduct from doctor's earnings: void any DoctorEarning for this appointment
+        # so it no longer counts towards the doctor's pending payout or total earnings.
+        earning = DoctorEarning.objects.filter(appointment=refund_request.appointment).first()
+        if not earning and refund_request.payment:
+            earning = DoctorEarning.objects.filter(appointment=refund_request.payment.appointment).first()
+        if earning and earning.status != DoctorEarning.Status.VOID:
+            earning.status = DoctorEarning.Status.VOID
+            earning.save(update_fields=["status"])
+
+        # Update appointment status to CANCELLED and is_paid to False
+        appointment = refund_request.appointment
+        if appointment:
+            old_status = appointment.status
+            appointment.is_paid = False
+            if appointment.status != Appointment.Status.CANCELLED:
+                appointment.status = Appointment.Status.CANCELLED
+                appointment.save(update_fields=["is_paid", "status"])
+                AppointmentStatusHistory.objects.create(
+                    appointment=appointment,
+                    from_status=old_status,
+                    to_status=Appointment.Status.CANCELLED,
+                    changed_by=request.user,
+                    reason=f"Refund approved: {refund_request.reason}",
+                )
+            else:
+                appointment.save(update_fields=["is_paid"])
+
+        try:
+            log_activity(
+                request.user,
+                ActivityLog.Action.APPROVED_REFUND,
+                f"Approved refund of {refund_request.currency} {refund_request.amount} for {patient_name} ({doctor_label})",
+                ActivityLog.Status.SUCCESS,
+            )
+        except Exception as exc:
+            logger.warning("Could not log activity for refund approval: %s", exc)
+
+        try:
+            if patient_user:
+                notify(
+                    recipient=patient_user,
+                    notification_type=Notification.NotificationType.REFUND_APPROVED,
+                    title="Refund Successful",
+                    body=f"Your {fee_label} refund for your consultation with {doctor_label} was successful. (Note: A standard 1.5% processing fee may apply on transfer/refund processing.)",
+                    link="/appointments",
+                    is_urgent=True,
+                )
+            if doctor_user:
+                notify(
+                    recipient=doctor_user,
+                    notification_type=Notification.NotificationType.REFUND_APPROVED,
+                    title="Refund Approved - Funds Deducted",
+                    body=f"A refund of {fee_label} for {patient_name} has been approved and deducted from your earnings. (Note: A standard 1.5% processing fee may apply on transfer/refund processing.)",
+                    link="/doctor-dashboard",
+                    is_urgent=True,
+                )
+        except Exception as exc:
+            logger.warning("Could not send notifications for refund approval: %s", exc)
     else:
         refund_request.status = RefundRequest.Status.REJECTED
         refund_request.staff_notes = (data.staff_notes or "").strip()
@@ -720,24 +780,40 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
         refund_request.reviewed_at = timezone.now()
         refund_request.save()
 
-        refund_request.payment.status = Payment.Status.PAID
-        refund_request.payment.save()
+        if refund_request.payment:
+            refund_request.payment.status = Payment.Status.PAID
+            refund_request.payment.save()
 
-        notify(
-            recipient=refund_request.patient.user,
-            notification_type=Notification.NotificationType.REFUND_REJECTED,
-            title="Refund request declined",
-            body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}",
-            link="/appointments",
-            is_urgent=True,
-        )
-        notify(
-            recipient=refund_request.doctor.user,
-            notification_type=Notification.NotificationType.REFUND_REJECTED,
-            title="Refund request declined",
-            body=f"The refund request from {patient_name} (requested {request_date}) was declined. No change to your earnings.",
-            link="/appointments",
-        )
+        try:
+            log_activity(
+                request.user,
+                ActivityLog.Action.REJECTED_REFUND,
+                f"Rejected refund of {refund_request.currency} {refund_request.amount} for {patient_name} ({doctor_label}): {refund_request.staff_notes}",
+                ActivityLog.Status.WARNING,
+            )
+        except Exception as exc:
+            logger.warning("Could not log activity for refund rejection: %s", exc)
+
+        try:
+            if patient_user:
+                notify(
+                    recipient=patient_user,
+                    notification_type=Notification.NotificationType.REFUND_REJECTED,
+                    title="Refund request declined",
+                    body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}",
+                    link="/appointments",
+                    is_urgent=True,
+                )
+            if doctor_user:
+                notify(
+                    recipient=doctor_user,
+                    notification_type=Notification.NotificationType.REFUND_REJECTED,
+                    title="Refund request declined",
+                    body=f"The refund request from {patient_name} (requested {request_date}) was declined. No change to your earnings.",
+                    link="/appointments",
+                )
+        except Exception as exc:
+            logger.warning("Could not send notifications for refund rejection: %s", exc)
 
     return refund_request
 

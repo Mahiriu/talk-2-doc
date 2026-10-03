@@ -10,7 +10,8 @@ const Colors = {
 function refundStatusMeta(status) {
   switch (status) {
     case "approved":
-      return { label: "Refund Approved", bg: Colors.greenTint, color: Colors.green };
+    case "refunded":
+      return { label: "Refunded", bg: Colors.greenTint, color: Colors.green };
     case "rejected":
       return { label: "Refund Declined", bg: Colors.dangerBg, color: Colors.danger };
     default:

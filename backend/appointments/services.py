@@ -1,10 +1,12 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from django.utils import timezone
 from notifications.models import Notification
 from notifications.services import notify
 from payments.constants import UNPAID_TTL_MINUTES
 from payments.models import Payment
 from .models import Appointment, AppointmentStatusHistory
+
+CONFIRMATION_TTL_HOURS = 24
 
 # How many times a patient may cancel any of their own appointments within a
 # calendar week (Monday-Sunday) before the limit blocks further cancellations
@@ -77,5 +79,68 @@ def expire_stale_pending_payment(doctor=None):
             link="/appointments",
         )
         count += 1
+
+    return count
+
+
+def expire_stale_pending_confirmation(doctor=None):
+    """Step 2 Path B: Auto-expiration
+    If an appointment in PENDING_CONFIRMATION (with is_reschedule=False)
+    is not confirmed by the doctor within 24 hours of creation OR its scheduled start time has passed:
+    - System triggers AUTO-REFUND TRIGGERED.
+    - Gateway releases funds back to patient's payment channel.
+    - Final Status: CANCELED_REFUNDED."""
+    from payments.services import process_gateway_refund
+
+    now = timezone.now()
+    created_cutoff = now - timedelta(hours=CONFIRMATION_TTL_HOURS)
+
+    stale = Appointment.objects.filter(
+        status=Appointment.Status.PENDING_CONFIRMATION,
+        is_reschedule=False,
+    )
+    if doctor is not None:
+        stale = stale.filter(doctor=doctor)
+
+    count = 0
+    for appt in stale:
+        appt_start_dt = datetime.combine(appt.schedule_date, appt.schedule_time)
+        if timezone.is_naive(appt_start_dt):
+            appt_start_dt = timezone.make_aware(appt_start_dt, timezone.get_current_timezone())
+        is_past_time = now >= appt_start_dt
+        is_past_ttl = appt.created_at < created_cutoff
+
+        if is_past_time or is_past_ttl:
+            process_gateway_refund(appt, reason="Auto-refund: Doctor confirmation request expired")
+            appt.status = Appointment.Status.CANCELED_REFUNDED
+            appt.cancellation_reason = "Confirmation request expired without doctor review"
+            appt.is_paid = False
+            appt.save(update_fields=["status", "cancellation_reason", "is_paid", "updated_at"])
+
+            AppointmentStatusHistory.objects.create(
+                appointment=appt,
+                changed_by=None,
+                old_status=Appointment.Status.PENDING_CONFIRMATION,
+                new_status=Appointment.Status.CANCELED_REFUNDED,
+                reason="Request expired without doctor confirmation (auto-refunded)",
+            )
+
+            patient_name = appt.patient.user.get_full_name()
+
+            notify(
+                recipient=appt.patient.user,
+                notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+                title="Appointment request expired & refunded",
+                body=f"Your booking on {appt.schedule_date} was not confirmed in time. A full refund has been released back to your payment account.",
+                link="/appointments",
+            )
+            notify(
+                recipient=appt.doctor.user,
+                notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+                title="Appointment request expired",
+                body=f"The unconfirmed appointment on {appt.schedule_date} with {patient_name} expired and was automatically refunded.",
+                link="/appointments",
+            )
+            count += 1
 
     return count

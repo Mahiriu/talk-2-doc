@@ -82,9 +82,9 @@ export default function PaymentSuccess() {
           {state === "paid" && (
             <>
               <CheckCircle2 size={48} className="mx-auto mb-4" style={{ color: Colors.green }} />
-              <h2 className="text-lg font-bold mb-1">Appointment confirmed</h2>
+              <h2 className="text-lg font-bold mb-1">Payment Received</h2>
               <p className="text-sm mb-4" style={{ color: Colors.muted }}>
-                Your payment went through and the doctor has been notified.
+                Your payment is securely held while awaiting confirmation from your doctor. You'll receive a notification once accepted.
               </p>
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6 text-left">
                 <div className="flex items-start gap-3">

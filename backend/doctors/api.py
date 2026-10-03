@@ -112,10 +112,17 @@ def submit_license(
     license_back: UploadedFile = File(...),
 ):
     doctor = _require_doctor(request)
+    lic_num = (data.license_number or "").strip()
+    reg_num = (data.registration_number or "").strip()
+    if not lic_num or not lic_num.isdigit() or len(lic_num) > 7:
+        raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+    if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
+        raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+
     license = DoctorLicense.objects.create(
         doctor=doctor,
-        license_number=data.license_number,
-        registration_number=data.registration_number,
+        license_number=lic_num,
+        registration_number=reg_num,
         license_image=license_front,
         license_image_back=license_back,
         registration_date=data.registration_date,
@@ -127,7 +134,7 @@ def submit_license(
         notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
         title="License details updated",
         body=f"Dr. {doctor.user.get_full_name()} updated their license details.",
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
     )
     return license
 
@@ -171,7 +178,7 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
             if is_resubmission
             else f"Dr. {doctor_name} submitted their verification for review."
         ),
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
         is_urgent=True,
     )
     return verification
@@ -198,7 +205,7 @@ def upload_verification_document(request, document_type: str = Form(...), file: 
         notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
         title="Verification document updated",
         body=f"Dr. {doctor.user.get_full_name()} updated their {document.get_document_type_display()}.",
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
     )
     return document
 
@@ -336,6 +343,26 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         link="/doctor-profile",
         is_urgent=data.status != DoctorIdentityVerification.Status.APPROVED,
     )
+
+    action_map = {
+        DoctorIdentityVerification.Status.APPROVED: ActivityLog.Action.APPROVED_VERIFICATION,
+        DoctorIdentityVerification.Status.REJECTED: ActivityLog.Action.REJECTED_VERIFICATION,
+        DoctorIdentityVerification.Status.NEEDS_MORE_INFO: ActivityLog.Action.REQUESTED_REQUIREMENTS,
+    }
+    if data.status in action_map:
+        log_activity(
+            user=request.user,
+            action=action_map[data.status],
+            entity_type="Doctor",
+            entity_id=doctor.id,
+            metadata={
+                "doctor_name": doctor.user.get_full_name(),
+                "license_number": license.license_number if license else "",
+                "review_notes": data.review_notes,
+                "requested_requirements": requirements,
+            },
+            request=request,
+        )
 
     return _attach_latest_license_and_verification(doctor)
 
@@ -537,15 +564,18 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
     doctor.save()
 
     if data.license_number is not None:
+        clean_license = data.license_number.strip()
+        if clean_license and (not clean_license.isdigit() or len(clean_license) > 7):
+            raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
         license = doctor.licenses.order_by("-created_at").first()
         if license is not None:
-            license.license_number = data.license_number
+            license.license_number = clean_license
             license.save()
         else:
             today = date.today()
             DoctorLicense.objects.create(
                 doctor=doctor,
-                license_number=data.license_number,
+                license_number=clean_license,
                 license_image="",
                 registration_date=today,
                 valid_from=today,

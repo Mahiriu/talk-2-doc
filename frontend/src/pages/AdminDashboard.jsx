@@ -13,8 +13,8 @@ import {
 } from "recharts";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getStaffDashboard } from "../api/staffHandler";
-import StaffHeader from "../components/StaffHeader";
+import { getAdminDashboard } from "../api/adminHandler";
+import AdminHeader from "../components/AdminHeader";
 
 // Dataviz-skill palette: categorical hues assigned in fixed order (blue,
 // green, amber) and validated for CVD-safe adjacent separation via
@@ -243,49 +243,78 @@ function SpecializationList({ items }) {
   );
 }
 
-function UserOverviewDonut({ overview }) {
+function PieTooltip({ active, payload }) {
+  if (!active || !payload || !payload.length) return null;
+  const item = payload[0];
+  if (!item) return null;
+  return (
+    <div className="rounded-lg bg-white px-3 py-1.5 text-xs shadow-md border border-slate-200 z-50">
+      <div className="font-semibold text-slate-800">{item.name}</div>
+      <div className="text-slate-500">{Number(item.value || 0).toLocaleString()} users</div>
+    </div>
+  );
+}
+
+function UserOverviewDonut({ overview = {} }) {
+  const safeOverview = {
+    total: Number(overview?.total || 0),
+    patients: Number(overview?.patients || 0),
+    doctors: Number(overview?.doctors || 0),
+    staff: Number(overview?.staff || 0),
+  };
+
   const slices = [
-    { key: "patients", label: "Patients", value: overview.patients, fill: Colors.patients },
-    { key: "doctors", label: "Physicians", value: overview.doctors, fill: Colors.doctors },
-    { key: "staff", label: "Admin", value: overview.staff, fill: Colors.staff },
+    { key: "patients", label: "Patients", value: safeOverview.patients, fill: Colors.patients, color: Colors.patients },
+    { key: "doctors", label: "Physicians", value: safeOverview.doctors, fill: Colors.doctors, color: Colors.doctors },
+    { key: "staff", label: "Admin", value: safeOverview.staff, fill: Colors.staff, color: Colors.staff },
   ];
-  const hasData = overview.total > 0;
+
+  const totalUsers = safeOverview.total || slices.reduce((acc, s) => acc + s.value, 0);
+  const hasData = totalUsers > 0;
   // recharts v3 deprecated per-slice color via <Cell> children (it silently
   // renders nothing under 3.8.1) — the supported replacement is a `fill`
   // field directly on each datum, which Pie reads itself.
-  const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg }];
+  const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg, color: Colors.mutedBg }];
 
   return (
-    <div className="flex flex-col items-center sm:flex-row sm:items-center sm:gap-6">
-      <div className="relative h-44 w-44 shrink-0">
-        <PieChart width={176} height={176}>
+    <div className="flex flex-col sm:flex-row items-center justify-center gap-8 sm:gap-12 lg:gap-16 py-3">
+      <div className="relative h-52 w-52 shrink-0 flex items-center justify-center">
+        <PieChart width={208} height={208}>
+          {hasData && <Tooltip content={<PieTooltip />} />}
           <Pie
             data={pieData}
             dataKey="value"
             nameKey="label"
-            cx={88}
-            cy={88}
-            innerRadius={54}
-            outerRadius={78}
+            cx={104}
+            cy={104}
+            innerRadius={64}
+            outerRadius={94}
             paddingAngle={hasData ? 2 : 0}
             stroke="#ffffff"
             strokeWidth={2}
             isAnimationActive={false}
           />
         </PieChart>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-xl font-bold" style={{ color: Colors.textDark }}>{overview.total.toLocaleString()}</span>
-          <span className="text-[11px]" style={{ color: Colors.textMute }}>Total Users</span>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-3xl font-bold tracking-tight" style={{ color: Colors.textDark }}>
+            {totalUsers.toLocaleString()}
+          </span>
+          <span className="text-xs font-medium" style={{ color: Colors.textMute }}>
+            Total Users
+          </span>
         </div>
       </div>
-      <ul className="mt-4 w-full space-y-2 sm:mt-0">
+
+      <ul className="w-full max-w-[220px] space-y-3.5 sm:w-auto sm:min-w-[190px] sm:max-w-[230px]">
         {slices.map((s) => (
-          <li key={s.key} className="flex items-center justify-between gap-2 text-sm">
-            <span className="flex items-center gap-2 min-w-0" style={{ color: Colors.textDark }}>
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
-              {s.label}
+          <li key={s.key} className="flex items-center justify-between gap-6">
+            <span className="flex items-center gap-3 min-w-0" style={{ color: Colors.textDark }}>
+              <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: s.fill }} />
+              <span className="text-base font-medium">{s.label}</span>
             </span>
-            <span className="font-semibold" style={{ color: Colors.textMute }}>{s.value.toLocaleString()}</span>
+            <span className="text-base font-bold text-slate-800 font-mono">
+              {s.value.toLocaleString()}
+            </span>
           </li>
         ))}
       </ul>
@@ -293,8 +322,8 @@ function UserOverviewDonut({ overview }) {
   );
 }
 
-export default function StaffDashboard() {
-  useRoleGuard(["staff"], "/staff-login");
+export default function AdminDashboard() {
+  useRoleGuard(["staff"], "/admin-login");
   const user = isAuthenticated() ? getCurrentUser() : null;
 
   const [dashboard, setDashboard] = useState(null);
@@ -305,7 +334,7 @@ export default function StaffDashboard() {
     if (!user || user.role !== "staff") return;
     let active = true;
 
-    getStaffDashboard()
+    getAdminDashboard()
       .then((data) => { if (active) setDashboard(data); })
       .catch((err) => { if (active) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
@@ -315,19 +344,19 @@ export default function StaffDashboard() {
 
   if (!user || user.role !== "staff") return null;
 
-  const stats = dashboard?.stats;
-  const trend = dashboard?.appointment_trend ?? [];
-  const specializations = dashboard?.specializations ?? [];
+  const stats = dashboard?.stats ?? {};
+  const trend = Array.isArray(dashboard?.appointment_trend) ? dashboard.appointment_trend : [];
+  const specializations = Array.isArray(dashboard?.specializations) ? dashboard.specializations : [];
   const userOverview = dashboard?.user_overview ?? { total: 0, patients: 0, doctors: 0, staff: 0 };
-  const consultations = dashboard?.consultations;
+  const consultations = dashboard?.consultations ?? { value: "0", sub: "Completed sessions" };
 
   return (
     <div className="min-h-screen" style={{ background: Colors.page }}>
-      <StaffHeader active="dashboard" />
+      <AdminHeader active="dashboard" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5">
-          <h1 className="text-lg font-bold" style={{ color: Colors.textDark }}>Welcome, {user.first_name || "there"}</h1>
+          <h1 className="text-lg font-bold" style={{ color: Colors.textDark }}>Welcome {user?.first_name || "Admin"}</h1>
           <p className="text-sm" style={{ color: Colors.textMute }}>Here's what's happening across Talk2Doc.</p>
         </div>
 
@@ -338,16 +367,28 @@ export default function StaffDashboard() {
         )}
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatCard label="Total Patients" value={loading ? "—" : stats.total_patients.value} sub={loading ? "" : stats.total_patients.sub} />
+          <StatCard
+            label="Total Patients"
+            value={loading ? "—" : (stats?.total_patients?.value ?? "—")}
+            sub={loading ? "" : (stats?.total_patients?.sub ?? "")}
+          />
           <DoctorStatCard
             label="Total Doctors"
-            value={loading ? "—" : stats.total_doctors.value}
-            sub={loading ? "" : stats.total_doctors.sub}
-            verified={loading ? undefined : stats.total_doctors.verified}
-            unverified={loading ? undefined : stats.total_doctors.unverified}
+            value={loading ? "—" : (stats?.total_doctors?.value ?? "—")}
+            sub={loading ? "" : (stats?.total_doctors?.sub ?? "")}
+            verified={loading ? undefined : stats?.total_doctors?.verified}
+            unverified={loading ? undefined : stats?.total_doctors?.unverified}
           />
-          <StatCard label="Total Appointments" value={loading ? "—" : stats.total_appointments.value} sub={loading ? "" : stats.total_appointments.sub} />
-          <StatCard label="Deleted Accounts" value={loading ? "—" : stats.deleted_accounts.value} sub={loading ? "" : stats.deleted_accounts.sub} />
+          <StatCard
+            label="Total Appointments"
+            value={loading ? "—" : (stats?.total_appointments?.value ?? "—")}
+            sub={loading ? "" : (stats?.total_appointments?.sub ?? "")}
+          />
+          <StatCard
+            label="Deleted Accounts"
+            value={loading ? "—" : (stats?.deleted_accounts?.value ?? "—")}
+            sub={loading ? "" : (stats?.deleted_accounts?.sub ?? "")}
+          />
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -388,8 +429,8 @@ export default function StaffDashboard() {
               <p className="mt-4 text-xs" style={{ color: Colors.textMute }}>Loading…</p>
             ) : (
               <div className="mt-4">
-                <div className="text-3xl font-bold" style={{ color: Colors.textDark }}>{consultations.value}</div>
-                <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{consultations.sub}</p>
+                <div className="text-3xl font-bold" style={{ color: Colors.textDark }}>{consultations?.value ?? "0"}</div>
+                <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{consultations?.sub ?? "Completed sessions"}</p>
               </div>
             )}
           </Panel>

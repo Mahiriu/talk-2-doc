@@ -2,7 +2,7 @@ import React, {useState, useEffect} from 'react';
 import { Eye, EyeOff } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { Link, useNavigate } from "react-router-dom";
-import { loginStaff, extractError } from "../api/authService"; // <-- service layer
+import { loginAdmin, extractError } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
@@ -30,7 +30,7 @@ const isValidEmail = (value) => EMAIL_REGEX.test(value);
 
 const defaultLoginSession = { email: "", password: "" };
 
-export default function StaffLogIn() {
+export default function AdminLogIn() {
     const [saved] = useState(() => loadSession(SESSION_KEY, defaultLoginSession));
     const [email, setEmail] = useState(saved.email);
     const [password, setPassword] = useState(saved.password);
@@ -89,11 +89,11 @@ export default function StaffLogIn() {
         setLoading(true);
         setStatusModal({ status: "loading", title: "Logging you in...", message: "Please wait a moment." });
         try {
-            await loginStaff(email, password);
+            await loginAdmin(email, password);
             clearSession(SESSION_KEY);
             setStatusModal({ status: "success", title: "You are successfully logged in!" });
             setTimeout(() => {
-                navigate("/staff-dashboard");
+                navigate("/admin-dashboard");
             }, 900);
         } catch (err) {
             setStatusModal(null);

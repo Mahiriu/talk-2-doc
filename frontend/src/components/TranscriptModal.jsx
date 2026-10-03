@@ -10,6 +10,17 @@ const Colors = {
   danger: "#dc2626",
 };
 
+function formatSpeakerLabels(text) {
+  if (!text) return "";
+  return String(text)
+    .replace(/\bSpeaker\s*A\b/gi, "Physician")
+    .replace(/\bSpeaker\s*B\b/gi, "Patient")
+    .replace(/\bSpeaker\s*0\b/gi, "Physician")
+    .replace(/\bSpeaker\s*1\b/gi, "Patient")
+    .replace(/(^|\n)A:\s*/g, "$1Physician: ")
+    .replace(/(^|\n)B:\s*/g, "$1Patient: ");
+}
+
 function formatMeetDate(dateStr) {
   if (!dateStr) return "—";
   const d = new Date(`${dateStr}T00:00:00`);
@@ -123,7 +134,7 @@ export default function TranscriptModal({ open, onClose, appointment }) {
           {status === "ready" &&
             (transcript.trim() ? (
               <div className="rounded-xl p-3.5 text-sm whitespace-pre-wrap break-words" style={{ background: "#f8fafc", color: Colors.textDark }}>
-                {transcript}
+                {formatSpeakerLabels(transcript)}
               </div>
             ) : (
               <p className="py-6 text-center text-sm" style={{ color: Colors.textMute }}>

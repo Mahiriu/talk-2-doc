@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Mail,
   Phone,
   Search,
-  Ticket,
   Globe,
   Calendar,
   ChevronLeft,
@@ -15,6 +14,8 @@ import {
   CreditCard,
   Landmark,
   Download,
+  Clock,
+  ShieldAlert,
 } from "lucide-react";
 
 import api from "../api/axios";
@@ -26,6 +27,9 @@ import {
   changePassword,
   setPassword,
   linkGoogleAccount,
+  requestAccountDeletion,
+  getMyDeletionRequest,
+  cancelAccountDeletion,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
@@ -35,6 +39,7 @@ import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
+import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 
@@ -75,7 +80,12 @@ function getSections(role) {
   }
   sections.push(
     { key: "backup", label: "Data Backup" },
-    { key: "support", label: "Support Center" },
+    { key: "deletion", label: "Account Deletion" }
+  );
+  if (role === "patient") {
+    sections.push({ key: "support", label: "Support Center" });
+  }
+  sections.push(
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
   return sections;
@@ -145,6 +155,7 @@ function AccountPanel({ user, role, onSaved }) {
       lastName: user?.last_name || "",
       email: user?.email || "",
       phone: user?.phone || "",
+      gender: user?.gender || "",
     }),
     [user]
   );
@@ -212,6 +223,7 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: form.lastName.trim(),
           email: form.email.trim(),
           phone: form.phone.trim(),
+          gender: form.gender,
         });
         updatedUser = {
           ...user,
@@ -219,6 +231,7 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: updated.last_name,
           email: updated.email,
           phone: updated.phone,
+          gender: updated.gender,
         };
       }
       saveUser(updatedUser);
@@ -268,8 +281,7 @@ function AccountPanel({ user, role, onSaved }) {
             <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
           </div>
           <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
-            Emails cannot be changed after registration. 
-            <button type="button" onClick={() => alert("Under the Data Privacy Act of 2012 (DPA), modifying emails post-registration is restricted to ensure patient identity verification and preserve the integrity of electronic medical records (EMR).")} className="ml-1 font-semibold underline text-teal-600 hover:text-teal-700">Learn More</button>
+            Emails cannot be changed after registration.
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -300,40 +312,64 @@ function AccountPanel({ user, role, onSaved }) {
           )}
         </SettingsRow>
 
-        <SettingsRow label="Quick Log In">
-          <div>
-            <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
-              Link Google
-            </p>
-            {user?.auth_provider === "google" ? (
-              <div
-                className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
-                style={{ borderColor: Colors.cardBorder, color: Colors.green, background: Colors.greenTint }}
+        {role === "patient" && (
+          <SettingsRow label="Sex / Gender">
+            <div className="relative">
+              <select
+                className={`${pillInput} appearance-none pr-9 bg-white cursor-pointer`}
+                style={{ borderColor: Colors.cardBorder }}
+                value={form.gender}
+                onChange={set("gender")}
               >
-                <GoogleIcon />
-                Google account linked
-              </div>
-            ) : linking ? (
-              <div
-                className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
-                style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
-              >
-                Linking…
-              </div>
-            ) : (
-              <GoogleAuthButton
-                text="continue_with"
-                onSuccess={handleGoogleLinkSuccess}
-                onError={() => setLinkMsg("Google sign-in failed. Please try again.")}
-              />
-            )}
-            {linkMsg && (
-              <p className="mt-1 text-xs" style={{ color: user?.auth_provider === "google" ? Colors.green : Colors.textMute }}>
-                {linkMsg}
+                <option value="">Select Sex / Gender…</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Other">Other</option>
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
+            <div className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+              Used for clinical consultations and demographic health records.
+            </div>
+          </SettingsRow>
+        )}
+
+        {role === "patient" && (
+          <SettingsRow label="Quick Log In">
+            <div>
+              <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                Link Google
               </p>
-            )}
-          </div>
-        </SettingsRow>
+              {user?.auth_provider === "google" ? (
+                <div
+                  className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.green, background: Colors.greenTint }}
+                >
+                  <GoogleIcon />
+                  Google account linked
+                </div>
+              ) : linking ? (
+                <div
+                  className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                >
+                  Linking…
+                </div>
+              ) : (
+                <GoogleAuthButton
+                  text="continue_with"
+                  onSuccess={handleGoogleLinkSuccess}
+                  onError={() => setLinkMsg("Google sign-in failed. Please try again.")}
+                />
+              )}
+              {linkMsg && (
+                <p className="mt-1 text-xs" style={{ color: user?.auth_provider === "google" ? Colors.green : Colors.textMute }}>
+                  {linkMsg}
+                </p>
+              )}
+            </div>
+          </SettingsRow>
+        )}
       </div>
 
       <StatusModal
@@ -379,7 +415,6 @@ function PasswordPanel({ user, onSaved }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tfaEnabled, setTfaEnabled] = useState(false);
 
   const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
   const rulesMet = rules.every((r) => r.ok);
@@ -515,23 +550,6 @@ function PasswordPanel({ user, onSaved }) {
           {needsPassword ? "Password set." : "Password updated."}
         </p>
       )}
-
-      <div className="mt-6 border-t pt-5" style={{ borderColor: Colors.cardBorder }}>
-        <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Two-factor authentication (2FA)
-        </h3>
-        <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>
-          Enable two-factor authentication
-        </p>
-        <button
-          type="button"
-          onClick={() => setTfaEnabled((v) => !v)}
-          className="mt-3 rounded-full border px-5 py-2 text-sm font-semibold transition hover:bg-green-50"
-          style={{ borderColor: Colors.green, color: Colors.green }}
-        >
-          {tfaEnabled ? "Disable 2FA" : "Enable 2FA"}
-        </button>
-      </div>
     </div>
   );
 }
@@ -755,11 +773,27 @@ function PaymentMethodsPanel() {
 
 // --------------------------------------------------------------------------
 // Support Center — search filters the cards live (client-side, instant).
-// There's no ticketing backend, so "sending" a ticket just confirms receipt
-// locally instead of claiming it reached a server.
 // --------------------------------------------------------------------------
+const FAQ_ITEMS = [
+  {
+    q: "How do I reset my password?",
+    a: "On the login page, click 'Forgot Password?', enter your registered email address to receive a 6-digit verification code, and choose your new password. You can also update your password anytime under the Password tab in Settings.",
+  },
+  {
+    q: "How do I book a consultation with a doctor?",
+    a: "Browse doctors from your dashboard, review their verified credentials and consultation fees, and select any open schedule slot to book your appointment.",
+  },
+  {
+    q: "Is my medical data and personal information secure?",
+    a: "Yes. In strict compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission regulations, all clinical records, consultation notes, and attachments are encrypted at rest and in transit. Access is limited strictly to you and your attending healthcare professional.",
+  },
+  {
+    q: "How does the 30-day account deletion process work?",
+    a: "When you request account deletion, Talk2Doc grants a statutory 30-day cooling-off grace period. During these 30 days, your account is queued for review and you can cancel the request at any time directly in Settings by providing a cancellation reason. Health records remain archived pursuant to Philippine statutory medical retention regulations.",
+  },
+];
+
 const SUPPORT_CARDS = [
-  { key: "ticket", Icon: Ticket, title: "Ticket Support", description: "Reach out to our dedicated support team.", meta: "Reply within 24 hours" },
   {
     key: "how",
     Icon: Globe,
@@ -773,8 +807,6 @@ const SUPPORT_CARDS = [
     Icon: Globe,
     title: "Frequently Asked Questions",
     description: "Search frequently asked questions about Talk2Doc.",
-    detail:
-      "Q: How do I reset my password? On the login page, click 'Forgot Password?', enter your email to receive a 6-digit verification code, and enter your new password. You can also update your password anytime in Settings under the Password tab. Q: How do I book an appointment? Pick a doctor from the dashboard and choose an open time slot. Q: Is my data secure? Yes, records are only visible to you and your care team.",
   },
 ];
 
@@ -791,14 +823,14 @@ function BackupPanel() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "Talk2Doc_Medical_Summary.pdf";
+      a.download = "Talk2Doc_Prescription_and_Clinical_Summary.pdf";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
-      alert("Failed to download medical summary.");
+      alert("Failed to download prescription and clinical summary.");
     } finally {
       setDownloading(false);
     }
@@ -807,26 +839,23 @@ function BackupPanel() {
   return (
     <div>
       <PanelHeader
-        title="Medical Summary & Data Export"
-        description="Download a comprehensive, readable PDF copy of your clinical consultations, diagnoses, and medical prescriptions for your personal records or physician."
-        onCancel={() => {}}
-        onContinue={() => {}}
-        hideActions
+        title="Prescription and Clinical Summary Export"
+        description="Download a comprehensive, readable PDF copy of your prescriptions and clinical summary for your personal records or physician."
       />
       <div className="mt-6 flex flex-col items-center justify-center rounded-xl bg-slate-50 p-8 text-center border border-slate-200">
         <div className="mb-4 rounded-full bg-teal-100 p-4 text-teal-700">
           <Download size={32} />
         </div>
-        <h3 className="mb-2 text-lg font-bold">Medical Summary (PDF)</h3>
+        <h3 className="mb-2 text-lg font-bold">Prescription and Clinical Summary (PDF)</h3>
         <p className="mb-6 max-w-md text-sm text-slate-500">
-          Generate and download a clean, human-readable PDF document summarizing your personal medical records and consultations.
+          Generate and download a clean, human-readable PDF document summarizing your prescriptions and clinical summary.
         </p>
         <button
           onClick={handleBackup}
           disabled={downloading}
           className="rounded-lg bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
         >
-          {downloading ? "Generating PDF…" : "Download Medical Summary (PDF)"}
+          {downloading ? "Generating PDF…" : "Download Prescription and Clinical Summary (PDF)"}
         </button>
       </div>
     </div>
@@ -836,21 +865,10 @@ function BackupPanel() {
 function SupportPanel() {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(null);
-  const [ticketForm, setTicketForm] = useState({ subject: "", message: "" });
-  const [ticketSent, setTicketSent] = useState(false);
-
   const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
 
   const handleCardClick = (key) => {
     setExpanded((prev) => (prev === key ? null : key));
-    if (key !== "ticket") setTicketSent(false);
-  };
-
-  const handleSendTicket = (e) => {
-    e.preventDefault();
-    if (!ticketForm.subject.trim() || !ticketForm.message.trim()) return;
-    setTicketSent(true);
-    setTicketForm({ subject: "", message: "" });
   };
 
   return (
@@ -859,7 +877,7 @@ function SupportPanel() {
         Support Center
       </h2>
       <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-        The Support Center is where you can get help with your account and services. You can submit appeals, report issues, and contact support for assistance. Our team will review your request and respond as soon as possible.
+        The Support Center is where you can learn more about how Talk2Doc works and browse frequently asked questions.
       </p>
 
       <div className="relative mt-5">
@@ -896,36 +914,24 @@ function SupportPanel() {
               {expanded === key ? <ChevronUp size={16} style={{ color: Colors.textMute }} /> : <ChevronDown size={16} style={{ color: Colors.textMute }} />}
             </button>
 
-            {expanded === key && key === "ticket" && (
-              <form onSubmit={handleSendTicket} className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
-                <input
-                  value={ticketForm.subject}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
-                  placeholder="Subject"
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <textarea
-                  value={ticketForm.message}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
-                  placeholder="Describe your issue"
-                  rows={3}
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <button type="submit" className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90" style={{ background: Colors.green }}>
-                  Send
-                </button>
-                {ticketSent && (
-                  <p className="text-xs font-medium" style={{ color: Colors.green }}>
-                    Thanks — we've received your message and typically reply within 24 hours.
-                  </p>
-                )}
-              </form>
+            {expanded === key && key === "faq" && (
+              <div className="mt-4 border-t pt-4 space-y-3" style={{ borderColor: Colors.cardBorder }}>
+                {FAQ_ITEMS.map((item, idx) => (
+                  <div key={idx} className="rounded-xl bg-slate-50 p-4 border border-slate-200/70 transition hover:bg-slate-100/60">
+                    <p className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 font-bold text-[10px]">Q</span>
+                      {item.q}
+                    </p>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600 pl-7">
+                      {item.a}
+                    </p>
+                  </div>
+                ))}
+              </div>
             )}
 
-            {expanded === key && key !== "ticket" && (
-              <p className="mt-3 border-t pt-3 text-xs" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
+            {expanded === key && key !== "faq" && (
+              <p className="mt-3 border-t pt-3 text-xs leading-relaxed" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
                 {detail}
               </p>
             )}
@@ -937,6 +943,275 @@ function SupportPanel() {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+function AccountDeletionPanel({ user }) {
+  const [loading, setLoading] = useState(true);
+  const [activeRequest, setActiveRequest] = useState(null);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+
+  const fetchActiveRequest = async () => {
+    setLoading(true);
+    try {
+      const data = await getMyDeletionRequest();
+      if (data && (data.status === "pending" || data.status === "approved")) {
+        setActiveRequest(data);
+      } else {
+        setActiveRequest(null);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchActiveRequest();
+  }, []);
+
+  const handleConfirmDelete = async (confirmedReason) => {
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    try {
+      const result = await requestAccountDeletion({
+        request_type: "deletion",
+        reason: confirmedReason.trim(),
+      });
+      setActiveRequest(result);
+      setReason("");
+      setDeleteConfirmOpen(false);
+      setSuccess(
+        "Your deletion request has been submitted. Your account is scheduled for deletion with a 30-day grace period, and you can cancel anytime."
+      );
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmCancel = async (e) => {
+    e.preventDefault();
+    if (!cancelReason.trim()) {
+      setCancelError("Please explain why you are cancelling this request.");
+      return;
+    }
+    setCancelError("");
+    setCancelSubmitting(true);
+    try {
+      await cancelAccountDeletion({ cancellation_reason: cancelReason.trim() });
+      setCancelModalOpen(false);
+      setCancelReason("");
+      setActiveRequest(null);
+      setSuccess("Your account deletion request has been cancelled. Your reason was recorded and forwarded to administrators.");
+    } catch (err) {
+      setCancelError(extractError(err));
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+        Checking account status...
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PanelHeader
+        title="Account Deletion"
+        description="Submit a request to permanently delete your account in accordance with DPA 2012 data privacy rights. Requests enter a 30-day grace period before final deletion."
+      />
+
+      {success && (
+        <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 text-xs font-medium text-green-800">
+          {success}
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-800">
+          {error}
+        </div>
+      )}
+
+      {activeRequest ? (
+        <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <Clock size={20} />
+            </span>
+            <div className="flex-1">
+              <h3 className="text-base font-bold text-amber-900">
+                Account Deletion {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
+              </h3>
+              <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
+                {activeRequest.status === "approved"
+                  ? "Your request was approved by the administration. Your account will remain active for the remaining 30-day grace period, scheduled for execution on:"
+                  : "Your request is currently awaiting administrator review. You are protected by a 30-day grace period, scheduled for final execution on:"}
+              </p>
+              <div className="mt-2 inline-block rounded-lg bg-white px-3 py-1.5 border border-amber-300 text-xs font-bold text-amber-900 shadow-xs">
+                {activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at
+                  ? new Date(activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" })
+                  : "In 30 days"}
+              </div>
+
+              <div className="mt-4 rounded-xl bg-white p-3.5 border border-amber-200/80">
+                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Your Submitted Reason</p>
+                <p className="mt-1 text-xs text-slate-800 italic">"{activeRequest.reason}"</p>
+              </div>
+
+              <div className="mt-4 rounded-xl bg-amber-100/70 p-3.5 text-xs text-amber-950 leading-relaxed border border-amber-300/70 space-y-1.5">
+                <p className="font-bold text-amber-900 flex items-center gap-1.5">
+                  <ShieldAlert size={15} className="text-amber-700" />
+                  Active Account Restrictions:
+                </p>
+                <p className="text-amber-900 font-medium">
+                  {user?.role === "doctor"
+                    ? "• You cannot accept any appointments and your profile is hidden from patients."
+                    : "• You cannot book appointments with any doctors across the platform."}
+                </p>
+                <p className="text-[11px] text-amber-800/80 pt-1">
+                  <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+                </p>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelReason("");
+                    setCancelError("");
+                    setCancelModalOpen(true);
+                  }}
+                  className="rounded-full bg-amber-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 cursor-pointer"
+                >
+                  Cancel Deletion Request
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDeleteConfirmOpen(true);
+          }}
+          className="mt-6 space-y-5"
+        >
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">30-Day Grace Period Protection</h4>
+            <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests enter a 30-day cooling-off period before permanent deletion, allowing you to cancel anytime if you change your mind.
+            </p>
+            <p className="mt-2 text-xs font-semibold text-amber-800">
+              {user?.role === "doctor"
+                ? "Note: While scheduled for deletion, you cannot accept appointments and your profile will be hidden from patients."
+                : "Note: While scheduled for deletion, you will not be able to book any appointments with doctors."}
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Reason for deletion
+            </label>
+            <textarea
+              rows={4}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Please explain why you want to delete your account..."
+              className={softInput}
+              style={{ borderColor: Colors.cardBorder }}
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="rounded-full bg-red-600 px-6 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 active:scale-95 cursor-pointer"
+            >
+              Delete Account
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Cancellation Modal with required reason */}
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <h3 className="text-base font-bold text-slate-900">Cancel Account Deletion</h3>
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              We're glad you're staying! Please tell us why you decided to cancel your deletion request. Your reason will be logged for administrative review and quality assurance.
+            </p>
+
+            {cancelError && (
+              <p className="mt-3 text-xs font-semibold text-red-600">{cancelError}</p>
+            )}
+
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Reason for cancellation <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. My concern was addressed, I decided to keep my health records, etc."
+                className={softInput}
+                style={{ borderColor: Colors.cardBorder }}
+              />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                disabled={cancelSubmitting}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={cancelSubmitting}
+                className="rounded-full bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+              >
+                {cancelSubmitting ? "Cancelling..." : "Confirm & Undo Deletion"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Account Deletion Confirmation & Restrictions Modal */}
+      <DeleteAccountConfirmModal
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        onConfirm={handleConfirmDelete}
+        role={user?.role}
+        initialReason={reason}
+        submitting={submitting}
+      />
     </div>
   );
 }
@@ -1241,12 +1516,22 @@ export default function Settings() {
   useRoleGuard(["patient", "doctor"]);
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
-  const [section, setSection] = useState("account");
+  const [searchParams] = useSearchParams();
+  const initialSection = searchParams.get("section") || "account";
+  const [section, setSection] = useState(initialSection);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   // On mobile each section is its own full-screen view (list, then detail);
   // on md+ screens the list and detail panel always show side by side, so
   // this flag only ever matters below the md breakpoint.
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(searchParams.get("section")));
+
+  useEffect(() => {
+    const s = searchParams.get("section");
+    if (s) {
+      setSection(s);
+      setMobileDetailOpen(true);
+    }
+  }, [searchParams]);
 
   // Single source of truth for the role gate: every role-specific label,
   // dataset, and action below reads from this, not from `user.role`
@@ -1325,7 +1610,8 @@ export default function Settings() {
             {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
             {section === "backup" && <BackupPanel />}
-            {section === "support" && <SupportPanel />}
+            {section === "deletion" && <AccountDeletionPanel user={user} />}
+            {section === "support" && role === "patient" && <SupportPanel />}
           </div>
         </div>
       </main>

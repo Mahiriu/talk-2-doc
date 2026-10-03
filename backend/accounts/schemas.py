@@ -23,8 +23,8 @@ class DoctorRegisterSchema(Schema):
     date_of_birth: date
     phone: str = Field(..., max_length=11, pattern=r"^09\d{9}$")
     practice_location: str
-    license_number: str = ""
-    registration_number: str = ""
+    license_number: str = Field("", max_length=7, pattern=r"^\d{0,7}$")
+    registration_number: str = Field("", max_length=7, pattern=r"^\d{0,7}$")
     registration_date: date
     expiry_date: date
 
@@ -312,5 +312,88 @@ class VerifyEmailSchema(Schema):
 class ResendVerificationSchema(Schema):
     email: EmailStr
 
+
+class SuspendUserSchema(Schema):
+    reason: str = ""
+
+
+class DeletionRequestCreateSchema(Schema):
+    request_type: str = "deletion"
+    reason: str = ""
+
+
+class DeletionRequestCancelSchema(Schema):
+    cancellation_reason: str
+
+
+class DeletionRequestReviewSchema(Schema):
+    decision: str
+    admin_notes: str = ""
+
+
+class DeletionRequestOutSchema(Schema):
+    id: int
+    user_id: int
+    email: str
+    role: str
+    full_name: str
+    request_type: str
+    reason: str
+    status: str
+    scheduled_deletion_date: datetime
+    cancellation_reason: str
+    cancelled_at: datetime | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    admin_notes: str
+    created_at: datetime
+
+    # Direct aliases for frontend admin table compatibility
+    user_name: str = ""
+    user_email: str = ""
+    user_role: str = ""
+    requested_at: datetime | None = None
+    scheduled_deletion_at: datetime | None = None
+    staff_notes: str = ""
+
+    @staticmethod
+    def resolve_email(obj):
+        return obj.user.email
+
+    @staticmethod
+    def resolve_role(obj):
+        return obj.user.role
+
+    @staticmethod
+    def resolve_full_name(obj):
+        return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.username or obj.user.email
+
+    @staticmethod
+    def resolve_user_name(obj):
+        return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.username or obj.user.email
+
+    @staticmethod
+    def resolve_user_email(obj):
+        return obj.user.email
+
+    @staticmethod
+    def resolve_user_role(obj):
+        return obj.user.role
+
+    @staticmethod
+    def resolve_requested_at(obj):
+        return obj.created_at
+
+    @staticmethod
+    def resolve_scheduled_deletion_at(obj):
+        return obj.scheduled_deletion_date
+
+    @staticmethod
+    def resolve_staff_notes(obj):
+        return obj.admin_notes
+
+    @staticmethod
+    def resolve_reviewed_by(obj):
+        return obj.reviewed_by.get_full_name() if obj.reviewed_by else None
 
 

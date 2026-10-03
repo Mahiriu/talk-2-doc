@@ -28,6 +28,9 @@ class User(AbstractUser):
     phone = models.CharField(max_length=11, blank=True, validators=[phone_validator])
     address = models.CharField(max_length=255, blank=True)
     profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
+    is_suspended = models.BooleanField(default=False)
+    suspension_reason = models.CharField(max_length=255, blank=True)
+    suspended_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -107,4 +110,37 @@ class AccountDeletionLog(models.Model):
     deleted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="account_deletions_performed")
     deleted_at = models.DateTimeField(auto_now_add=True)
     reason = models.CharField(max_length=255, blank=True)
+
+
+class AccountDeletionRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending (30-day grace period)"
+        CANCELLED = "cancelled", "Cancelled by User"
+        APPROVED = "approved", "Approved by Admin"
+        REJECTED = "rejected", "Rejected by Admin"
+        COMPLETED = "completed", "Completed"
+
+    class RequestType(models.TextChoices):
+        DELETION = "deletion", "Account Deletion"
+        DEACTIVATION = "deactivation", "Account Deactivation"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="deletion_requests")
+    request_type = models.CharField(max_length=20, choices=RequestType.choices, default=RequestType.DELETION)
+    reason = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    scheduled_deletion_date = models.DateTimeField()
+    cancellation_reason = models.TextField(blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_deletion_requests")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    admin_notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.request_type} request for {self.user.email} ({self.status})"
+
 

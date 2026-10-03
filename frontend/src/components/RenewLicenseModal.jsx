@@ -124,7 +124,7 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
       return "Please fill in all required fields.";
     }
     if (!isValidLicenseNumber(form.license_number) || !isValidLicenseNumber(form.registration_number)) {
-      return "License and registration numbers can only contain letters, numbers, and hyphens.";
+      return "License and registration numbers must be numbers with a maximum of 7 digits.";
     }
     if (!isPastOrPresentDate(form.registration_date)) {
       return "Please enter a valid date of registration.";
@@ -199,12 +199,34 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
 
         <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>Medical License Number</label>
-            <input className={inputClass} value={form.license_number} onChange={set("license_number")} />
+            <label className={labelClass}>Medical License Number (PRC)</label>
+            <input
+              className={inputClass}
+              value={form.license_number}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+                setForm((f) => ({ ...f, license_number: val }));
+              }}
+              maxLength={7}
+              inputMode="numeric"
+              placeholder="e.g. 1234567"
+            />
+            <p className="mt-1 text-xs" style={{ color: TEXT_MUTE }}>Max 7 digits</p>
           </div>
           <div>
             <label className={labelClass}>Registration Number</label>
-            <input className={inputClass} value={form.registration_number} onChange={set("registration_number")} />
+            <input
+              className={inputClass}
+              value={form.registration_number}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+                setForm((f) => ({ ...f, registration_number: val }));
+              }}
+              maxLength={7}
+              inputMode="numeric"
+              placeholder="e.g. 1234567"
+            />
+            <p className="mt-1 text-xs" style={{ color: TEXT_MUTE }}>Max 7 digits</p>
           </div>
           <div>
             <label className={labelClass}>Date of Registration</label>

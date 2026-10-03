@@ -50,28 +50,8 @@ export default function MeetingTimer({ scheduleDate, scheduleTime, durationMinut
     return () => clearInterval(id);
   }, []);
 
-  if (status === "cancelled") {
-    return (
-      <span
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-        style={{ background: "#fef2f2", color: Colors.danger }}
-      >
-        <Clock size={12} />
-        Cancelled
-      </span>
-    );
-  }
-
-  if (status === "completed") {
-    return (
-      <span
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-        style={{ background: Colors.greenTint, color: Colors.green }}
-      >
-        <Clock size={12} />
-        Session completed
-      </span>
-    );
+  if (status === "cancelled" || status === "canceled_refunded" || status === "completed") {
+    return null;
   }
 
   const { start, early, end } = getMeetingWindow(scheduleDate, scheduleTime, durationMinutes);
@@ -92,8 +72,8 @@ export default function MeetingTimer({ scheduleDate, scheduleTime, durationMinut
 
   // pending / confirmed
   let label;
-  let tone = Colors.amberText;
-  let bg = Colors.amberBg;
+  let tone = Colors.textMute;
+  let bg = "#f1f5f9";
   if (now < start.getTime()) {
     label = `Starts in ${formatCountdown(start.getTime() - now)}`;
   } else if (now <= end.getTime()) {

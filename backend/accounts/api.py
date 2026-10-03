@@ -18,8 +18,10 @@ from .schemas import (
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
     ParentalConsentSchema, ParentalConsentOutSchema,
     VerifyEmailSchema, ResendVerificationSchema,
+    SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
+    DeletionRequestReviewSchema, DeletionRequestOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -34,6 +36,8 @@ from appointments.models import Appointment
 from doctors.models import DoctorLicense
 from core.models import ActivityLog
 from core.services import log_activity
+from notifications.models import Notification
+from notifications.services import notify
 
 router = Router()
 
@@ -234,6 +238,9 @@ def register_patient(
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
 
+    if data.date_of_birth > timezone.localdate():
+        raise HttpError(400, "Date of birth cannot be in the future.")
+
     front_file = id_front or getattr(data, "id_front", None)
     back_file = id_back or getattr(data, "id_back", None)
 
@@ -273,8 +280,13 @@ def register_doctor(
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
 
-    license_num = data.license_number or data.registration_number
-    reg_num = data.registration_number or data.license_number
+    license_num = (data.license_number or data.registration_number or "").strip()
+    reg_num = (data.registration_number or data.license_number or "").strip()
+
+    if license_num and (not license_num.isdigit() or len(license_num) > 7):
+        raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+    if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
+        raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
 
     with transaction.atomic():
         user = User.objects.create_user(
@@ -318,6 +330,10 @@ def login(request, data: LoginSchema):
             log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
         raise HttpError(401, "Invalid Credentials")
 
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
+
     if not user.is_verified:
         raise HttpError(403, "Please verify your email address before logging in.")
 
@@ -358,6 +374,9 @@ def google_auth(request, data: GoogleAuthSchema):
     user = User.objects.filter(email__iexact=email).first()
 
     if user is not None:
+        if user.is_suspended:
+            reason = user.suspension_reason or "Account suspended by administrator."
+            raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
         if user.role == User.Role.STAFF:
             raise HttpError(403, "Staff accounts must log in from the staff portal")
         
@@ -483,6 +502,10 @@ def login_staff(request, data: StaffLoginSchema):
 
     if user.role != User.Role.STAFF:
         raise HttpError(403, "This portal is for staff accounts only")
+
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
 
     log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
     refresh = RefreshToken.for_user(user)
@@ -702,23 +725,48 @@ def list_patient_submitted_ids(request):
     _require_staff(request)
     patients = Patient.objects.select_related("user").prefetch_related("parental_consent").order_by("-user__created_at")
     results = []
+    today = timezone.localdate()
     for p in patients:
         u = p.user
         consent = getattr(p, "parental_consent", None)
-        has_id = bool(p.id_front or p.id_back or (consent and (consent.id_image_front or consent.id_image_back)))
+        consent_front = consent.id_image_front.url if (consent and consent.id_image_front) else None
+        consent_back = consent.id_image_back.url if (consent and consent.id_image_back) else None
+        patient_front = p.id_front.url if p.id_front else None
+        patient_back = p.id_back.url if p.id_back else None
+        has_id = bool(patient_front or patient_back or consent_front or consent_back)
+
+        dob = u.date_of_birth
+        age = None
+        is_minor = False
+        if dob:
+            age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+            is_minor = age < 18
+        elif consent:
+            is_minor = True
+
         results.append({
             "id": p.id,
+            "user_id": u.id,
             "patient_name": f"{u.first_name} {u.last_name}".strip() or u.username or "Unnamed Patient",
             "email": u.email,
             "phone": u.phone or "—",
-            "date_of_birth": str(u.date_of_birth) if u.date_of_birth else "—",
+            "date_of_birth": str(dob) if dob else "—",
+            "age": age,
+            "is_minor": is_minor,
+            "is_suspended": u.is_suspended,
+            "suspension_reason": u.suspension_reason,
+            "is_active": u.is_active,
+            "is_deleted": not u.is_active,
+            "has_consent": bool(consent and consent.consent_given),
             "id_type": p.id_type or (consent.get_id_type_display() if consent else "—"),
-            "id_front": p.id_front.url if p.id_front else (consent.id_image_front.url if consent and consent.id_image_front else None),
-            "id_back": p.id_back.url if p.id_back else (consent.id_image_back.url if consent and consent.id_image_back else None),
+            "id_front": patient_front or consent_front,
+            "id_back": patient_back or consent_back,
+            "guardian_id_front": consent_front,
+            "guardian_id_back": consent_back,
             "has_id": has_id,
-            "is_minor": bool(consent),
             "guardian_name": consent.guardian_name if consent else None,
             "family_role": consent.get_family_role_display() if consent else None,
+            "consent_date": consent.created_at.isoformat() if (consent and consent.created_at) else None,
             "registered_on": u.created_at.isoformat() if u.created_at else None,
         })
     return results
@@ -762,15 +810,25 @@ def set_password(request, data: SetPasswordSchema):
 @router.get("/doctors", response=list[DoctorOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_doctors(request, search: str = None, specialization: str = None):
-    # Only staff-verified doctors with at least one enabled payout method are
-    # visible/bookable here — an unverified doctor is limited to profile
-    # setup, and a verified doctor who hasn't set up a payment method yet has
-    # no way to actually get paid for a booking, so neither should be
-    # discoverable by patients yet. distinct() guards against the payout
-    # join duplicating a doctor row when they've enabled more than one method.
+    # Only staff-verified, non-suspended doctors with an enabled payout method,
+    # configured consultation rate(s), and active schedule slots are visible
+    # and bookable by patients. distinct() guards against joins duplicating rows.
     qs = (
         Doctor.objects.select_related("user")
-        .filter(verification_status=True, payout_details__is_enabled=True)
+        .filter(
+            verification_status=True,
+            user__is_suspended=False,
+            payout_details__is_enabled=True,
+            consultation_rates__isnull=False,
+            consultation_rates__rate_amount__isnull=False,
+            availability_slots__is_active=True,
+        )
+        .exclude(
+            user__deletion_requests__status__in=[
+                AccountDeletionRequest.Status.PENDING,
+                AccountDeletionRequest.Status.APPROVED,
+            ]
+        )
         .distinct()
         .order_by("id")
     )
@@ -794,7 +852,21 @@ def list_doctors(request, search: str = None, specialization: str = None):
 def get_doctor(request, id: int):
     doctor = (
         Doctor.objects.select_related("user")
-        .filter(id=id, verification_status=True, payout_details__is_enabled=True)
+        .filter(
+            id=id,
+            verification_status=True,
+            user__is_suspended=False,
+            payout_details__is_enabled=True,
+            consultation_rates__isnull=False,
+            consultation_rates__rate_amount__isnull=False,
+            availability_slots__is_active=True,
+        )
+        .exclude(
+            user__deletion_requests__status__in=[
+                AccountDeletionRequest.Status.PENDING,
+                AccountDeletionRequest.Status.APPROVED,
+            ]
+        )
         .distinct()
         .first()
     )
@@ -823,6 +895,16 @@ def update_my_patient_profile(request, data: PatientProfileUpdateSchema):
     if data.phone is not None:
         user.phone = data.phone
     if data.date_of_birth is not None:
+        today = timezone.localdate()
+        if data.date_of_birth > today:
+            raise HttpError(400, "Date of birth cannot be in the future.")
+        if user.date_of_birth:
+            old_dob = user.date_of_birth
+            old_age = today.year - old_dob.year - ((today.month, today.day) < (old_dob.month, old_dob.day))
+            new_dob = data.date_of_birth
+            new_age = today.year - new_dob.year - ((today.month, today.day) < (new_dob.month, new_dob.day))
+            if old_age < 18 and new_age >= 18:
+                raise HttpError(400, "Updating birth date from minor to adult status requires administrative review.")
         user.date_of_birth = data.date_of_birth
     if data.email is not None and data.email.lower() != user.email.lower():
         if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
@@ -876,3 +958,300 @@ def submit_parental_consent(
     )
     log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Submitted parental consent", ActivityLog.Status.WARNING)
     return consent
+
+
+# ---------------------------------------------------------------------------
+# Account Suspension (Staff only)
+# ---------------------------------------------------------------------------
+@router.post("/staff/users/{user_id}/suspend", auth=JWTAuth())
+def suspend_user(request, user_id: int, data: SuspendUserSchema):
+    _require_staff(request)
+    target = User.objects.filter(id=user_id).first()
+    if not target:
+        raise HttpError(404, "User not found")
+    if target.role == User.Role.STAFF:
+        raise HttpError(400, "Cannot suspend staff accounts")
+
+    reason = data.reason.strip() if data.reason else "Violation of terms or suspicious activity."
+    target.is_suspended = True
+    target.suspension_reason = reason
+    target.suspended_at = timezone.now()
+    target.save()
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.SUSPENDED_USER,
+        f"Suspended {target.role} account ({target.email}): {reason}",
+        ActivityLog.Status.WARNING,
+    )
+    return {"detail": f"Account for {target.email} has been suspended.", "is_suspended": True, "suspension_reason": reason}
+
+
+@router.post("/staff/users/{user_id}/unsuspend", auth=JWTAuth())
+def unsuspend_user(request, user_id: int):
+    _require_staff(request)
+    target = User.objects.filter(id=user_id).first()
+    if not target:
+        raise HttpError(404, "User not found")
+
+    target.is_suspended = False
+    target.suspension_reason = ""
+    target.suspended_at = None
+    target.save()
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.UNSUSPENDED_USER,
+        f"Unsuspended {target.role} account ({target.email})",
+        ActivityLog.Status.SUCCESS,
+    )
+    return {"detail": f"Account for {target.email} has been reactivated.", "is_suspended": False, "suspension_reason": ""}
+
+
+# ---------------------------------------------------------------------------
+# Account Deletion Requests (30-day grace period)
+# ---------------------------------------------------------------------------
+@router.post("/me/deletion-request", response=DeletionRequestOutSchema, auth=JWTAuth())
+def create_deletion_request(request, data: DeletionRequestCreateSchema):
+    user = request.user
+    if user.role == User.Role.STAFF:
+        raise HttpError(400, "Staff accounts cannot request deletion here")
+
+    scheduled_date = timezone.now() + timedelta(days=30)
+    req, _ = AccountDeletionRequest.objects.update_or_create(
+        user=user,
+        status=AccountDeletionRequest.Status.PENDING,
+        defaults={
+            "request_type": AccountDeletionRequest.RequestType.DELETION,
+            "reason": data.reason.strip(),
+            "scheduled_deletion_date": scheduled_date,
+            "cancellation_reason": "",
+            "cancelled_at": None,
+        },
+    )
+    log_activity(
+        user,
+        ActivityLog.Action.UPDATED_PROFILE,
+        f"Requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')})",
+        ActivityLog.Status.WARNING,
+    )
+
+    user_name = f"{user.first_name} {user.last_name}".strip() or user.username or user.email
+    reason_str = data.reason.strip() or "No reason provided"
+    admin_users = User.objects.filter(
+        Q(role=User.Role.STAFF) | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct()
+
+    for staff_user in admin_users:
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.DELETION_REQUESTED,
+            title="Account Deletion Requested",
+            body=f"{user.role.capitalize()} {user_name} requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')}). Reason: {reason_str}",
+            link="/admin-settings?section=deletion_requests",
+            is_urgent=True,
+        )
+        if staff_user.email:
+            _send_admin_deletion_request_email(staff_user, user, data.reason, scheduled_date)
+
+    return req
+
+
+def _send_admin_deletion_request_email(admin_user, requesting_user, reason, scheduled_date):
+    user_name = f"{requesting_user.first_name} {requesting_user.last_name}".strip() or requesting_user.username or requesting_user.email
+    admin_name = admin_user.first_name or "Administrator"
+    subject = f"[Talk2Doc Alert] Account Deletion Requested by {requesting_user.role.capitalize()} {user_name}"
+    scheduled_str = scheduled_date.strftime("%B %d, %Y")
+    reason_str = reason.strip() or "No reason provided"
+
+    html_message = (
+        f"<p>Hello {admin_name},</p>"
+        f"<p>A user has submitted an account deletion request under the Data Privacy Act of 2012 (RA 10173):</p>"
+        f"<ul>"
+        f"<li><strong>User:</strong> {user_name} ({requesting_user.email})</li>"
+        f"<li><strong>Role:</strong> {requesting_user.role.capitalize()}</li>"
+        f"<li><strong>Reason:</strong> {reason_str}</li>"
+        f"<li><strong>Scheduled Deletion Date:</strong> {scheduled_str} (30-day grace period)</li>"
+        f"</ul>"
+        f"<p>You can review and manage this request in the <a href=\"{settings.FRONTEND_URL}/admin-settings?section=deletion_requests\">Admin Deletion Requests Panel</a>.</p>"
+        f"<p>— Talk2Doc System</p>"
+    )
+
+    message = (
+        f"Hello {admin_name},\n\n"
+        f"A user has submitted an account deletion request under the Data Privacy Act of 2012 (RA 10173):\n\n"
+        f"User: {user_name} ({requesting_user.email})\n"
+        f"Role: {requesting_user.role.capitalize()}\n"
+        f"Reason: {reason_str}\n"
+        f"Scheduled Deletion Date: {scheduled_str} (30-day grace period)\n\n"
+        f"Review this request at: {settings.FRONTEND_URL}/admin-settings?section=deletion_requests\n\n"
+        f"— Talk2Doc System"
+    )
+    try:
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [admin_user.email],
+            html_message=html_message,
+            fail_silently=True,
+        )
+    except Exception:
+        logger.exception("Failed to send admin deletion notification email to %s", admin_user.email)
+
+
+def _send_user_deletion_rejected_email(user, admin_notes):
+    name = user.first_name or "there"
+    subject = "[Talk2Doc] Update regarding your Account Deletion Request"
+    notes_str = admin_notes.strip() or "No specific rationale was provided."
+
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>Your account deletion request has been reviewed by the Talk2Doc administrative team and was <strong>rejected</strong>.</p>"
+        f"<p><strong>Administrator Notes:</strong> {notes_str}</p>"
+        f"<p>Your account remains active and available for use. If you have questions or need further clarification, you may reach out to our support team.</p>"
+        f"<p>— Talk2Doc Team</p>"
+    )
+
+    message = (
+        f"Hi {name},\n\n"
+        f"Your account deletion request has been reviewed by the Talk2Doc administrative team and was rejected.\n\n"
+        f"Administrator Notes: {notes_str}\n\n"
+        f"Your account remains active and available for use. If you have questions or need further clarification, you may reach out to our support team.\n\n"
+        f"— Talk2Doc Team"
+    )
+    try:
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            html_message=html_message,
+            fail_silently=True,
+        )
+    except Exception:
+        logger.exception("Failed to send deletion rejected email to user %s", user.id)
+
+
+@router.get("/me/deletion-request", auth=JWTAuth())
+def get_my_deletion_request(request):
+    user = request.user
+    req = user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).first()
+    if not req:
+        return None
+    return {
+        "id": req.id,
+        "request_type": req.request_type,
+        "reason": req.reason,
+        "status": req.status,
+        "scheduled_deletion_date": req.scheduled_deletion_date.isoformat(),
+        "created_at": req.created_at.isoformat(),
+    }
+
+
+@router.post("/me/cancel-deletion", auth=JWTAuth())
+def cancel_deletion_request(request, data: DeletionRequestCancelSchema):
+    user = request.user
+    req = user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).first()
+    if not req:
+        raise HttpError(404, "No active deletion request found")
+    if not data.cancellation_reason.strip():
+        raise HttpError(400, "Cancellation reason is required")
+
+    req.status = AccountDeletionRequest.Status.CANCELLED
+    req.cancellation_reason = data.cancellation_reason.strip()
+    req.cancelled_at = timezone.now()
+    req.save()
+
+    log_activity(
+        user,
+        ActivityLog.Action.CANCELLED_DELETION,
+        f"Cancelled account deletion: {data.cancellation_reason.strip()}",
+        ActivityLog.Status.SUCCESS,
+    )
+
+    user_name = f"{user.first_name} {user.last_name}".strip() or user.username or user.email
+    admin_users = User.objects.filter(
+        Q(role=User.Role.STAFF) | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct()
+    for staff_user in admin_users:
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.DELETION_CANCELLED,
+            title="Account Deletion Cancelled",
+            body=f"{user.role.capitalize()} {user_name} cancelled their account deletion request. Reason: {data.cancellation_reason.strip() or 'None specified'}",
+            link="/admin-settings?section=deletion_requests",
+            is_urgent=False,
+        )
+
+    return {"detail": "Account deletion request has been cancelled."}
+
+
+@router.get("/staff/deletion-requests", response=list[DeletionRequestOutSchema], auth=JWTAuth())
+def list_deletion_requests(request):
+    _require_staff(request)
+    return AccountDeletionRequest.objects.select_related("user", "reviewed_by").order_by("-created_at")
+
+
+@router.post("/staff/deletion-requests/{id}/review", auth=JWTAuth())
+def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema):
+    _require_staff(request)
+    req = AccountDeletionRequest.objects.select_related("user").filter(id=id).first()
+    if not req:
+        raise HttpError(404, "Deletion request not found")
+
+    if data.decision == "approved":
+        req.reviewed_by = request.user
+        req.reviewed_at = timezone.now()
+        req.admin_notes = data.admin_notes.strip()
+
+        # Account deletion: account remains active for the remaining 30 days unless user cancels
+        req.status = AccountDeletionRequest.Status.APPROVED
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Approved deletion request for {req.user.email} (scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')})",
+            ActivityLog.Status.WARNING,
+        )
+        notify(
+            recipient=req.user,
+            notification_type=Notification.NotificationType.DELETION_APPROVED,
+            title="Account Deletion Request Approved",
+            body=f"Your account deletion request has been approved. Scheduled deletion date: {req.scheduled_deletion_date.strftime('%B %d, %Y')}.",
+            link="/settings?section=deletion",
+            is_urgent=True,
+        )
+        return {"detail": f"Account deletion scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')}. User remains active during the 30-day period."}
+    elif data.decision == "rejected":
+        req.status = AccountDeletionRequest.Status.REJECTED
+        req.reviewed_by = request.user
+        req.reviewed_at = timezone.now()
+        req.admin_notes = data.admin_notes.strip()
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Rejected deletion request for {req.user.email}: {data.admin_notes}",
+            ActivityLog.Status.SUCCESS,
+        )
+
+        # Notify the user that their account deletion request was rejected
+        reason_text = f" Reason: {data.admin_notes.strip()}" if data.admin_notes.strip() else ""
+        notify(
+            recipient=req.user,
+            notification_type=Notification.NotificationType.DELETION_REJECTED,
+            title="Account Deletion Request Rejected",
+            body=f"Your account deletion request has been reviewed and rejected by the administrator.{reason_text}",
+            link="/settings?section=deletion",
+            is_urgent=True,
+        )
+        if req.user.email:
+            _send_user_deletion_rejected_email(req.user, data.admin_notes)
+
+        return {"detail": "Request marked as rejected and user has been notified."}
+    return {"detail": f"Request marked as {req.status}."}

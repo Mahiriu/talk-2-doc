@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Check, X, User, Stethoscope, Calendar, Banknote, MessageSquareText } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getRefundRequestDetail, reviewRefundRequest } from "../api/paymentHandler";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 
@@ -49,8 +49,8 @@ function InfoRow({ Icon, label, value }) {
   );
 }
 
-export default function StaffRefundDetail() {
-  useRoleGuard(["staff"], "/staff-login");
+export default function AdminRefundDetail() {
+  useRoleGuard(["staff"], "/admin-login");
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -89,7 +89,7 @@ export default function StaffRefundDetail() {
         status: "success",
         title: decision === "approved" ? "Refund approved!" : "Refund declined",
         message: decision === "approved"
-          ? "The Talk2Doc team is processing the refund. Both the patient and doctor will be notified once it has been completed."
+          ? "The refund has been approved. The amount has been deducted from the doctor's earnings, and both patient and doctor have been notified (a 1.5% transfer processing fee may apply)."
           : "The refund request was declined. Both patient and doctor have been notified.",
       });
       load();
@@ -101,7 +101,7 @@ export default function StaffRefundDetail() {
   if (loading) {
     return (
       <div className="min-h-screen w-full" style={{ background: Colors.page }}>
-        <StaffHeader active="refunds" />
+        <AdminHeader active="refunds" />
         <p className="p-8 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</p>
       </div>
     );
@@ -110,20 +110,22 @@ export default function StaffRefundDetail() {
   if (error || !refund) {
     return (
       <div className="min-h-screen w-full" style={{ background: Colors.page }}>
-        <StaffHeader active="refunds" />
+        <AdminHeader active="refunds" />
         <p className="p-8 text-center text-sm" style={{ color: Colors.danger }}>{error || "Refund request not found."}</p>
       </div>
     );
   }
 
   const r = refund;
+  const transferFee = r.transfer_fee != null ? Number(r.transfer_fee) : Number((Number(r.amount || 0) * 0.015).toFixed(2));
+  const netAmount = r.net_refund_amount != null ? Number(r.net_refund_amount) : Number((Number(r.amount || 0) - transferFee).toFixed(2));
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="refunds" />
+      <AdminHeader active="refunds" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <button type="button" onClick={() => navigate("/staff-refunds")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
+        <button type="button" onClick={() => navigate("/admin-refunds")} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
           ← Back to list
         </button>
 
@@ -141,7 +143,12 @@ export default function StaffRefundDetail() {
                 <InfoRow Icon={Stethoscope} label="Doctor" value={`Dr. ${r.doctor_name}`} />
                 <InfoRow Icon={Calendar} label="Scheduled for" value={formatDate(r.schedule_date)} />
                 <InfoRow Icon={Banknote} label="Refund amount" value={formatFee(r.amount, r.currency)} />
+                <InfoRow Icon={Banknote} label="Transfer fee (1.5%)" value={formatFee(transferFee, r.currency)} />
+                <InfoRow Icon={Banknote} label="Net refund transfer" value={formatFee(netAmount, r.currency)} />
               </div>
+              <p className="mt-3 text-xs text-amber-800 bg-amber-50 rounded-lg p-2.5 border border-amber-200/70">
+                Notice: A standard 1.5% payment rail processing fee may be included upon refund transfer processing.
+              </p>
             </div>
 
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>

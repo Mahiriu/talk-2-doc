@@ -3,8 +3,10 @@ from django.test import TestCase
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
 
-from accounts.models import Doctor, Patient, User
+from accounts.models import AccountDeletionRequest, Doctor, Patient, User
 from appointments.models import Appointment, Review
+from doctors.models import ConsultationRate, DoctorAvailability
+from payments.models import DoctorPayoutDetail
 
 
 def _auth_header(user):
@@ -130,3 +132,480 @@ class ReviewDisplayModeTests(TestCase):
         items = data.get("items", data) if isinstance(data, dict) else data
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["display_mode"], "initials")
+
+
+class PatientDeletionBookingRestrictionTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="doc_test", email="doc_test@test.com", password="pass1234",
+            first_name="Jane", last_name="Smith", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+        self.patient_user = User.objects.create_user(
+            username="pat_test", email="pat_test@test.com", password="pass1234",
+            first_name="Bob", last_name="Taylor", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def test_pending_deletion_blocks_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("while your account deletion is scheduled", resp.json().get("detail", ""))
+
+    def test_approved_deletion_blocks_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.APPROVED,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=25),
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("while your account deletion is scheduled", resp.json().get("detail", ""))
+
+    def test_cancelled_deletion_does_not_block_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.CANCELLED,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=20),
+            cancellation_reason="Changed my mind",
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        # Should NOT be blocked by the deletion check (may fail on dob or doctor config, but not deletion 403)
+        detail = resp.json().get("detail", "")
+        self.assertNotIn("while your account deletion is scheduled", detail)
+
+    def test_rejected_deletion_does_not_block_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.REJECTED,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=20),
+            admin_notes="Ongoing dispute",
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        # Should NOT be blocked by the deletion check
+        detail = resp.json().get("detail", "")
+        self.assertNotIn("while your account deletion is scheduled", detail)
+
+
+class DoctorDeletionRestrictionTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="doc_del_test", email="doc_del_test@test.com", password="pass1234",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(
+            user=self.doctor_user,
+            verification_status=True,
+            practice_location="Metro Manila",
+            specialization="Diagnostics",
+        )
+        self.rate = ConsultationRate.objects.create(
+            doctor=self.doctor,
+            rate_amount=1000,
+            duration_minutes=30,
+        )
+        DoctorPayoutDetail.objects.create(
+            doctor=self.doctor,
+            method=DoctorPayoutDetail.Method.GCASH,
+            account_name="Gregory House",
+            account_number="09171234567",
+            is_enabled=True,
+        )
+        DoctorAvailability.objects.create(
+            doctor=self.doctor,
+            day_of_week=timezone.now().strftime("%A").lower(),
+            start_time="08:00:00",
+            end_time="18:00:00",
+            is_active=True,
+        )
+
+        self.patient_user = User.objects.create_user(
+            username="pat_del_test", email="pat_del_test@test.com", password="pass1234",
+            first_name="Lisa", last_name="Cuddy", role=User.Role.PATIENT,
+            date_of_birth="1990-01-01",
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def test_doctor_with_pending_deletion_cannot_accept_appointment(self):
+        appt = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_rate=self.rate,
+            consultation_type="Checkup",
+            schedule_date=timezone.now().date(),
+            schedule_time="10:00:00",
+            duration_minutes=30,
+            consultation_fee=1000,
+            status=Appointment.Status.PENDING,
+        )
+        AccountDeletionRequest.objects.create(
+            user=self.doctor_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({"status": "confirmed"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("cannot accept appointments while your account deletion is scheduled", resp.json().get("detail", ""))
+
+    def test_doctor_with_pending_deletion_cannot_be_booked_by_patient(self):
+        AccountDeletionRequest.objects.create(
+            user=self.doctor_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": self.rate.id,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("scheduled for deletion", resp.json().get("detail", ""))
+
+    def test_doctor_with_pending_deletion_is_excluded_from_listings(self):
+        # Before deletion request: doctor is in list
+        resp = self.client.get("/api/accounts/doctors")
+        self.assertEqual(resp.status_code, 200)
+        items = resp.json().get("items", resp.json())
+        doctor_ids = [d["id"] for d in items]
+        self.assertIn(self.doctor.id, doctor_ids)
+
+        # After deletion request: doctor is excluded
+        del_req = AccountDeletionRequest.objects.create(
+            user=self.doctor_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.get("/api/accounts/doctors")
+        items = resp.json().get("items", resp.json())
+        doctor_ids = [d["id"] for d in items]
+        self.assertNotIn(self.doctor.id, doctor_ids)
+
+        # Single doctor query also 404s
+        resp_single = self.client.get(f"/api/accounts/doctors/{self.doctor.id}")
+        self.assertEqual(resp_single.status_code, 404)
+
+        # Once cancelled, doctor is visible again
+        del_req.status = AccountDeletionRequest.Status.CANCELLED
+        del_req.save()
+        resp = self.client.get("/api/accounts/doctors")
+        items = resp.json().get("items", resp.json())
+        doctor_ids = [d["id"] for d in items]
+        self.assertIn(self.doctor.id, doctor_ids)
+
+
+class AppointmentConfirmationWorkflowTests(TestCase):
+    def setUp(self):
+        from datetime import date, time
+        from payments.models import Payment
+
+        self.doctor_user = User.objects.create_user(
+            username="doc_wf", email="doc_wf@test.com", password="pass1234",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        self.rate = ConsultationRate.objects.create(
+            doctor=self.doctor, label="Checkup", rate_amount=1000, duration_minutes=30
+        )
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time=time(8, 0), end_time=time(18, 0), is_active=True
+        )
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="tuesday", start_time=time(8, 0), end_time=time(18, 0), is_active=True
+        )
+
+        self.patient_user = User.objects.create_user(
+            username="pat_wf", email="pat_wf@test.com", password="pass1234",
+            first_name="Jane", last_name="Doe", role=User.Role.PATIENT,
+            date_of_birth=date(1995, 5, 10),
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def _make_appointment(self, status=Appointment.Status.PENDING_CONFIRMATION, schedule_date=None, schedule_time=None):
+        from datetime import date, time
+        from payments.models import Payment
+        d = schedule_date or date(2026, 10, 5) # Monday
+        t = schedule_time or time(10, 0)
+        appt = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_rate=self.rate,
+            consultation_type="Checkup",
+            schedule_date=d,
+            schedule_time=t,
+            duration_minutes=30,
+            consultation_fee=1000,
+            currency="PHP",
+            status=status,
+            is_paid=True,
+        )
+        Payment.objects.create(
+            appointment=appt,
+            amount=100000,
+            currency="PHP",
+            status=Payment.Status.PAID,
+            provider="simulation",
+        )
+        return appt
+
+    def test_step2_doctor_accepts_appointment(self):
+        appt = self._make_appointment()
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/accept",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+
+    def test_step2_doctor_rejects_triggers_auto_refund(self):
+        appt = self._make_appointment()
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/reject",
+            data=json.dumps({"reason": "Doctor in surgery"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
+        self.assertFalse(appt.is_paid)
+        self.assertEqual(appt.cancellation_reason, "Doctor in surgery")
+
+    def test_step3_patient_reschedule_flow_accepted(self):
+        from datetime import date, time
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=date(2026, 10, 5), schedule_time=time(10, 0))
+
+        # Patient requests reschedule to Tuesday 11:00
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-request",
+            data=json.dumps({
+                "schedule_date": "2026-10-06",
+                "schedule_time": "11:00:00",
+                "reason": "Need to move slot",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.PENDING_CONFIRMATION)
+        self.assertTrue(appt.is_reschedule)
+        self.assertEqual(str(appt.reschedule_date), "2026-10-06")
+
+        # Doctor accepts reschedule
+        resp_doc = self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-review",
+            data=json.dumps({"decision": "accept"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_doc.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+        self.assertFalse(appt.is_reschedule)
+        self.assertEqual(str(appt.schedule_date), "2026-10-06")
+        self.assertEqual(appt.schedule_time, time(11, 0))
+
+    def test_step3_patient_reschedule_flow_rejected(self):
+        from datetime import date, time
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=date(2026, 10, 5), schedule_time=time(10, 0))
+
+        # Patient requests reschedule
+        self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-request",
+            data=json.dumps({
+                "schedule_date": "2026-10-06",
+                "schedule_time": "11:00:00",
+                "reason": "Change of plans",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        appt.refresh_from_db()
+
+        # Doctor rejects reschedule
+        resp_doc = self.client.post(
+            f"/api/appointments/{appt.id}/reschedule-review",
+            data=json.dumps({"decision": "reject", "reason": "Clinic is fully booked"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_doc.status_code, 200)
+        appt.refresh_from_db()
+        # Reverts to original slot and confirmed
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+        self.assertFalse(appt.is_reschedule)
+        self.assertEqual(str(appt.schedule_date), "2026-10-05")
+        self.assertEqual(appt.schedule_time, time(10, 0))
+
+    def test_step3_patient_cancellation_and_doctor_void_payment(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+
+        # Patient requests cancellation
+        resp_cancel = self.client.post(
+            f"/api/appointments/{appt.id}/request-cancellation",
+            data=json.dumps({"reason": "Personal emergency"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp_cancel.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLATION_REQUESTED)
+
+        # Doctor reviews and clicks Void Payment
+        resp_void = self.client.post(
+            f"/api/appointments/{appt.id}/void-payment",
+            data=json.dumps({"notes": "Approved full refund"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_void.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
+        self.assertFalse(appt.is_paid)
+
+    def test_step3_doctor_declines_cancellation_reverts_confirmed(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        self.client.post(
+            f"/api/appointments/{appt.id}/request-cancellation",
+            data=json.dumps({"reason": "Changed my mind"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLATION_REQUESTED)
+
+        # Doctor declines cancellation
+        resp_dec = self.client.post(
+            f"/api/appointments/{appt.id}/decline-cancellation",
+            data=json.dumps({"reason": "Too close to consultation time"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp_dec.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+
+    def test_step2_pending_confirmation_expiration_auto_refunds(self):
+        from datetime import date, time, timedelta
+        from appointments.services import expire_stale_pending_confirmation
+
+        # Appointment scheduled in past
+        appt = self._make_appointment(
+            status=Appointment.Status.PENDING_CONFIRMATION,
+            schedule_date=timezone.now().date() - timedelta(days=1),
+            schedule_time=time(9, 0),
+        )
+        count = expire_stale_pending_confirmation(doctor=self.doctor)
+        self.assertEqual(count, 1)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
+        self.assertFalse(appt.is_paid)
+
+    def test_patient_cannot_access_room_until_doctor_confirms(self):
+        appt = self._make_appointment(status=Appointment.Status.PENDING_CONFIRMATION)
+        resp = self.client.get(
+            f"/api/appointments/{appt.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertFalse(data["room_available"])
+        self.assertFalse(data["meet_available"])
+
+        # Doctor accepts appointment
+        self.client.post(
+            f"/api/appointments/{appt.id}/accept",
+            **_auth_header(self.doctor_user),
+        )
+        resp_after = self.client.get(
+            f"/api/appointments/{appt.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp_after.status_code, 200)
+        data_after = resp_after.json()
+        self.assertTrue(data_after["room_available"])
+
+    def test_patient_cancellation_auto_refund_without_refund_reason(self):
+        appt = self._make_appointment(status=Appointment.Status.PENDING)
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({
+                "status": "cancelled",
+                "reason": "Family emergency",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertEqual(appt.cancellation_reason, "Family emergency")
+        self.assertTrue(hasattr(appt, "refund_request"))
+        self.assertEqual(appt.refund_request.reason, "Family emergency")
+
+
+

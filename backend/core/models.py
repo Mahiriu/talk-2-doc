@@ -17,6 +17,16 @@ class ActivityLog(models.Model):
         FAILED_LOG_IN = "failed_log_in", "Failed Log In"
         SUCCESSFUL_LOG_IN = "successful_log_in", "Successful Log In"
         VIEWED_MEDICAL_RECORD = "viewed_medical_record", "Viewed Medical Record"
+        APPROVED_VERIFICATION = "approved_verification", "Approved Doctor Verification"
+        REJECTED_VERIFICATION = "rejected_verification", "Rejected Doctor Verification"
+        REQUESTED_REQUIREMENTS = "requested_requirements", "Requested Requirements"
+        APPROVED_REFUND = "approved_refund", "Approved Refund"
+        REJECTED_REFUND = "rejected_refund", "Rejected Refund"
+        SUSPENDED_USER = "suspended_user", "Suspended User Account"
+        UNSUSPENDED_USER = "unsuspended_user", "Unsuspended User Account"
+        REVIEWED_DELETION = "reviewed_deletion", "Reviewed Deletion Request"
+        CANCELLED_DELETION = "cancelled_deletion", "Cancelled Deletion Request"
+        SUBMITTED_TICKET = "submitted_ticket", "Submitted Support Ticket"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Success"
@@ -34,10 +44,20 @@ class ActivityLog(models.Model):
         Action.FAILED_LOG_IN: "Authentication",
         Action.SUCCESSFUL_LOG_IN: "Authentication",
         Action.VIEWED_MEDICAL_RECORD: "Medical Record",
+        Action.APPROVED_VERIFICATION: "Verification",
+        Action.REJECTED_VERIFICATION: "Verification",
+        Action.REQUESTED_REQUIREMENTS: "Verification",
+        Action.APPROVED_REFUND: "Refund",
+        Action.REJECTED_REFUND: "Refund",
+        Action.SUSPENDED_USER: "User Management",
+        Action.UNSUSPENDED_USER: "User Management",
+        Action.REVIEWED_DELETION: "User Management",
+        Action.CANCELLED_DELETION: "User Management",
+        Action.SUBMITTED_TICKET: "Support",
     }
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="activity_logs")
-    action = models.CharField(max_length=40, choices=Action.choices)
+    action = models.CharField(max_length=50, choices=Action.choices)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SUCCESS)
     details = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -51,3 +71,29 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return f"{self.action} by user #{self.user_id}"
+
+
+class SupportTicket(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        IN_PROGRESS = "in_progress", "In Progress"
+        RESOLVED = "resolved", "Resolved"
+        CLOSED = "closed", "Closed"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name="support_tickets")
+    name = models.CharField(max_length=150, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=20, blank=True, default="")
+    subject = models.CharField(max_length=200, blank=True, default="")
+    message = models.TextField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    admin_response = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        ident = self.user.email if self.user else (self.email or self.name or "Visitor")
+        return f"Ticket #{self.id}: {self.subject} ({ident})"

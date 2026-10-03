@@ -8,8 +8,8 @@ import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/
 import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHandler";
 
 const Colors = {
-  headerBg: "#d9ebef",
-  cardBorder: "#eef0f2",
+  headerBg: "#D9EBEF",
+  cardBorder: "#cce3e8",
   textDark: "#1f2731",
   blue: "#2563eb",
 };
@@ -21,13 +21,13 @@ const UNREAD_POLL_MS = 30000;
 // real destination (no "coming soon" placeholders), each with a hover
 // tooltip since the icon alone doesn't label itself.
 const NAV_ITEMS = [
-  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/staff-dashboard" },
-  { key: "users", label: "Doctors", Icon: Users, to: "/staff-verifications" },
-  { key: "patient_ids", label: "Patient IDs", Icon: IdCard, to: "/staff-verifications?tab=patients" },
-  { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/staff-earnings" },
-  { key: "refunds", label: "Refunds", Icon: Undo2, to: "/staff-refunds" },
+  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/admin-dashboard" },
+  { key: "users", label: "Doctors", Icon: Users, to: "/admin-verifications" },
+  { key: "patient_ids", label: "Patients", Icon: IdCard, to: "/admin-verifications?tab=patients" },
+  { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/admin-earnings" },
+  { key: "refunds", label: "Refunds", Icon: Undo2, to: "/admin-refunds" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
-  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/staff-settings" },
+  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/admin-settings" },
 ];
 
 function HeaderBadge({ count }) {
@@ -102,7 +102,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
 // Shared header for every staff-portal page (currently StaffDashboard and
 // StaffSettings). Pass `active` (a NAV_ITEMS key) to highlight the current
 // page, mirroring how the patient/doctor Navbar takes an `active` prop.
-export default function StaffHeader({ active }) {
+export default function AdminHeader({ active }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [refundCount, setRefundCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -152,7 +152,7 @@ export default function StaffHeader({ active }) {
       style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link to="/staff-dashboard" className="flex shrink-0 items-center gap-2" onClick={() => setMenuOpen(false)}>
+        <Link to="/admin-dashboard" className="flex shrink-0 items-center gap-2" onClick={() => setMenuOpen(false)}>
           <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
           <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
           <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: Colors.blue }}>

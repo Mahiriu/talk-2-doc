@@ -1,8 +1,26 @@
+import logging
+from django.conf import settings
+from django.core.mail import send_mail
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
+from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
-from .models import ActivityLog
-from .schemas import ActivityLogOutSchema
+from ninja_jwt.tokens import AccessToken
+from django.db.models import Q
+from accounts.models import User
+from notifications.models import Notification
+from notifications.services import notify
+
+logger = logging.getLogger(__name__)
+from .models import ActivityLog, SupportTicket
+from .schemas import (
+    ActivityLogOutSchema,
+    SupportTicketCreateSchema,
+    SupportTicketUpdateSchema,
+    SupportTicketOutSchema,
+)
+from .services import log_activity
+from .encryption import decrypt_value
 
 router = Router()
 
@@ -140,7 +158,7 @@ def download_backup(request):
             .order_by("-visit_date", "-created_at")
         )
 
-        story.append(Paragraph(f"Medical Records & Clinical Summaries ({records.count()})", h2_style))
+        story.append(Paragraph("Prescription and Clinical Summaries", h2_style))
         if not records.exists():
             story.append(Paragraph("No consultation records found on file.", body_style))
         else:
@@ -148,12 +166,16 @@ def download_backup(request):
                 doc_name = f"Dr. {emr.doctor.user.get_full_name()}" if emr.doctor and emr.doctor.user else "Consulting Doctor"
                 visit_d = emr.visit_date or (emr.appointment.schedule_date if emr.appointment else emr.created_at.date())
 
+                decrypted_notes = decrypt_value(emr.notes) if emr.notes else "None"
+                from xml.sax.saxutils import escape as xml_escape
+                safe_notes = xml_escape(decrypted_notes).replace("\n", "<br/>")
+
                 emr_data = [
                     [Paragraph("Visit Date:", bold_label), Paragraph(str(visit_d), body_style)],
                     [Paragraph("Doctor:", bold_label), Paragraph(f"{doc_name} ({emr.doctor.specialization or 'General Practice'})", body_style)],
                     [Paragraph("Chief Complaint:", bold_label), Paragraph(emr.chief_complaint or "None specified", body_style)],
                     [Paragraph("Diagnosis:", bold_label), Paragraph(emr.diagnosis or "None noted", body_style)],
-                    [Paragraph("Clinical Notes:", bold_label), Paragraph(emr.notes or "None", body_style)],
+                    [Paragraph("Clinical Notes:", bold_label), Paragraph(safe_notes or "None", body_style)],
                 ]
 
                 prescriptions = list(emr.prescriptions.all())
@@ -195,3 +217,183 @@ def download_backup(request):
     response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
+
+
+# ---------------------------------------------------------------------------
+# Support Tickets (User Submission & Staff Management)
+# ---------------------------------------------------------------------------
+
+def _require_staff(request):
+    if not request.user.is_authenticated or request.user.role != User.Role.STAFF:
+        raise HttpError(403, "Staff access required")
+
+
+@router.post("/support-tickets", response=SupportTicketOutSchema)
+def create_support_ticket(request, data: SupportTicketCreateSchema):
+    message = (data.message or "").strip()
+    if not message:
+        raise HttpError(400, "Message or concern is required.")
+
+    # Determine user if authenticated via Bearer token or request.user
+    user = None
+    if getattr(request, "user", None) and request.user.is_authenticated:
+        user = request.user
+    else:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1].strip()
+            try:
+                access = AccessToken(token)
+                user_id = access.get("user_id")
+                if user_id:
+                    user = User.objects.filter(id=user_id).first()
+            except Exception:
+                pass
+
+    email = (data.email or "").strip()
+    if not email and user:
+        email = user.email
+
+    if not email:
+        raise HttpError(400, "Email address is required.")
+
+    if not user:
+        user = User.objects.filter(email__iexact=email).first()
+
+    name = f"{data.first_name.strip()} {data.last_name.strip()}".strip()
+    if not name and user:
+        name = user.get_full_name() or user.email
+    if not name:
+        name = email
+
+    phone = (data.phone or "").strip()
+    if not phone and user and user.phone:
+        phone = user.phone
+
+    subject = (data.subject or "").strip()
+    if not subject:
+        subject = f"Query from {name}"
+
+    ticket = SupportTicket.objects.create(
+        user=user,
+        name=name,
+        email=email,
+        phone=phone[:11],
+        subject=subject,
+        message=message,
+        status=SupportTicket.Status.OPEN,
+    )
+
+    if user:
+        log_activity(
+            user,
+            ActivityLog.Action.SUBMITTED_TICKET,
+            f"Submitted support inquiry #{ticket.id}: {subject}",
+            ActivityLog.Status.SUCCESS,
+        )
+
+    user_display = name or email
+    role_label = user.role.capitalize() if user else "Visitor"
+    for staff_user in User.objects.filter(role=User.Role.STAFF):
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.SUPPORT_TICKET_SUBMITTED,
+            title="Support Query Received",
+            body=f"[{role_label}] {user_display}: {subject}",
+            link="/admin-settings?section=support_queries",
+            is_urgent=True,
+        )
+
+    return ticket
+
+
+@router.get("/my-support-tickets", response=list[SupportTicketOutSchema], auth=JWTAuth())
+def list_my_support_tickets(request):
+    return SupportTicket.objects.filter(Q(user=request.user) | Q(email__iexact=request.user.email)).select_related("user").order_by("-created_at")
+
+
+@router.get("/staff/support-tickets", response=list[SupportTicketOutSchema], auth=JWTAuth())
+def list_staff_support_tickets(request, status: str = None, search: str = None):
+    _require_staff(request)
+    qs = SupportTicket.objects.select_related("user").order_by("-created_at")
+
+    if status and status != "all":
+        qs = qs.filter(status=status)
+
+    if search:
+        qs = qs.filter(
+            Q(subject__icontains=search) |
+            Q(message__icontains=search) |
+            Q(name__icontains=search) |
+            Q(email__icontains=search) |
+            Q(phone__icontains=search) |
+            Q(user__email__icontains=search) |
+            Q(user__first_name__icontains=search) |
+            Q(user__last_name__icontains=search)
+        )
+
+    return qs
+
+
+@router.patch("/staff/support-tickets/{ticket_id}", response=SupportTicketOutSchema, auth=JWTAuth())
+def update_staff_support_ticket(request, ticket_id: int, data: SupportTicketUpdateSchema):
+    _require_staff(request)
+    ticket = SupportTicket.objects.select_related("user").filter(id=ticket_id).first()
+    if not ticket:
+        raise HttpError(404, "Support query not found")
+
+    if data.status is not None:
+        if data.status not in SupportTicket.Status.values:
+            raise HttpError(400, f"Invalid status: {data.status}")
+        ticket.status = data.status
+
+    admin_replied = False
+    if data.admin_response is not None:
+        new_resp = data.admin_response.strip()
+        if new_resp and new_resp != ticket.admin_response:
+            admin_replied = True
+        ticket.admin_response = new_resp
+
+    ticket.save()
+
+    # "admins can reply which can notify the user as well"
+    if admin_replied:
+        # 1. In-app notification if user account exists
+        target_user = ticket.user or User.objects.filter(email__iexact=ticket.email).first()
+        if target_user:
+            notify(
+                recipient=target_user,
+                notification_type=Notification.NotificationType.SUPPORT_TICKET_SUBMITTED,
+                title="Response to Your Support Inquiry",
+                body=f"Support reply regarding '{ticket.subject}': {ticket.admin_response[:120]}",
+                link="/notifications",
+                is_urgent=False,
+            )
+
+        # 2. Email alert to the user's email address
+        recipient_email = ticket.email or (ticket.user.email if ticket.user else None)
+        if recipient_email:
+            try:
+                user_name = ticket.name or (target_user.get_full_name() if target_user else "Valued User")
+                subject = f"Talk2Doc Support: Response to '{ticket.subject}'"
+                body = (
+                    f"Hello {user_name},\n\n"
+                    f"Our administrative support team has responded to your inquiry:\n\n"
+                    f"Subject: {ticket.subject}\n"
+                    f"Status: {ticket.get_status_display()}\n\n"
+                    f"Support Team Response:\n"
+                    f"{ticket.admin_response}\n\n"
+                    f"---\n"
+                    f"Talk2Doc Healthcare Support Team"
+                )
+                send_mail(
+                    subject=subject,
+                    message=body,
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[recipient_email],
+                    fail_silently=True,
+                )
+            except Exception as e:
+                logger.warning("Failed to send support response email to %s: %s", recipient_email, e)
+
+    return ticket

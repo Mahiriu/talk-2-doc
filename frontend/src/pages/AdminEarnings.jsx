@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getOverallEarnings, getDoctorEarningsSummary, getDoctorEarnings } from "../api/paymentHandler";
 import { resolveMediaUrl } from "../api/axios";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 
 // Same palette as StaffSettings.jsx, kept local since this page no longer
 // lives inside the Settings tab layout.
@@ -139,15 +139,22 @@ function DoctorEarningsModal({ doctorId, onClose }) {
               From {detail.appointment_count} successful payment{detail.appointment_count === 1 ? "" : "s"}.
             </p>
 
-            <h3 className="mt-5 text-sm font-semibold" style={{ color: Colors.textDark }}>
-              Recent Earnings
-            </h3>
+            <div className="mt-5 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+              <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+                Recent Earnings
+              </h3>
+              <p className="text-xs text-slate-500">
+                Fee: 1.5% PayMongo transfer rail (1.34% + 12% VAT). Net credited to wallet.
+              </p>
+            </div>
             <div className="mt-3 overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
               <table className="w-full min-w-[480px] text-left text-sm">
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                     <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
-                    <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
+                    <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Gross</th>
+                    <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Fee (1.5%)</th>
+                    <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Net (Wallet)</th>
                     <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
                   </tr>
                 </thead>
@@ -158,7 +165,9 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                         <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
                           {new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount ?? e.amount, e.currency)}</td>
+                        <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{formatMoney(e.gross_amount, e.currency)}</td>
+                        <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{formatMoney(e.platform_fee, e.currency)}</td>
+                        <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount, e.currency)}</td>
                         <td className="px-4 py-2.5">
                           <span
                             className="rounded-full px-2.5 py-1 text-xs font-semibold"
@@ -171,7 +180,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={3} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                      <td colSpan={5} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
                         No completed consultations yet.
                       </td>
                     </tr>
@@ -186,8 +195,8 @@ function DoctorEarningsModal({ doctorId, onClose }) {
   );
 }
 
-export default function StaffEarnings() {
-  useRoleGuard(["staff"], "/staff-login");
+export default function AdminEarnings() {
+  useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
 
   const [rows, setRows] = useState([]);
@@ -219,7 +228,7 @@ export default function StaffEarnings() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <StaffHeader active="earnings" />
+      <AdminHeader active="earnings" />
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
         <button type="button" onClick={() => navigate(-1)} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">

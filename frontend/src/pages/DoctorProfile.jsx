@@ -16,8 +16,9 @@ import {
 import { getCurrentUser, saveUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
-import { getLicenseStatus } from "../utils/validators";
+import { getLicenseStatus, isValidLicenseNumber } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
+import { TELEHEALTH_SPECIALIZATIONS } from "./PatientOverview";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
@@ -235,6 +236,10 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       setError("Email is required.");
       return;
     }
+    if (form.license_number.trim() && !isValidLicenseNumber(form.license_number.trim())) {
+      setError("PRC License number must be numbers with a maximum of 7 digits.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -366,13 +371,26 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Experience (years)</label>
             <input type="number" min="0" className={inputClass} value={form.work_experience_years} onChange={set("work_experience_years")} />
           </div>
-          <div className="sm:col-span-2">
-            <label className={labelClass}>Address</label>
-            <input className={inputClass} value={form.address} onChange={set("address")} />
-          </div>
           <div>
             <label className={labelClass}>Specialization</label>
-            <input className={inputClass} value={form.specialization} onChange={set("specialization")} />
+            <div className="relative">
+              <select
+                className={`${inputClass} appearance-none pr-8`}
+                value={form.specialization}
+                onChange={set("specialization")}
+              >
+                <option value="">Select your specialization</option>
+                {form.specialization && !TELEHEALTH_SPECIALIZATIONS.includes(form.specialization) && (
+                  <option value={form.specialization}>{form.specialization}</option>
+                )}
+                {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
+                  <option key={spec} value={spec}>
+                    {spec}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
           </div>
           <div>
             <label className={labelClass}>Education</label>
@@ -406,8 +424,19 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelClass}>License Number</label>
-            <input className={inputClass} value={form.license_number} onChange={set("license_number")} />
+            <label className={labelClass}>PRC License Number</label>
+            <input
+              className={inputClass}
+              value={form.license_number}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+                setForm((f) => ({ ...f, license_number: val }));
+              }}
+              maxLength={7}
+              inputMode="numeric"
+              placeholder="e.g. 1234567"
+            />
+            <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>Maximum 7 digits (numbers only)</p>
           </div>
         </div>
 
@@ -921,10 +950,9 @@ export default function DoctorProfile() {
 
                 <div className="mt-6 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-2" style={{ borderColor: DocDash.cardBorder }}>
                   <FieldRow label="Gender" value={profile.gender} />
-                  <FieldRow label="Address" value={profile.address} />
                   <FieldRow label="Experience" value={profile.work_experience_years != null ? `${profile.work_experience_years} years` : null} />
                   <FieldRow label="Education" value={profile.education} />
-                  <FieldRow label="License number" value={profile.license_number} />
+                  <FieldRow label="PRC License number" value={profile.license_number} />
                   <FieldRow label="Specialization" value={profile.specialization} />
                   <FieldRow label="Email" value={profile.email} />
                   <FieldRow label="Region" value={profile.practice_location} />

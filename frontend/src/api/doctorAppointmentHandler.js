@@ -167,3 +167,53 @@ export const setCallPresence = async (appointmentId, inCall) => {
     throw new Error(extractError(error));
   }
 };
+
+// POST doctor accepts pending booking -> confirmed
+export const acceptAppointment = async (appointmentId) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/accept`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor rejects pending booking -> auto-refund -> canceled_refunded
+export const rejectAppointment = async (appointmentId, { reason = "" } = {}) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/reject`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor accepts or rejects a reschedule request
+export const reviewReschedule = async (appointmentId, { decision, reason = "" }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/reschedule-review`, { decision, reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor approves cancellation request -> void payment / auto-refund -> canceled_refunded
+export const voidPayment = async (appointmentId, { notes = "" } = {}) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/void-payment`, { notes });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor declines cancellation request -> reverts to confirmed
+export const declineCancellation = async (appointmentId, { reason = "" } = {}) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/decline-cancellation`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

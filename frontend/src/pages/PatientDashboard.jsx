@@ -4,20 +4,35 @@ import { Calendar, DoorOpen, MapPin } from "lucide-react";
 
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
-import { getCurrentUser } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 import JoinCallModal from "../components/JoinCallModal";
+import DeletionBlockedModal from "../components/DeletionBlockedModal";
 
 // `meet_available` (from AppointmentOutSchema) is the backend's precise
 // "can this call be joined right now" signal — false once the appointment is
 // completed or cancelled, so it's what gates the button rather than
 // re-deriving status/time logic here.
 function explainMeetUnavailable(a) {
-  if (a.status === "cancelled") {
+  if (a.status === "cancelled" || a.status === "canceled_refunded") {
     return {
       title: "Appointment cancelled",
       message: "This appointment was cancelled, so the call is no longer available.",
+    };
+  }
+  if (a.status === "pending_confirmation") {
+    return {
+      title: "Awaiting Doctor Confirmation",
+      message: a.is_reschedule
+        ? "Your reschedule request is currently awaiting doctor review. The room will be available once accepted."
+        : "You cannot access the room until your doctor has accepted the appointment request.",
+    };
+  }
+  if (a.status === "cancellation_requested") {
+    return {
+      title: "Cancellation requested",
+      message: "Cancellation request is being reviewed by the clinic.",
     };
   }
   if (a.status === "completed") {
@@ -126,9 +141,21 @@ function CardView({ a, doctor, onBlockedJoin }) {
               {date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
             </span>
           </div>
-          <p className="mt-1 truncate text-xs" style={{ color: Colors.textMute }}>
-            {a.consultation_type}
-          </p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+              {a.consultation_type}
+            </p>
+            {a.status === "pending_confirmation" && (
+              <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200">
+                {a.is_reschedule ? "Reschedule Pending" : "Pending Confirmation"}
+              </span>
+            )}
+            {a.status === "cancellation_requested" && (
+              <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-medium text-red-700 border border-red-200">
+                Cancellation Pending
+              </span>
+            )}
+          </div>
         </div>
       </div>
       <div className="mt-2 flex justify-end">
@@ -217,7 +244,7 @@ export default function PatientDashboard() {
   const [tab, setTab] = useState("upcoming");
 
   const user = getCurrentUser();
-  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : "Patient";
+  const firstName = user?.first_name?.trim() || "Patient";
 
   // Fetched appointment state (replaces sample_Upcoming / sample_Recent)
   const [upcoming, setUpcoming] = useState([]);
@@ -229,6 +256,31 @@ export default function PatientDashboard() {
 
   const [otherDoctors, setOtherDoctors] = useState([]);
   const [otherDoctorsLoading, setOtherDoctorsLoading] = useState(true);
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
+
+  useEffect(() => {
+    getMyDeletionRequest()
+      .then(setDeletionRequest)
+      .catch(() => {});
+  }, []);
+
+  const handleBookDoctor = (d) => {
+    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
+      setShowDeletionBlockedModal(true);
+      return;
+    }
+    navigate("/patient-booking", {
+      state: {
+        doctor: {
+          id: d.id,
+          name: d.name,
+          credentials: d.credentials,
+          specialty: d.field,
+        },
+      },
+    });
+  };
 
   const handleBlockedJoin = (a) => setCallNotice(explainMeetUnavailable(a));
 
@@ -237,14 +289,14 @@ export default function PatientDashboard() {
 
     const load = async () => {
       try {
-        const data = await getPatientAppointments({ status: "pending,confirmed,in_progress,cancelled,completed" });
+        const data = await getPatientAppointments();
         if (!active) return;
 
         // Cancelled/completed appointments are no longer actionable, so they
         // always land in "Recent" (history) regardless of their scheduled
         // date — "Upcoming" is reserved for calls the patient can still join.
         const now = new Date();
-        const isEnded = (a) => a.status === "cancelled" || a.status === "completed";
+        const isEnded = (a) => a.status === "cancelled" || a.status === "canceled_refunded" || a.status === "completed";
         setUpcoming(data.filter((a) => !isEnded(a) && appointmentDateTime(a) >= now));
         setRecent(data.filter((a) => isEnded(a) || appointmentDateTime(a) < now));
 
@@ -292,11 +344,8 @@ export default function PatientDashboard() {
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">
-              <span style={{ color: Colors.green }}>Welcome back</span>,
+              <span style={{ color: Colors.green }}>Welcome back</span>, {firstName}
             </h1>
-            <p className="text-2xl font-bold sm:text-3xl" style={{ color: Colors.textDark }}>
-              {displayName}
-            </p>
           </div>
           <button
             onClick={() => navigate("/patient-overview")}
@@ -375,18 +424,7 @@ export default function PatientDashboard() {
                           View Info
                         </button>
                         <button
-                          onClick={() =>
-                            navigate("/patient-booking", {
-                              state: {
-                                doctor: {
-                                  id: d.id,
-                                  name: d.name,
-                                  credentials: d.credentials,
-                                  specialty: d.field,
-                                },
-                              },
-                            })
-                          }
+                          onClick={() => handleBookDoctor(d)}
                           className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-white transition active:scale-95 sm:flex-none"
                           style={{ background: Colors.blue }}
                         >
@@ -415,6 +453,12 @@ export default function PatientDashboard() {
         title={callNotice?.title}
         message={callNotice?.message}
         onClose={() => setCallNotice(null)}
+      />
+
+      <DeletionBlockedModal
+        open={showDeletionBlockedModal}
+        onClose={() => setShowDeletionBlockedModal(false)}
+        scheduledDate={deletionRequest?.scheduled_deletion_date}
       />
     </div>
   );

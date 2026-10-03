@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
+import { Send, Video, Stethoscope, Phone, Mail, History, User } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
 import JoinCallModal from "./JoinCallModal";
@@ -109,18 +109,21 @@ function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
 
 function DetailRow({ icon: Icon, label, value }) {
   return (
-    <div className="flex items-start gap-2.5 py-2.5">
+    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full">
       <span
-        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
         style={{ background: Colors.tealTint, color: Colors.teal }}
       >
-        <Icon size={14} />
+        <Icon size={15} />
       </span>
-      <div className="min-w-0">
-        <p className="text-[11px] font-medium uppercase tracking-wide" style={{ color: Colors.textMute }}>
+      <div className="min-w-0 flex-1 max-w-full">
+        <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: Colors.textMute }}>
           {label}
         </p>
-        <p className="truncate text-sm font-medium" style={{ color: Colors.textDark }}>
+        <p
+          className="mt-0.5 text-sm font-medium leading-relaxed break-words break-all [overflow-wrap:anywhere] max-w-full"
+          style={{ color: Colors.textDark }}
+        >
           {value || "Not on file"}
         </p>
       </div>
@@ -213,10 +216,18 @@ export default function WaitingRoom({
     prevConsentRef.current = scribeConsent;
   }, [scribeConsent, isDoctor, otherName]);
 
-  // A completed appointment is archived: its history stays viewable, but
-  // sending messages / starting a call is over — the backend already
-  // rejects new messages once status is "completed" (see chats/api.py).
-  const isArchived = status === "completed";
+  // For rooms, instead of being archived right after the appointment ended,
+  // it remains visible for 3 days so patient and doctor can message each other.
+  // After those 3 days have elapsed, the room is archived.
+  const isPostBufferExpired = () => {
+    if (!scheduleDate) return false;
+    const meetDate = new Date(`${scheduleDate}T00:00:00`);
+    const expiry = new Date(meetDate);
+    expiry.setDate(expiry.getDate() + 3);
+    expiry.setHours(23, 59, 59, 999);
+    return new Date() > expiry;
+  };
+  const isArchived = !roomAvailable || (status === "completed" && isPostBufferExpired());
 
   // Whichever side has joined the call (whether they're currently looking at
   // it or stepped back to this waiting-room view) needs to be kicked out the
@@ -240,7 +251,7 @@ export default function WaitingRoom({
   if (!roomAvailable) {
     return (
       <div className="rounded-2xl bg-white p-6 text-center shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is no longer available.</p>
+        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is not available.</p>
         <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{roomUnavailableReason}</p>
         <Link to={backTo} className="mt-4 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
           Back to Appointments
@@ -254,11 +265,26 @@ export default function WaitingRoom({
   // Checked at click time (rather than just disabling the button) so the
   // user gets a clear reason instead of an inert button.
   const describeJoinBlock = () => {
-    if (status === "cancelled") {
+    if (status === "pending_confirmation") {
+      return {
+        title: "Awaiting Doctor Confirmation",
+        message: "You cannot join the consultation until the doctor accepts the appointment request.",
+      };
+    }
+    if (status === "cancellation_requested") {
+      return {
+        title: "Cancellation Requested",
+        message: "This appointment has a pending cancellation request.",
+      };
+    }
+    if (status === "cancelled" || status === "canceled_refunded") {
       return { title: "Appointment cancelled", message: "This appointment was cancelled and can no longer be joined." };
     }
     if (status === "completed") {
-      return { title: "Session already ended", message: "This consultation has already been completed." };
+      return {
+        title: "Consultation ended",
+        message: "The video consultation has ended. You can still message each other here for 3 days following the visit.",
+      };
     }
     if (status === "in_progress") return null;
 
@@ -389,26 +415,32 @@ export default function WaitingRoom({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.4fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] w-full max-w-full min-w-0">
         {/* Patient details panel — always the patient's own info, since that's
             the context relevant to the visit regardless of who's viewing. */}
-        <div className="flex h-fit flex-col rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <h2 className="mb-3 text-sm font-semibold" style={{ color: Colors.textDark }}>
-            Patient Details
-          </h2>
-          <div className="flex items-center gap-3 border-b pb-4" style={{ borderColor: Colors.cardBorder }}>
-            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+        <div className="flex h-fit flex-col rounded-2xl bg-white p-5 shadow-sm sm:p-6 min-w-0 max-w-full overflow-hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Patient Details
+            </h2>
+          </div>
+          <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
+            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
                 {patientDetails?.name || "—"}
               </p>
-              <p className="text-xs" style={{ color: Colors.textMute }}>
-                {patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}
-              </p>
+              <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-500">
+                <span>{patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}</span>
+                {patientDetails?.gender && <span>· {patientDetails.gender}</span>}
+              </div>
             </div>
           </div>
           <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
             <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
+            {patientDetails?.gender && (
+              <DetailRow icon={User} label="Sex / Gender" value={patientDetails?.gender} />
+            )}
             <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
             <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
             <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
@@ -655,7 +687,7 @@ export default function WaitingRoom({
         />
       )}
 
-      {isDoctor && <Toast toasts={toasts} onDismiss={dismissToast} />}
+      <Toast toasts={toasts} onDismiss={dismissToast} />
     </>
   );
 }

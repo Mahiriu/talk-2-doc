@@ -115,15 +115,22 @@ export default function DoctorEarningsPanel() {
         <StatTile label="Paid Out" value={formatMoney(summary?.paid_out, summary?.currency)} accent={Colors.blue} />
       </div>
 
-      <h3 className="mt-6 text-sm font-semibold" style={{ color: Colors.textDark }}>
-        Recent Earnings
-      </h3>
+      <div className="mt-6 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+        <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+          Recent Earnings
+        </h3>
+        <p className="text-xs text-slate-500">
+          Fee: 1.5% PayMongo transfer rail (1.34% + 12% VAT). Net credited to wallet.
+        </p>
+      </div>
       <div className="mt-3 overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
         <table className="w-full min-w-[480px] text-left text-sm">
           <thead>
             <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
+              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Gross</th>
+              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Fee (1.5%)</th>
+              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Net (Wallet)</th>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
             </tr>
           </thead>
@@ -134,7 +141,9 @@ export default function DoctorEarningsPanel() {
                   <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
                     {new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                   </td>
-                  <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount ?? e.amount, e.currency)}</td>
+                  <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{formatMoney(e.gross_amount, e.currency)}</td>
+                  <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{formatMoney(e.platform_fee, e.currency)}</td>
+                  <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount, e.currency)}</td>
                   <td className="px-4 py-2.5">
                     <span
                       className="rounded-full px-2.5 py-1 text-xs font-semibold"
@@ -147,7 +156,7 @@ export default function DoctorEarningsPanel() {
               ))
             ) : (
               <tr>
-                <td colSpan={3} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                <td colSpan={5} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
                   No successful payments yet.
                 </td>
               </tr>

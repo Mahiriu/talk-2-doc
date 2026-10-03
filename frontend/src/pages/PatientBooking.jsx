@@ -11,9 +11,10 @@ import {
   Wallet,
   Banknote,
   User,
+  AlertTriangle,
 } from "lucide-react";
 
-import { getCurrentUser, saveUser } from "../api/authService";
+import { getCurrentUser, saveUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
@@ -237,10 +238,25 @@ export default function PatientBooking() {
   // checkout page all need one to complete payment, and until now nothing
   // in this app actually enforced having one on file.
   const [dob, setDob] = useState(user?.date_of_birth || "");
-  const [sex, setSex] = useState(user?.gender || "");
+  const [sex, setSex] = useState(
+    user?.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase() : ""
+  );
   const [phone, setPhone] = useState(user?.phone || "");
   const [phoneError, setPhoneError] = useState("");
   const [savingDetails, setSavingDetails] = useState(false);
+
+  useEffect(() => {
+    if (user?.gender) {
+      const norm = user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase();
+      setSex((prev) => prev || norm);
+    }
+    if (user?.date_of_birth) {
+      setDob((prev) => prev || user.date_of_birth);
+    }
+    if (user?.phone) {
+      setPhone((prev) => prev || user.phone);
+    }
+  }, [user]);
 
   const [booking, setBooking] = useState(false);
   const [bookError, setBookError] = useState("");
@@ -258,6 +274,17 @@ export default function PatientBooking() {
       .then(setCancellationStatus)
       .catch(() => {});
   }, []);
+
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  useEffect(() => {
+    getMyDeletionRequest()
+      .then(setDeletionRequest)
+      .catch(() => {});
+  }, []);
+
+  const hasActiveDeletion = Boolean(
+    deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")
+  );
 
   useEffect(() => {
     if (!doctorId) {
@@ -387,16 +414,35 @@ export default function PatientBooking() {
   // phone is what start_checkout() later reads to fill in PayMongo's
   // billing.phone, so this has to land before payment, not just locally.
   const handleContinueFromDetails = async () => {
+    if (hasActiveDeletion) {
+      setPhoneError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
+      return;
+    }
     if (!isValidPhone(phone)) {
       setPhoneError("Please enter a valid phone number (e.g. 09123456789).");
       return;
     }
     setPhoneError("");
-    if (phone.trim() !== (user?.phone || "").trim()) {
+
+    const phoneChanged = phone.trim() !== (user?.phone || "").trim();
+    const genderChanged = sex && sex !== user?.gender;
+    const dobChanged = dob && dob !== user?.date_of_birth;
+
+    if (phoneChanged || genderChanged || dobChanged) {
       setSavingDetails(true);
       try {
-        const updated = await updateMyPatientProfile({ phone: phone.trim() });
-        saveUser({ ...user, phone: updated.phone });
+        const patchData = {};
+        if (phoneChanged) patchData.phone = phone.trim();
+        if (genderChanged) patchData.gender = sex;
+        if (dobChanged) patchData.date_of_birth = dob;
+
+        const updated = await updateMyPatientProfile(patchData);
+        saveUser({
+          ...user,
+          phone: updated.phone || user?.phone,
+          gender: updated.gender || user?.gender,
+          date_of_birth: updated.date_of_birth || user?.date_of_birth,
+        });
       } catch (err) {
         setPhoneError(err.message);
         setSavingDetails(false);
@@ -411,6 +457,10 @@ export default function PatientBooking() {
 
   const handleBook = async () => {
     if (booking) return;
+    if (hasActiveDeletion) {
+      setBookError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
+      return;
+    }
     if (!selectedSlot || !cheapestRate || !doctorId) {
       setBookError(
         !cheapestRate
@@ -526,6 +576,33 @@ export default function PatientBooking() {
               You've used all {cancellationStatus.max} cancellations allowed this week. If you proceed with booking
               this appointment, you won't be able to cancel it or request a refund until your cancellations refresh
               on {formatLongDate(cancellationStatus.refreshes_at)}.
+            </div>
+          )}
+
+          {hasActiveDeletion && (
+            <div className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:p-5 text-amber-900 shadow-sm">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <AlertTriangle size={22} />
+                </div>
+                <div className="flex-1 text-sm">
+                  <h4 className="font-semibold text-amber-900">
+                    Account Deletion Scheduled
+                  </h4>
+                  <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
+                    You currently have an active request to delete your account{deletionRequest?.scheduled_deletion_date ? ` (scheduled deletion date: ${formatLongDate(deletionRequest.scheduled_deletion_date)})` : ""}.
+                    Consultation booking is disabled until you cancel your account deletion request, or until your request is reviewed and rejected by an administrator.
+                  </p>
+                  <div className="mt-3.5">
+                    <Link
+                      to="/settings?section=deletion"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-700 active:scale-95"
+                    >
+                      Cancel Account Deletion in Settings
+                    </Link>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -681,14 +758,19 @@ export default function PatientBooking() {
                       )}
                     </div>
 
+                    {hasActiveDeletion && (
+                      <p className="mt-2 text-right text-xs font-medium text-amber-700">
+                        Booking disabled while account deletion is scheduled
+                      </p>
+                    )}
                     <button
                       type="button"
-                      disabled={!selectedSlot}
+                      disabled={!selectedSlot || hasActiveDeletion}
                       onClick={() => setStep(2)}
-                      className="mt-4 self-end rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
-                      style={{ backgroundColor: Colors.green }}
+                      className="mt-4 self-end rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.green }}
                     >
-                      Continue
+                      {hasActiveDeletion ? "Booking Disabled" : "Continue"}
                     </button>
                   </div>
                 </div>
@@ -813,9 +895,9 @@ export default function PatientBooking() {
                         className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                       >
                         <option value="">Select…</option>
-                        <option value="female">Female</option>
-                        <option value="male">Male</option>
-                        <option value="other">Other</option>
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
+                        <option value="Other">Other</option>
                       </select>
                     </label>
                   </div>
@@ -848,10 +930,10 @@ export default function PatientBooking() {
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={!agree || !dob || !sex || !concern.trim() || !phone.trim() || savingDetails}
+                    disabled={!agree || !dob || !sex || !concern.trim() || !phone.trim() || savingDetails || hasActiveDeletion}
                     onClick={handleContinueFromDetails}
                     className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
-                    style={{ backgroundColor: Colors.blue }}
+                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
                   >
                     {savingDetails && <Loader2 size={14} className="animate-spin" />}
                     {savingDetails ? "Saving…" : "Continue"}
@@ -901,17 +983,17 @@ export default function PatientBooking() {
                 </div>
 
                 <p className="mt-4 text-xs" style={{ color: Colors.muted }}>
-                  Your booking fee will be refunded in full if you cancel the appointment, or if the doctor does not
-                  attend the consultation.
+                  Your booking fee will be refunded if you cancel the appointment, or if the doctor does not
+                  attend the consultation. Please note that transfers across refund processes may include a standard 1.5% processing fee.
                 </p>
 
                 <div className="mt-8 flex flex-col items-center gap-3">
                   <button
                     type="button"
-                    disabled={booking || cancelling}
+                    disabled={booking || cancelling || hasActiveDeletion}
                     onClick={handleBook}
                     className="rounded-full px-10 py-2 text-sm font-semibold text-white transition active:brightness-90 flex items-center gap-2 disabled:opacity-50"
-                    style={{ backgroundColor: Colors.green }}
+                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.green }}
                   >
                     {booking ? (
                       <>

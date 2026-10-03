@@ -4,6 +4,7 @@ import { Mail, Phone, Clock, X } from "lucide-react";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
+import { submitSupportTicket } from "../api/adminHandler";
 
 const colors = {
     iconColor: "#0f857a",
@@ -34,13 +35,43 @@ function ContactForm() {
 
     const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
+    const handlePhoneChange = (e) => {
+        const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 11);
+        setForm((f) => ({ ...f, phone: digitsOnly }));
+    };
+
     const submitHandler = async () => {
-        // For Axios
-        console.log("Contact form submitted:", form);
+        if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+            setStatusModal({ status: "error", title: "Invalid Email", message: "Please provide a valid email address." });
+            return;
+        }
+        if (!form.message.trim()) {
+            setStatusModal({ status: "error", title: "Message Required", message: "Please enter your query or concern." });
+            return;
+        }
+
         setStatusModal({ status: "loading", title: "Sending your message...", message: "Please wait a moment." });
-        await new Promise((resolve) => setTimeout(resolve, 700));
-        setStatusModal({ status: "success", title: "Message sent!", message: "We'll get back to you as soon as we can." });
-        setForm({ firstName: "", lastName: "", email: "", phone: "", message: "" });
+        try {
+            await submitSupportTicket({
+                first_name: form.firstName.trim(),
+                last_name: form.lastName.trim(),
+                email: form.email.trim(),
+                phone: form.phone.trim(),
+                message: form.message.trim(),
+            });
+            setStatusModal({
+                status: "success",
+                title: "Message Sent!",
+                message: "Your query has been submitted to our support team. An administrator will review your concern and respond shortly.",
+            });
+            setForm({ firstName: "", lastName: "", email: "", phone: "", message: "" });
+        } catch (err) {
+            setStatusModal({
+                status: "error",
+                title: "Failed to Send",
+                message: err.message || "An unexpected error occurred while sending your message. Please try again.",
+            });
+        }
     };
 
     return (
@@ -89,9 +120,10 @@ function ContactForm() {
                         </span>
                         <input
                             type="tel"
-                            placeholder="Phone number"
+                            maxLength={11}
+                            placeholder="Phone number (11 digits)"
                             value={form.phone}
-                            onChange={update("phone")}
+                            onChange={handlePhoneChange}
                             className={inputContainer}
                         />
                     </div>
