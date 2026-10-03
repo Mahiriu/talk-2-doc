@@ -1,19 +1,12 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Mail,
-  Phone,
   Search,
   Calendar,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  Ban,
 } from "lucide-react";
 
 import {
@@ -128,7 +121,6 @@ function AccountPanel({ user, onSaved }) {
       firstName: user?.first_name || "",
       lastName: user?.last_name || "",
       email: user?.email || "",
-      phone: user?.phone || "",
     }),
     [user]
   );
@@ -159,14 +151,13 @@ function AccountPanel({ user, onSaved }) {
         first_name: form.firstName.trim(),
         last_name: form.lastName.trim(),
         email: form.email.trim(),
-        phone: form.phone.trim(),
       });
       const updatedUser = {
         ...user,
         first_name: updated.first_name,
         last_name: updated.last_name,
         email: updated.email,
-        phone: updated.phone,
+        phone: updated.phone ?? user?.phone,
       };
       saveUser(updatedUser);
       onSaved(updatedUser);
@@ -204,7 +195,7 @@ function AccountPanel({ user, onSaved }) {
             <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
           </div>
           <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
-            Emails cannot be changed after registration.
+            Email can not be changed.
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -219,18 +210,6 @@ function AccountPanel({ user, onSaved }) {
           {verifyMsg && (
             <p className="mt-1 text-xs" style={{ color: Colors.teal }}>
               {verifyMsg}
-            </p>
-          )}
-        </SettingsRow>
-
-        <SettingsRow label="Phone number">
-          <div className="relative">
-            <Phone size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} onChange={set("phone")} placeholder="Add a phone number" />
-          </div>
-          {form.phone && (
-            <p className="mt-1 text-xs font-medium" style={{ color: Colors.teal }}>
-              Verified
             </p>
           )}
         </SettingsRow>
@@ -1262,7 +1241,7 @@ function ActivityLogPage({ user, onBack }) {
 export default function AdminSettings() {
   useRoleGuard(["staff"], "/admin-login");
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const [user, setUser] = useState(() => getCurrentUser());
   const initialSection = searchParams.get("section") || "account";
   const [section, setSection] = useState(initialSection);
