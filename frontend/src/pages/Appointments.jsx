@@ -40,7 +40,6 @@ import RateAppointmentModal from "../components/RateAppointmentModal";
 import TranscriptModal from "../components/TranscriptModal";
 import RescheduleModal from "../components/RescheduleModal";
 import Navbar from "../components/Navbar";
-import RefundRequestFields from "../components/RefundRequestFields";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 
 const Colors = {
@@ -191,7 +190,6 @@ export default function Appointments() {
 
   const [cancelId, setCancelId] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
-  const [refundReason, setRefundReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelSaving, setCancelSaving] = useState(false);
 
@@ -237,10 +235,10 @@ export default function Appointments() {
   const explainRoomUnavailable = (a) => {
     if (a.status === "pending_confirmation") {
       return {
-        title: "Awaiting confirmation",
+        title: "Awaiting Doctor Confirmation",
         message: a.is_reschedule
-          ? "Your reschedule request is currently awaiting doctor review."
-          : "This appointment is awaiting doctor confirmation before the room opens.",
+          ? "Your reschedule request is currently awaiting review by the doctor. The room will be available once accepted."
+          : "You cannot access the consultation room until your doctor has accepted the appointment request.",
       };
     }
     if (a.status === "cancellation_requested") {
@@ -337,14 +335,12 @@ export default function Appointments() {
   const openCancel = (appointmentId) => {
     setCancelId(appointmentId);
     setCancelReason("");
-    setRefundReason("");
     setCancelError("");
   };
 
   const closeCancel = () => {
     setCancelId(null);
     setCancelReason("");
-    setRefundReason("");
     setCancelError("");
   };
 
@@ -430,7 +426,6 @@ export default function Appointments() {
         const updated = await updateAppointmentStatus(appointment.id, {
           status: "cancelled",
           reason: cancelReason,
-          refund_reason: !isDoctor && appointment.is_paid ? refundReason : "",
         });
         handleStatusChange(updated);
       }
@@ -952,17 +947,13 @@ export default function Appointments() {
                       />
                       {!isDoctor && a.status === "confirmed" && (
                         <p className="mt-1 text-[11px] text-slate-500">
-                          Submitting this request will send it to the doctor to void the payment and issue a full refund to your account.
+                          Submitting this request will send it to the doctor to void payment and issue a full refund to your account.
                         </p>
                       )}
                       {!isDoctor && a.is_paid && a.status !== "confirmed" && (
-                        <RefundRequestFields
-                          fee={a.consultation_fee}
-                          currency={a.currency}
-                          doctorName={displayName}
-                          value={refundReason}
-                          onChange={setRefundReason}
-                        />
+                        <p className="mt-1.5 text-xs text-slate-500">
+                          Cancelling this paid appointment will automatically initiate a full refund back to your payment account.
+                        </p>
                       )}
                       {cancelError && <p className="mt-2 text-xs text-red-600">{cancelError}</p>}
                       <div className="mt-3.5 flex justify-end gap-2">

@@ -251,7 +251,7 @@ export default function WaitingRoom({
   if (!roomAvailable) {
     return (
       <div className="rounded-2xl bg-white p-6 text-center shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is no longer available.</p>
+        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is not available.</p>
         <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{roomUnavailableReason}</p>
         <Link to={backTo} className="mt-4 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
           Back to Appointments
@@ -265,7 +265,19 @@ export default function WaitingRoom({
   // Checked at click time (rather than just disabling the button) so the
   // user gets a clear reason instead of an inert button.
   const describeJoinBlock = () => {
-    if (status === "cancelled") {
+    if (status === "pending_confirmation") {
+      return {
+        title: "Awaiting Doctor Confirmation",
+        message: "You cannot join the consultation until the doctor accepts the appointment request.",
+      };
+    }
+    if (status === "cancellation_requested") {
+      return {
+        title: "Cancellation Requested",
+        message: "This appointment has a pending cancellation request.",
+      };
+    }
+    if (status === "cancelled" || status === "canceled_refunded") {
       return { title: "Appointment cancelled", message: "This appointment was cancelled and can no longer be joined." };
     }
     if (status === "completed") {

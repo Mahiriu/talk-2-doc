@@ -565,5 +565,47 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
         self.assertFalse(appt.is_paid)
 
+    def test_patient_cannot_access_room_until_doctor_confirms(self):
+        appt = self._make_appointment(status=Appointment.Status.PENDING_CONFIRMATION)
+        resp = self.client.get(
+            f"/api/appointments/{appt.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertFalse(data["room_available"])
+        self.assertFalse(data["meet_available"])
+
+        # Doctor accepts appointment
+        self.client.post(
+            f"/api/appointments/{appt.id}/accept",
+            **_auth_header(self.doctor_user),
+        )
+        resp_after = self.client.get(
+            f"/api/appointments/{appt.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp_after.status_code, 200)
+        data_after = resp_after.json()
+        self.assertTrue(data_after["room_available"])
+
+    def test_patient_cancellation_auto_refund_without_refund_reason(self):
+        appt = self._make_appointment(status=Appointment.Status.PENDING)
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({
+                "status": "cancelled",
+                "reason": "Family emergency",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertEqual(appt.cancellation_reason, "Family emergency")
+        self.assertTrue(hasattr(appt, "refund_request"))
+        self.assertEqual(appt.refund_request.reason, "Family emergency")
+
 
 

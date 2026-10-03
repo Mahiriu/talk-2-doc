@@ -146,10 +146,16 @@ export default function Room() {
   const otherPhotoRaw = amDoctor ? appointment.patient_profile_picture : appointment.doctor_profile_picture;
   const otherPhoto = otherPhotoRaw ? resolveMediaUrl(otherPhotoRaw) : null;
 
-  const roomUnavailableReason =
-    appointment.status === "cancelled"
-      ? "This appointment was cancelled."
-      : `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
+  let roomUnavailableReason = `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
+  if (appointment.status === "pending_confirmation") {
+    roomUnavailableReason = "This appointment is awaiting doctor confirmation. Room access is not available until your doctor accepts the request.";
+  } else if (appointment.status === "cancellation_requested") {
+    roomUnavailableReason = "Cancellation has been requested for this appointment. Room access is unavailable.";
+  } else if (appointment.status === "cancelled" || appointment.status === "canceled_refunded") {
+    roomUnavailableReason = "This appointment was cancelled.";
+  } else if (!appointment.is_paid) {
+    roomUnavailableReason = "This appointment has not been paid for.";
+  }
 
   const patientDetails = {
     name: `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim(),

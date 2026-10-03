@@ -42,9 +42,9 @@ def _relevant_appointment(patient_user, doctor_user):
             patient__user=patient_user,
             doctor__user=doctor_user,
             is_paid=True,
+            status__in=[Appointment.Status.CONFIRMED, Appointment.Status.IN_PROGRESS, Appointment.Status.COMPLETED],
             schedule_date__gte=cutoff,
         )
-        .exclude(status="cancelled")
         .order_by("-schedule_date", "-schedule_time")
         .first()
     )

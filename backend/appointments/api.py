@@ -746,16 +746,13 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")
 
-    # A patient cancelling a consultation they already paid for must also
-    # explain why they want it refunded — requesting the refund is folded
-    # into this same cancellation step rather than being a separate action.
+    # A patient cancelling a paid consultation automatically creates a refund request
+    # using their cancellation reason.
     is_patient_cancelling_paid = (
         new_status == Appointment.Status.CANCELLED
         and request.user.role == "patient"
         and appointment.payments.filter(status=Payment.Status.PAID).exists()
     )
-    if is_patient_cancelling_paid and not data.refund_reason:
-        raise HttpError(400, "A refund reason is required")
 
     appointment.status = new_status
     if new_status == Appointment.Status.CANCELLED:
@@ -769,7 +766,8 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
 
     refund_request = None
     if is_patient_cancelling_paid:
-        refund_request = create_refund_request(appointment, data.refund_reason)
+        refund_reason_text = data.refund_reason or data.reason or "Patient cancelled appointment"
+        refund_request = create_refund_request(appointment, refund_reason_text)
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
@@ -838,7 +836,7 @@ def start_meet(request, id: int):
     if not appointment.is_paid:
         raise HttpError(400, "This appointment has not been paid for")
 
-    if appointment.status not in (Appointment.Status.PENDING, Appointment.Status.CONFIRMED):
+    if appointment.status != Appointment.Status.CONFIRMED:
         raise HttpError(400, f"Cannot start a meet from status '{appointment.status}'")
 
     if not _is_meet_available(appointment):

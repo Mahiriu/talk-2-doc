@@ -40,7 +40,10 @@ def _room_expires_at(obj):
 
 
 def _is_room_available(obj):
-    if not obj.is_paid or obj.status in ("cancelled", "canceled_refunded"):
+    if not obj.is_paid:
+        return False
+    # Room is only accessible once the appointment is accepted by the doctor
+    if obj.status not in ("confirmed", "in_progress", "completed"):
         return False
     if obj.status == "completed":
         # Archived rooms stay viewable indefinitely (read-only) instead of

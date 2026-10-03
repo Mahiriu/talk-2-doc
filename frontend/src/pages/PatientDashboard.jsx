@@ -23,10 +23,10 @@ function explainMeetUnavailable(a) {
   }
   if (a.status === "pending_confirmation") {
     return {
-      title: "Pending confirmation",
+      title: "Awaiting Doctor Confirmation",
       message: a.is_reschedule
-        ? "Your reschedule request is currently awaiting doctor review."
-        : "Your appointment is awaiting confirmation from your doctor.",
+        ? "Your reschedule request is currently awaiting doctor review. The room will be available once accepted."
+        : "You cannot access the room until your doctor has accepted the appointment request.",
     };
   }
   if (a.status === "cancellation_requested") {
