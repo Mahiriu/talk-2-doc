@@ -7,7 +7,7 @@ export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_REGEX = /^(?=.*[A-Za-zÀ-ÖØ-öø-ÿ])[A-Za-zÀ-ÖØ-öø-ÿ'’\- ]+$/;
 const SUFFIX_REGEX = /^[A-Za-z.\s]*$/; // optional, e.g. "Jr.", "III"
 const PH_PHONE_REGEX = /^09\d{9}$/; // e.g. 09123456789
-const LICENSE_REGEX = /^[A-Za-z0-9/-]+$/;
+const LICENSE_REGEX = /^\d{1,7}$/;
 
 export const isValidEmail = (value) => EMAIL_REGEX.test((value || "").trim());
 
@@ -19,6 +19,7 @@ export const isValidSuffix = (value) => SUFFIX_REGEX.test((value || "").trim());
 export const isValidPhone = (value) => PH_PHONE_REGEX.test((value || "").replace(/\D/g, ""));
 
 export const isValidLicenseNumber = (value) => LICENSE_REGEX.test((value || "").trim());
+export const isValidPrcNumber = isValidLicenseNumber;
 
 export const isPastOrPresentDate = (value) => {
   if (!value) return false;

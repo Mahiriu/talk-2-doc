@@ -16,7 +16,7 @@ import {
 import { getCurrentUser, saveUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
-import { getLicenseStatus } from "../utils/validators";
+import { getLicenseStatus, isValidLicenseNumber } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
 import { TELEHEALTH_SPECIALIZATIONS } from "./PatientOverview";
 import {
@@ -236,6 +236,10 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       setError("Email is required.");
       return;
     }
+    if (form.license_number.trim() && !isValidLicenseNumber(form.license_number.trim())) {
+      setError("PRC License number must be numbers with a maximum of 7 digits.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -420,8 +424,19 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelClass}>License Number</label>
-            <input className={inputClass} value={form.license_number} onChange={set("license_number")} />
+            <label className={labelClass}>PRC License Number</label>
+            <input
+              className={inputClass}
+              value={form.license_number}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+                setForm((f) => ({ ...f, license_number: val }));
+              }}
+              maxLength={7}
+              inputMode="numeric"
+              placeholder="e.g. 1234567"
+            />
+            <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>Maximum 7 digits (numbers only)</p>
           </div>
         </div>
 
@@ -937,7 +952,7 @@ export default function DoctorProfile() {
                   <FieldRow label="Gender" value={profile.gender} />
                   <FieldRow label="Experience" value={profile.work_experience_years != null ? `${profile.work_experience_years} years` : null} />
                   <FieldRow label="Education" value={profile.education} />
-                  <FieldRow label="License number" value={profile.license_number} />
+                  <FieldRow label="PRC License number" value={profile.license_number} />
                   <FieldRow label="Specialization" value={profile.specialization} />
                   <FieldRow label="Email" value={profile.email} />
                   <FieldRow label="Region" value={profile.practice_location} />

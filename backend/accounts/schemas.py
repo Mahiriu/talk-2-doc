@@ -23,8 +23,8 @@ class DoctorRegisterSchema(Schema):
     date_of_birth: date
     phone: str = Field(..., max_length=11, pattern=r"^09\d{9}$")
     practice_location: str
-    license_number: str = ""
-    registration_number: str = ""
+    license_number: str = Field("", max_length=7, pattern=r"^\d{0,7}$")
+    registration_number: str = Field("", max_length=7, pattern=r"^\d{0,7}$")
     registration_date: date
     expiry_date: date
 

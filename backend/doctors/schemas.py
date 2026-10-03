@@ -1,4 +1,4 @@
-from ninja import Schema
+from ninja import Field, Schema
 from datetime import date, time, datetime
 from decimal import Decimal
 from django.db.models import Avg, Count
@@ -28,8 +28,8 @@ def compute_license_status(license):
 
 #Doctor License
 class DoctorLicenseCreateSchema(Schema):
-    license_number: str
-    registration_number: str = ""
+    license_number: str = Field(..., max_length=7, pattern=r"^\d{1,7}$")
+    registration_number: str = Field("", max_length=7, pattern=r"^\d{0,7}$")
     registration_date: date
     valid_from: date
     expiry_date: date
@@ -465,7 +465,7 @@ class DoctorProfileUpdateSchema(Schema):
     specialization: str | None = None
     work_experience_years: int | None = None
     education: str | None = None
-    license_number: str | None = None
+    license_number: str | None = Field(None, max_length=7, pattern=r"^\d{0,7}$")
     practice_location: str | None = None
     hospital_name: str | None = None
 

@@ -280,8 +280,13 @@ def register_doctor(
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
 
-    license_num = data.license_number or data.registration_number
-    reg_num = data.registration_number or data.license_number
+    license_num = (data.license_number or data.registration_number or "").strip()
+    reg_num = (data.registration_number or data.license_number or "").strip()
+
+    if license_num and (not license_num.isdigit() or len(license_num) > 7):
+        raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+    if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
+        raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
 
     with transaction.atomic():
         user = User.objects.create_user(

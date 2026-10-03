@@ -112,10 +112,17 @@ def submit_license(
     license_back: UploadedFile = File(...),
 ):
     doctor = _require_doctor(request)
+    lic_num = (data.license_number or "").strip()
+    reg_num = (data.registration_number or "").strip()
+    if not lic_num or not lic_num.isdigit() or len(lic_num) > 7:
+        raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+    if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
+        raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+
     license = DoctorLicense.objects.create(
         doctor=doctor,
-        license_number=data.license_number,
-        registration_number=data.registration_number,
+        license_number=lic_num,
+        registration_number=reg_num,
         license_image=license_front,
         license_image_back=license_back,
         registration_date=data.registration_date,
@@ -557,15 +564,18 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
     doctor.save()
 
     if data.license_number is not None:
+        clean_license = data.license_number.strip()
+        if clean_license and (not clean_license.isdigit() or len(clean_license) > 7):
+            raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
         license = doctor.licenses.order_by("-created_at").first()
         if license is not None:
-            license.license_number = data.license_number
+            license.license_number = clean_license
             license.save()
         else:
             today = date.today()
             DoctorLicense.objects.create(
                 doctor=doctor,
-                license_number=data.license_number,
+                license_number=clean_license,
                 license_image="",
                 registration_date=today,
                 valid_from=today,

@@ -707,7 +707,7 @@ export default function AdminVerificationList() {
               <thead>
                 <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Users</th>
-                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>License No.</th>
+                  <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>PRC License No.</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Specialities</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Registered On</th>
                   <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Action</th>

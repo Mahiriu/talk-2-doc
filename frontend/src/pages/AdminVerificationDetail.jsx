@@ -266,7 +266,7 @@ export default function AdminVerificationDetail() {
               <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>License Details</h3>
               <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                 <div>
-                  <p className="text-xs" style={{ color: Colors.textMute }}>License number</p>
+                  <p className="text-xs" style={{ color: Colors.textMute }}>PRC License Number</p>
                   <p className="text-sm font-semibold" style={{ color: Colors.green }}>{v.license_number || "—"}</p>
                 </div>
                 <div>

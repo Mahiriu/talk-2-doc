@@ -258,7 +258,18 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
 
       <div className="mt-5">
         <Field label="PRC License / Registration Number" required>
-          <input className={rectangle} value={form.regNumber} onChange={set("regNumber")} />
+          <input
+            className={rectangle}
+            value={form.regNumber}
+            onChange={(e) => {
+              const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+              set("regNumber")({ target: { value: val } });
+            }}
+            maxLength={7}
+            inputMode="numeric"
+            placeholder="e.g. 1234567"
+          />
+          <p className="mt-1 text-xs text-gray-400">Maximum of 7 digits (numbers only).</p>
         </Field>
       </div>
       <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
@@ -499,7 +510,7 @@ export default function DoctorRegister() {
       return false;
     }
     if (!isValidLicenseNumber(form.regNumber)) {
-      setError("PRC License / Registration number can only contain letters, numbers, and hyphens.");
+      setError("PRC License / Registration number must be numbers with a maximum of 7 digits.");
       return false;
     }
     if (!isPastOrPresentDate(form.regDate)) {
