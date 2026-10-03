@@ -418,11 +418,12 @@ def set_payout_details(request, data: PayoutMethodsInSchema):
             )
     return _all_methods_for(doctor)
 
-# for patients — gates PatientBooking's payment-channel step. Only exposes
+# for patients and staff — gates PatientBooking's payment-channel step. Only exposes
 # which methods are enabled, never the doctor's account details.
 @router.get("/doctors/{doctor_id}/payment-methods", response=list[DoctorPaymentMethodOutSchema])
 def doctor_payment_methods(request, doctor_id: int):
-    _require_role(request, "patient")
+    if request.user.role not in ("patient", "staff"):
+        raise HttpError(403, "Only patients and staff can do this")
     doctor = Doctor.objects.filter(id=doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
@@ -430,6 +431,15 @@ def doctor_payment_methods(request, doctor_id: int):
         {"method": m["method"], "label": m["label"], "is_enabled": m["is_enabled"]}
         for m in _all_methods_for(doctor)
     ]
+
+# for staff — view a doctor's configured payout details from their Settings
+@router.get("/doctors/{doctor_id}/payout-details", response=list[PayoutMethodSchema])
+def doctor_payout_details(request, doctor_id: int):
+    _require_role(request, "staff")
+    doctor = Doctor.objects.filter(id=doctor_id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    return _all_methods_for(doctor)
 
 # for doctors (viewing of earnings)
 @router.get("/earnings", response=list[EarningOutSchema])

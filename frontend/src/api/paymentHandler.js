@@ -101,6 +101,16 @@ export const getDoctorPaymentMethods = async (doctorId) => {
   }
 };
 
+// GET a doctor's payout details from Settings (account details + enabled status for staff view)
+export const getDoctorPayoutDetails = async (doctorId) => {
+  try {
+    const { data } = await api.get(`/payments/doctors/${doctorId}/payout-details`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
 // -- Staff: overall earnings across verified doctors -----------------------
 
 // GET every verified doctor's earnings totals (Staff Settings > Overall Earnings).

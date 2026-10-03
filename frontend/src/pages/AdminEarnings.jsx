@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { X } from "lucide-react";
+import { X, Wallet, CreditCard, Landmark } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getOverallEarnings, getDoctorEarningsSummary, getDoctorEarnings } from "../api/paymentHandler";
+import {
+  getOverallEarnings,
+  getDoctorEarningsSummary,
+  getDoctorEarnings,
+  getDoctorPayoutDetails,
+} from "../api/paymentHandler";
 import { resolveMediaUrl } from "../api/axios";
 import AdminHeader from "../components/AdminHeader";
 
@@ -76,22 +81,28 @@ const EARNING_STATUS_STYLES = {
   void: { background: "#fee2e2", color: Colors.danger },
 };
 
+const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Landmark };
+
 function DoctorEarningsModal({ doctorId, onClose }) {
   const [detail, setDetail] = useState(null);
   const [earnings, setEarnings] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!doctorId) return;
     let active = true;
-    setLoading(true);
-    setError("");
-    Promise.all([getDoctorEarningsSummary(doctorId), getDoctorEarnings(doctorId)])
-      .then(([summaryData, earningsData]) => {
+    Promise.all([
+      getDoctorEarningsSummary(doctorId),
+      getDoctorEarnings(doctorId),
+      getDoctorPayoutDetails(doctorId).catch(() => []),
+    ])
+      .then(([summaryData, earningsData, methodsData]) => {
         if (!active) return;
         setDetail(summaryData);
         setEarnings(earningsData);
+        setPaymentMethods(methodsData || []);
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -105,6 +116,8 @@ function DoctorEarningsModal({ doctorId, onClose }) {
   }, [doctorId]);
 
   if (!doctorId) return null;
+
+  const selectedMethods = (paymentMethods || []).filter((m) => m.is_enabled);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4">
@@ -138,6 +151,87 @@ function DoctorEarningsModal({ doctorId, onClose }) {
             <p className="mt-3 text-center text-xs" style={{ color: Colors.textMute }}>
               From {detail.appointment_count} successful payment{detail.appointment_count === 1 ? "" : "s"}.
             </p>
+
+            {/* Selected Payment Methods (Configured in Settings.jsx) */}
+            <div className="mt-5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+                  Selected Payment Methods
+                </h3>
+                <span className="text-xs font-medium" style={{ color: Colors.textMute }}>
+                  {selectedMethods.length} enabled
+                </span>
+              </div>
+
+              {selectedMethods.length ? (
+                <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {selectedMethods.map((m) => {
+                    const Icon = METHOD_ICONS[m.method] || Wallet;
+                    return (
+                      <div
+                        key={m.method}
+                        className="rounded-xl border p-3.5 transition"
+                        style={{ borderColor: Colors.cardBorder, background: "#fafbfc" }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                              style={{ background: "#dcfce7", color: "#16a34a" }}
+                            >
+                              <Icon size={14} />
+                            </span>
+                            <span className="text-xs font-bold" style={{ color: Colors.textDark }}>
+                              {m.label}
+                            </span>
+                          </div>
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            style={{ background: "#dcfce7", color: "#16a34a" }}
+                          >
+                            Selected
+                          </span>
+                        </div>
+
+                        <div className="mt-2.5 space-y-1 text-xs">
+                          {m.account_name && (
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="shrink-0" style={{ color: Colors.textMute }}>Account Name:</span>
+                              <span className="font-medium text-right break-words" style={{ color: Colors.textDark }}>
+                                {m.account_name}
+                              </span>
+                            </div>
+                          )}
+                          {m.account_number && (
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="shrink-0" style={{ color: Colors.textMute }}>Account Number:</span>
+                              <span className="font-mono font-medium text-right break-all" style={{ color: Colors.textDark }}>
+                                {m.account_number}
+                              </span>
+                            </div>
+                          )}
+                          {m.method === "bank" && m.bank_name && (
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="shrink-0" style={{ color: Colors.textMute }}>Bank Name:</span>
+                              <span className="font-medium text-right break-words" style={{ color: Colors.textDark }}>
+                                {m.bank_name}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="mt-2.5 rounded-xl border border-dashed p-4 text-center text-xs"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                >
+                  Doctor has not selected any payment methods in Settings yet.
+                </div>
+              )}
+            </div>
 
             <h3 className="mt-5 text-sm font-semibold" style={{ color: Colors.textDark }}>
               Recent Earnings
@@ -197,8 +291,6 @@ export default function AdminEarnings() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
     getOverallEarnings()
       .then((data) => {
         if (active) setRows(data);

@@ -289,3 +289,35 @@ class PaymongoPaymentIdResolutionTests(TestCase):
         payment_id = get_payment_id_from_checkout_session("cs_123")
         self.assertEqual(payment_id, "pay_paid_2")
 
+
+class DoctorPayoutDetailsStaffTests(TestCase):
+    def setUp(self):
+        self.staff_user = _make_user("staff_payout@test.com", "staff")
+        self.doctor = Doctor.objects.create(user=_make_user("doc_payout@test.com", "doctor"))
+
+    def _auth_header(self, user):
+        token = RefreshToken.for_user(user).access_token
+        return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+    def test_staff_can_view_doctor_payout_details(self):
+        from payments.models import DoctorPayoutDetail
+        from core.encryption import encrypt_value
+        DoctorPayoutDetail.objects.create(
+            doctor=self.doctor,
+            method="gcash",
+            is_enabled=True,
+            account_name="Dr. Test",
+            account_number=encrypt_value("09123456789"),
+        )
+        resp = self.client.get(
+            f"/api/payments/doctors/{self.doctor.id}/payout-details",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(len(data), 3)
+        gcash = next(d for d in data if d["method"] == "gcash")
+        self.assertTrue(gcash["is_enabled"])
+        self.assertEqual(gcash["account_name"], "Dr. Test")
+        self.assertEqual(gcash["account_number"], "09123456789")
+
