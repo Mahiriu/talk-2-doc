@@ -818,6 +818,12 @@ def list_doctors(request, search: str = None, specialization: str = None):
             consultation_rates__rate_amount__isnull=False,
             availability_slots__is_active=True,
         )
+        .exclude(
+            user__deletion_requests__status__in=[
+                AccountDeletionRequest.Status.PENDING,
+                AccountDeletionRequest.Status.APPROVED,
+            ]
+        )
         .distinct()
         .order_by("id")
     )
@@ -849,6 +855,12 @@ def get_doctor(request, id: int):
             consultation_rates__isnull=False,
             consultation_rates__rate_amount__isnull=False,
             availability_slots__is_active=True,
+        )
+        .exclude(
+            user__deletion_requests__status__in=[
+                AccountDeletionRequest.Status.PENDING,
+                AccountDeletionRequest.Status.APPROVED,
+            ]
         )
         .distinct()
         .first()

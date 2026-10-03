@@ -146,6 +146,12 @@ def create_appointment(request, data: AppointmentCreateSchema):
     if doctor is None:
         raise HttpError(404, "Doctor not found")
 
+    doctor_has_scheduled_deletion = doctor.user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).exists()
+    if doctor_has_scheduled_deletion:
+        raise HttpError(400, "This doctor is not available for booking as their account is scheduled for deletion")
+
     if not doctor.verification_status:
         # Belt-and-suspenders: the patient listing already excludes unverified
         # doctors, but a stale/shared link could still point at a doctor_id
@@ -327,12 +333,18 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 f"This limit refreshes on {refresh_label}.",
             )
 
-    if (
-        request.user.role == "doctor"
-        and new_status == Appointment.Status.CONFIRMED
-        and not appointment.doctor.verification_status
-    ):
-        raise HttpError(403, "Only verified doctors can accept appointments")
+    if request.user.role == "doctor" and new_status == Appointment.Status.CONFIRMED:
+        if not appointment.doctor.verification_status:
+            raise HttpError(403, "Only verified doctors can accept appointments")
+        doctor_has_scheduled_deletion = request.user.deletion_requests.filter(
+            status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+        ).exists()
+        if doctor_has_scheduled_deletion:
+            raise HttpError(
+                403,
+                "You cannot accept appointments while your account deletion is scheduled. "
+                "Please cancel your account deletion request in Settings to accept appointments."
+            )
 
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")

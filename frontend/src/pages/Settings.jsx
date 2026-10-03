@@ -15,6 +15,7 @@ import {
   Landmark,
   Download,
   Clock,
+  ShieldAlert,
 } from "lucide-react";
 
 import api from "../api/axios";
@@ -36,8 +37,8 @@ import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import Navbar from "../components/Navbar";
-import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
+import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 
@@ -952,6 +953,7 @@ function AccountDeletionPanel({ user }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
@@ -977,24 +979,20 @@ function AccountDeletionPanel({ user }) {
     fetchActiveRequest();
   }, []);
 
-  const handleSubmitRequest = async (e) => {
-    e.preventDefault();
-    if (!reason.trim()) {
-      setError("Please provide a reason for your request.");
-      return;
-    }
+  const handleConfirmDelete = async (confirmedReason) => {
     setError("");
     setSuccess("");
     setSubmitting(true);
     try {
       const result = await requestAccountDeletion({
         request_type: "deletion",
-        reason: reason.trim(),
+        reason: confirmedReason.trim(),
       });
       setActiveRequest(result);
       setReason("");
+      setDeleteConfirmOpen(false);
       setSuccess(
-        "Your deletion request has been submitted. Your account remains active for the 30-day grace period, and you can cancel anytime."
+        "Your deletion request has been submitted. Your account is scheduled for deletion with a 30-day grace period, and you can cancel anytime."
       );
     } catch (err) {
       setError(extractError(err));
@@ -1077,8 +1075,19 @@ function AccountDeletionPanel({ user }) {
                 <p className="mt-1 text-xs text-slate-800 italic">"{activeRequest.reason}"</p>
               </div>
 
-              <div className="mt-4 rounded-xl bg-amber-100/60 p-3 text-[11px] text-amber-900 leading-relaxed">
-                <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+              <div className="mt-4 rounded-xl bg-amber-100/70 p-3.5 text-xs text-amber-950 leading-relaxed border border-amber-300/70 space-y-1.5">
+                <p className="font-bold text-amber-900 flex items-center gap-1.5">
+                  <ShieldAlert size={15} className="text-amber-700" />
+                  Active Account Restrictions:
+                </p>
+                <p className="text-amber-900 font-medium">
+                  {user?.role === "doctor"
+                    ? "• You cannot accept any appointments and your profile is hidden from patients."
+                    : "• You cannot book appointments with any doctors across the platform."}
+                </p>
+                <p className="text-[11px] text-amber-800/80 pt-1">
+                  <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+                </p>
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -1098,17 +1107,28 @@ function AccountDeletionPanel({ user }) {
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmitRequest} className="mt-6 space-y-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDeleteConfirmOpen(true);
+          }}
+          className="mt-6 space-y-5"
+        >
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">30-Day Grace Period Protection</h4>
             <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests remain active for 30 days before permanent deletion, allowing you to cancel anytime if you change your mind.
+              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests enter a 30-day cooling-off period before permanent deletion, allowing you to cancel anytime if you change your mind.
+            </p>
+            <p className="mt-2 text-xs font-semibold text-amber-800">
+              {user?.role === "doctor"
+                ? "Note: While scheduled for deletion, you cannot accept appointments and your profile will be hidden from patients."
+                : "Note: While scheduled for deletion, you will not be able to book any appointments with doctors."}
             </p>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Reason for deletion <span className="text-red-500">*</span>
+              Reason for deletion
             </label>
             <textarea
               rows={4}
@@ -1122,11 +1142,11 @@ function AccountDeletionPanel({ user }) {
 
           <div className="flex justify-end">
             <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-full border border-red-500 px-6 py-2.5 text-xs sm:text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="rounded-full bg-red-600 px-6 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 active:scale-95 cursor-pointer"
             >
-              {submitting ? "Submitting..." : "Request Account Deletion"}
+              Delete Account
             </button>
           </div>
         </form>
@@ -1180,6 +1200,16 @@ function AccountDeletionPanel({ user }) {
           </div>
         </div>
       )}
+
+      {/* Account Deletion Confirmation & Restrictions Modal */}
+      <DeleteAccountConfirmModal
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        onConfirm={handleConfirmDelete}
+        role={user?.role}
+        initialReason={reason}
+        submitting={submitting}
+      />
     </div>
   );
 }

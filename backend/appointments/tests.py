@@ -5,6 +5,8 @@ from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import AccountDeletionRequest, Doctor, Patient, User
 from appointments.models import Appointment, Review
+from doctors.models import ConsultationRate, DoctorAvailability
+from payments.models import DoctorPayoutDetail
 
 
 def _auth_header(user):
@@ -233,4 +235,123 @@ class PatientDeletionBookingRestrictionTests(TestCase):
         # Should NOT be blocked by the deletion check
         detail = resp.json().get("detail", "")
         self.assertNotIn("while your account deletion is scheduled", detail)
+
+
+class DoctorDeletionRestrictionTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="doc_del_test", email="doc_del_test@test.com", password="pass1234",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(
+            user=self.doctor_user,
+            verification_status=True,
+            practice_location="Metro Manila",
+            specialization="Diagnostics",
+        )
+        self.rate = ConsultationRate.objects.create(
+            doctor=self.doctor,
+            rate_amount=1000,
+            duration_minutes=30,
+        )
+        DoctorPayoutDetail.objects.create(
+            doctor=self.doctor,
+            method=DoctorPayoutDetail.Method.GCASH,
+            account_name="Gregory House",
+            account_number="09171234567",
+            is_enabled=True,
+        )
+        DoctorAvailability.objects.create(
+            doctor=self.doctor,
+            day_of_week=timezone.now().strftime("%A").lower(),
+            start_time="08:00:00",
+            end_time="18:00:00",
+            is_active=True,
+        )
+
+        self.patient_user = User.objects.create_user(
+            username="pat_del_test", email="pat_del_test@test.com", password="pass1234",
+            first_name="Lisa", last_name="Cuddy", role=User.Role.PATIENT,
+            date_of_birth="1990-01-01",
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def test_doctor_with_pending_deletion_cannot_accept_appointment(self):
+        appt = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_rate=self.rate,
+            consultation_type="Checkup",
+            schedule_date=timezone.now().date(),
+            schedule_time="10:00:00",
+            duration_minutes=30,
+            consultation_fee=1000,
+            status=Appointment.Status.PENDING,
+        )
+        AccountDeletionRequest.objects.create(
+            user=self.doctor_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({"status": "confirmed"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("cannot accept appointments while your account deletion is scheduled", resp.json().get("detail", ""))
+
+    def test_doctor_with_pending_deletion_cannot_be_booked_by_patient(self):
+        AccountDeletionRequest.objects.create(
+            user=self.doctor_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": self.rate.id,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("scheduled for deletion", resp.json().get("detail", ""))
+
+    def test_doctor_with_pending_deletion_is_excluded_from_listings(self):
+        # Before deletion request: doctor is in list
+        resp = self.client.get("/api/accounts/doctors")
+        self.assertEqual(resp.status_code, 200)
+        items = resp.json().get("items", resp.json())
+        doctor_ids = [d["id"] for d in items]
+        self.assertIn(self.doctor.id, doctor_ids)
+
+        # After deletion request: doctor is excluded
+        del_req = AccountDeletionRequest.objects.create(
+            user=self.doctor_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.get("/api/accounts/doctors")
+        items = resp.json().get("items", resp.json())
+        doctor_ids = [d["id"] for d in items]
+        self.assertNotIn(self.doctor.id, doctor_ids)
+
+        # Single doctor query also 404s
+        resp_single = self.client.get(f"/api/accounts/doctors/{self.doctor.id}")
+        self.assertEqual(resp_single.status_code, 404)
+
+        # Once cancelled, doctor is visible again
+        del_req.status = AccountDeletionRequest.Status.CANCELLED
+        del_req.save()
+        resp = self.client.get("/api/accounts/doctors")
+        items = resp.json().get("items", resp.json())
+        doctor_ids = [d["id"] for d in items]
+        self.assertIn(self.doctor.id, doctor_ids)
+
 
