@@ -66,7 +66,7 @@ class EarningOutSchema(Schema):
 
     @staticmethod
     def resolve_amount(obj):
-        return obj.net_amount
+        return obj.gross_amount
 
 class OwedDoctorSchema(Schema):
     doctor_id: int

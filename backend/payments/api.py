@@ -440,8 +440,8 @@ def my_earnings(request):
 def _earnings_summary_for(doctor):
     rows = DoctorEarning.objects.filter(doctor=doctor).exclude(status=DoctorEarning.Status.VOID)
     totals = rows.aggregate(
-        pending=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PENDING)),
-        paid=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PAID)),
+        pending=Sum("gross_amount", filter=Q(status=DoctorEarning.Status.PENDING)),
+        paid=Sum("gross_amount", filter=Q(status=DoctorEarning.Status.PAID)),
         count=Count("id"),
     )
     pending = totals["pending"] or Decimal("0.00")
@@ -468,7 +468,7 @@ def payouts_owed(request):
     rows = (
         DoctorEarning.objects.filter(status=DoctorEarning.Status.PENDING)
         .values("doctor", "currency")
-        .annotate(total_owed=Sum("net_amount"), pending_count=Count("id"))
+        .annotate(total_owed=Sum("gross_amount"), pending_count=Count("id"))
     )
     out = []
     for r in rows:
@@ -538,7 +538,7 @@ def create_payout(request, data: PayoutCreateSchema):
         if not earnings:
             raise HttpError(400, "This doctor has no pending earnings")
 
-        total = sum((e.net_amount for e in earnings), Decimal("0.00"))
+        total = sum((e.gross_amount for e in earnings), Decimal("0.00"))
         detail = doctor.payout_details.filter(is_enabled=True).first()
 
         payout = Payout.objects.create(

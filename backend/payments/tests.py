@@ -58,12 +58,12 @@ class DoctorEarningsTests(TestCase):
 
         earning = DoctorEarning.objects.get(appointment=appointment)
         self.assertEqual(earning.status, DoctorEarning.Status.PENDING)
-        self.assertEqual(earning.platform_fee, Decimal("15.00"))
-        self.assertEqual(earning.net_amount, Decimal("985.00"))
+        self.assertEqual(earning.platform_fee, Decimal("0.00"))
+        self.assertEqual(earning.net_amount, Decimal("1000.00"))
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["total_earned"], Decimal("985.00"))
-        self.assertEqual(summary["pending_payout"], Decimal("985.00"))
+        self.assertEqual(summary["total_earned"], Decimal("1000.00"))
+        self.assertEqual(summary["pending_payout"], Decimal("1000.00"))
         self.assertEqual(summary["paid_out"], Decimal("0.00"))
         self.assertEqual(summary["appointment_count"], 1)
 
@@ -130,8 +130,8 @@ class DoctorEarningsTests(TestCase):
         self.assertEqual(earning.status, DoctorEarning.Status.PAID)
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["total_earned"], Decimal("985.00"))
-        self.assertEqual(summary["paid_out"], Decimal("985.00"))
+        self.assertEqual(summary["total_earned"], Decimal("1000.00"))
+        self.assertEqual(summary["paid_out"], Decimal("1000.00"))
 
     def test_summary_sums_pending_and_paid_but_not_void(self):
         self._make_paid_appointment(fee=1000)
@@ -143,9 +143,9 @@ class DoctorEarningsTests(TestCase):
         voided_payment.save(update_fields=["status"])
 
         summary = _earnings_summary_for(self.doctor)
-        self.assertEqual(summary["pending_payout"], Decimal("985.00"))
-        self.assertEqual(summary["paid_out"], Decimal("492.50"))
-        self.assertEqual(summary["total_earned"], Decimal("1477.50"))
+        self.assertEqual(summary["pending_payout"], Decimal("1000.00"))
+        self.assertEqual(summary["paid_out"], Decimal("500.00"))
+        self.assertEqual(summary["total_earned"], Decimal("1500.00"))
         self.assertEqual(summary["appointment_count"], 2)
 
 

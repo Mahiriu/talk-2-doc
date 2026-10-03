@@ -158,7 +158,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                         <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
                           {new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount ?? e.amount, e.currency)}</td>
+                        <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.gross_amount ?? e.amount ?? e.net_amount, e.currency)}</td>
                         <td className="px-4 py-2.5">
                           <span
                             className="rounded-full px-2.5 py-1 text-xs font-semibold"
