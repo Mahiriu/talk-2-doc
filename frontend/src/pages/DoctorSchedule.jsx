@@ -1,13 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, Wand2, Banknote, AlertTriangle, X, Layers } from "lucide-react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { Link } from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarClock,
+  Wand2,
+  Banknote,
+  AlertTriangle,
+  X,
+  Layers,
+  Loader2,
+  Copy,
+  Clock,
+  Sparkles,
+} from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import {
   getMyAvailability,
   batchSaveAvailability,
   createAvailability,
-  updateAvailability,
   deleteAvailability,
   getMyRates,
   createRate,
@@ -31,18 +42,15 @@ const DocDash = {
 };
 
 const WEEKDAYS = [
-  { key: "monday", label: "Monday" },
-  { key: "tuesday", label: "Tuesday" },
-  { key: "wednesday", label: "Wednesday" },
-  { key: "thursday", label: "Thursday" },
-  { key: "friday", label: "Friday" },
-  { key: "saturday", label: "Saturday" },
-  { key: "sunday", label: "Sunday" },
+  { key: "monday", label: "Monday", short: "Mon", abbr: "M" },
+  { key: "tuesday", label: "Tuesday", short: "Tue", abbr: "T" },
+  { key: "wednesday", label: "Wednesday", short: "Wed", abbr: "W" },
+  { key: "thursday", label: "Thursday", short: "Thu", abbr: "T" },
+  { key: "friday", label: "Friday", short: "Fri", abbr: "F" },
+  { key: "saturday", label: "Saturday", short: "Sat", abbr: "S" },
+  { key: "sunday", label: "Sunday", short: "Sun", abbr: "S" },
 ];
 
-// Evidence-based session options:
-// - 15 min: Express / follow-up consults (Doctor Anywhere standard)
-// - 30 min: Comprehensive standard consult (Barbadillo et al. 2024 median of 29.0 mins)
 const SESSION_LENGTH_OPTIONS = [
   { value: 15, label: "15 min (Express)" },
   { value: 20, label: "20 min (Brief)" },
@@ -86,7 +94,7 @@ const SCHEDULE_PRESETS = [
   {
     id: "split_shift",
     title: "Split Shift (Dual Clinic)",
-    subtitle: "Mon–Fri, 9:00 AM – 12:00 PM & 2:00 PM – 6:00 PM (Lunch Break)",
+    subtitle: "Mon–Fri, 9:00 AM – 12:00 PM & 2:00 PM – 6:00 PM",
     days: ["monday", "tuesday", "wednesday", "thursday", "friday"],
     startTime: "09:00",
     endTime: "18:00",
@@ -119,9 +127,6 @@ const SCHEDULE_PRESETS = [
   },
 ];
 
-// The doctor sets one standard consultation fee here; it's stored as a
-// ConsultationRate row so the rest of the app (booking, doctor profile) can
-// keep reading fees the same way it already does.
 const STANDARD_RATE_LABEL = "Standard Consultation";
 const STANDARD_RATE_DEFAULT_DURATION = 30;
 const STANDARD_RATE_CURRENCY = "PHP";
@@ -148,15 +153,17 @@ function getFeeAdvisory(value) {
   return "";
 }
 
-const formatDuration = (minutes) => {
-  const m = Number(minutes);
-  if (m < 60) return `${m} min`;
-  const hrs = Math.floor(m / 60);
-  const rest = m % 60;
-  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`;
+const formatTime12h = (t) => {
+  if (!t) return "";
+  const parts = t.split(":");
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (Number.isNaN(h) || Number.isNaN(m)) return t;
+  const period = h >= 12 ? "PM" : "AM";
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${String(m).padStart(2, "0")} ${period}`;
 };
 
-// Backend TimeFields serialize as "HH:MM:SS"; <input type="time"> wants "HH:MM".
 const toInputTime = (t) => (t ? t.slice(0, 5) : "");
 const toApiTime = (t) => (t && t.length === 5 ? `${t}:00` : t);
 
@@ -176,17 +183,17 @@ function buildScheduleFromSlots(slots) {
   WEEKDAYS.forEach((d) => {
     schedule[d.key] = defaultDayState();
   });
-  
+
   const grouped = {};
   slots.forEach((s) => {
     if (!grouped[s.day_of_week]) grouped[s.day_of_week] = [];
     grouped[s.day_of_week].push(s);
   });
-  
+
   for (const [day, daySlots] of Object.entries(grouped)) {
     if (!schedule[day]) continue;
     schedule[day].checked = true;
-    schedule[day].original_ids = daySlots.map(s => s.id);
+    schedule[day].original_ids = daySlots.map((s) => s.id);
     schedule[day].session_length_minutes = daySlots[0].session_length_minutes;
     if (daySlots.length === 1) {
       schedule[day].start_time = toInputTime(daySlots[0].start_time);
@@ -195,7 +202,10 @@ function buildScheduleFromSlots(slots) {
       schedule[day].specific_times = [{ start_time: toInputTime(daySlots[0].start_time), end_time: "12:00" }];
     } else {
       schedule[day].is_specific = true;
-      schedule[day].specific_times = daySlots.map(s => ({ start_time: toInputTime(s.start_time), end_time: toInputTime(s.end_time) }));
+      schedule[day].specific_times = daySlots.map((s) => ({
+        start_time: toInputTime(s.start_time),
+        end_time: toInputTime(s.end_time),
+      }));
     }
   }
   return schedule;
@@ -213,7 +223,7 @@ function snapshotOriginal(schedule) {
 function validateDay(state) {
   const length = Number(state.session_length_minutes);
   if (!(length >= 5 && length <= 240)) return "Session length must be between 5 and 240 minutes.";
-  
+
   const checkSpan = (st, et) => {
     if (!st || !et) return "Times cannot be empty.";
     const [sh, sm] = st.split(":").map(Number);
@@ -231,12 +241,13 @@ function validateDay(state) {
       if (err) return err;
     }
 
-    // Check for overlaps between ranges on the same day
-    const intervals = state.specific_times.map((st) => {
-      const [sh, sm] = st.start_time.split(":").map(Number);
-      const [eh, em] = st.end_time.split(":").map(Number);
-      return { start: sh * 60 + sm, end: eh * 60 + em };
-    }).sort((a, b) => a.start - b.start);
+    const intervals = state.specific_times
+      .map((st) => {
+        const [sh, sm] = st.start_time.split(":").map(Number);
+        const [eh, em] = st.end_time.split(":").map(Number);
+        return { start: sh * 60 + sm, end: eh * 60 + em };
+      })
+      .sort((a, b) => a.start - b.start);
 
     for (let i = 0; i < intervals.length - 1; i++) {
       if (intervals[i].end > intervals[i + 1].start) {
@@ -250,7 +261,7 @@ function validateDay(state) {
 }
 
 const timeInputClass =
-  "w-full rounded-lg border border-gray-200 bg-slate-50 px-2.5 py-2 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
 
 function TimeAndLengthFields({ value, onChange, idPrefix }) {
   const handleSpecificChange = (index, field, val) => {
@@ -258,6 +269,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
     newTimes[index] = { ...newTimes[index], [field]: val };
     onChange({ ...value, specific_times: newTimes });
   };
+
   const addSpecificTime = () => {
     const last = value.specific_times[value.specific_times.length - 1];
     let nextStart = "13:00";
@@ -276,111 +288,132 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
         nextEnd = `${String(neh).padStart(2, "0")}:${String(nem).padStart(2, "0")}`;
       }
     }
-    onChange({ ...value, specific_times: [...value.specific_times, { start_time: nextStart, end_time: nextEnd }] });
+    onChange({
+      ...value,
+      specific_times: [...value.specific_times, { start_time: nextStart, end_time: nextEnd }],
+    });
   };
+
   const removeSpecificTime = (index) => {
-    onChange({ ...value, specific_times: value.specific_times.filter((_, i) => i !== index) });
+    onChange({
+      ...value,
+      specific_times: value.specific_times.filter((_, i) => i !== index),
+    });
   };
 
   return (
-    <div className="space-y-4 w-full">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
-            <input
-              type="radio"
-              checked={!value.is_specific}
-              onChange={() => onChange({ ...value, is_specific: false })}
-              className="h-3.5 w-3.5"
-              style={{ accentColor: DocDash.teal }}
-            />
-            Standard window
-          </label>
-          <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer" style={{ color: DocDash.textDark }}>
-            <input
-              type="radio"
-              checked={value.is_specific}
-              onChange={() => onChange({ ...value, is_specific: true })}
-              className="h-3.5 w-3.5"
-              style={{ accentColor: DocDash.teal }}
-            />
-            Specific time ranges / Discrete slots
-          </label>
+    <div className="space-y-3 w-full">
+      {/* Segmented Control Header (Remedy / Hypergryph inspired) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200/80 text-xs">
+          <button
+            type="button"
+            onClick={() => onChange({ ...value, is_specific: false })}
+            className={`px-3 py-1 rounded-md font-medium transition cursor-pointer ${
+              !value.is_specific
+                ? "bg-white text-slate-800 shadow-xs font-semibold"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Standard Window
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange({ ...value, is_specific: true })}
+            className={`px-3 py-1 rounded-md font-medium transition cursor-pointer ${
+              value.is_specific
+                ? "bg-white text-slate-800 shadow-xs font-semibold"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Discrete Slots
+          </button>
         </div>
       </div>
 
-      <div className={`grid gap-3 ${value.is_specific ? 'grid-cols-1 sm:max-w-xs' : 'grid-cols-1 sm:grid-cols-3'}`}>
-        {!value.is_specific && (
-          <>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-                Start time
-              </span>
-              <input
-                id={`${idPrefix}-start`}
-                type="time"
-                className={timeInputClass}
-                value={value.start_time}
-                onChange={(e) => onChange({ ...value, start_time: e.target.value })}
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-                End time
-              </span>
-              <input
-                id={`${idPrefix}-end`}
-                type="time"
-                className={timeInputClass}
-                value={value.end_time}
-                onChange={(e) => onChange({ ...value, end_time: e.target.value })}
-              />
-            </label>
-          </>
-        )}
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-            Session length
-          </span>
-          <select
-            id={`${idPrefix}-length`}
-            className={timeInputClass}
-            value={value.session_length_minutes}
-            onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
-          >
-            {SESSION_LENGTH_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {value.is_specific && (
-        <div className="rounded-xl border p-3.5 sm:p-4 mt-3 bg-slate-50 border-slate-200">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold" style={{ color: DocDash.textDark }}>
-              Specific time ranges <span className="font-normal text-slate-500">({value.specific_times?.length || 0} slot{value.specific_times?.length === 1 ? "" : "s"})</span>
-            </p>
+      {!value.is_specific ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              Start Time
+            </span>
+            <input
+              id={`${idPrefix}-start`}
+              type="time"
+              className={timeInputClass}
+              value={value.start_time}
+              onChange={(e) => onChange({ ...value, start_time: e.target.value })}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              End Time
+            </span>
+            <input
+              id={`${idPrefix}-end`}
+              type="time"
+              className={timeInputClass}
+              value={value.end_time}
+              onChange={(e) => onChange({ ...value, end_time: e.target.value })}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              Session Length
+            </span>
+            <select
+              id={`${idPrefix}-length`}
+              className={timeInputClass}
+              value={value.session_length_minutes}
+              onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
+            >
+              {SESSION_LENGTH_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Active Time Ranges ({value.specific_times?.length || 0})
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-medium text-slate-500">Session:</span>
+              <select
+                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-teal-400"
+                value={value.session_length_minutes}
+                onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
+              >
+                {SESSION_LENGTH_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {value.specific_times.map((st, i) => (
               <div
                 key={i}
-                className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-xs"
+                className="flex items-center gap-2 bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-2xs"
               >
                 <div className="flex items-center gap-1.5 flex-1 min-w-0">
                   <input
                     type="time"
-                    className="w-full min-w-0 rounded-md border border-gray-200 bg-slate-50 px-2 py-1.5 text-xs sm:text-sm outline-none transition focus:border-teal-400 focus:bg-white focus:ring-1 focus:ring-teal-200"
+                    className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs outline-none transition focus:border-teal-400 focus:bg-white"
                     value={st.start_time}
                     onChange={(e) => handleSpecificChange(i, "start_time", e.target.value)}
                   />
-                  <span className="text-xs text-slate-400 shrink-0 font-medium">to</span>
+                  <span className="text-xs text-slate-400 font-medium">to</span>
                   <input
                     type="time"
-                    className="w-full min-w-0 rounded-md border border-gray-200 bg-slate-50 px-2 py-1.5 text-xs sm:text-sm outline-none transition focus:border-teal-400 focus:bg-white focus:ring-1 focus:ring-teal-200"
+                    className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs outline-none transition focus:border-teal-400 focus:bg-white"
                     value={st.end_time}
                     onChange={(e) => handleSpecificChange(i, "end_time", e.target.value)}
                   />
@@ -389,30 +422,30 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                   <button
                     type="button"
                     onClick={() => removeSpecificTime(i)}
-                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1.5 rounded transition shrink-0 cursor-pointer"
+                    className="p-1 text-slate-400 hover:text-red-500 rounded transition cursor-pointer"
                     title="Remove slot"
                   >
-                    <X size={15} />
+                    <X size={14} />
                   </button>
                 )}
               </div>
             ))}
           </div>
-          <div className="mt-3.5 flex flex-wrap items-center gap-3 pt-1 border-t border-slate-200/60">
+
+          <div className="flex items-center justify-between pt-1 text-xs">
             <button
               type="button"
               onClick={addSpecificTime}
-              className="text-xs font-semibold text-teal-600 hover:text-teal-800 hover:underline cursor-pointer"
+              className="font-semibold text-teal-600 hover:text-teal-800 transition cursor-pointer"
             >
               + Add time range
             </button>
-            <span className="text-slate-300">|</span>
             <button
               type="button"
               onClick={() => onChange({ ...value, is_specific: false })}
-              className="text-xs text-slate-500 hover:text-slate-700 hover:underline cursor-pointer"
+              className="text-slate-400 hover:text-slate-600 transition cursor-pointer"
             >
-              Back to continuous standard window
+              Switch to continuous window
             </button>
           </div>
         </div>
@@ -423,14 +456,13 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
 
 export default function DoctorSchedule() {
   useRoleGuard(["doctor"]);
-  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [schedule, setSchedule] = useState(null);
   const [quickSetup, setQuickSetup] = useState(defaultDayState());
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState(null); // null | "success" | "error"
+  const [saveStatus, setSaveStatus] = useState(null);
   const [saveMessage, setSaveMessage] = useState("");
   const [fee, setFee] = useState("");
   const [feeError, setFeeError] = useState("");
@@ -442,32 +474,40 @@ export default function DoctorSchedule() {
 
   const feeAdvisory = getFeeAdvisory(fee);
 
-  const load = () => {
-    setLoading(true);
-    setLoadError("");
-    return Promise.all([getMyAvailability(), getMyRates(), getMyDoctorProfile()])
-      .then(([slots, rates, profile]) => {
-        const built = buildScheduleFromSlots(slots);
-        setSchedule(built);
-        originalRef.current = snapshotOriginal(built);
+  const fetchAllData = useCallback(async () => {
+    const [slots, rates, profile] = await Promise.all([
+      getMyAvailability(),
+      getMyRates(),
+      getMyDoctorProfile(),
+    ]);
+    const built = buildScheduleFromSlots(slots);
+    setSchedule(built);
+    originalRef.current = snapshotOriginal(built);
 
-        const rate = rates?.[0] ?? null;
-        feeRateIdRef.current = rate?.id ?? null;
-        const feeValue = rate ? String(rate.rate_amount) : "";
-        setFee(feeValue);
-        originalFeeRef.current = feeValue;
-        originalDurationRef.current = rate?.duration_minutes ?? STANDARD_RATE_DEFAULT_DURATION;
+    const rate = rates?.[0] ?? null;
+    feeRateIdRef.current = rate?.id ?? null;
+    const feeValue = rate ? String(rate.rate_amount) : "";
+    setFee(feeValue);
+    originalFeeRef.current = feeValue;
+    originalDurationRef.current = rate?.duration_minutes ?? STANDARD_RATE_DEFAULT_DURATION;
 
-        setVerified(Boolean(profile?.verification_status));
-      })
-      .catch((err) => setLoadError(err.message))
-      .finally(() => setLoading(false));
-  };
+    setVerified(Boolean(profile?.verification_status));
+  }, []);
 
   useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchAllData()
+      .catch((err) => {
+        if (active) setLoadError(err.message || "Failed to load schedule");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchAllData]);
 
   const toggleDay = (key) => {
     setSchedule((prev) => ({
@@ -570,6 +610,30 @@ export default function DoctorSchedule() {
     setFieldErrors({});
   };
 
+  const copyDayHoursToAllActive = (sourceKey) => {
+    const source = schedule[sourceKey];
+    if (!source) return;
+    setSchedule((prev) => {
+      const next = { ...prev };
+      WEEKDAYS.forEach((d) => {
+        if (next[d.key].checked && d.key !== sourceKey) {
+          next[d.key] = {
+            ...next[d.key],
+            start_time: source.start_time,
+            end_time: source.end_time,
+            session_length_minutes: source.session_length_minutes,
+            is_specific: source.is_specific,
+            specific_times: source.specific_times
+              ? JSON.parse(JSON.stringify(source.specific_times))
+              : [{ start_time: source.start_time, end_time: source.end_time }],
+          };
+        }
+      });
+      return next;
+    });
+    setFieldErrors({});
+  };
+
   const handleSave = async () => {
     if (!schedule) return;
     const errors = {};
@@ -609,14 +673,13 @@ export default function DoctorSchedule() {
 
       try {
         await batchSaveAvailability(allSlots);
-      } catch (batchErr) {
-        // Fallback to sequential deletion and creation if batch fails
+      } catch {
         const existingSlots = await getMyAvailability();
         for (const slot of existingSlots) {
           try {
             await deleteAvailability(slot.id);
-          } catch (err) {
-            // ignore
+          } catch {
+            // fallback ignore
           }
         }
 
@@ -625,7 +688,6 @@ export default function DoctorSchedule() {
         }
       }
 
-      // Determine the session duration from the active schedule (first checked day) or quick setup
       const activeDayKey = WEEKDAYS.find((d) => schedule[d.key]?.checked)?.key;
       const chosenDuration = activeDayKey
         ? Number(schedule[activeDayKey].session_length_minutes) || STANDARD_RATE_DEFAULT_DURATION
@@ -648,260 +710,431 @@ export default function DoctorSchedule() {
         }
       }
 
-      await load();
+      await fetchAllData();
       setSaveStatus("success");
       setSaveMessage("Your weekly schedule and consultation fee are now live for patients.");
     } catch (err) {
       setSaveStatus("error");
-      setSaveMessage(err.message);
+      setSaveMessage(err.message || "Failed to save schedule.");
     } finally {
       setSaving(false);
     }
   };
 
+  const activeDaysCount = schedule ? WEEKDAYS.filter((d) => schedule[d.key]?.checked).length : 0;
+
   return (
-    <div className="min-h-screen w-full" style={{ background: DocDash.page, color: DocDash.textDark }}>
+    <div className="min-h-screen w-full pb-20" style={{ background: DocDash.page, color: DocDash.textDark }}>
       <Navbar active="profile" />
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+        {/* Navigation Breadcrumb */}
         <Link
           to="/doctor-profile"
-          className="mb-4 inline-flex items-center gap-1 text-sm font-medium"
-          style={{ color: DocDash.green }}
+          className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-teal-600 hover:text-teal-800 transition"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={14} />
           Back to Profile
         </Link>
 
-        <div className="mb-6 flex items-center gap-3">
-          <span
-            className="flex h-10 w-10 items-center justify-center rounded-xl"
-            style={{ background: DocDash.greenTint, color: DocDash.green }}
-          >
-            <CalendarClock size={20} />
-          </span>
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold">
-              Set Your <span style={{ color: DocDash.green }}>Schedule</span>
-            </h1>
-            <p className="text-xs sm:text-sm" style={{ color: DocDash.textMute }}>
-              Choose which days you're available, your hours, how long each session runs, and your consultation fee.
-            </p>
+        {/* Tactical Header (Hypergryph / Remedy inspired) */}
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-200/60 shadow-2xs"
+              style={{ background: DocDash.greenTint, color: DocDash.green }}
+            >
+              <CalendarClock size={22} />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight">
+                  Doctor <span style={{ color: DocDash.green }}>Schedule</span>
+                </h1>
+                <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-700 tracking-wider">
+                  HOURS & RATES
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Configure your weekly clinical timetable, appointment lengths, and consultation rates.
+              </p>
+            </div>
           </div>
+
+          {/* Operational Status Pill (Hypergryph style status badge) */}
+          {schedule && (
+            <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs self-start sm:self-auto">
+              <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
+                <span>{activeDaysCount}/7 Days Active</span>
+              </div>
+              <span className="text-slate-200">|</span>
+              <div className="flex items-center gap-1">
+                {WEEKDAYS.map((d) => {
+                  const isActive = schedule[d.key]?.checked;
+                  return (
+                    <span
+                      key={d.key}
+                      title={`${d.label}: ${isActive ? "Active" : "Unavailable"}`}
+                      className={`h-5 w-5 rounded-md text-[10px] font-bold flex items-center justify-center transition ${
+                        isActive
+                          ? "bg-teal-600 text-white"
+                          : "bg-slate-100 text-slate-400"
+                      }`}
+                    >
+                      {d.abbr}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {loadError && (
-          <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: DocDash.danger }}>
-            {loadError}
+          <div className="mb-6 rounded-xl px-4 py-3 text-sm bg-red-50 border border-red-200 text-red-700 flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span>{loadError}</span>
           </div>
         )}
 
         {!loading && !verified && (
-          <div className="mb-6 rounded-xl px-4 py-3 text-sm" style={{ background: "#fffbeb", border: "1px solid #fde68a", color: "#b45309" }}>
-            You need to be verified before setting your schedule. You can still fill this in, but saving is disabled
-            until staff verifies your account.
+          <div className="mb-6 rounded-xl px-4 py-3 text-xs sm:text-sm bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2.5">
+            <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+            <span>
+              You need to be verified before your schedule goes live. You can configure hours now, but saving is locked until verification is approved.
+            </span>
           </div>
         )}
 
         {loading || !schedule ? (
-          <p className="py-10 text-center text-sm" style={{ color: DocDash.textMute }}>
-            Loading your schedule…
-          </p>
+          <div className="py-16 text-center space-y-3">
+            <Loader2 size={32} className="mx-auto animate-spin text-teal-600" />
+            <p className="text-sm font-medium text-slate-500">
+              Loading your clinical schedule…
+            </p>
+          </div>
         ) : (
-          <div className="space-y-5">
-            {/* Quick setup */}
-            <div className="rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
-              <div className="mb-4 flex items-center justify-between">
+          <div className="space-y-6">
+            {/* ========================================================
+                SECTION 01: QUICK SETUP & CLINICAL PRESETS
+                ======================================================== */}
+            <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
+              <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
-                  <Wand2 size={17} style={{ color: DocDash.teal }} />
-                  <h2 className="text-sm font-semibold">Quick setup & Clinical Templates</h2>
+                  <span className="font-mono text-xs font-bold text-teal-600">01 //</span>
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles size={16} className="text-teal-600" />
+                    <h2 className="text-sm font-bold text-slate-900">Quick Setup & Clinical Presets</h2>
+                  </div>
                 </div>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  Select a template to auto-populate
+                </span>
               </div>
 
-              {/* Recurrent Templates Selection */}
-              <div className="mb-5 rounded-xl border border-teal-100 bg-teal-50/30 p-3.5">
-                <div className="mb-2 flex items-center gap-1.5">
-                  <Layers size={14} className="text-teal-600" />
-                  <span className="text-xs font-semibold text-teal-900">Recurrent Schedule Templates</span>
-                  <span className="text-[10px] text-teal-600 font-medium">(Click any template to auto-configure days & hours)</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {/* 6 Clinical Presets Cards (Clean, tactical grid) */}
+              <div className="mb-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {SCHEDULE_PRESETS.map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
                       onClick={() => applyPreset(preset.id)}
-                      className="text-left rounded-lg border border-teal-200/80 bg-white p-2.5 hover:border-teal-500 hover:shadow-xs transition group cursor-pointer"
+                      className="group flex flex-col justify-between rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 text-left transition hover:border-teal-400 hover:bg-white hover:shadow-xs cursor-pointer"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800 group-hover:text-teal-700">{preset.title}</span>
-                        <span className="text-[10px] font-semibold bg-teal-50 text-teal-700 rounded px-1.5 py-0.5">
+                      <div className="flex items-start justify-between gap-1 mb-1.5">
+                        <span className="text-xs font-bold text-slate-800 group-hover:text-teal-700 transition">
+                          {preset.title}
+                        </span>
+                        <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 border border-teal-200/60 shrink-0">
                           {preset.sessionLength}m
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500 line-clamp-1">{preset.subtitle}</p>
+
+                      <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-slate-200/60">
+                        <span className="text-[11px] text-slate-500 font-medium truncate">
+                          {preset.isSpecific
+                            ? "Split Shift (Dual)"
+                            : `${formatTime12h(preset.startTime)} – ${formatTime12h(preset.endTime)}`}
+                        </span>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          {WEEKDAYS.map((d) => {
+                            const isIncluded = preset.days.includes(d.key);
+                            return (
+                              <span
+                                key={d.key}
+                                className={`text-[9px] font-bold px-0.5 ${
+                                  isIncluded ? "text-teal-600" : "text-slate-300"
+                                }`}
+                              >
+                                {d.abbr}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Day selection shortcuts */}
-              <div className="mb-4 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium" style={{ color: DocDash.textMute }}>
-                  Day shortcuts:
+              {/* Custom Batch Configurator */}
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Wand2 size={14} className="text-teal-600" />
+                    <span className="text-xs font-bold text-slate-800">
+                      Batch Configure Custom Hours
+                    </span>
+                  </div>
+                  {/* Day shortcut buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-slate-400 mr-1">Select:</span>
+                    <button
+                      type="button"
+                      onClick={() => selectDayGroup("weekdays")}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
+                    >
+                      Mon–Fri
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectDayGroup("weekends")}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
+                    >
+                      Sat–Sun
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectDayGroup("all")}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
+                    >
+                      All 7 Days
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectDayGroup("none")}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-600 hover:border-red-200 hover:bg-red-50 transition cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <TimeAndLengthFields
+                  idPrefix="quick"
+                  value={quickSetup}
+                  onChange={setQuickSetup}
+                />
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60">
+                  <button
+                    type="button"
+                    onClick={() => applyQuickSetupToTarget("checked")}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-2xs transition active:brightness-90 cursor-pointer"
+                    style={{ background: DocDash.teal }}
+                  >
+                    <Layers size={13} />
+                    Apply to Active Days
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickSetupToTarget("weekdays")}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 transition cursor-pointer"
+                  >
+                    Apply to Mon–Fri
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickSetupToTarget("all")}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 transition cursor-pointer"
+                  >
+                    Apply to All 7 Days
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* ========================================================
+                SECTION 02: CONSULTATION RATE
+                ======================================================== */}
+            <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
+              <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-teal-600">02 //</span>
+                  <div className="flex items-center gap-1.5">
+                    <Banknote size={16} className="text-teal-600" />
+                    <h2 className="text-sm font-bold text-slate-900">Consultation Rate</h2>
+                  </div>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  Philippine Teleconsultation (PHP)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => selectDayGroup("weekdays")}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-200 transition cursor-pointer"
-                >
-                  Mon–Fri (Weekdays)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectDayGroup("weekends")}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-200 transition cursor-pointer"
-                >
-                  Sat–Sun (Weekends)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectDayGroup("all")}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-200 transition cursor-pointer"
-                >
-                  All 7 Days
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectDayGroup("none")}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 hover:border-red-200 transition cursor-pointer"
-                >
-                  Deselect All
-                </button>
               </div>
 
-              <TimeAndLengthFields idPrefix="quick" value={quickSetup} onChange={setQuickSetup} />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div>
+                  <label className="block max-w-xs">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Standard Fee (PHP) <span className="text-red-500">*</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="flex h-10 items-center justify-center rounded-lg px-3 text-sm font-bold"
+                        style={{ background: DocDash.greenTint, color: DocDash.green }}
+                      >
+                        ₱
+                      </span>
+                      <input
+                        id="consultation-fee"
+                        type="number"
+                        min="0"
+                        step="1"
+                        inputMode="decimal"
+                        placeholder="e.g. 500"
+                        className={timeInputClass}
+                        value={fee}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFee(val);
+                          setFeeError(validateFee(val));
+                        }}
+                      />
+                    </div>
+                  </label>
 
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => applyQuickSetupToTarget("checked")}
-                  className="rounded-lg px-4 py-2 text-xs font-semibold text-white transition active:brightness-90 cursor-pointer"
-                  style={{ background: DocDash.teal }}
-                >
-                  Apply to checked days
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyQuickSetupToTarget("weekdays")}
-                  className="rounded-lg border border-teal-600 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 transition cursor-pointer"
-                >
-                  Apply to Mon–Fri
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyQuickSetupToTarget("all")}
-                  className="rounded-lg border border-teal-600 bg-white px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 transition cursor-pointer"
-                >
-                  Apply to All 7 Days
-                </button>
+                  {feeError && (
+                    <p className="mt-2 text-xs font-medium text-red-600 flex items-center gap-1">
+                      <AlertTriangle size={13} className="shrink-0" />
+                      {feeError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600 space-y-1.5">
+                  <p className="font-semibold text-slate-800">Rate Guidance</p>
+                  <p className="text-[11px] leading-relaxed">
+                    Standard Philippine teleconsultations typically range from ₱300 to ₱3,000. You have full autonomy to establish your rate according to your clinical specialty and credentials.
+                  </p>
+                  {feeAdvisory && !feeError && (
+                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 flex items-start gap-2">
+                      <AlertTriangle size={15} className="shrink-0 text-amber-600 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-amber-900">Benchmark Notice</p>
+                        <p className="text-[11px] text-amber-800 leading-snug">{feeAdvisory}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Consultation fee */}
-            <div className="rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
-              <div className="mb-4 flex items-center gap-2">
-                <Banknote size={17} style={{ color: DocDash.teal }} />
-                <h2 className="text-sm font-semibold">Consultation fee</h2>
+            {/* ========================================================
+                SECTION 03: WEEKLY TIMETABLE
+                ======================================================== */}
+            <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-teal-600">03 //</span>
+                  <div className="flex items-center gap-1.5">
+                    <Clock size={16} className="text-teal-600" />
+                    <h2 className="text-sm font-bold text-slate-900">Weekly Availability Timetable</h2>
+                  </div>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {activeDaysCount} of 7 days scheduled
+                </span>
               </div>
-              <p className="mb-4 text-xs" style={{ color: DocDash.textMute }}>
-                Set the fee patients will see and pay when booking a consultation with you.
-              </p>
-              <div className="grid grid-cols-1 gap-2.5 sm:max-w-md">
-                <label className="block sm:max-w-xs">
-                   <span className="mb-1 block text-xs font-medium" style={{ color: DocDash.textMute }}>
-                     Fee per consultation (PHP)
-                   </span>
-                   <div className="flex items-center gap-2">
-                     <span
-                       className="flex h-full items-center rounded-lg px-3 py-2 text-sm font-semibold"
-                       style={{ background: DocDash.greenTint, color: DocDash.green }}
-                     >
-                       ₱
-                     </span>
-                     <input
-                       id="consultation-fee"
-                       type="number"
-                       min="0"
-                       step="1"
-                       inputMode="decimal"
-                       placeholder="e.g. 500"
-                       className={timeInputClass}
-                       value={fee}
-                       onChange={(e) => {
-                         const val = e.target.value;
-                         setFee(val);
-                         setFeeError(validateFee(val));
-                       }}
-                     />
-                   </div>
-                 </label>
-                 {feeError && (
-                   <p className="text-xs" style={{ color: DocDash.danger }}>
-                     {feeError}
-                   </p>
-                 )}
-                 {feeAdvisory && !feeError && (
-                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2.5">
-                     <AlertTriangle size={16} className="shrink-0 text-amber-600 mt-0.5" />
-                     <div>
-                       <p className="font-semibold text-amber-800">Benchmark Notice</p>
-                       <p className="mt-0.5 text-amber-700 leading-relaxed">{feeAdvisory}</p>
-                     </div>
-                   </div>
-                 )}
-                 <p className="text-[11px] leading-relaxed" style={{ color: DocDash.textMute }}>
-                   Standard Philippine teleconsultations typically range from ₱300 to ₱3,000. You have full autonomy to set your rate based on your specialty and experience.
-                 </p>
-               </div>
-            </div>
 
-            {/* Weekly schedule */}
-            <div className="rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
-              <h2 className="mb-4 text-sm font-semibold">Weekly availability</h2>
-              <div className="divide-y" style={{ borderColor: DocDash.cardBorder }}>
+              {/* Roster of 7 Weekdays */}
+              <div className="space-y-2.5">
                 {WEEKDAYS.map((d) => {
                   const state = schedule[d.key];
-                  return (
-                    <div key={d.key} className="py-4 first:pt-0 last:pb-0" style={{ borderColor: DocDash.cardBorder }}>
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                        <label className="flex w-32 sm:w-36 shrink-0 items-center gap-2.5 text-sm font-medium pt-1 cursor-pointer">
+                  const isChecked = state.checked;
+                  const hasError = !!fieldErrors[d.key];
+
+                  // INACTIVE DAY: Clean, single-row compact bar
+                  if (!isChecked) {
+                    return (
+                      <div
+                        key={d.key}
+                        onClick={() => toggleDay(d.key)}
+                        className="group flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-2.5 transition hover:border-teal-400 hover:bg-teal-50/20 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3">
                           <input
                             type="checkbox"
-                            checked={state.checked}
+                            checked={false}
                             onChange={() => toggleDay(d.key)}
-                            style={{ accentColor: DocDash.green }}
-                            className="h-4 w-4"
+                            className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
                           />
-                          {d.label}
-                        </label>
-
-                        {state.checked ? (
-                          <div className="flex-1 min-w-0">
-                            <TimeAndLengthFields idPrefix={d.key} value={state} onChange={(next) => updateDay(d.key, next)} />
-                            {fieldErrors[d.key] && (
-                              <p className="mt-1.5 text-xs" style={{ color: DocDash.danger }}>
-                                {fieldErrors[d.key]}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <span
-                            className="flex-1 rounded-lg px-3 py-2 text-xs font-medium"
-                            style={{ background: "#f1f5f9", color: DocDash.textMute }}
-                          >
-                            Unavailable
+                          <span className="text-xs sm:text-sm font-medium text-slate-500 group-hover:text-slate-800 transition">
+                            {d.label}
                           </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="hidden sm:inline text-[11px] text-slate-400 group-hover:text-teal-600 transition font-medium">
+                            Click to activate
+                          </span>
+                          <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                            UNAVAILABLE
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  // ACTIVE DAY: Elevated card with teal left accent
+                  return (
+                    <div
+                      key={d.key}
+                      className={`rounded-xl border bg-white p-4 sm:p-5 shadow-2xs transition ${
+                        hasError
+                          ? "border-red-300 ring-1 ring-red-100"
+                          : "border-slate-200 border-l-4 border-l-teal-500"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+                        <div className="flex items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={true}
+                            onChange={() => toggleDay(d.key)}
+                            className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          />
+                          <span className="text-xs sm:text-sm font-bold text-slate-900">
+                            {d.label}
+                          </span>
+                          <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 border border-teal-200/60">
+                            ACTIVE
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyDayHoursToAllActive(d.key)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition cursor-pointer"
+                            title="Copy this day's hours to all other enabled days"
+                          >
+                            <Copy size={12} />
+                            <span>Copy to all active days</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-3">
+                        <TimeAndLengthFields
+                          idPrefix={d.key}
+                          value={state}
+                          onChange={(next) => updateDay(d.key, next)}
+                        />
+                        {hasError && (
+                          <p className="mt-2 text-xs font-medium text-red-600 flex items-center gap-1">
+                            <AlertTriangle size={13} className="shrink-0" />
+                            {fieldErrors[d.key]}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -910,16 +1143,42 @@ export default function DoctorSchedule() {
               </div>
             </div>
 
-            <div className="flex justify-end">
+            {/* ========================================================
+                STICKY COMMAND BAR (Remedy / Hypergryph Save Deck)
+                ======================================================== */}
+            <div className="sticky bottom-4 z-20 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-lg backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="flex items-center gap-3 w-full sm:w-auto">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-600 border border-teal-100">
+                  <CalendarClock size={20} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    {activeDaysCount} {activeDaysCount === 1 ? "day" : "days"} configured • {fee ? `₱${Number(fee).toLocaleString()}` : "₱0"} fee
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {!verified
+                      ? "Account verification required before saving schedule."
+                      : activeDaysCount === 0
+                      ? "Select at least one day to enable your clinical schedule."
+                      : "Ready to publish your weekly schedule for patient bookings."}
+                  </p>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || !verified || !fee || feeError || !WEEKDAYS.some(d => schedule[d.key]?.checked)}
-                title={!verified ? "You need to be verified before saving your schedule" : undefined}
-                className="rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-50"
-                style={{ background: DocDash.blue }}
+                disabled={saving || !verified || !fee || feeError || activeDaysCount === 0}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-95 disabled:opacity-50 cursor-pointer"
               >
-                {saving ? "Saving…" : "Save Schedule"}
+                {saving ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>Saving Schedule...</span>
+                  </>
+                ) : (
+                  <span>Save Schedule</span>
+                )}
               </button>
             </div>
           </div>
@@ -930,7 +1189,11 @@ export default function DoctorSchedule() {
         open={saveStatus === "loading" || saveStatus === "success" || saveStatus === "error"}
         status={saveStatus === "loading" ? "loading" : saveStatus === "error" ? "error" : "success"}
         title={
-          saveStatus === "loading" ? "Saving your schedule…" : saveStatus === "error" ? "Couldn't save schedule" : "Schedule saved"
+          saveStatus === "loading"
+            ? "Saving your schedule…"
+            : saveStatus === "error"
+            ? "Couldn't save schedule"
+            : "Schedule saved"
         }
         message={saveStatus === "loading" ? "Please wait a moment." : saveMessage}
         accent={DocDash.blue}
