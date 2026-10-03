@@ -706,11 +706,8 @@ export default function EmrForm() {
                   ))}
                 </div>
               </Field>
-              <Field label="Room">
-                <input value={form.room} onChange={set("room")} className={softInput} placeholder="e.g. 204" />
-              </Field>
 
-              <Field label="Record name" className="sm:col-span-2">
+              <Field label="Record name">
                 <input
                   value={form.name}
                   onChange={set("name")}
