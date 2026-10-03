@@ -55,12 +55,17 @@ class StaffDoctorEarningsSchema(Schema):
 
 class EarningOutSchema(Schema):
     id: int
+    amount: Optional[Decimal] = None
     gross_amount: Decimal
     platform_fee: Decimal
     net_amount: Decimal
     currency: str
     status: str
     created_at: datetime
+
+    @staticmethod
+    def resolve_amount(obj):
+        return obj.net_amount
 
 class OwedDoctorSchema(Schema):
     doctor_id: int

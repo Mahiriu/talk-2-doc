@@ -219,7 +219,7 @@ class RefundReviewTests(TestCase):
         # Must return clean 400 rather than crashing with 500 NameError
         self.assertEqual(resp.status_code, 400)
         data = resp.json()
-        self.assertIn("PayMongo Refund API error", data.get("detail", ""))
+        self.assertIn("Refund request could not be processed", data.get("detail", ""))
 
     @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
     @patch("payments.api.create_refund")

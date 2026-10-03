@@ -123,9 +123,7 @@ export default function DoctorEarningsPanel() {
           <thead>
             <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Gross</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Net</th>
+              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
               <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
             </tr>
           </thead>
@@ -136,9 +134,7 @@ export default function DoctorEarningsPanel() {
                   <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
                     {new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                   </td>
-                  <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{formatMoney(e.gross_amount, e.currency)}</td>
-                  <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{formatMoney(e.platform_fee, e.currency)}</td>
-                  <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount, e.currency)}</td>
+                  <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.net_amount ?? e.amount, e.currency)}</td>
                   <td className="px-4 py-2.5">
                     <span
                       className="rounded-full px-2.5 py-1 text-xs font-semibold"
@@ -151,7 +147,7 @@ export default function DoctorEarningsPanel() {
               ))
             ) : (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                <td colSpan={3} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
                   No successful payments yet.
                 </td>
               </tr>
