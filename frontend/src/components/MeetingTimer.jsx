@@ -92,8 +92,8 @@ export default function MeetingTimer({ scheduleDate, scheduleTime, durationMinut
 
   // pending / confirmed
   let label;
-  let tone = Colors.amberText;
-  let bg = Colors.amberBg;
+  let tone = Colors.textMute;
+  let bg = "#f1f5f9";
   if (now < start.getTime()) {
     label = `Starts in ${formatCountdown(start.getTime() - now)}`;
   } else if (now <= end.getTime()) {

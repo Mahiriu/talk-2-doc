@@ -332,12 +332,18 @@ export default function Appointments() {
             style={
               cancellationStatus.limit_reached
                 ? { background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }
-                : { background: Colors.blueTint, border: "1px solid #bfdbfe", color: Colors.blue }
+                : { background: "#f8fafc", border: `1px solid ${Colors.cardBorder}`, color: Colors.textMute }
             }
           >
-            {cancellationStatus.limit_reached
-              ? `You've used all ${cancellationStatus.max} cancellations allowed this week, so the Cancel and refund buttons are grayed out below. This limit refreshes on ${formatLongDate(cancellationStatus.refreshes_at)}.`
-              : `You have ${cancellationStatus.remaining} of ${cancellationStatus.max} cancellations left this week. Resets on ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+            {cancellationStatus.limit_reached ? (
+              <span className="font-medium text-red-700">
+                You've used all {cancellationStatus.max} cancellations allowed this week. The Cancel and refund options are temporarily disabled until {formatLongDate(cancellationStatus.refreshes_at)}.
+              </span>
+            ) : (
+              <span>
+                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this week. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>.
+              </span>
+            )}
           </div>
         )}
 
@@ -507,8 +513,11 @@ export default function Appointments() {
                       <button
                         type="button"
                         onClick={() => (isCancelling ? closeCancel() : openCancel(a.id))}
-                        className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-red-50"
-                        style={{ borderColor: "#fecaca", color: Colors.danger }}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                          isCancelling
+                            ? "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                        }`}
                       >
                         {isCancelling ? "Never Mind" : "Cancel"}
                       </button>
@@ -585,10 +594,9 @@ export default function Appointments() {
                   {isCancelling && (
                     <form
                       onSubmit={(e) => submitCancel(e, a)}
-                      className="w-full rounded-xl p-3 text-sm sm:basis-full"
-                      style={{ border: "1px solid #fecaca", background: "#fef2f2" }}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm sm:basis-full"
                     >
-                      <label className="block text-xs font-medium" style={{ color: Colors.danger }}>
+                      <label className="block text-xs font-medium text-slate-700">
                         Reason for cancellation
                       </label>
                       <input
@@ -596,7 +604,7 @@ export default function Appointments() {
                         onChange={(e) => setCancelReason(e.target.value)}
                         required
                         autoFocus
-                        className="mt-1 w-full rounded-lg border border-red-200 px-2.5 py-1.5 text-sm"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                         placeholder="e.g. Patient requested reschedule"
                       />
                       {!isDoctor && a.is_paid && (
@@ -608,20 +616,19 @@ export default function Appointments() {
                           onChange={setRefundReason}
                         />
                       )}
-                      {cancelError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{cancelError}</p>}
-                      <div className="mt-3 flex justify-end gap-2">
+                      {cancelError && <p className="mt-2 text-xs text-red-600">{cancelError}</p>}
+                      <div className="mt-3.5 flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={closeCancel}
-                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
+                          className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
                         >
                           Back
                         </button>
                         <button
                           type="submit"
                           disabled={cancelSaving}
-                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                          style={{ background: Colors.danger }}
+                          className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
                         >
                           {cancelSaving ? "Cancelling…" : "Confirm Cancellation"}
                         </button>
