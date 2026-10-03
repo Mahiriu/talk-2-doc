@@ -92,6 +92,16 @@ export const getMyEarnings = async () => {
 
 // GET which of the 3 methods this doctor has enabled, for gating
 // PatientBooking's payment-channel step (no account details are exposed).
+// GET a doctor's payout details from Settings (account details + enabled status for staff view)
+export const getDoctorPayoutDetails = async (doctorId) => {
+  try {
+    const { data } = await api.get(`/payments/doctors/${doctorId}/payout-details`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
 export const getDoctorPaymentMethods = async (doctorId) => {
   try {
     const { data } = await api.get(`/payments/doctors/${doctorId}/payment-methods`);
@@ -128,6 +138,16 @@ export const getDoctorEarningsSummary = async (doctorId) => {
 export const getDoctorEarnings = async (doctorId) => {
   try {
     const { data } = await api.get(`/payments/doctors/${doctorId}/earnings`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET all platform payment transfer fee logs and totals (Staff Overall Earnings).
+export const getTransactionFeeLogs = async () => {
+  try {
+    const { data } = await api.get("/payments/transaction-fee-logs");
     return data;
   } catch (error) {
     throw new Error(extractError(error));
