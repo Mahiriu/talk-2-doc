@@ -37,6 +37,7 @@ import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import Navbar from "../components/Navbar";
+import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
@@ -863,6 +864,7 @@ function BackupPanel() {
 
 function SupportPanel() {
   const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(null);
   const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
 
   const handleCardClick = (key) => {
