@@ -101,7 +101,7 @@ export default function AdminRefunds() {
           <div>
             <h1 className="text-xl font-bold sm:text-2xl">Refund Requests</h1>
             <p className="mt-1 text-sm" style={{ color: Colors.textMute }}>
-              Review refunds patients requested when cancelling paid appointments. Standard 1.5% processing fees apply to transfer disbursements.
+              Review refunds patients requested when cancelling paid appointments.
             </p>
           </div>
 
@@ -175,12 +175,7 @@ export default function AdminRefunds() {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500">{formatDate(row.requested_at)}</td>
-                    <td className="px-6 py-4">
-                      <div className="font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</div>
-                      <div className="text-[11px] font-normal text-slate-500">
-                        Net: {formatFee((row.amount * 0.985).toFixed(2), row.currency)} (1.5% fee)
-                      </div>
-                    </td>
+                    <td className="px-6 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
                     <td className="px-6 py-4"><RefundStatusBadge status={row.status} /></td>
                     <td className="px-6 py-4">
                       <Link

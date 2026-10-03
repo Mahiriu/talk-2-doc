@@ -983,8 +983,8 @@ export default function PatientBooking() {
                 </div>
 
                 <p className="mt-4 text-xs" style={{ color: Colors.muted }}>
-                  Your booking fee will be refunded if you cancel the appointment, or if the doctor does not
-                  attend the consultation. Please note that transfers across refund processes may include a standard 1.5% processing fee.
+                  Your booking fee will be refunded in full if you cancel the appointment, or if the doctor does not
+                  attend the consultation.
                 </p>
 
                 <div className="mt-8 flex flex-col items-center gap-3">

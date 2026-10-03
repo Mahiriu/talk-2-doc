@@ -758,7 +758,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                     recipient=patient_user,
                     notification_type=Notification.NotificationType.REFUND_APPROVED,
                     title="Refund Successful",
-                    body=f"Your {fee_label} refund for your consultation with {doctor_label} was successful. (Note: A standard 1.5% processing fee may apply on transfer/refund processing.)",
+                    body=f"Your {fee_label} refund for your consultation with {doctor_label} was successful.",
                     link="/appointments",
                     is_urgent=True,
                 )
@@ -767,7 +767,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
                     recipient=doctor_user,
                     notification_type=Notification.NotificationType.REFUND_APPROVED,
                     title="Refund Approved - Funds Deducted",
-                    body=f"A refund of {fee_label} for {patient_name} has been approved and deducted from your earnings. (Note: A standard 1.5% processing fee may apply on transfer/refund processing.)",
+                    body=f"A refund of {fee_label} for {patient_name} has been approved and deducted from your earnings.",
                     link="/doctor-dashboard",
                     is_urgent=True,
                 )

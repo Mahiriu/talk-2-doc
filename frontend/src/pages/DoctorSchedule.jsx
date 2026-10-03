@@ -831,31 +831,7 @@ export default function DoctorSchedule() {
                     </p>
                   )}
 
-                  {Boolean(fee && !feeError && Number(fee) > 0) && (
-                    <div className="mt-3 max-w-xs rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xs space-y-1.5">
-                      <div className="flex items-center justify-between text-slate-600">
-                        <span>Consultation Fee:</span>
-                        <span className="font-semibold text-slate-800">
-                          ₱{Number(fee).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-slate-600">
-                        <span>PayMongo deducts (1.5%):</span>
-                        <span className="font-semibold text-slate-700">
-                          -₱{(Number(fee) * 0.015).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                      <div className="border-t border-slate-100 pt-1.5 flex items-center justify-between font-medium">
-                        <span className="text-slate-700">You receive in wallet:</span>
-                        <span className="font-bold text-emerald-700">
-                          ₱{(Number(fee) * 0.985).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                      <p className="pt-0.5 text-[10px] text-slate-400 leading-tight">
-                        Effective rate: 1.34% payment rail fee + 12% VAT on fee = 1.50%.
-                      </p>
-                    </div>
-                  )}
+
                 </div>
 
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600 space-y-1.5">
@@ -863,9 +839,7 @@ export default function DoctorSchedule() {
                   <p className="text-[11px] leading-relaxed">
                     Standard Philippine teleconsultations typically range from ₱300 to ₱3,000. You have full autonomy to establish your rate according to your clinical specialty and credentials.
                   </p>
-                  <p className="text-[11px] leading-relaxed text-slate-500">
-                    PayMongo automatically deducts a 1.5% processing fee (1.34% + 12% VAT) from consultation payments before funds reach your payout wallet.
-                  </p>
+
                   {feeAdvisory && !feeError && (
                     <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 flex items-start gap-2">
                       <AlertTriangle size={15} className="shrink-0 text-amber-600 mt-0.5" />

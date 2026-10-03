@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { ChevronLeft, ChevronRight, X, Loader2, Calendar, Clock } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Loader2, Calendar, Clock, AlertCircle } from "lucide-react";
 import { getDoctorAvailability } from "../api/doctorAppointmentHandler";
 import { getAvailableSlots, requestReschedule } from "../api/patientAppointmentHandler";
 
@@ -61,7 +61,7 @@ function buildSlotsForDay(slotsForDay, defaultDuration = 30) {
     .sort((a, b) => a.start.localeCompare(b.start));
 }
 
-export default function RescheduleModal({ open, appointment, doctorName, onClose, onSuccess }) {
+function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) {
   const today = useMemo(() => new Date(), []);
   const todayAtMidnight = useMemo(
     () => new Date(today.getFullYear(), today.getMonth(), today.getDate()),
@@ -75,24 +75,15 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
   const [reason, setReason] = useState("");
 
   const [weeklyAvailability, setWeeklyAvailability] = useState([]);
-  const [takenSlots, setTakenSlots] = useState(new Set());
-  const [loadingDoctor, setLoadingDoctor] = useState(false);
+  const [takenSlots, setTakenSlots] = useState(() => new Set());
+  const [loadingDoctor, setLoadingDoctor] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  // Reset when opened
+  // Load doctor availability
   useEffect(() => {
-    if (!open || !appointment?.doctor_id) return;
     let active = true;
-    setViewYear(today.getFullYear());
-    setViewMonth(today.getMonth());
-    setSelectedDay(null);
-    setSelectedSlot(null);
-    setReason("");
-    setError("");
-    setLoadingDoctor(true);
-
     getDoctorAvailability(appointment.doctor_id)
       .then((data) => {
         if (!active) return;
@@ -109,7 +100,7 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
     return () => {
       active = false;
     };
-  }, [open, appointment, today]);
+  }, [appointment.doctor_id]);
 
   const availableWeekdays = useMemo(
     () => new Set(weeklyAvailability.filter((a) => a.is_active).map((a) => a.day_of_week)),
@@ -156,16 +147,12 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
     return buildSlotsForDay(daySlots, appointment?.duration_minutes || 30);
   }, [selectedDay, viewYear, viewMonth, weeklyAvailability, appointment]);
 
-  // Fetch booked slots for the selected date
+  // Fetch booked slots when a date is selected
   useEffect(() => {
     if (!scheduleDate || !appointment?.doctor_id) {
-      setTakenSlots(new Set());
       return;
     }
     let active = true;
-    setLoadingSlots(true);
-    setSelectedSlot(null);
-
     getAvailableSlots(appointment.doctor_id, scheduleDate)
       .then((booked) => {
         if (!active) return;
@@ -186,9 +173,7 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
     return () => {
       active = false;
     };
-  }, [scheduleDate, appointment]);
-
-  if (!open || !appointment) return null;
+  }, [scheduleDate, appointment.doctor_id]);
 
   const todayDateStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
   const nowTimeStr = `${pad(today.getHours())}:${pad(today.getMinutes())}:${pad(today.getSeconds())}`;
@@ -218,25 +203,26 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 sm:p-6">
-      <div className="w-full max-w-3xl rounded-xl bg-white text-zinc-900 border border-zinc-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 sm:p-6">
+      <div className="w-full max-w-3xl rounded-2xl bg-white text-slate-800 border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 sm:px-6 border-b border-zinc-200 bg-white">
+        <div className="flex items-center justify-between px-5 py-4 sm:px-6 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-3">
-            <div className="h-6 w-1 bg-zinc-900 rounded-xs" />
+            <div className="h-6 w-1.5 bg-[#2bb673] rounded-full" />
             <div>
-              <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-950">
+              <h2 className="text-base font-semibold text-slate-800">
                 Reschedule Consultation
               </h2>
-              <p className="text-[11px] font-mono text-zinc-500 uppercase tracking-tight">
-                {doctorName || "Doctor"} {appointment.consultation_type ? `// ${appointment.consultation_type}` : ""}
+              <p className="text-xs text-slate-500">
+                {doctorName || "Doctor"}
+                {appointment.consultation_type ? ` • ${appointment.consultation_type}` : ""}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
             aria-label="Close"
           >
             <X size={18} />
@@ -244,74 +230,71 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
         </div>
 
         {/* Current Slot Info Bar */}
-        <div className="border-b border-zinc-200 bg-zinc-50/80 px-5 py-2.5 sm:px-6 text-[11px] font-mono text-zinc-600 flex flex-wrap items-center justify-between gap-2">
+        <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 sm:px-6 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-semibold uppercase tracking-wider text-zinc-500">Current Slot:</span>
-            <span className="inline-flex items-center gap-1 font-medium text-zinc-800">
-              <Calendar size={12} className="text-zinc-400" />
+            <span className="font-semibold text-slate-500">Current Slot:</span>
+            <span className="inline-flex items-center gap-1 font-medium text-slate-800">
+              <Calendar size={13} className="text-[#2bb673]" />
               {formatShortDate(appointment.schedule_date)}
             </span>
-            <span className="inline-flex items-center gap-1 font-medium text-zinc-800">
-              <Clock size={12} className="text-zinc-400" />
+            <span className="inline-flex items-center gap-1 font-medium text-slate-800">
+              <Clock size={13} className="text-[#2bb673]" />
               {formatTime(appointment.schedule_time)}
             </span>
-            <span className="text-zinc-400">({appointment.duration_minutes || 30} min)</span>
+            <span className="text-slate-400">({appointment.duration_minutes || 30} mins)</span>
           </div>
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-            Escrow Maintained · ₱0.00 Extra Fee
+          <div className="text-xs text-slate-500 font-medium">
+            No additional reschedule fee
           </div>
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto flex-1">
+        <div className="p-5 sm:p-6 overflow-y-auto flex-1 bg-slate-50/30">
           {error && (
-            <div className="mb-4 rounded border border-red-200 bg-red-50/70 p-3 text-xs text-red-700 font-mono">
-              [ERROR] {error}
+            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2">
+              <AlertCircle size={15} className="shrink-0 text-red-600" />
+              <span>{error}</span>
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* Column 1: Doctor Calendar */}
-            <div className="flex flex-col">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                  01 // SELECT DATE
-                </span>
-                {loadingDoctor && (
-                  <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-1">
-                    <Loader2 size={10} className="animate-spin" /> Loading
-                  </span>
-                )}
-              </div>
-
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50/40 p-3.5">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+              <div>
                 {/* Month navigation */}
-                <div className="flex items-center justify-between pb-3 mb-2 border-b border-zinc-200">
+                <div className="flex items-center justify-between gap-2 mb-4">
                   <button
                     type="button"
                     onClick={() => changeMonth(-1)}
-                    className="p-1 rounded text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 transition"
+                    className="p-1 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                    aria-label="Previous month"
                   >
-                    <ChevronLeft size={16} />
+                    <ChevronLeft size={18} />
                   </button>
-                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-900 font-mono">
-                    {MONTHS[viewMonth]} {viewYear}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-800">
+                      {MONTHS[viewMonth]} {viewYear}
+                    </span>
+                    {loadingDoctor && (
+                      <Loader2 size={13} className="animate-spin text-[#2bb673]" />
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => changeMonth(1)}
-                    className="p-1 rounded text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 transition"
+                    className="p-1 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                    aria-label="Next month"
                   >
-                    <ChevronRight size={16} />
+                    <ChevronRight size={18} />
                   </button>
                 </div>
 
                 {/* Day Grid */}
-                <table className="w-full text-center text-xs border-collapse table-fixed">
+                <table className="w-full text-center text-xs border-collapse">
                   <thead>
                     <tr>
                       {DOW_LABELS.map((d) => (
-                        <th key={d} className="pb-2 text-[10px] font-mono font-semibold text-zinc-400">
+                        <th key={d} className="pb-2 font-semibold text-[#2bb673]">
                           {d}
                         </th>
                       ))}
@@ -334,24 +317,23 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
                                   onClick={() => {
                                     setSelectedDay(day);
                                     setSelectedSlot(null);
+                                    setTakenSlots(new Set());
+                                    setLoadingSlots(true);
                                   }}
-                                  className={`relative h-8 w-8 mx-auto rounded text-xs font-mono transition flex flex-col items-center justify-center ${
+                                  className={`h-7 w-7 rounded-md text-xs transition active:brightness-90 ${
                                     isSelected
-                                      ? "bg-zinc-900 text-white font-bold shadow-xs"
-                                      : disabled
-                                      ? "text-zinc-300 cursor-not-allowed"
+                                      ? "bg-[#2bb673] text-white font-bold shadow-xs"
                                       : available
-                                      ? "text-zinc-900 font-semibold hover:bg-zinc-200/70 cursor-pointer"
-                                      : "text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+                                      ? "bg-[#dcfce7] text-[#199e62] font-semibold hover:brightness-95 cursor-pointer"
+                                      : disabled
+                                      ? "text-slate-300 cursor-not-allowed"
+                                      : "text-slate-700 hover:bg-slate-100 cursor-pointer"
                                   }`}
                                 >
-                                  <span>{day}</span>
-                                  {available && !isSelected && (
-                                    <span className="absolute bottom-1 h-1 w-1 rounded-full bg-emerald-600" />
-                                  )}
+                                  {day}
                                 </button>
                               ) : (
-                                <span className="block h-8 w-8" />
+                                <span className="block h-7 w-7" />
                               )}
                             </td>
                           );
@@ -360,99 +342,101 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
                     ))}
                   </tbody>
                 </table>
+              </div>
 
-                {/* Legend */}
-                <div className="mt-3 pt-2.5 border-t border-zinc-200 flex items-center justify-between text-[10px] font-mono text-zinc-500">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                    <span>Doctor Available</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-zinc-300" />
-                    <span>Unavailable</span>
-                  </div>
-                </div>
+              {/* Legend */}
+              <div className="mt-4 pt-3 border-t border-slate-100 flex gap-2 text-xs">
+                <span className="rounded-md px-3 py-1 bg-[#dcfce7] text-[#199e62] font-medium">
+                  Available
+                </span>
+                <span className="rounded-md px-3 py-1 bg-slate-100 text-slate-400">
+                  Unavailable
+                </span>
               </div>
             </div>
 
             {/* Column 2: Time Slots & Notes */}
-            <div className="flex flex-col justify-between">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                    02 // SELECT TIME SLOT
-                  </span>
-                  {selectedDay && (
-                    <span className="text-[10px] font-mono text-zinc-600 font-medium">
-                      {formatShortDate(scheduleDate)}
-                    </span>
-                  )}
-                </div>
+                <p className="text-sm font-semibold mb-3 text-slate-800">Time:</p>
 
-                {!selectedDay ? (
-                  <div className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 p-6 text-center text-xs font-mono text-zinc-400">
-                    AWAITING DATE SELECTION
-                    <p className="mt-1 text-[11px] font-sans text-zinc-500">
-                      Click an active date on the calendar to view available consultation slots.
+                <div className="space-y-2 overflow-y-auto max-h-56 pr-1">
+                  {!selectedDay ? (
+                    <p className="text-xs text-slate-500 py-6 text-center">
+                      Select an available date to see open times.
                     </p>
-                  </div>
-                ) : loadingSlots ? (
-                  <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-6 text-center text-xs font-mono text-zinc-500 flex items-center justify-center gap-2">
-                    <Loader2 size={14} className="animate-spin text-zinc-700" />
-                    RETRIEVING OPEN SLOTS...
-                  </div>
-                ) : slotsForSelectedDay.length === 0 ? (
-                  <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-5 text-center text-xs font-mono text-zinc-500">
-                    NO OPERATING HOURS ON THIS DAY
-                    <p className="mt-1 text-[11px] font-sans text-zinc-400">
-                      Doctor is not scheduled on this day of the week. Please select another date.
+                  ) : loadingSlots ? (
+                    <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
+                      <Loader2 size={16} className="animate-spin text-[#2bb673]" />
+                      <span>Loading available times...</span>
+                    </div>
+                  ) : slotsForSelectedDay.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-6 text-center">
+                      No time slots available on this date.
                     </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
-                    {slotsForSelectedDay.map((slot) => {
+                  ) : (
+                    slotsForSelectedDay.map((slot) => {
                       const isTaken = takenSlots.has(slot.start);
                       const isPast = !isTaken && isPastSlot(slot);
-                      const isDisabled = isTaken || isPast;
-                      const isSelected = selectedSlot?.start === slot.start;
+                      const isCurrentSlot =
+                        scheduleDate === appointment.schedule_date &&
+                        slot.start.slice(0, 5) === appointment.schedule_time.slice(0, 5);
+                      const isDisabled = isTaken || isPast || isCurrentSlot;
+                      const isChecked = selectedSlot?.start === slot.start;
+
+                      let statusText = "Available";
+                      if (isCurrentSlot) statusText = "Current slot";
+                      else if (isTaken) statusText = "Already booked";
+                      else if (isPast) statusText = "Schedule Time Passed";
 
                       return (
-                        <button
+                        <label
                           key={slot.start}
-                          type="button"
-                          disabled={isDisabled}
-                          onClick={() => setSelectedSlot(slot)}
-                          className={`rounded border px-2.5 py-2 text-left font-mono text-xs transition flex flex-col justify-center ${
-                            isSelected
-                              ? "border-zinc-900 bg-zinc-900 text-white font-semibold shadow-xs"
-                              : isDisabled
-                              ? "border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed opacity-60 line-through"
-                              : "border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 hover:bg-zinc-50 cursor-pointer"
+                          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-xs border transition ${
+                            isDisabled
+                              ? "border-slate-200 bg-slate-50/70 opacity-60 cursor-not-allowed"
+                              : isChecked
+                              ? "border-[#2bb673] bg-[#dcfce7]/30 text-slate-800 cursor-pointer shadow-xs"
+                              : "border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
                           }`}
                         >
-                          <span className="font-medium">{formatTime(slot.start)}</span>
-                          <span className={`text-[10px] mt-0.5 ${isSelected ? "text-zinc-300" : "text-zinc-500"}`}>
-                            {isTaken ? "Booked" : isPast ? "Expired" : "Available"}
+                          <span className="flex items-center gap-2.5">
+                            <input
+                              type="radio"
+                              name="reschedule_timeslot"
+                              disabled={isDisabled}
+                              checked={isChecked}
+                              onChange={() => setSelectedSlot(slot)}
+                              className="accent-[#2bb673] cursor-pointer"
+                            />
+                            <span className="font-medium text-slate-800">{slot.label}</span>
                           </span>
-                        </button>
+                          <span
+                            className={`text-[11px] font-medium ${
+                              isDisabled ? "text-red-500" : "text-[#2bb673]"
+                            }`}
+                          >
+                            {statusText}
+                          </span>
+                        </label>
                       );
-                    })}
-                  </div>
-                )}
+                    })
+                  )}
+                </div>
               </div>
 
               {/* Reason input */}
-              <div className="mt-4 pt-3 border-t border-zinc-200">
-                <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
-                  03 // REASON (OPTIONAL)
+              <div className="mt-4 pt-3 border-t border-slate-100">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Reason for Reschedule (Optional)
                 </label>
                 <textarea
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   rows={2}
                   maxLength={300}
-                  placeholder="Reason for reschedule (e.g. Work conflict, medical priority)..."
-                  className="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:outline-none"
+                  placeholder="e.g. Work conflict, medical priority..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-[#2bb673] focus:ring-1 focus:ring-[#2bb673] focus:outline-none transition resize-none"
                 />
               </div>
             </div>
@@ -460,14 +444,17 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
         </div>
 
         {/* Footer */}
-        <div className="border-t border-zinc-200 bg-zinc-50 px-5 py-3.5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-[11px] font-mono text-zinc-500">
+        <div className="border-t border-slate-100 bg-white px-5 py-3.5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
             {selectedSlot && scheduleDate ? (
-              <span className="text-zinc-800 font-semibold">
-                REQUESTING: {formatShortDate(scheduleDate)} @ {formatTime(selectedSlot.start)}
+              <span>
+                Selected: <strong className="text-slate-800 font-semibold">{formatShortDate(scheduleDate)}</strong> at{" "}
+                <strong className="text-slate-800 font-semibold">
+                  {selectedSlot.label || formatTime(selectedSlot.start)}
+                </strong>
               </span>
             ) : (
-              <span>SELECT DATE & SLOT TO PROCEED</span>
+              <span className="text-slate-400">Select a date and timeframe to continue</span>
             )}
           </div>
           <div className="flex items-center justify-end gap-2 shrink-0">
@@ -475,7 +462,7 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-700 hover:bg-zinc-100 transition disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 cursor-pointer"
             >
               Cancel
             </button>
@@ -483,7 +470,7 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
               type="button"
               onClick={handleSubmit}
               disabled={submitting || !scheduleDate || !selectedSlot}
-              className="rounded bg-zinc-900 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-black transition disabled:opacity-40 disabled:cursor-not-allowed"
+              className="rounded-lg bg-[#2bb673] hover:bg-[#199e62] px-5 py-2 text-xs font-semibold text-white transition active:brightness-90 disabled:opacity-40 disabled:cursor-not-allowed shadow-xs cursor-pointer"
             >
               {submitting ? "Submitting…" : "Confirm Reschedule"}
             </button>
@@ -494,3 +481,16 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
   );
 }
 
+export default function RescheduleModal({ open, appointment, doctorName, onClose, onSuccess }) {
+  if (!open || !appointment) return null;
+
+  return (
+    <RescheduleModalDialog
+      key={appointment.id}
+      appointment={appointment}
+      doctorName={doctorName}
+      onClose={onClose}
+      onSuccess={onSuccess}
+    />
+  );
+}

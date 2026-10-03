@@ -115,7 +115,7 @@ class RefundRequestOutSchema(Schema):
     staff_notes: str
     requested_at: datetime
     reviewed_at: Optional[datetime] = None
-    fee_percent: float = 1.5
+    fee_percent: float = 0.0
     transfer_fee: Decimal = Decimal("0.00")
     net_refund_amount: Decimal = Decimal("0.00")
 
@@ -137,18 +137,13 @@ class RefundRequestOutSchema(Schema):
 
     @staticmethod
     def resolve_transfer_fee(obj):
-        amt = Decimal(obj.amount)
-        return (amt * Decimal(str(PLATFORM_FEE_PERCENT)) / Decimal(100)).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        return Decimal("0.00")
 
     @staticmethod
     def resolve_net_refund_amount(obj):
-        amt = Decimal(obj.amount)
-        fee = (amt * Decimal(str(PLATFORM_FEE_PERCENT)) / Decimal(100)).quantize(
+        return Decimal(str(obj.amount)).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
-        return amt - fee
 
 class RefundReviewInSchema(Schema):
     decision: str
