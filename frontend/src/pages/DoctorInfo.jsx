@@ -17,6 +17,7 @@ import {
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 
@@ -85,16 +86,20 @@ function buildMonthGrid(year, monthIndex) {
 }
 
 function summarizeAvailability(availability) {
-  if (!availability.length) return { days: "No availability set", hours: "" };
-  const days = [...new Set(availability.map((a) => a.day_of_week))].sort(
+  if (!availability || !availability.length) return { days: "No availability set", hours: "" };
+  const validAvail = availability.filter((a) => a && a.day_of_week);
+  if (!validAvail.length) return { days: "No availability set", hours: "" };
+  const days = [...new Set(validAvail.map((a) => a.day_of_week))].sort(
     (a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b)
   );
   const isWeekdaysOnly =
     days.length === 5 && ["monday", "tuesday", "wednesday", "thursday", "friday"].every((d) => days.includes(d));
   const dayText = days.length === 7 ? "Every day" : isWeekdaysOnly ? "Monday to Friday" : days.map(capitalize).join(", ");
-  const minStart = [...availability.map((a) => a.start_time)].sort()[0];
-  const maxEnd = [...availability.map((a) => a.end_time)].sort().slice(-1)[0];
-  return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
+  const starts = validAvail.map((a) => a.start_time).filter(Boolean).sort();
+  const ends = validAvail.map((a) => a.end_time).filter(Boolean).sort();
+  const minStart = starts[0];
+  const maxEnd = ends[ends.length - 1];
+  return { days: dayText, hours: minStart && maxEnd ? `${formatTime(minStart)} - ${formatTime(maxEnd)}` : "" };
 }
 
 // Doctors without a profile picture (or whose photo URL fails to load) get a
@@ -171,35 +176,25 @@ function anonymizeName(name) {
 export default function DoctorInfo() {
   const navigate = useNavigate();
   const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
   const passedDoctor = location.state?.doctor;
-  const doctorId = passedDoctor?.id;
+  const doctorId =
+    passedDoctor?.id ||
+    searchParams.get("doctorId") ||
+    searchParams.get("id") ||
+    sessionStorage.getItem("last_viewed_doctor_id");
+
   const isDoctor = getCurrentUser()?.role === "doctor";
 
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
   const [rates, setRates] = useState([]);
   const [loading, setLoading] = useState(Boolean(doctorId));
+  const [loadError, setLoadError] = useState("");
   const [reviews, setReviews] = useState([]);
   const [reviewsCount, setReviewsCount] = useState(0);
   const [deletionRequest, setDeletionRequest] = useState(null);
   const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
-
-  useEffect(() => {
-    const user = getCurrentUser();
-    if (user?.role === "patient") {
-      getMyDeletionRequest()
-        .then(setDeletionRequest)
-        .catch(() => {});
-    }
-  }, []);
-
-  const handleBookNow = () => {
-    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
-      setShowDeletionBlockedModal(true);
-      return;
-    }
-    navigate("/patient-booking", { state: { doctor } });
-  };
   const [reviewsPage, setReviewsPage] = useState(1);
   const [ratingFilter, setRatingFilter] = useState(0);
   const [reviewsLoading, setReviewsLoading] = useState(true);
@@ -211,18 +206,31 @@ export default function DoctorInfo() {
   const rows = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
 
   useEffect(() => {
-    if (!doctorId) {
-      setLoading(false);
-      return;
+    const user = getCurrentUser();
+    if (user?.role === "patient") {
+      getMyDeletionRequest()
+        .then(setDeletionRequest)
+        .catch(() => {});
     }
+  }, []);
+
+  useEffect(() => {
+    if (doctorId) {
+      sessionStorage.setItem("last_viewed_doctor_id", String(doctorId));
+    }
+  }, [doctorId]);
+
+  useEffect(() => {
+    if (!doctorId) return;
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setLoadError("");
 
     Promise.all([
       getDoctorById(doctorId).catch(() => null),
-      getDoctorAvailability(doctorId),
-      getDoctorRates(doctorId),
+      getDoctorAvailability(doctorId).catch(() => []),
+      getDoctorRates(doctorId).catch(() => []),
     ])
       .then(([detail, avail, rts]) => {
         if (!active) return;
@@ -231,7 +239,7 @@ export default function DoctorInfo() {
         setRates(rts ?? []);
       })
       .catch((err) => {
-        if (active) setLoadError(err.message);
+        if (active) setLoadError(err.message || "Failed to load doctor information.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -242,26 +250,21 @@ export default function DoctorInfo() {
     };
   }, [doctorId]);
 
-  // Resets to page 1 whenever the star filter (or doctor) changes, so a
-  // filter switch never leaves the view stranded on a now out-of-range page.
-  useEffect(() => {
-    setReviewsPage(1);
-  }, [ratingFilter, doctorId]);
-
   useEffect(() => {
     if (!doctorId) return;
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReviewsLoading(true);
     setReviewsError("");
 
     getDoctorReviews(doctorId, { page: reviewsPage, rating: ratingFilter || undefined })
       .then((data) => {
         if (!active) return;
-        setReviews(data.items ?? []);
-        setReviewsCount(data.count ?? 0);
+        setReviews(data?.items ?? []);
+        setReviewsCount(data?.count ?? 0);
       })
       .catch((err) => {
-        if (active) setReviewsError(err.message);
+        if (active) setReviewsError(err.message || "Failed to load reviews.");
       })
       .finally(() => {
         if (active) setReviewsLoading(false);
@@ -294,21 +297,42 @@ export default function DoctorInfo() {
     [doctorDetail, passedDoctor, doctorId]
   );
 
+  const handleBookNow = () => {
+    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
+      setShowDeletionBlockedModal(true);
+      return;
+    }
+    navigate("/patient-booking", { state: { doctor } });
+  };
+
   const cheapestRate = useMemo(() => {
-    if (!rates.length) return null;
-    return [...rates].sort((a, b) => a.rate_amount - b.rate_amount)[0];
+    if (!rates || !rates.length) return null;
+    return [...rates].filter((r) => r && r.rate_amount != null).sort((a, b) => a.rate_amount - b.rate_amount)[0] || null;
   }, [rates]);
 
-  const availableWeekdays = useMemo(() => new Set(availability.map((a) => a.day_of_week)), [availability]);
+  const availableWeekdays = useMemo(() => new Set((availability || []).map((a) => a.day_of_week)), [availability]);
   const summary = useMemo(() => summarizeAvailability(availability), [availability]);
 
   if (!doctorId) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
-        <p className="text-slate-600">No doctor was selected.</p>
-        <Link to="/patient-overview" className="text-sm font-semibold" style={{ color: Colors.green }}>
-          Browse doctors
-        </Link>
+      <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
+        <Navbar />
+        <main className="flex-1 flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4 py-20">
+          <div className="max-w-md rounded-2xl bg-white p-8 shadow-xs border border-slate-200">
+            <User size={48} className="mx-auto text-slate-400 mb-3" />
+            <h2 className="text-lg font-bold text-slate-900 mb-2">No Doctor Selected</h2>
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+              Please choose a doctor from the directory to view their credentials, schedule, and consultation rates.
+            </p>
+            <Link
+              to="/patient-overview"
+              className="inline-flex items-center justify-center rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-teal-700 transition"
+            >
+              Browse Doctors Directory
+            </Link>
+          </div>
+        </main>
+        <Footer />
       </div>
     );
   }
@@ -536,7 +560,10 @@ export default function DoctorInfo() {
                   <button
                     key={n}
                     type="button"
-                    onClick={() => setRatingFilter(n)}
+                    onClick={() => {
+                      setRatingFilter(n);
+                      setReviewsPage(1);
+                    }}
                     className="rounded-full border px-3 py-1.5 text-xs font-medium transition"
                     style={
                       ratingFilter === n

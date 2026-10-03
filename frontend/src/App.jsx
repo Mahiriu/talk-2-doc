@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
 import { logout } from "./api/authService";
 
@@ -8,6 +8,7 @@ function LegacyParamRedirect({ toPrefix }) {
 }
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
@@ -91,6 +92,7 @@ function App  () {
         <ScrollToTop/>
         <ToastNotifications/>
         <PageTransition>
+        <ErrorBoundary>
         <Routes>
             <Route path="/" element={<Landing/>}/>
             <Route path="/verify-email" element={<VerifyEmail/>}/>
@@ -138,6 +140,7 @@ function App  () {
             <Route path="ToS" element={<ToS/>}/>
             <Route path="cookies-policy" element={<CookiesPolicy/>}/>
         </Routes>
+        </ErrorBoundary>
         </PageTransition>
         </>
     );
