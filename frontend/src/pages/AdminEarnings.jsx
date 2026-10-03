@@ -535,14 +535,14 @@ export default function AdminEarnings() {
           </div>
 
           <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[700px] text-left text-sm">
               <thead>
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Specialization</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Total earned</th>
-                  <th className="px-5 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Specialization</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Total earned</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -566,7 +566,7 @@ export default function AdminEarnings() {
                       className="cursor-pointer transition hover:bg-slate-50/60"
                       style={{ borderTop: `1px solid ${Colors.cardBorder}` }}
                     >
-                      <td className="px-5 py-3.5">
+                      <td className="whitespace-nowrap px-6 py-4">
                         <div className="flex items-center gap-3">
                           <DoctorAvatar name={r.doctor_name} src={r.profile_picture} />
                           <span className="font-semibold" style={{ color: Colors.textDark }}>
@@ -574,16 +574,16 @@ export default function AdminEarnings() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-5 py-3.5 text-slate-600">
+                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
                         {r.specialization || "General Medicine"}
                       </td>
-                      <td className="px-5 py-3.5 font-medium text-slate-700">
+                      <td className="whitespace-nowrap px-6 py-4 font-medium text-slate-700">
                         {r.appointment_count} consult{r.appointment_count === 1 ? "" : "s"}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5 font-semibold text-emerald-700">
+                      <td className="whitespace-nowrap px-6 py-4 font-semibold text-emerald-700">
                         {formatMoney(r.total_earned, r.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                      <td className="whitespace-nowrap px-6 py-4 text-right">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -632,10 +632,10 @@ export default function AdminEarnings() {
             </div>
           </div>
 
-          {/* Search and Filters styled like reference Audit Logs filter bar */}
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+          {/* Search and Filters */}
+          <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-64 md:w-72">
+              <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchQuery}
@@ -644,19 +644,19 @@ export default function AdminEarnings() {
                   setPage(1);
                 }}
                 placeholder="Search details…"
-                className="w-full rounded-full border bg-white py-2 pl-10 pr-4 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-full border bg-white py-2 pl-9 pr-4 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                 style={{ borderColor: Colors.cardBorder }}
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="w-full sm:w-auto">
               <select
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-full border bg-white px-3 py-2 text-xs outline-none text-slate-700 focus:border-blue-500 cursor-pointer"
+                className="w-full sm:w-44 rounded-full border bg-white px-4 py-2 text-xs outline-none text-slate-700 focus:border-blue-500 cursor-pointer"
                 style={{ borderColor: Colors.cardBorder }}
               >
                 <option value="all">All Status</option>
@@ -668,16 +668,16 @@ export default function AdminEarnings() {
 
           {/* Table Card */}
           <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead>
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Patient</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment method</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultation fee</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
-                  <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Patient</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment method</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultation fee</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
+                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -696,26 +696,26 @@ export default function AdminEarnings() {
                 ) : filteredLogs.length ? (
                   pagedLogs.map((log) => (
                     <tr key={log.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }} className="transition hover:bg-slate-50/60">
-                      <td className="px-5 py-3.5">
+                      <td className="whitespace-nowrap px-6 py-4">
                         <p className="font-semibold" style={{ color: Colors.textDark }}>{log.patient_name}</p>
-                        <p className="text-xs" style={{ color: Colors.textMute }}>Appt #{log.appointment_id}</p>
+                        <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>Appt #{log.appointment_id}</p>
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5" style={{ color: Colors.textDark }}>
+                      <td className="whitespace-nowrap px-6 py-4" style={{ color: Colors.textDark }}>
                         {formatDateTime(log.paid_at)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5" style={{ color: Colors.textDark }}>
+                      <td className="whitespace-nowrap px-6 py-4" style={{ color: Colors.textDark }}>
                         {log.payment_method}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5 font-medium" style={{ color: Colors.textDark }}>
+                      <td className="whitespace-nowrap px-6 py-4 font-medium" style={{ color: Colors.textDark }}>
                         {formatMoney(log.amount, log.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5 font-semibold text-amber-700">
+                      <td className="whitespace-nowrap px-6 py-4 font-semibold text-amber-700">
                         {formatMoney(log.transfer_fee, log.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5" style={{ color: Colors.textDark }}>
+                      <td className="whitespace-nowrap px-6 py-4" style={{ color: Colors.textDark }}>
                         Dr. {log.doctor_name}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3.5">
+                      <td className="whitespace-nowrap px-6 py-4">
                         <span
                           className="rounded-full px-2.5 py-1 text-xs font-semibold capitalize"
                           style={
