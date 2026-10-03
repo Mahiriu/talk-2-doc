@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
 
-from accounts.models import Doctor, Patient, User
+from accounts.models import AccountDeletionRequest, Doctor, Patient, User
 from appointments.models import Appointment, Review
 
 
@@ -130,3 +130,107 @@ class ReviewDisplayModeTests(TestCase):
         items = data.get("items", data) if isinstance(data, dict) else data
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["display_mode"], "initials")
+
+
+class PatientDeletionBookingRestrictionTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="doc_test", email="doc_test@test.com", password="pass1234",
+            first_name="Jane", last_name="Smith", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+        self.patient_user = User.objects.create_user(
+            username="pat_test", email="pat_test@test.com", password="pass1234",
+            first_name="Bob", last_name="Taylor", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def test_pending_deletion_blocks_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.PENDING,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=30),
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("while your account deletion is scheduled", resp.json().get("detail", ""))
+
+    def test_approved_deletion_blocks_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.APPROVED,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=25),
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("while your account deletion is scheduled", resp.json().get("detail", ""))
+
+    def test_cancelled_deletion_does_not_block_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.CANCELLED,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=20),
+            cancellation_reason="Changed my mind",
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        # Should NOT be blocked by the deletion check (may fail on dob or doctor config, but not deletion 403)
+        detail = resp.json().get("detail", "")
+        self.assertNotIn("while your account deletion is scheduled", detail)
+
+    def test_rejected_deletion_does_not_block_booking(self):
+        AccountDeletionRequest.objects.create(
+            user=self.patient_user,
+            status=AccountDeletionRequest.Status.REJECTED,
+            scheduled_deletion_date=timezone.now() + timezone.timedelta(days=20),
+            admin_notes="Ongoing dispute",
+        )
+        resp = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": 1,
+                "consultation_type": "Checkup",
+                "schedule_date": str(timezone.now().date()),
+                "schedule_time": "10:00:00",
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        # Should NOT be blocked by the deletion check
+        detail = resp.json().get("detail", "")
+        self.assertNotIn("while your account deletion is scheduled", detail)
+

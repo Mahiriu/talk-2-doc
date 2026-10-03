@@ -14,12 +14,13 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { getCurrentUser } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, escapeRegExp, locationMatchesRegion } from "../utils/phRegions";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
+import DeletionBlockedModal from "../components/DeletionBlockedModal";
 
 const blue_book = "#7c8ae0";
 
@@ -147,7 +148,7 @@ function Availability({ slot }) {
   );
 }
 
-function CardButtons({ doctors }) {
+function CardButtons({ doctors, onBook }) {
   const navigate = useNavigate();
   const isDoctor = getCurrentUser()?.role === "doctor";
 
@@ -161,7 +162,7 @@ function CardButtons({ doctors }) {
       </button>
       {!isDoctor && (
         <button
-          onClick={() => navigate("/patient-booking", { state: { doctor: doctors } })}
+          onClick={() => (onBook ? onBook(doctors) : navigate("/patient-booking", { state: { doctor: doctors } }))}
           className="rounded-md px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
           style={{ backgroundColor: blue_book }}
         >
@@ -172,7 +173,7 @@ function CardButtons({ doctors }) {
   );
 }
 
-function DoctorCards({ doctors }) {
+function DoctorCards({ doctors, onBook }) {
   return (
     <div className="rounded-xl border border-teal-300 bg-white p-5 shadow-sm md:border-gray-100 md:shadow-md">
       <div className="flex flex-col md:flex-row md:items-start md:gap-8">
@@ -195,7 +196,7 @@ function DoctorCards({ doctors }) {
             <Availability key={i} slot={slot} />
           ))}
         </div>
-        <CardButtons doctors={doctors} />
+        <CardButtons doctors={doctors} onBook={onBook} />
       </div>
     </div>
   );
@@ -234,14 +235,32 @@ export default function PatientOverview() {
   // gets redirected away.
   useRoleGuard(["patient", "doctor"], "/login", { allowGuest: true });
   // Landing's own region dropdown (same PH_REGIONS list) hands its pick
-  // through here via navigate state, so "Search" from the homepage lands
-  // with that region filter already applied instead of a blank slate.
   const location = useLocation();
+  const navigate = useNavigate();
   // Search + results state (replaces the sampleDocs constant)
   const [query, setQuery] = useState("");
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
+
+  useEffect(() => {
+    const user = getCurrentUser();
+    if (user?.role === "patient") {
+      getMyDeletionRequest()
+        .then(setDeletionRequest)
+        .catch(() => {});
+    }
+  }, []);
+
+  const handleBook = (doctor) => {
+    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
+      setShowDeletionBlockedModal(true);
+      return;
+    }
+    navigate("/patient-booking", { state: { doctor } });
+  };
 
   // Neither specialization nor region has a reliable backend field to filter
   // on (both are free text on the doctor's profile), so both are applied
@@ -513,7 +532,7 @@ export default function PatientOverview() {
               {error}
             </p>
           ) : visibleDocs.length ? (
-            visibleDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} />)
+            visibleDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} onBook={handleBook} />)
           ) : (
             <p className="py-10 text-center text-sm text-gray-500">
               No doctors found. Try a different search.
@@ -522,7 +541,13 @@ export default function PatientOverview() {
         </div>
       </main>
 
-<Footer />
+      <DeletionBlockedModal
+        open={showDeletionBlockedModal}
+        onClose={() => setShowDeletionBlockedModal(false)}
+        scheduledDate={deletionRequest?.scheduled_deletion_date}
+      />
+
+      <Footer />
     </div>
   );
 }

@@ -4,10 +4,11 @@ import { Calendar, DoorOpen, MapPin } from "lucide-react";
 
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
-import { getCurrentUser } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 import JoinCallModal from "../components/JoinCallModal";
+import DeletionBlockedModal from "../components/DeletionBlockedModal";
 
 // `meet_available` (from AppointmentOutSchema) is the backend's precise
 // "can this call be joined right now" signal — false once the appointment is
@@ -229,6 +230,31 @@ export default function PatientDashboard() {
 
   const [otherDoctors, setOtherDoctors] = useState([]);
   const [otherDoctorsLoading, setOtherDoctorsLoading] = useState(true);
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
+
+  useEffect(() => {
+    getMyDeletionRequest()
+      .then(setDeletionRequest)
+      .catch(() => {});
+  }, []);
+
+  const handleBookDoctor = (d) => {
+    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
+      setShowDeletionBlockedModal(true);
+      return;
+    }
+    navigate("/patient-booking", {
+      state: {
+        doctor: {
+          id: d.id,
+          name: d.name,
+          credentials: d.credentials,
+          specialty: d.field,
+        },
+      },
+    });
+  };
 
   const handleBlockedJoin = (a) => setCallNotice(explainMeetUnavailable(a));
 
@@ -372,18 +398,7 @@ export default function PatientDashboard() {
                           View Info
                         </button>
                         <button
-                          onClick={() =>
-                            navigate("/patient-booking", {
-                              state: {
-                                doctor: {
-                                  id: d.id,
-                                  name: d.name,
-                                  credentials: d.credentials,
-                                  specialty: d.field,
-                                },
-                              },
-                            })
-                          }
+                          onClick={() => handleBookDoctor(d)}
                           className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-white transition active:scale-95 sm:flex-none"
                           style={{ background: Colors.blue }}
                         >
@@ -412,6 +427,12 @@ export default function PatientDashboard() {
         title={callNotice?.title}
         message={callNotice?.message}
         onClose={() => setCallNotice(null)}
+      />
+
+      <DeletionBlockedModal
+        open={showDeletionBlockedModal}
+        onClose={() => setShowDeletionBlockedModal(false)}
+        scheduledDate={deletionRequest?.scheduled_deletion_date}
       />
     </div>
   );

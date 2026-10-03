@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Mail,
   Phone,
@@ -1484,12 +1484,22 @@ export default function Settings() {
   useRoleGuard(["patient", "doctor"]);
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
-  const [section, setSection] = useState("account");
+  const [searchParams] = useSearchParams();
+  const initialSection = searchParams.get("section") || "account";
+  const [section, setSection] = useState(initialSection);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   // On mobile each section is its own full-screen view (list, then detail);
   // on md+ screens the list and detail panel always show side by side, so
   // this flag only ever matters below the md breakpoint.
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(searchParams.get("section")));
+
+  useEffect(() => {
+    const s = searchParams.get("section");
+    if (s) {
+      setSection(s);
+      setMobileDetailOpen(true);
+    }
+  }, [searchParams]);
 
   // Single source of truth for the role gate: every role-specific label,
   // dataset, and action below reads from this, not from `user.role`

@@ -16,9 +16,9 @@ import {
 
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
-import { resolveMediaUrl } from "../api/axios";
-import { getCurrentUser } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import Navbar from "../components/Navbar";
+import DeletionBlockedModal from "../components/DeletionBlockedModal";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -179,10 +179,27 @@ export default function DoctorInfo() {
   const [availability, setAvailability] = useState([]);
   const [rates, setRates] = useState([]);
   const [loading, setLoading] = useState(Boolean(doctorId));
-  const [loadError, setLoadError] = useState("");
-
   const [reviews, setReviews] = useState([]);
   const [reviewsCount, setReviewsCount] = useState(0);
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
+
+  useEffect(() => {
+    const user = getCurrentUser();
+    if (user?.role === "patient") {
+      getMyDeletionRequest()
+        .then(setDeletionRequest)
+        .catch(() => {});
+    }
+  }, []);
+
+  const handleBookNow = () => {
+    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
+      setShowDeletionBlockedModal(true);
+      return;
+    }
+    navigate("/patient-booking", { state: { doctor } });
+  };
   const [reviewsPage, setReviewsPage] = useState(1);
   const [ratingFilter, setRatingFilter] = useState(0);
   const [reviewsLoading, setReviewsLoading] = useState(true);
@@ -376,7 +393,8 @@ export default function DoctorInfo() {
 
               {!isDoctor && (
                 <button
-                  onClick={() => navigate("/patient-booking", { state: { doctor } })}
+                  type="button"
+                  onClick={handleBookNow}
                   className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
                   style={{ backgroundColor: Colors.blue }}
                   onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
@@ -610,6 +628,12 @@ export default function DoctorInfo() {
           </section>
         </div>
       </main>
+
+      <DeletionBlockedModal
+        open={showDeletionBlockedModal}
+        onClose={() => setShowDeletionBlockedModal(false)}
+        scheduledDate={deletionRequest?.scheduled_deletion_date}
+      />
 
       <Footer />
     </div>

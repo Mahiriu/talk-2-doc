@@ -5,7 +5,7 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Q
 from django.utils import timezone
-from accounts.models import Doctor, User
+from accounts.models import AccountDeletionRequest, Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
@@ -119,6 +119,16 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time):
 def create_appointment(request, data: AppointmentCreateSchema):
     if request.user.role != "patient":
         raise HttpError(403, "Only patients can book appointments")
+
+    has_scheduled_deletion = request.user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).exists()
+    if has_scheduled_deletion:
+        raise HttpError(
+            403,
+            "You cannot book consultations while your account deletion is scheduled. "
+            "Please cancel your account deletion request in Settings to book an appointment."
+        )
 
     patient = getattr(request.user, "patient_profile", None)
     if patient:
