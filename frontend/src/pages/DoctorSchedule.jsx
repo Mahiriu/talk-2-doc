@@ -1,16 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
-  ArrowLeft,
   CalendarClock,
-  Wand2,
-  Banknote,
-  AlertTriangle,
-  X,
-  Layers,
   Loader2,
-  Copy,
-  Clock,
 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -344,10 +336,11 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                   <button
                     type="button"
                     onClick={() => removeSpecificTime(i)}
-                    className="p-1 text-slate-400 hover:text-red-500 rounded transition cursor-pointer"
+                    className="px-1 text-slate-400 hover:text-red-500 rounded transition cursor-pointer text-xs font-bold leading-none"
                     title="Remove slot"
+                    aria-label="Remove slot"
                   >
-                    <X size={14} />
+                    ✕
                   </button>
                 )}
               </div>
@@ -617,34 +610,25 @@ export default function DoctorSchedule() {
         {/* Navigation Breadcrumb */}
         <Link
           to="/doctor-profile"
-          className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-teal-600 hover:text-teal-800 transition"
+          className="mb-4 inline-flex items-center text-xs font-semibold text-teal-600 hover:text-teal-800 transition"
         >
-          <ArrowLeft size={14} />
           Back to Profile
         </Link>
 
-        {/* Tactical Header (Hypergryph / Remedy inspired) */}
+        {/* Tactical Header */}
         <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-200/60 shadow-2xs"
-              style={{ background: DocDash.greenTint, color: DocDash.green }}
-            >
-              <CalendarClock size={22} />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-bold tracking-tight">
-                  Doctor <span style={{ color: DocDash.green }}>Schedule</span>
-                </h1>
-                <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-700 tracking-wider">
-                  HOURS & RATES
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Configure your weekly clinical timetable, appointment lengths, and consultation rates.
-              </p>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight">
+                Doctor <span style={{ color: DocDash.green }}>Schedule</span>
+              </h1>
+              <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-700 tracking-wider">
+                HOURS & RATES
+              </span>
             </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Configure your weekly clinical timetable, appointment lengths, and consultation rates.
+            </p>
           </div>
 
           {/* Operational Status Pill (Hypergryph style status badge) */}
@@ -678,15 +662,13 @@ export default function DoctorSchedule() {
         </div>
 
         {loadError && (
-          <div className="mb-6 rounded-xl px-4 py-3 text-sm bg-red-50 border border-red-200 text-red-700 flex items-center gap-2">
-            <AlertTriangle size={16} className="shrink-0" />
+          <div className="mb-6 rounded-xl px-4 py-3 text-sm bg-red-50 border border-red-200 text-red-700">
             <span>{loadError}</span>
           </div>
         )}
 
         {!loading && !verified && (
-          <div className="mb-6 rounded-xl px-4 py-3 text-xs sm:text-sm bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2.5">
-            <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+          <div className="mb-6 rounded-xl px-4 py-3 text-xs sm:text-sm bg-amber-50 border border-amber-200 text-amber-900">
             <span>
               You need to be verified before your schedule goes live. You can configure hours now, but saving is locked until verification is approved.
             </span>
@@ -708,7 +690,6 @@ export default function DoctorSchedule() {
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-1.5">
-                  <Wand2 size={16} className="text-teal-600" />
                   <h2 className="text-sm font-bold text-slate-900">Batch Hours Configuration</h2>
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
@@ -755,10 +736,9 @@ export default function DoctorSchedule() {
                   <button
                     type="button"
                     onClick={() => applyQuickSetupToTarget("checked")}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-2xs transition active:brightness-90 cursor-pointer"
+                    className="inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-2xs transition active:brightness-90 cursor-pointer"
                     style={{ background: DocDash.teal }}
                   >
-                    <Layers size={13} />
                     Apply to Active Days
                   </button>
                   <button
@@ -785,7 +765,6 @@ export default function DoctorSchedule() {
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-1.5">
-                  <Banknote size={16} className="text-teal-600" />
                   <h2 className="text-sm font-bold text-slate-900">Consultation Rate</h2>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-400">
@@ -825,8 +804,7 @@ export default function DoctorSchedule() {
                   </label>
 
                   {feeError && (
-                    <p className="mt-2 text-xs font-medium text-red-600 flex items-center gap-1">
-                      <AlertTriangle size={13} className="shrink-0" />
+                    <p className="mt-2 text-xs font-medium text-red-600">
                       {feeError}
                     </p>
                   )}
@@ -841,8 +819,7 @@ export default function DoctorSchedule() {
                   </p>
 
                   {feeAdvisory && !feeError && (
-                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 flex items-start gap-2">
-                      <AlertTriangle size={15} className="shrink-0 text-amber-600 mt-0.5" />
+                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
                       <div>
                         <p className="font-bold text-amber-900">Benchmark Notice</p>
                         <p className="text-[11px] text-amber-800 leading-snug">{feeAdvisory}</p>
@@ -859,7 +836,6 @@ export default function DoctorSchedule() {
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-1.5">
-                  <Clock size={16} className="text-teal-600" />
                   <h2 className="text-sm font-bold text-slate-900">Weekly Availability Timetable</h2>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-400">
@@ -934,10 +910,9 @@ export default function DoctorSchedule() {
                           <button
                             type="button"
                             onClick={() => copyDayHoursToAllActive(d.key)}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition cursor-pointer"
+                            className="inline-flex items-center text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition cursor-pointer"
                             title="Copy this day's hours to all other enabled days"
                           >
-                            <Copy size={12} />
                             <span>Copy to all active days</span>
                           </button>
                         </div>
@@ -950,8 +925,7 @@ export default function DoctorSchedule() {
                           onChange={(next) => updateDay(d.key, next)}
                         />
                         {hasError && (
-                          <p className="mt-2 text-xs font-medium text-red-600 flex items-center gap-1">
-                            <AlertTriangle size={13} className="shrink-0" />
+                          <p className="mt-2 text-xs font-medium text-red-600">
                             {fieldErrors[d.key]}
                           </p>
                         )}
