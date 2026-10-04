@@ -1053,36 +1053,36 @@ function AccountDeletionPanel({ user }) {
       {activeRequest ? (
         <div className="mt-6 rounded-2xl border border-red-500 bg-white p-5 sm:p-6 shadow-xs">
           <div>
-            <h3 className="text-base font-bold text-amber-900">
+            <h3 className="text-base font-bold text-black">
               Account Deletion {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
             </h3>
-            <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
+            <p className="mt-1 text-xs sm:text-sm text-black leading-relaxed">
               {activeRequest.status === "approved"
                 ? "Your request was approved by the administration. Your account will remain active for the remaining 30-day grace period, scheduled for execution on:"
                 : "Your request is currently awaiting administrator review. You are protected by a 30-day grace period, scheduled for final execution on:"}
             </p>
-            <div className="mt-2 inline-block text-xs sm:text-sm font-bold text-amber-900">
+            <div className="mt-2 inline-block text-xs sm:text-sm font-bold text-black">
               {activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at
                 ? new Date(activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" })
                 : "In 30 days"}
             </div>
 
-            <div className="mt-4 rounded-xl bg-white p-3.5 border border-amber-200/80">
-              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Your Submitted Reason</p>
-              <p className="mt-1 text-xs text-slate-800 italic">"{activeRequest.reason}"</p>
+            <div className="mt-4 rounded-xl bg-white p-3.5 border border-red-500">
+              <p className="text-[11px] font-semibold text-black uppercase tracking-wider">Your Submitted Reason</p>
+              <p className="mt-1 text-xs text-black italic">"{activeRequest.reason}"</p>
             </div>
 
-            <div className="mt-4 rounded-xl bg-amber-100/70 p-3.5 text-xs text-amber-950 leading-relaxed space-y-1.5">
-              <p className="font-bold text-amber-900 flex items-center gap-1.5">
-                <ShieldAlert size={15} className="text-amber-700" />
+            <div className="mt-4 rounded-xl bg-white p-3.5 text-xs text-black leading-relaxed border border-red-500 space-y-1.5">
+              <p className="font-bold text-black flex items-center gap-1.5">
+                <ShieldAlert size={15} className="text-red-600" />
                 Active Account Restrictions:
               </p>
-              <p className="text-amber-900 font-medium">
+              <p className="text-black font-medium">
                 {user?.role === "doctor"
                   ? "• You cannot accept any appointments and your profile is hidden from patients."
                   : "• You cannot book appointments with any doctors across the platform."}
               </p>
-              <p className="text-[11px] text-amber-800/80 pt-1">
+              <p className="text-[11px] text-black pt-1">
                 <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
               </p>
             </div>
