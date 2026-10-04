@@ -14,7 +14,6 @@ import {
   CreditCard,
   Landmark,
   Download,
-  Clock,
   ShieldAlert,
 } from "lucide-react";
 
@@ -1052,59 +1051,54 @@ function AccountDeletionPanel({ user }) {
       )}
 
       {activeRequest ? (
-        <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-              <Clock size={20} />
-            </span>
-            <div className="flex-1">
-              <h3 className="text-base font-bold text-amber-900">
-                Account Deletion {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
-              </h3>
-              <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
-                {activeRequest.status === "approved"
-                  ? "Your request was approved by the administration. Your account will remain active for the remaining 30-day grace period, scheduled for execution on:"
-                  : "Your request is currently awaiting administrator review. You are protected by a 30-day grace period, scheduled for final execution on:"}
+        <div className="mt-6 rounded-2xl border border-red-500 bg-white p-5 sm:p-6 shadow-xs">
+          <div>
+            <h3 className="text-base font-bold text-amber-900">
+              Account Deletion {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
+            </h3>
+            <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
+              {activeRequest.status === "approved"
+                ? "Your request was approved by the administration. Your account will remain active for the remaining 30-day grace period, scheduled for execution on:"
+                : "Your request is currently awaiting administrator review. You are protected by a 30-day grace period, scheduled for final execution on:"}
+            </p>
+            <div className="mt-2 inline-block text-xs sm:text-sm font-bold text-amber-900">
+              {activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at
+                ? new Date(activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" })
+                : "In 30 days"}
+            </div>
+
+            <div className="mt-4 rounded-xl bg-white p-3.5 border border-amber-200/80">
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Your Submitted Reason</p>
+              <p className="mt-1 text-xs text-slate-800 italic">"{activeRequest.reason}"</p>
+            </div>
+
+            <div className="mt-4 rounded-xl bg-amber-100/70 p-3.5 text-xs text-amber-950 leading-relaxed space-y-1.5">
+              <p className="font-bold text-amber-900 flex items-center gap-1.5">
+                <ShieldAlert size={15} className="text-amber-700" />
+                Active Account Restrictions:
               </p>
-              <div className="mt-2 inline-block rounded-lg bg-white px-3 py-1.5 border border-amber-300 text-xs font-bold text-amber-900 shadow-xs">
-                {activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at
-                  ? new Date(activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" })
-                  : "In 30 days"}
-              </div>
+              <p className="text-amber-900 font-medium">
+                {user?.role === "doctor"
+                  ? "• You cannot accept any appointments and your profile is hidden from patients."
+                  : "• You cannot book appointments with any doctors across the platform."}
+              </p>
+              <p className="text-[11px] text-amber-800/80 pt-1">
+                <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+              </p>
+            </div>
 
-              <div className="mt-4 rounded-xl bg-white p-3.5 border border-amber-200/80">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Your Submitted Reason</p>
-                <p className="mt-1 text-xs text-slate-800 italic">"{activeRequest.reason}"</p>
-              </div>
-
-              <div className="mt-4 rounded-xl bg-amber-100/70 p-3.5 text-xs text-amber-950 leading-relaxed border border-amber-300/70 space-y-1.5">
-                <p className="font-bold text-amber-900 flex items-center gap-1.5">
-                  <ShieldAlert size={15} className="text-amber-700" />
-                  Active Account Restrictions:
-                </p>
-                <p className="text-amber-900 font-medium">
-                  {user?.role === "doctor"
-                    ? "• You cannot accept any appointments and your profile is hidden from patients."
-                    : "• You cannot book appointments with any doctors across the platform."}
-                </p>
-                <p className="text-[11px] text-amber-800/80 pt-1">
-                  <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
-                </p>
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCancelReason("");
-                    setCancelError("");
-                    setCancelModalOpen(true);
-                  }}
-                  className="rounded-full bg-amber-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 cursor-pointer"
-                >
-                  Cancel Deletion Request
-                </button>
-              </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelReason("");
+                  setCancelError("");
+                  setCancelModalOpen(true);
+                }}
+                className="rounded-full bg-red-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 cursor-pointer"
+              >
+                Cancel Deletion Request
+              </button>
             </div>
           </div>
         </div>
