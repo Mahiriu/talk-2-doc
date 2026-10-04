@@ -3,7 +3,7 @@ from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
-from django.db.models import Q
+from django.db.models import Q, Case, When, Value, IntegerField
 from django.utils import timezone
 from accounts.models import AccountDeletionRequest, Doctor, User
 from notifications.models import Notification
@@ -287,7 +287,7 @@ def _hide_settled_cancellations(qs):
 
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
-def list_appointments(request, patient_id: int = None, search: str = None, status: str = None):
+def list_appointments(request, patient_id: int = None, search: str = None, status: str = None, tab: str = None):
     expire_stale_pending_confirmation()
     # Status filters accept a single value or a comma-separated list (e.g.
     # "pending,confirmed") so the frontend can group statuses into buckets.
@@ -300,38 +300,81 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
         ).filter(
             Q(is_paid=True) | Q(payments__status__in=[Payment.Status.PAID, Payment.Status.REFUNDED]) | Q(status=Appointment.Status.CANCELED_REFUNDED)
         ).distinct()
-        qs = _hide_settled_cancellations(qs)
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
         if search:
             qs = qs.filter(
                 Q(patient__user__first_name__icontains=search) | Q(patient__user__last_name__icontains=search)
             )
-        if statuses:
-            qs = qs.filter(status__in=statuses)
-        elif not patient_id:
-            # Completed consultations remain visible in active appointments for 3 days
-            # post-consultation so doctor and patient can communicate. Only archived once
-            # older than the 3-day buffer window.
-            cutoff = date.today() - timedelta(days=3)
-            qs = qs.exclude(Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff))
-        return qs.order_by("-schedule_date", "-schedule_time")
-    elif request.user.role != "patient":
+    elif request.user.role == "patient":
+        qs = Appointment.objects.select_related("doctor__user", "patient__user", "refund_request", "review").filter(
+            patient__user=request.user
+        )
+        if search:
+            qs = qs.filter(
+                Q(doctor__user__first_name__icontains=search) | Q(doctor__user__last_name__icontains=search)
+            )
+    else:
         raise HttpError(403, "Only doctors and patients can access appointments")
 
-    qs = Appointment.objects.select_related("patient__user", "refund_request", "review").filter(patient__user=request.user)
-    qs = _hide_settled_cancellations(qs)
-    if statuses:
-        qs = qs.filter(status__in=statuses)
-    else:
-        # Completed appointments stay in the active list for 3 days so patients can message the doctor.
-        # Once older than 3 days, they move to Archive.
-        cutoff = date.today() - timedelta(days=3)
-        qs = qs.exclude(
-            Q(status=Appointment.Status.PENDING_PAYMENT)
-            | Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff)
+    today = timezone.localdate()
+    one_week = today + timedelta(days=7)
+
+    if tab == "upcoming":
+        active_statuses = [
+            Appointment.Status.CONFIRMED,
+            Appointment.Status.IN_PROGRESS,
+            Appointment.Status.PENDING_CONFIRMATION,
+            Appointment.Status.PENDING,
+            Appointment.Status.CANCELLATION_REQUESTED,
+        ]
+        qs = qs.filter(status__in=active_statuses).filter(
+            Q(status=Appointment.Status.IN_PROGRESS) | Q(schedule_date__lte=one_week)
         )
-    return qs.order_by("-schedule_date", "-schedule_time")
+        return qs.order_by(
+            Case(
+                When(status=Appointment.Status.IN_PROGRESS, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            ),
+            "schedule_date",
+            "schedule_time",
+            "-updated_at",
+        )
+    elif tab == "soon":
+        active_statuses = [
+            Appointment.Status.CONFIRMED,
+            Appointment.Status.PENDING_CONFIRMATION,
+            Appointment.Status.PENDING,
+            Appointment.Status.CANCELLATION_REQUESTED,
+        ]
+        qs = qs.filter(status__in=active_statuses, schedule_date__gt=one_week)
+        return qs.order_by("schedule_date", "schedule_time", "-updated_at")
+    elif tab == "archive":
+        qs = qs.filter(status=Appointment.Status.COMPLETED)
+        return qs.order_by("-updated_at", "-schedule_date", "-schedule_time")
+    elif tab == "cancelled":
+        qs = qs.filter(
+            status__in=[
+                Appointment.Status.CANCELLED,
+                Appointment.Status.CANCELED_REFUNDED,
+            ]
+        )
+        return qs.order_by("-updated_at", "-schedule_date", "-schedule_time")
+    else:
+        qs = _hide_settled_cancellations(qs)
+        if statuses:
+            qs = qs.filter(status__in=statuses)
+        elif request.user.role == "doctor" and not patient_id:
+            cutoff = date.today() - timedelta(days=3)
+            qs = qs.exclude(Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff))
+        elif request.user.role == "patient":
+            cutoff = date.today() - timedelta(days=3)
+            qs = qs.exclude(
+                Q(status=Appointment.Status.PENDING_PAYMENT)
+                | Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff)
+            )
+        return qs.order_by("-schedule_date", "-schedule_time")
 
 
 @router.get("/{id}", response=AppointmentDetailOutSchema)

@@ -608,4 +608,153 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         self.assertEqual(appt.refund_request.reason, "Family emergency")
 
 
+class AppointmentTabsTests(TestCase):
+    def setUp(self):
+        from datetime import time, timedelta
+        from payments.models import Payment
+
+        self.doctor_user = User.objects.create_user(
+            username="tabs_doc", email="tabs_doc@test.com", password="pass1234",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+        self.patient_user = User.objects.create_user(
+            username="tabs_pat", email="tabs_pat@test.com", password="pass1234",
+            first_name="Jane", last_name="Doe", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+        self.rate = ConsultationRate.objects.create(
+            doctor=self.doctor, label="Checkup", duration_minutes=30, rate_amount=1000, currency="PHP"
+        )
+
+        today = timezone.localdate()
+        self.today = today
+
+        # 1. Upcoming: today (confirmed)
+        self.appt_upcoming = self._create_appt(
+            status=Appointment.Status.CONFIRMED,
+            schedule_date=today + timedelta(days=2),
+            schedule_time=time(14, 0),
+        )
+        # 2. Upcoming: in progress (live)
+        self.appt_live = self._create_appt(
+            status=Appointment.Status.IN_PROGRESS,
+            schedule_date=today + timedelta(days=1),
+            schedule_time=time(10, 0),
+        )
+        # 3. Soon: scheduled in 10 days (> 7 days)
+        self.appt_soon = self._create_appt(
+            status=Appointment.Status.CONFIRMED,
+            schedule_date=today + timedelta(days=10),
+            schedule_time=time(9, 0),
+        )
+        # 4. Archive: completed meeting
+        self.appt_completed = self._create_appt(
+            status=Appointment.Status.COMPLETED,
+            schedule_date=today - timedelta(days=1),
+            schedule_time=time(15, 0),
+        )
+        # 5. Cancelled: cancelled meeting
+        self.appt_cancelled = self._create_appt(
+            status=Appointment.Status.CANCELED_REFUNDED,
+            schedule_date=today + timedelta(days=3),
+            schedule_time=time(11, 0),
+        )
+
+    def _create_appt(self, status, schedule_date, schedule_time):
+        from payments.models import Payment
+        appt = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_rate=self.rate,
+            consultation_type="Checkup",
+            schedule_date=schedule_date,
+            schedule_time=schedule_time,
+            duration_minutes=30,
+            consultation_fee=1000,
+            currency="PHP",
+            status=status,
+            is_paid=True,
+        )
+        Payment.objects.create(
+            appointment=appt,
+            amount=100000,
+            currency="PHP",
+            status=Payment.Status.PAID,
+            provider="simulation",
+        )
+        return appt
+
+    def test_upcoming_tab_filtering_and_order(self):
+        # Doctor view
+        resp = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        items = resp.json()["items"]
+        ids = [item["id"] for item in items]
+        self.assertIn(self.appt_upcoming.id, ids)
+        self.assertIn(self.appt_live.id, ids)
+        self.assertNotIn(self.appt_soon.id, ids)
+        self.assertNotIn(self.appt_completed.id, ids)
+        self.assertNotIn(self.appt_cancelled.id, ids)
+        # Live / in_progress meeting must be at the very top
+        self.assertEqual(items[0]["id"], self.appt_live.id)
+
+        # Patient view
+        resp_pat = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.patient_user))
+        self.assertEqual(resp_pat.status_code, 200)
+        pat_ids = [item["id"] for item in resp_pat.json()["items"]]
+        self.assertIn(self.appt_upcoming.id, pat_ids)
+        self.assertIn(self.appt_live.id, pat_ids)
+        self.assertNotIn(self.appt_soon.id, pat_ids)
+
+    def test_soon_tab_filtering(self):
+        resp = self.client.get("/api/appointments/?tab=soon", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        items = resp.json()["items"]
+        ids = [item["id"] for item in items]
+        self.assertIn(self.appt_soon.id, ids)
+        self.assertNotIn(self.appt_upcoming.id, ids)
+        self.assertNotIn(self.appt_live.id, ids)
+        self.assertNotIn(self.appt_completed.id, ids)
+        self.assertNotIn(self.appt_cancelled.id, ids)
+
+    def test_archive_tab_filtering(self):
+        resp = self.client.get("/api/appointments/?tab=archive", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        items = resp.json()["items"]
+        ids = [item["id"] for item in items]
+        self.assertIn(self.appt_completed.id, ids)
+        self.assertNotIn(self.appt_upcoming.id, ids)
+        self.assertNotIn(self.appt_soon.id, ids)
+        self.assertNotIn(self.appt_cancelled.id, ids)
+
+    def test_cancelled_tab_filtering(self):
+        resp = self.client.get("/api/appointments/?tab=cancelled", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        items = resp.json()["items"]
+        ids = [item["id"] for item in items]
+        self.assertIn(self.appt_cancelled.id, ids)
+        self.assertNotIn(self.appt_upcoming.id, ids)
+        self.assertNotIn(self.appt_soon.id, ids)
+        self.assertNotIn(self.appt_completed.id, ids)
+
+    def test_concluding_meeting_transfers_from_upcoming_to_archive(self):
+        # Conclude live meeting
+        self.appt_live.status = Appointment.Status.COMPLETED
+        self.appt_live.save()
+
+        # Check upcoming: live meeting is gone
+        resp_up = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.doctor_user))
+        ids_up = [item["id"] for item in resp_up.json()["items"]]
+        self.assertNotIn(self.appt_live.id, ids_up)
+
+        # Check archive: live meeting is now at the top of archive
+        resp_arc = self.client.get("/api/appointments/?tab=archive", **_auth_header(self.doctor_user))
+        items_arc = resp_arc.json()["items"]
+        self.assertEqual(items_arc[0]["id"], self.appt_live.id)
+
+
+
 

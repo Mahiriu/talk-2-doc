@@ -1,9 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Search,
-  SlidersHorizontal,
-  Check,
   Calendar,
   Clock,
   DoorOpen,
@@ -63,17 +61,41 @@ const Colors = {
   danger: "#dc2626",
 };
 
-// The backend still tracks "pending" vs "confirmed" separately, but this
-// list groups them into one "Pending" bucket for display/filtering. Finished
-// (completed) appointments live under the separate Archive view instead of
-// this filter, since they're no longer active.
-const STATUS_OPTIONS = [
-  { value: "", label: "All Status" },
-  { value: "pending_confirmation,confirmed", label: "Pending & Confirmed" },
-  { value: "in_progress", label: "Started" },
-  { value: "cancellation_requested", label: "Cancellation Requests" },
-  { value: "cancelled,canceled_refunded", label: "Cancelled & Refunded" },
+const TABS = [
+  { key: "upcoming", label: "Upcoming", Icon: Clock },
+  { key: "soon", label: "Soon", Icon: CalendarClock },
+  { key: "archive", label: "Archive", Icon: Archive },
+  { key: "cancelled", label: "Cancelled", Icon: XCircle },
 ];
+
+function getAppointmentTab(a) {
+  if (!a) return "upcoming";
+  if (a.status === "completed") {
+    return "archive";
+  }
+  if (a.status === "cancelled" || a.status === "canceled_refunded") {
+    return "cancelled";
+  }
+  if (a.status === "in_progress" || Boolean(a.meeting_started_at) || a.doctor_in_call) {
+    return "upcoming";
+  }
+  if (a.schedule_date) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const oneWeek = new Date(today);
+    oneWeek.setDate(today.getDate() + 7);
+    oneWeek.setHours(23, 59, 59, 999);
+
+    const apptDate = new Date(`${a.schedule_date}T00:00:00`);
+    if (!Number.isNaN(apptDate.getTime())) {
+      if (apptDate > oneWeek) {
+        return "soon";
+      }
+      return "upcoming";
+    }
+  }
+  return "upcoming";
+}
 
 function nicknNames(name) {
   return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
@@ -210,16 +232,11 @@ export default function Appointments() {
   const user = getCurrentUser();
   const isDoctor = user?.role === "doctor";
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [view, setView] = useState("active"); // "active" | "archive"
+  const [view, setView] = useState("upcoming"); // "upcoming" | "soon" | "archive" | "cancelled"
 
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-
-  // Archive always shows finished (completed) consultations, regardless of
-  // whatever the status dropdown happens to hold from the active view.
-  const effectiveStatus = view === "archive" ? "completed" : status;
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [appointments, setAppointments] = useState([]);
   const [count, setCount] = useState(0);
@@ -318,13 +335,8 @@ export default function Appointments() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, status, view]);
+  }, [search, view]);
 
-  // Doctors get a server-searched, server-paginated list. The backend only
-  // supports a status filter for a patient's own appointments (no search),
-  // and that list is small (one row per booking, not per patient), so the
-  // patient side fetches everything matching the status and paginates
-  // client-side — same as the "Other Doctors" resolution on PatientDashboard.
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -333,15 +345,17 @@ export default function Appointments() {
     const timer = setTimeout(async () => {
       try {
         if (isDoctor) {
-          const data = await getDoctorAppointments({ search, status: effectiveStatus, page });
+          const data = await getDoctorAppointments({ search, tab: view, page });
           if (!active) return;
           setAppointments(data.items ?? []);
           setCount(data.count ?? 0);
         } else {
-          const items = await getPatientAppointments({ status: effectiveStatus });
+          const data = await getPatientAppointments({ search, tab: view, page });
           if (!active) return;
-          setCount(items.length);
-          setAppointments(items.slice((page - 1) * pageSize, page * pageSize));
+          const items = data.items ?? (Array.isArray(data) ? data : []);
+          const totalCount = data.count ?? items.length;
+          setAppointments(items);
+          setCount(totalCount);
 
           const missingIds = [...new Set(items.map((a) => a.doctor_id))].filter((id) => !(id in doctorsById));
           if (missingIds.length) {
@@ -361,25 +375,27 @@ export default function Appointments() {
       } finally {
         if (active) setLoading(false);
       }
-    }, isDoctor ? 350 : 0);
+    }, isDoctor ? 350 : 200);
 
     return () => {
       active = false;
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDoctor, search, effectiveStatus, page]);
+  }, [isDoctor, search, view, page, refreshKey]);
 
-  const statusLabel = useMemo(
-    () => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Status",
-    [status]
-  );
-
-  // When an appointment is cancelled, reflect the new status (and the
-  // gating fields that depend on it) in the list right away instead of
-  // waiting for a full re-fetch.
+  // When an appointment status changes, update in place if it still belongs to this
+  // tab, or automatically transfer it out if it now belongs to a different tab (e.g.
+  // completed moves to Archive, cancelled moves to Cancelled).
   const handleStatusChange = (updated) => {
-    setAppointments((list) => list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
+    const targetTab = getAppointmentTab(updated);
+    if (targetTab !== view) {
+      setAppointments((list) => list.filter((a) => a.id !== updated.id));
+      setCount((c) => Math.max(0, c - 1));
+    } else {
+      setAppointments((list) => list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
+    }
+    setRefreshKey((k) => k + 1);
   };
 
   const openCancel = (appointmentId) => {
@@ -496,15 +512,17 @@ export default function Appointments() {
         <div>
           <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
           <p className="text-sm" style={{ color: Colors.textMute }}>
-            {view === "archive"
+            {view === "upcoming"
+              ? (isDoctor ? "Live and scheduled consultations for this week." : "Live and scheduled appointments for this week.")
+              : view === "soon"
+              ? (isDoctor ? "Consultations booked beyond the current week." : "Appointments booked beyond the current week.")
+              : view === "archive"
               ? "Finished consultations — view past conversations, read-only."
-              : isDoctor
-              ? "Manage your patients appointment"
-              : "View and join your upcoming appointments"}
+              : "Cancelled and refunded consultations."}
           </p>
         </div>
 
-        {!isDoctor && view === "active" && cancellationStatus && (
+        {!isDoctor && (view === "upcoming" || view === "soon") && cancellationStatus && (
           <div
             className="mt-4 rounded-xl px-4 py-3 text-xs sm:text-sm"
             style={
@@ -525,16 +543,13 @@ export default function Appointments() {
           </div>
         )}
 
-        <div className="mt-4 inline-flex w-full max-w-xs rounded-full p-1 sm:w-auto" style={{ background: "#eef2f4" }}>
-          {[
-            { key: "active", label: "Appointments", Icon: Calendar },
-            { key: "archive", label: "Archive", Icon: Archive },
-          ].map(({ key, label, Icon }) => (
+        <div className="mt-4 inline-flex w-full max-w-md rounded-full p-1 sm:w-auto overflow-x-auto" style={{ background: "#eef2f4" }}>
+          {TABS.map(({ key, label, Icon }) => (
             <button
               key={key}
               type="button"
               onClick={() => setView(key)}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition sm:flex-initial"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-medium transition sm:flex-initial whitespace-nowrap cursor-pointer"
               style={
                 view === key
                   ? { background: "#fff", color: Colors.textDark, boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }
@@ -548,49 +563,15 @@ export default function Appointments() {
         </div>
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-          {isDoctor && (
-            <div className="relative flex-1">
-              <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search patient..."
-                className="w-full rounded-full border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
-              />
-            </div>
-          )}
-
-          <div className="relative shrink-0" style={{ display: view === "archive" ? "none" : undefined }}>
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-50 sm:w-auto"
-            >
-              <SlidersHorizontal size={16} />
-              {statusLabel}
-            </button>
-            {filtersOpen && (
-              <div
-                className="absolute right-0 top-full z-10 mt-1 w-44 rounded-xl bg-white p-1.5 shadow-lg"
-                style={{ border: `1px solid ${Colors.cardBorder}` }}
-              >
-                {STATUS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setStatus(opt.value);
-                      setFiltersOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50"
-                  >
-                    {opt.label}
-                    {status === opt.value && <Check size={14} style={{ color: Colors.green }} />}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="relative flex-1 max-w-md">
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={isDoctor ? "Search patient..." : "Search doctor..."}
+              className="w-full rounded-full border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
+            />
           </div>
         </div>
 
@@ -1064,10 +1045,15 @@ export default function Appointments() {
                     </div>
                   )}
 
-                  {/* Status: Canceled & Refunded Notice */}
-                  {a.status === "canceled_refunded" && (
+                  {/* Status: Cancelled or Canceled & Refunded Notice */}
+                  {(a.status === "cancelled" || a.status === "canceled_refunded") && (
                     <div className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 sm:basis-full">
-                      <span className="font-semibold text-slate-700">Cancelled & Refunded:</span> This appointment was cancelled and a full refund was released back to your payment account.
+                      <span className="font-semibold text-slate-700">
+                        {a.status === "canceled_refunded" ? "Cancelled & Refunded:" : "Cancelled:"}
+                      </span>{" "}
+                      {a.status === "canceled_refunded"
+                        ? "This appointment was cancelled and a full refund was released back to the payment account."
+                        : "This appointment was cancelled."}
                       {a.cancellation_reason && (
                         <span className="block text-[11px] text-slate-500 mt-0.5">Reason: {a.cancellation_reason}</span>
                       )}
@@ -1127,7 +1113,19 @@ export default function Appointments() {
               );
             })
           ) : (
-            <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>No appointments found.</p>
+            <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+              {search ? (
+                `No appointments found matching "${search}".`
+              ) : view === "upcoming" ? (
+                "No upcoming appointments scheduled for this week."
+              ) : view === "soon" ? (
+                "No appointments booked beyond this week."
+              ) : view === "archive" ? (
+                "No completed consultations in archive."
+              ) : (
+                "No cancelled appointments found."
+              )}
+            </div>
           )}
         </div>
 
