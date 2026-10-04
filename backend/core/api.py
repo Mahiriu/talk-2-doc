@@ -180,11 +180,23 @@ def download_backup(request):
 
                 prescriptions = list(emr.prescriptions.all())
                 if prescriptions:
-                    rx_items = [
-                        f"• <b>{rx.medication_name}</b> - {rx.dosage}, {rx.frequency} for {rx.duration} ({rx.instructions or 'As directed'})"
-                        for rx in prescriptions
-                    ]
-                    emr_data.append([Paragraph("Prescriptions:", bold_label), Paragraph("<br/>".join(rx_items), body_style)])
+                    rx_items = []
+                    for rx in prescriptions:
+                        med_name = xml_escape(rx.medication_name or "N/A")
+                        dosage = xml_escape(rx.dosage or "N/A")
+                        freq_str = f"{rx.frequency} for {rx.duration}" if rx.duration and rx.duration not in str(rx.frequency) else (rx.frequency or "N/A")
+                        freq = xml_escape(freq_str)
+                        instructions = xml_escape(rx.instructions or "None")
+                        rx_items.append(
+                            f"<b>Medicine Name:</b> {med_name}<br/>"
+                            f"<b>Dosage:</b> {dosage}<br/>"
+                            f"<b>Frequency:</b> {freq}<br/>"
+                            f"<b>Instructions:</b> {instructions}"
+                        )
+                    emr_data.append([
+                        Paragraph("Prescriptions:", bold_label),
+                        Paragraph("<br/><br/>".join(rx_items), body_style),
+                    ])
 
                 table = Table(emr_data, colWidths=[130, 410])
                 table.setStyle(TableStyle([

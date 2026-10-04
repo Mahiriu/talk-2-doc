@@ -112,7 +112,6 @@ export default function AdminVerificationList() {
   const [status, setStatus] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [patientFilter, setPatientFilter] = useState("all");
-  const [patientFilterOpen, setPatientFilterOpen] = useState(false);
   const filterRef = useRef(null);
   const [page, setPage] = useState(1);
 
@@ -233,7 +232,6 @@ export default function AdminVerificationList() {
     function handleClickOutside(e) {
       if (filterRef.current && !filterRef.current.contains(e.target)) {
         setFiltersOpen(false);
-        setPatientFilterOpen(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
@@ -314,15 +312,6 @@ export default function AdminVerificationList() {
   const adultCount = patientRows.filter((p) => !getIsMinor(p)).length;
   const submittedCount = patientRows.filter((p) => p.has_id).length;
   const notSubmittedCount = patientRows.filter((p) => !p.has_id).length;
-
-  const getPatientFilterCount = (filterValue) => {
-    if (filterValue === "all") return patientRows.length;
-    if (filterValue === "minors") return minorCount;
-    if (filterValue === "adults") return adultCount;
-    if (filterValue === "submitted") return submittedCount;
-    if (filterValue === "not_submitted") return notSubmittedCount;
-    return 0;
-  };
 
   const filteredPatients = patientRows.filter((p) => {
     const isMinor = getIsMinor(p);
@@ -413,54 +402,6 @@ export default function AdminVerificationList() {
                       {opt.label}
                     </button>
                   ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {currentTab === "patients" && (
-            <div className="relative" ref={filterRef}>
-              <button
-                type="button"
-                onClick={() => setPatientFilterOpen((v) => !v)}
-                className="flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition hover:bg-blue-50"
-                style={{ borderColor: Colors.blue, color: Colors.blue, background: Colors.blueTint }}
-              >
-                <SlidersHorizontal size={15} />
-                {PATIENT_FILTER_OPTIONS.find((opt) => opt.value === patientFilter)?.label || "Filter"}
-              </button>
-              {patientFilterOpen && (
-                <div
-                  className="absolute right-0 top-full z-20 mt-2 w-56 rounded-xl bg-white p-2 shadow-lg"
-                  style={{ border: `1px solid ${Colors.cardBorder}` }}
-                >
-                  {PATIENT_FILTER_OPTIONS.map((opt) => {
-                    const isSelected = patientFilter === opt.value;
-                    const optCount = getPatientFilterCount(opt.value);
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          setPatientFilter(opt.value);
-                          setPatientFilterOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition hover:bg-slate-50 ${
-                          isSelected ? "font-semibold bg-blue-50/60" : ""
-                        }`}
-                        style={{ color: isSelected ? Colors.blue : Colors.textDark }}
-                      >
-                        <span>{opt.label}</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs ${
-                            isSelected ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"
-                          }`}
-                        >
-                          {optCount}
-                        </span>
-                      </button>
-                    );
-                  })}
                 </div>
               )}
             </div>
