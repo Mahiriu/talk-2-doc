@@ -492,6 +492,14 @@ export default function EmrForm() {
         setForm(loadedForm);
         savedFormRef.current = loadedForm;
       } else {
+        if (appt.status !== "completed") {
+          setLoadError(
+            appt.status === "cancelled" || appt.status === "canceled_refunded" || appt.status === "cancellation_requested"
+              ? "Cannot create an EMR for a cancelled appointment. EMRs can only be produced after a successful, concluded consultation."
+              : "EMRs can only be produced after a successful, concluded consultation."
+          );
+          return;
+        }
         setForm((f) => {
           const next = { ...f, facility: profile?.practice_location || "" };
           savedFormRef.current = next;
@@ -530,6 +538,10 @@ export default function EmrForm() {
     setSaveError("");
     setSaveSuccess(false);
     try {
+      if (!standalone && !emr && appointment?.status !== "completed") {
+        setSaveError("EMRs can only be produced after a successful, concluded consultation.");
+        return;
+      }
       if (emr) {
         const updated = await updateEmr(emr.id, buildPayload());
         setEmr(updated);
@@ -554,6 +566,10 @@ export default function EmrForm() {
     setSigning(true);
     setSignError("");
     try {
+      if (!standalone && !emr && appointment?.status !== "completed") {
+        setSignError("EMRs can only be produced after a successful, concluded consultation.");
+        return;
+      }
       // sign_emr only ever touches the signature fields (see medical_records
       // api.py) — it never writes patient_type/diagnosis/notes/etc. Signing
       // straight from here without saving first would finalize the record
@@ -616,10 +632,10 @@ export default function EmrForm() {
     );
   }
 
-  if (loadError && !appointment && !emr) {
+  if (loadError) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
-        <p className="text-sm" style={{ color: Colors.danger }}>{loadError}</p>
+        <p className="max-w-md text-sm font-medium" style={{ color: Colors.danger }}>{loadError}</p>
         <Link to="/appointments" className="text-sm font-semibold" style={{ color: Colors.green }}>
           Back to Appointments
         </Link>

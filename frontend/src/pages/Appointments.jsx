@@ -811,14 +811,25 @@ export default function Appointments() {
                                 {/* Doctor Archive Actions */}
                                 {view === "archive" && isDoctor && (
                                   <>
-                                    <Link
-                                      to={`/emr/${a.id}`}
-                                      onClick={() => setOpenActionsId(null)}
-                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition"
-                                    >
-                                      {a.has_emr ? <FileText size={14} /> : <FilePlus2 size={14} />}
-                                      {a.has_emr ? "View/Edit EMR" : "Create EMR"}
-                                    </Link>
+                                    {a.has_emr ? (
+                                      <Link
+                                        to={`/emr/${a.id}`}
+                                        onClick={() => setOpenActionsId(null)}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition"
+                                      >
+                                        <FileText size={14} />
+                                        View/Edit EMR
+                                      </Link>
+                                    ) : a.status === "completed" ? (
+                                      <Link
+                                        to={`/emr/${a.id}`}
+                                        onClick={() => setOpenActionsId(null)}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition"
+                                      >
+                                        <FilePlus2 size={14} />
+                                        Create EMR
+                                      </Link>
+                                    ) : null}
                                     {a.has_scribe_transcript && (
                                       <button
                                         type="button"

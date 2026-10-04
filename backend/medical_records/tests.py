@@ -130,3 +130,62 @@ class EmrReadAuditLoggingTests(TestCase):
             user=other_user, action=ActivityLog.Action.VIEWED_MEDICAL_RECORD
         )
         self.assertEqual(logs.count(), 0)
+
+    def test_cannot_create_emr_for_non_completed_appointment(self):
+        # 1. Unconfirmed / Pending appointment
+        pending_appt = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_type="Checkup",
+            schedule_date=date(2026, 10, 5),
+            schedule_time=time(14, 0),
+            duration_minutes=30,
+            status=Appointment.Status.PENDING,
+        )
+        payload = {
+            "appointment_id": pending_appt.id,
+            "diagnosis": "Common Cold",
+        }
+        resp = self.client.post(
+            "/api/medical-records/emr",
+            data=payload,
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("EMRs can only be produced after a successful, concluded consultation", resp.json().get("detail", ""))
+
+        # 2. Confirmed (but not yet completed) appointment
+        pending_appt.status = Appointment.Status.CONFIRMED
+        pending_appt.save()
+        resp = self.client.post(
+            "/api/medical-records/emr",
+            data=payload,
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+
+        # 3. Cancelled appointment
+        pending_appt.status = Appointment.Status.CANCELLED
+        pending_appt.save()
+        resp = self.client.post(
+            "/api/medical-records/emr",
+            data=payload,
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Cannot create an EMR for a cancelled appointment", resp.json().get("detail", ""))
+
+        # 4. Completed appointment
+        pending_appt.status = Appointment.Status.COMPLETED
+        pending_appt.save()
+        resp = self.client.post(
+            "/api/medical-records/emr",
+            data=payload,
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+

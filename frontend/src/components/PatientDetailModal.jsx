@@ -90,8 +90,12 @@ export default function PatientDetailModal({ patientId, onClose }) {
   // same EMR page (every SOAP-form field plus the digital signature) used
   // by the appointment-linked flow.
   const handleCreateEmr = async ({ name, date }) => {
-    const created = await createEmr({ patient_id: patientId, name, visit_date: date });
-    navigate(`/emr/record/${created.id}`);
+    try {
+      const created = await createEmr({ patient_id: patientId, name, visit_date: date });
+      navigate(`/emr/record/${created.id}`);
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const openAddPrescription = () => {

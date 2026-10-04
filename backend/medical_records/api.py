@@ -87,15 +87,26 @@ def create_emr(request, data: EmrCreateSchema):
             raise HttpError(404, "Appointment not found")
         if hasattr(appointment, "emr"):
             raise HttpError(409, "This appointment already has an EMR")
+        if appointment.status in (
+            Appointment.Status.CANCELLED,
+            Appointment.Status.CANCELED_REFUNDED,
+            Appointment.Status.CANCELLATION_REQUESTED,
+        ):
+            raise HttpError(400, "Cannot create an EMR for a cancelled appointment.")
+        if appointment.status != Appointment.Status.COMPLETED:
+            raise HttpError(400, "EMRs can only be produced after a successful, concluded consultation.")
         patient = appointment.patient
     elif data.patient_id is not None:
         # Standalone EMR — not tied to a booked appointment (doctor's "Add
         # EMR" with no meeting, or an AI Scribe insert). Still requires the
-        # doctor to have actually treated this patient at least once, so a
-        # doctor can't write a record for a patient they've never seen.
-        patient = Patient.objects.filter(id=data.patient_id, appointments__doctor=doctor).distinct().first()
+        # doctor to have actually treated this patient at least once in a concluded meeting.
+        patient = Patient.objects.filter(
+            id=data.patient_id,
+            appointments__doctor=doctor,
+            appointments__status=Appointment.Status.COMPLETED,
+        ).distinct().first()
         if patient is None:
-            raise HttpError(404, "Patient not found")
+            raise HttpError(400, "EMRs can only be produced after a successful, concluded consultation with this patient.")
     else:
         raise HttpError(400, "Either appointment_id or patient_id is required")
 

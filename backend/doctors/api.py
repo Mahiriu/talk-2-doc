@@ -131,10 +131,11 @@ def submit_license(
         issuing_authority=data.issuing_authority,
     )
     _notify_staff(
-        notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
-        title="License details updated",
-        body=f"Dr. {doctor.user.get_full_name()} updated their license details.",
+        notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+        title="Verification Requirements Submitted",
+        body=f"Dr. {doctor.user.get_full_name()} submitted license requirements for verification.",
         link=f"/admin-verifications/{doctor.id}",
+        is_urgent=True,
     )
     return license
 
@@ -172,11 +173,11 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
     doctor_name = doctor.user.get_full_name()
     _notify_staff(
         notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
-        title="Verification requested" if not is_resubmission else "Verification resubmitted",
+        title="Verification Requirements Submitted" if not is_resubmission else "Verification Requirements Resubmitted",
         body=(
-            f"Dr. {doctor_name} resubmitted their verification for review."
+            f"Dr. {doctor_name} resubmitted requirements for verification."
             if is_resubmission
-            else f"Dr. {doctor_name} submitted their verification for review."
+            else f"Dr. {doctor_name} submitted requirements for verification."
         ),
         link=f"/admin-verifications/{doctor.id}",
         is_urgent=True,
@@ -202,10 +203,11 @@ def upload_verification_document(request, document_type: str = Form(...), file: 
         defaults={"file": file, "original_filename": file.name},
     )
     _notify_staff(
-        notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
-        title="Verification document updated",
-        body=f"Dr. {doctor.user.get_full_name()} updated their {document.get_document_type_display()}.",
+        notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+        title="Verification Requirements Submitted",
+        body=f"Dr. {doctor.user.get_full_name()} submitted {document.get_document_type_display()} for verification.",
         link=f"/admin-verifications/{doctor.id}",
+        is_urgent=True,
     )
     return document
 

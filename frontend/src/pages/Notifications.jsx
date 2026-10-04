@@ -120,8 +120,15 @@ function StatCard({ filter, count, active, onClick }) {
 function NotificationRow({ n, onMarkRead, onView }) {
   const meta = TYPE_META[n.notification_type] || DEFAULT_META;
   const { Icon, bg, color } = meta;
+  const hasLink = Boolean(n.link) && n.title !== "Invoice Sent to Email";
+
   return (
-    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+    <div
+      onClick={() => hasLink && onView(n)}
+      className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 transition hover:bg-slate-50/70 ${
+        hasLink ? "cursor-pointer" : ""
+      }`}
+    >
       <div className="flex min-w-0 items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: bg, color }}>
           <Icon size={16} />
@@ -137,22 +144,25 @@ function NotificationRow({ n, onMarkRead, onView }) {
           <p className="mt-1 text-[11px]" style={{ color: Colors.textMute }}>{formatRelativeTime(n.created_at)}</p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+      <div
+        className="flex shrink-0 items-center gap-2 self-end sm:self-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {!n.is_read && (
           <button
             type="button"
             onClick={() => onMarkRead(n.id)}
-            className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-slate-50"
+            className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-slate-50 cursor-pointer"
             style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
           >
             Mark as read
           </button>
         )}
-        {Boolean(n.link) && n.title !== "Invoice Sent to Email" && (
+        {hasLink && (
           <button
             type="button"
             onClick={() => onView(n)}
-            className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
+            className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95 cursor-pointer"
             style={{ background: Colors.blue }}
           >
             View

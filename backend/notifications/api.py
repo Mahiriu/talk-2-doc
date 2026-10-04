@@ -3,8 +3,11 @@ from ninja import Router
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.utils import timezone
+from django.db.models import Q
+from accounts.models import Doctor, User
 from .models import Notification
 from .schemas import NotificationOutSchema, NotificationListOutSchema
+from .services import notify
 
 """
 API Endpoints
@@ -32,6 +35,28 @@ def _serialize(n):
         "is_read": n.is_read,
         "created_at": n.created_at,
     }
+
+
+def _ensure_staff_verification_notifications(user):
+    if user.role != User.Role.STAFF:
+        return
+    unverified_docs = Doctor.objects.filter(
+        verification_status=False
+    ).filter(
+        Q(identity_verifications__isnull=False) | Q(licenses__isnull=False) | Q(verification_documents__isnull=False)
+    ).distinct().select_related("user")
+
+    for doc in unverified_docs:
+        link = f"/admin-verifications/{doc.id}"
+        if not Notification.objects.filter(recipient=user, link=link).exists():
+            notify(
+                recipient=user,
+                notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+                title="Verification Requirements Submitted",
+                body=f"Dr. {doc.user.get_full_name()} submitted requirements for verification.",
+                link=link,
+                is_urgent=True,
+            )
 
 
 def _reminder_items(user):
@@ -90,6 +115,7 @@ def _reminder_items(user):
 
 @router.get("/", response=NotificationListOutSchema)
 def list_notifications(request):
+    _ensure_staff_verification_notifications(request.user)
     qs = Notification.objects.filter(recipient=request.user)
     reminders = _reminder_items(request.user)
 
@@ -108,6 +134,7 @@ def list_notifications(request):
 
 @router.get("/unread-count")
 def unread_count(request):
+    _ensure_staff_verification_notifications(request.user)
     return {"count": Notification.objects.filter(recipient=request.user, is_read=False).count()}
 
 

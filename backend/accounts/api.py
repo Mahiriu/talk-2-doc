@@ -319,6 +319,15 @@ def register_doctor(
             expiry_date=data.expiry_date,
             issuing_authority="",
         )
+        for staff_user in User.objects.filter(role=User.Role.STAFF):
+            notify(
+                recipient=staff_user,
+                notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+                title="Verification Requirements Submitted",
+                body=f"Dr. {user.get_full_name()} submitted requirements for verification.",
+                link=f"/admin-verifications/{doctor.id}",
+                is_urgent=True,
+            )
     _send_verification_email(user)
     refresh = RefreshToken.for_user(user)
     return {
