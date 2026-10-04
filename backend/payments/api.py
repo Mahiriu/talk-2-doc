@@ -541,9 +541,12 @@ def my_earnings_summary(request):
 @router.get("/payouts/owed", response=list[OwedDoctorSchema])
 def payouts_owed(request):
     _require_role(request, "staff")
+    pending_refund_app_ids = RefundRequest.objects.filter(
+        status=RefundRequest.Status.PENDING
+    ).values_list("appointment_id", flat=True)
     rows = (
         DoctorEarning.objects.filter(status=DoctorEarning.Status.PENDING)
-        .exclude(appointment__refund_request__status=RefundRequest.Status.PENDING)
+        .exclude(appointment_id__in=pending_refund_app_ids)
         .values("doctor", "currency")
         .annotate(total_owed=Sum("gross_amount"), pending_count=Count("id"))
     )
@@ -598,14 +601,6 @@ def doctor_earnings_summary(request, doctor_id: int):
         **summary,
     }
 
-@router.get("/doctors/{doctor_id}/payout-details", response=list[PayoutMethodSchema])
-def staff_doctor_payout_details(request, doctor_id: int):
-    _require_role(request, "staff")
-    doctor = Doctor.objects.filter(id=doctor_id).first()
-    if doctor is None:
-        raise HttpError(404, "Doctor not found")
-    return _all_methods_for(doctor)
-
 @router.get("/doctors/{doctor_id}/earnings", response=list[EarningOutSchema])
 def doctor_earnings(request, doctor_id: int):
     _require_role(request, "staff")
@@ -622,11 +617,14 @@ def create_payout(request, data: PayoutCreateSchema):
         raise HttpError(404, "Doctor not found")
 
     with transaction.atomic():
+        pending_refund_app_ids = RefundRequest.objects.filter(
+            status=RefundRequest.Status.PENDING
+        ).values_list("appointment_id", flat=True)
         earnings = list(
             DoctorEarning.objects.select_for_update().filter(
                 doctor=doctor, status=DoctorEarning.Status.PENDING
             ).exclude(
-                appointment__refund_request__status=RefundRequest.Status.PENDING
+                appointment_id__in=pending_refund_app_ids
             )
         )
         if not earnings:

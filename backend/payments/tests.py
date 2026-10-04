@@ -401,34 +401,87 @@ class TransactionFeeLogsTests(TestCase):
         self.assertEqual(first_log["amount"], "1000.00")
 
 
-class DoctorPayoutDetailsStaffTests(TestCase):
+class CreateDoctorPayoutTests(TestCase):
     def setUp(self):
-        self.staff_user = _make_user("staff_payout@test.com", "staff")
-        self.doctor = Doctor.objects.create(user=_make_user("doc_payout@test.com", "doctor"))
+        self.staff_user = _make_user("staff_payout_action@test.com", "staff")
+        self.doctor = Doctor.objects.create(user=_make_user("doc_payout_action@test.com", "doctor"))
+        self.patient = Patient.objects.create(user=_make_user("pat_payout_action@test.com", "patient"))
+        from payments.models import DoctorPayoutDetail
+        from core.encryption import encrypt_value
+        DoctorPayoutDetail.objects.create(
+            doctor=self.doctor,
+            method="maya",
+            is_enabled=True,
+            account_name="Sample",
+            account_number=encrypt_value("12345678901"),
+        )
+        self.appointment = Appointment.objects.create(
+            doctor=self.doctor,
+            patient=self.patient,
+            consultation_type="video",
+            schedule_date=date(2026, 1, 1),
+            schedule_time=time(10, 0),
+            consultation_fee=300,
+            status=Appointment.Status.COMPLETED,
+            is_paid=True,
+        )
+        self.earning = DoctorEarning.objects.create(
+            appointment=self.appointment,
+            doctor=self.doctor,
+            gross_amount=Decimal("300.00"),
+            platform_fee=Decimal("0.00"),
+            net_amount=Decimal("300.00"),
+            currency="PHP",
+            status=DoctorEarning.Status.PENDING,
+        )
 
     def _auth_header(self, user):
         token = RefreshToken.for_user(user).access_token
         return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
 
-    def test_staff_can_view_doctor_payout_details(self):
-        from payments.models import DoctorPayoutDetail
-        from core.encryption import encrypt_value
-        DoctorPayoutDetail.objects.create(
-            doctor=self.doctor,
-            method="gcash",
-            is_enabled=True,
-            account_name="Dr. Test",
-            account_number=encrypt_value("09123456789"),
-        )
-        resp = self.client.get(
-            f"/api/payments/doctors/{self.doctor.id}/payout-details",
+    def test_create_payout_successful(self):
+        resp = self.client.post(
+            "/api/payments/payouts",
+            data=json.dumps({"doctor_id": self.doctor.id, "method": "maya"}),
+            content_type="application/json",
             **self._auth_header(self.staff_user),
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(len(data), 3)
-        gcash = next(d for d in data if d["method"] == "gcash")
-        self.assertTrue(gcash["is_enabled"])
-        self.assertEqual(gcash["account_name"], "Dr. Test")
-        self.assertEqual(gcash["account_number"], "09123456789")
+        self.assertEqual(data["amount"], "300.00")
+        self.assertEqual(data["currency"], "PHP")
+        self.assertEqual(data["method"], "maya")
+        self.assertEqual(data["account_name"], "Sample")
+        self.assertEqual(data["account_number"], "12345678901")
+        self.earning.refresh_from_db()
+        self.assertEqual(self.earning.status, DoctorEarning.Status.PAID)
+        self.assertIsNotNone(self.earning.payout)
+
+    def test_create_payout_excludes_pending_refund_and_errors_if_empty(self):
+        from payments.models import RefundRequest
+        self.payment = Payment.objects.create(
+            appointment=self.appointment,
+            amount=30000,
+            checkout_session_id="cs_refund_test_payout",
+            status=Payment.Status.REFUND_PENDING,
+            paid_at=timezone.now(),
+        )
+        RefundRequest.objects.create(
+            appointment=self.appointment,
+            payment=self.payment,
+            patient=self.patient,
+            doctor=self.doctor,
+            amount=300,
+            currency="PHP",
+            reason="Patient requested refund",
+            status=RefundRequest.Status.PENDING,
+        )
+        resp = self.client.post(
+            "/api/payments/payouts",
+            data=json.dumps({"doctor_id": self.doctor.id, "method": "maya"}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("no pending earnings", resp.json()["detail"].lower())
 
