@@ -9,7 +9,8 @@ const PAGE_BG = "linear-gradient(135deg, #f0f7f9 0%, #e1eff2 100%)";
 export default function VerifyEmail() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const token = searchParams.get("token");
+  const rawToken = searchParams.get("token");
+  const token = rawToken ? rawToken.replace(/ /g, "+") : "";
   
   const [status, setStatus] = useState("verifying");
   const [message, setMessage] = useState("Please wait while we verify your account...");

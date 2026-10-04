@@ -73,8 +73,15 @@ def _generate_password_reset_token(user):
 def _verify_password_reset_token(token, user):
     signer = TimestampSigner(salt=PASSWORD_RESET_SALT)
     max_age_seconds = OTP_TTL_MINUTES * 60
+    token_str = (token or "").strip()
     try:
-        raw_val = signer.unsign(token, max_age=max_age_seconds)
+        try:
+            raw_val = signer.unsign(token_str, max_age=max_age_seconds)
+        except BadSignature:
+            if " " in token_str:
+                raw_val = signer.unsign(token_str.replace(" ", "+"), max_age=max_age_seconds)
+            else:
+                raise
         user_id_str, email = raw_val.split(":", 1)
         return int(user_id_str) == user.pk and email.lower() == user.email.lower()
     except (BadSignature, SignatureExpired, ValueError):
@@ -135,7 +142,8 @@ def _generate_verification_token(user):
 
 def _send_verification_email(user):
     token = _generate_verification_token(user)
-    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
+    safe_token = urllib.parse.quote(token)
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={safe_token}"
     name = user.first_name or "there"
 
     # HTML version displays "Verify Account" and hides the long URL
@@ -595,8 +603,16 @@ def verify_email(request, data: VerifyEmailSchema):
     signer = TimestampSigner(salt=VERIFICATION_SALT)
     max_age_seconds = VERIFICATION_TOKEN_TTL_MINUTES * 60
 
+    token_str = (data.token or "").strip()
     try:
-        raw_val = signer.unsign(data.token, max_age=max_age_seconds)
+        try:
+            raw_val = signer.unsign(token_str, max_age=max_age_seconds)
+        except BadSignature:
+            # When token query params are decoded by browsers, '+' in email addresses may become ' '
+            if " " in token_str:
+                raw_val = signer.unsign(token_str.replace(" ", "+"), max_age=max_age_seconds)
+            else:
+                raise
         user_id_str, email = raw_val.split(":", 1)
         user = User.objects.filter(pk=int(user_id_str), email__iexact=email).first()
         if not user:
