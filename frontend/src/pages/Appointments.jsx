@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
-  Search,
   Calendar,
   Clock,
   DoorOpen,
@@ -233,8 +232,6 @@ export default function Appointments() {
   const isDoctor = user?.role === "doctor";
 
   const [view, setView] = useState("upcoming"); // "upcoming" | "soon" | "archive" | "cancelled"
-
-  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -257,7 +254,7 @@ export default function Appointments() {
   const [rescheduleRejectReason, setRescheduleRejectReason] = useState("");
   const [rescheduleReviewSaving, setRescheduleReviewSaving] = useState(false);
 
-  const [voidPaymentId, setVoidPaymentId] = useState(null);
+  const [, setVoidPaymentId] = useState(null);
   const [voidSaving, setVoidSaving] = useState(false);
 
   const [declineCancelId, setDeclineCancelId] = useState(null);
@@ -362,7 +359,7 @@ export default function Appointments() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, view]);
+  }, [view]);
 
   useEffect(() => {
     let active = true;
@@ -372,12 +369,12 @@ export default function Appointments() {
     const timer = setTimeout(async () => {
       try {
         if (isDoctor) {
-          const data = await getDoctorAppointments({ search, tab: view, page });
+          const data = await getDoctorAppointments({ tab: view, page });
           if (!active) return;
           setAppointments(data.items ?? []);
           setCount(data.count ?? 0);
         } else {
-          const data = await getPatientAppointments({ search, tab: view, page });
+          const data = await getPatientAppointments({ tab: view, page });
           if (!active) return;
           const items = data.items ?? (Array.isArray(data) ? data : []);
           const totalCount = data.count ?? items.length;
@@ -409,7 +406,7 @@ export default function Appointments() {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDoctor, search, view, page, refreshKey]);
+  }, [isDoctor, view, page, refreshKey]);
 
   // When an appointment status changes, update in place if it still belongs to this
   // tab, or automatically transfer it out if it now belongs to a different tab (e.g.
@@ -587,19 +584,6 @@ export default function Appointments() {
               {label}
             </button>
           ))}
-        </div>
-
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative flex-1 max-w-md">
-            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={isDoctor ? "Search patient..." : "Search doctor..."}
-              className="w-full rounded-full border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
-            />
-          </div>
         </div>
 
         {error && (
@@ -1150,9 +1134,7 @@ export default function Appointments() {
             })
           ) : (
             <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
-              {search ? (
-                `No appointments found matching "${search}".`
-              ) : view === "upcoming" ? (
+              {view === "upcoming" ? (
                 "No upcoming appointments scheduled for this week."
               ) : view === "soon" ? (
                 "No appointments booked beyond this week."

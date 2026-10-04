@@ -894,9 +894,7 @@ function BackupPanel() {
 }
 
 function SupportPanel() {
-  const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(null);
-  const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
 
   const handleCardClick = (key) => {
     setExpanded((prev) => (prev === key ? null : key));
@@ -911,19 +909,8 @@ function SupportPanel() {
         The Support Center is where you can learn more about how Talk2Doc works and browse frequently asked questions.
       </p>
 
-      <div className="relative mt-5">
-        <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search here"
-          className={`${pillInput} pl-10`}
-          style={{ borderColor: Colors.cardBorder }}
-        />
-      </div>
-
-      <div className="mt-4 space-y-3">
-        {filtered.map(({ key, Icon, title, description, meta, detail }) => (
+      <div className="mt-5 space-y-3">
+        {SUPPORT_CARDS.map(({ key, Icon, title, description, meta, detail }) => (
           <div key={key} className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
             <button type="button" onClick={() => handleCardClick(key)} className="flex w-full items-start gap-3 text-left">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: Colors.greenTint, color: Colors.green }}>
