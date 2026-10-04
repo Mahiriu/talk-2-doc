@@ -80,10 +80,13 @@ function LogoDisplay() {
   );
 }
 
-function Field({label, children}) {
+function Field({ label, required = false, className = "", children }) {
     return (
-        <div>
-            <label className="mb-1 block text-[13px] font-semibold text-gray-800">{label}</label>
+        <div className={className}>
+            <label className="mb-1 block text-[13px] font-semibold text-gray-800">
+                {label}
+                {required && <span className="text-red-500 ml-0.5">*</span>}
+            </label>
             {children}
         </div>
     );
@@ -182,11 +185,11 @@ export default function PatientRegister() {
     };
 
     const validatePage1 = () => {
-        if (!form.fName || !form.lName || !form.DoB || !form.phone || !form.email) {
-            setError("Please fill in all fields before continuing.");
+        if (!form.fName?.trim() || !form.lName?.trim() || !form.DoB || !form.phone?.trim() || !form.email?.trim()) {
+            setError("Please fill in all required fields before continuing.");
             return false;
         }
-        if (!isValidName(form.fName) || !isValidName(form.lName)) {
+        if (!isValidName(form.fName.trim()) || !isValidName(form.lName.trim())) {
             setError("Names can only contain letters, spaces, hyphens, and apostrophes.");
             return false;
         }
@@ -194,11 +197,11 @@ export default function PatientRegister() {
             setError("Please enter a valid date of birth.");
             return false;
         }
-        if (!isValidPhone(form.phone)) {
+        if (!isValidPhone(form.phone.trim())) {
             setError("Please enter a valid phone number (e.g. 09123456789).");
             return false;
         }
-        if (!isValidEmail(form.email)) {
+        if (!isValidEmail(form.email.trim())) {
             setError("Please enter a valid email address.");
             return false;
         }
@@ -215,12 +218,20 @@ export default function PatientRegister() {
     };
 
     const validatePage2 = () => {
+        if (!pass) {
+            setError("Password is required.");
+            return false;
+        }
         if (!rules.every((r)=> r.ok)) {
             setError("Your password does not meet all requirements.");
             return false;
         }
+        if (!confirm) {
+            setError("Please confirm your password.");
+            return false;
+        }
         if (confirm !== pass) {
-            setError("Passwords don't match");
+            setError("Passwords don't match.");
             return false;
         }
         if (!agree) {
@@ -357,13 +368,13 @@ export default function PatientRegister() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field label="First Name">
-                        <input className={inputBox} placeholder="Enter your first name." value = {form.fName} onChange={set("fName")}/>
+                    <Field label="First Name" required>
+                        <input required className={inputBox} placeholder="Enter your first name." value = {form.fName} onChange={set("fName")}/>
                     </Field>
-                    <Field label="Last Name">
-                        <input className={inputBox} placeholder="Enter your last name." value = {form.lName} onChange={set("lName")}/>
+                    <Field label="Last Name" required>
+                        <input required className={inputBox} placeholder="Enter your last name." value = {form.lName} onChange={set("lName")}/>
                     </Field>
-                    <Field label="Date of Birth">
+                    <Field label="Date of Birth" required>
                         <DatePicker
                             value={form.DoB}
                             onChange={(iso) => setForm((f) => ({ ...f, DoB: iso }))}
@@ -383,14 +394,14 @@ export default function PatientRegister() {
                             </div>
                         )}
                     </Field>
-                    <Field label="Phone Number">
-                        <input className={inputBox} placeholder="09XXXXXXXXX" maxLength={11} value = {form.phone} onChange={set("phone")}/>
+                    <Field label="Phone Number" required>
+                        <input required className={inputBox} placeholder="09XXXXXXXXX" maxLength={11} value = {form.phone} onChange={set("phone")}/>
                     </Field>
                 </div>
 
                 <div className="mt-4">
-                    <Field label="Email">
-                        <input type="email" className={inputBox} placeholder="your@gmail.com" value = {form.email} onChange={set("email")}/>
+                    <Field label="Email" required>
+                        <input required type="email" className={inputBox} placeholder="your@gmail.com" value = {form.email} onChange={set("email")}/>
                     </Field>
                 </div>
                 <div className="mt-4 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
@@ -454,9 +465,12 @@ export default function PatientRegister() {
                     <h2 className="text-xl font-bold text-gray-900">Create Password</h2>
 
                     <div className="mt-5">
-                        <label className="mb-1 block text-[13px font-semibold] text-gray-800">Password</label>
+                        <label className="mb-1 block text-[13px] font-semibold text-gray-800">
+                            Password <span className="text-red-500 ml-0.5">*</span>
+                        </label>
                         <div className="relative">
                             <input
+                                required
                                 type={showPass ? "text" : "password"}
                                 className={inputBox + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                                 placeholder="Enter your password"
@@ -465,7 +479,7 @@ export default function PatientRegister() {
                                 <button
                                     type="button"
                                     onClick={()=>setShowPass((v)=>!v)}
-                                    aira-label={showPass ? "Hide password" : "Show password"}
+                                    aria-label={showPass ? "Hide password" : "Show password"}
                                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
                                     >
                                         {showPass ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -483,9 +497,12 @@ export default function PatientRegister() {
                     </ul>
 
                     <div className="mt-5">
-                        <label className="mb-1 block text-[13px] font-semibold text-gray-800">Confirm Password</label>
+                        <label className="mb-1 block text-[13px] font-semibold text-gray-800">
+                            Confirm Password <span className="text-red-500 ml-0.5">*</span>
+                        </label>
                         <div className="relative">
                             <input
+                              required
                               type={showConfirm ? "text" : "password"}
                               className={inputBox + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                               placeholder="Confirm your password"
@@ -508,6 +525,7 @@ export default function PatientRegister() {
                         <input
                             id="agreeToTerms"
                             type="checkbox"
+                            required
                             checked={agree}
                             onChange={(e) => setAgree(e.target.checked)}
                             className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
@@ -519,7 +537,7 @@ export default function PatientRegister() {
                         >
                             By clicking Register, you confirm that you have read, understood and accepted our{" "}
                             <a href="/ToS" target="_blank" className="underline" style={{ color: accent }}>Terms and Conditions</a> and{" "}
-                            <a href="/privacy-policy" target="_blank" className="underline" style={{ color: accent }}>Privacy Policy</a>
+                            <a href="/privacy-policy" target="_blank" className="underline" style={{ color: accent }}>Privacy Policy</a> <span className="text-red-500 ml-0.5">*</span>
                         </label>
                     </div>
 
