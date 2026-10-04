@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Send, Video, Stethoscope, Phone, Mail, History, User } from "lucide-react";
+import { Send, Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
 import JoinCallModal from "./JoinCallModal";
@@ -191,12 +191,34 @@ export default function WaitingRoom({
   // upload/generate step can be retried without re-recording anything.
   const [scribeState, setScribeState] = useState({ status: "idle", transcript: "", notes: "", error: "" });
   const lastScribeBlobRef = useRef(null);
+  const [localHasEmr, setLocalHasEmr] = useState(hasEmr);
+  const [localEmrId, setLocalEmrId] = useState(emrId);
+
+  useEffect(() => {
+    setLocalHasEmr(hasEmr);
+  }, [hasEmr]);
+
+  useEffect(() => {
+    setLocalEmrId(emrId);
+  }, [emrId]);
+
   const [toasts, setToasts] = useState([]);
   const scrollRef = useRef(null);
   const prevConsentRef = useRef(scribeConsent);
 
   const pushToast = (toast) => setToasts((list) => [...list, { id: `${Date.now()}-${Math.random()}`, ...toast }]);
   const dismissToast = (id) => setToasts((list) => list.filter((t) => t.id !== id));
+
+  const handleEmrSaved = (savedEmr) => {
+    setLocalHasEmr(true);
+    if (savedEmr?.id) {
+      setLocalEmrId(savedEmr.id);
+    }
+    pushToast({
+      title: "Record saved",
+      message: `Consultation notes saved to ${patientDetails?.name || otherName}'s medical record.`,
+    });
+  };
 
   // Detects the patient's consent decision arriving via the appointment poll
   // (see Room.jsx) and surfaces it as a toast on the doctor's side only —
@@ -391,10 +413,22 @@ export default function WaitingRoom({
       await onEndMeet();
       setShowCall(false);
       setCallJoined(false);
-      if (isDoctor && audioBlob && audioBlob.size > 0) {
-        lastScribeBlobRef.current = audioBlob;
-        setShowScribeNotes(true);
-        runScribePipeline(audioBlob);
+      if (isDoctor) {
+        if (audioBlob && audioBlob instanceof Blob && audioBlob.size > 0) {
+          lastScribeBlobRef.current = audioBlob;
+          setShowScribeNotes(true);
+          runScribePipeline(audioBlob);
+        } else {
+          // AI Scribe was disabled due to consent rejection, or wasn't opened during the meet
+          setScribeState({
+            status: "manual",
+            transcript: "",
+            notes: "",
+            error: "",
+            reason: scribeConsent === "declined" ? "declined" : "not_opened",
+          });
+          setShowScribeNotes(true);
+        }
       }
     } catch (err) {
       setMeetError(err.message);
@@ -590,9 +624,32 @@ export default function WaitingRoom({
                   </button>
                 </div>
               ) : ["completed", "cancelled"].includes(status) ? (
-                <p className="text-xs" style={{ color: Colors.textMute }}>
-                  {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
-                </p>
+                <div className="space-y-2">
+                  <p className="text-xs" style={{ color: Colors.textMute }}>
+                    {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
+                  </p>
+                  {status === "completed" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (scribeState.status === "idle") {
+                          setScribeState({
+                            status: "manual",
+                            transcript: "",
+                            notes: "",
+                            error: "",
+                            reason: scribeConsent === "declined" ? "declined" : "not_opened",
+                          });
+                        }
+                        setShowScribeNotes(true);
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      <FileText size={14} className="text-teal-600" />
+                      {localHasEmr ? "Add / Append Consultation Notes" : "Add Consultation Notes"}
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -676,14 +733,26 @@ export default function WaitingRoom({
           open={showScribeNotes}
           onClose={() => setShowScribeNotes(false)}
           appointmentId={appointmentId}
-          hasEmr={hasEmr}
-          emrId={emrId}
-          patientName={patientDetails?.name}
+          hasEmr={localHasEmr}
+          emrId={localEmrId}
+          patientName={patientDetails?.name || otherName}
           status={scribeState.status}
           transcript={scribeState.transcript}
           notes={scribeState.notes}
           scribeError={scribeState.error}
+          reason={scribeState.reason}
+          defaultDate={scheduleDate}
           onRetry={() => lastScribeBlobRef.current && runScribePipeline(lastScribeBlobRef.current)}
+          onSwitchToManual={() =>
+            setScribeState({
+              status: "manual",
+              transcript: scribeState.transcript || "",
+              notes: "",
+              error: "",
+              reason: "error_fallback",
+            })
+          }
+          onSaved={handleEmrSaved}
         />
       )}
 
