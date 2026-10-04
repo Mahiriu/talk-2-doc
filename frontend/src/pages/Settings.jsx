@@ -955,11 +955,6 @@ function SupportPanel() {
             )}
           </div>
         ))}
-        {!filtered.length && (
-          <p className="py-6 text-center text-sm" style={{ color: Colors.textMute }}>
-            No results for "{query}".
-          </p>
-        )}
       </div>
     </div>
   );
