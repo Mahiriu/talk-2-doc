@@ -153,6 +153,8 @@ function useLiveKitCall(appointmentId) {
   const [error, setError] = useState("");
   const [micOn, setMicOn] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const [cameraBusy, setCameraBusy] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [localVideoTrack, setLocalVideoTrack] = useState(null);
   const [remote, setRemote] = useState({ videoTrack: null, audioTrack: null });
@@ -193,14 +195,47 @@ function useLiveKitCall(appointmentId) {
       }
     };
     const onTrackMuted = (publication, participant) => {
-      if (participant.isLocal) return;
+      if (participant.isLocal) {
+        if (publication.source === Track.Source.Camera) {
+          setCameraOn(false);
+          setLocalVideoTrack(null);
+        } else if (publication.source === Track.Source.Microphone) {
+          setMicOn(false);
+        }
+        return;
+      }
       if (publication.source === Track.Source.Camera) setRemoteCameraMuted(true);
       else if (publication.source === Track.Source.Microphone) setRemoteMicMuted(true);
     };
     const onTrackUnmuted = (publication, participant) => {
-      if (participant.isLocal) return;
+      if (participant.isLocal) {
+        if (publication.source === Track.Source.Camera) {
+          setCameraOn(true);
+          if (publication.track) setLocalVideoTrack(publication.track);
+        } else if (publication.source === Track.Source.Microphone) {
+          setMicOn(true);
+        }
+        return;
+      }
       if (publication.source === Track.Source.Camera) setRemoteCameraMuted(false);
       else if (publication.source === Track.Source.Microphone) setRemoteMicMuted(false);
+    };
+    const onLocalTrackPublished = (publication) => {
+      if (publication.source === Track.Source.Camera) {
+        const enabled = !publication.isMuted;
+        setCameraOn(enabled);
+        if (enabled && publication.track) setLocalVideoTrack(publication.track);
+      } else if (publication.source === Track.Source.Microphone) {
+        setMicOn(!publication.isMuted);
+      }
+    };
+    const onLocalTrackUnpublished = (publication) => {
+      if (publication.source === Track.Source.Camera) {
+        setCameraOn(false);
+        setLocalVideoTrack(null);
+      } else if (publication.source === Track.Source.Microphone) {
+        setMicOn(false);
+      }
     };
     const onDisconnected = () => {
       if (cancelled || selfInitiated) return;
@@ -228,6 +263,8 @@ function useLiveKitCall(appointmentId) {
     room.on(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
     room.on(RoomEvent.TrackMuted, onTrackMuted);
     room.on(RoomEvent.TrackUnmuted, onTrackUnmuted);
+    room.on(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
+    room.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
     room.on(RoomEvent.Disconnected, onDisconnected);
     room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
     room.on(RoomEvent.DataReceived, onDataReceived);
@@ -246,6 +283,12 @@ function useLiveKitCall(appointmentId) {
 
         if (cancelled) return;
         setStatus("joined");
+        setMicOn(room.localParticipant.isMicrophoneEnabled);
+        setCameraOn(room.localParticipant.isCameraEnabled);
+        const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+        if (camPub?.track && !camPub.isMuted) {
+          setLocalVideoTrack(camPub.track);
+        }
       } catch (err) {
         if (cancelled) return;
         setError(err?.message || "Could not join the call.");
@@ -260,6 +303,8 @@ function useLiveKitCall(appointmentId) {
       room.off(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
       room.off(RoomEvent.TrackMuted, onTrackMuted);
       room.off(RoomEvent.TrackUnmuted, onTrackUnmuted);
+      room.off(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
+      room.off(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
       room.off(RoomEvent.Disconnected, onDisconnected);
       room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
       room.off(RoomEvent.DataReceived, onDataReceived);
@@ -270,34 +315,45 @@ function useLiveKitCall(appointmentId) {
 
   const toggleMic = useCallback(async () => {
     const room = roomRef.current;
-    if (!room) return;
+    if (!room || !room.localParticipant) return;
     try {
-      const next = !micOn;
-      const pub = await room.localParticipant.setMicrophoneEnabled(next);
-      setMicOn(!!pub);
-    } catch {
-      setMicOn(false);
+      setMicBusy(true);
+      const next = !room.localParticipant.isMicrophoneEnabled;
+      await room.localParticipant.setMicrophoneEnabled(next);
+      setMicOn(room.localParticipant.isMicrophoneEnabled);
+    } catch (err) {
+      console.error("Failed to toggle microphone:", err);
+      setMicOn(room.localParticipant ? room.localParticipant.isMicrophoneEnabled : false);
+    } finally {
+      setMicBusy(false);
     }
-  }, [micOn]);
+  }, []);
 
   const toggleCamera = useCallback(async () => {
     const room = roomRef.current;
-    if (!room) return;
+    if (!room || !room.localParticipant) return;
     try {
-      const next = !cameraOn;
+      setCameraBusy(true);
+      const next = !room.localParticipant.isCameraEnabled;
       const pub = await room.localParticipant.setCameraEnabled(next);
-      if (pub) {
-        setCameraOn(true);
+      const isEnabled = room.localParticipant.isCameraEnabled;
+      setCameraOn(isEnabled);
+      if (isEnabled && pub?.track) {
         setLocalVideoTrack(pub.track);
       } else {
-        setCameraOn(false);
         setLocalVideoTrack(null);
       }
-    } catch {
-      setCameraOn(false);
-      setLocalVideoTrack(null);
+    } catch (err) {
+      console.error("Failed to toggle camera:", err);
+      const isEnabled = room.localParticipant ? room.localParticipant.isCameraEnabled : false;
+      setCameraOn(isEnabled);
+      if (!isEnabled) {
+        setLocalVideoTrack(null);
+      }
+    } finally {
+      setCameraBusy(false);
     }
-  }, [cameraOn]);
+  }, []);
 
   const retryAudio = useCallback(() => {
     roomRef.current
@@ -322,6 +378,8 @@ function useLiveKitCall(appointmentId) {
     error,
     micOn,
     cameraOn,
+    micBusy,
+    cameraBusy,
     toggleMic,
     toggleCamera,
     audioBlocked,
@@ -985,8 +1043,11 @@ export default function CallStub({
         <button
           type="button"
           onClick={call.toggleMic}
+          disabled={call.micBusy}
           aria-label={call.micOn ? "Mute microphone" : "Unmute microphone"}
-          className="flex h-12 w-12 items-center justify-center rounded-full transition"
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition cursor-pointer ${
+            call.micBusy ? "opacity-60 cursor-not-allowed" : ""
+          }`}
           style={{ background: call.micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
           {call.micOn ? <Mic size={20} /> : <MicOff size={20} />}
@@ -995,8 +1056,11 @@ export default function CallStub({
         <button
           type="button"
           onClick={call.toggleCamera}
+          disabled={call.cameraBusy}
           aria-label={call.cameraOn ? "Turn camera off" : "Turn camera on"}
-          className="flex h-12 w-12 items-center justify-center rounded-full transition"
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition cursor-pointer ${
+            call.cameraBusy ? "opacity-60 cursor-not-allowed" : ""
+          }`}
           style={{ background: call.cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
           {call.cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
