@@ -136,13 +136,13 @@ function DoctorInfo({ doctors }) {
 function Availability({ slot }) {
   return (
     <div
-      className={`flex flex-col items-center justify-center rounded-md px-3 py-1.5 text-center text-[11px] leading-tight ${
+      className={`flex flex-col items-center justify-center rounded-md px-2.5 py-1 text-center text-[10px] leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-[11px] ${
         slot.available
-          ? "bg-green-100 text-green-700"
+          ? "bg-green-100 font-medium text-green-700"
           : "bg-gray-100 text-gray-400"
       }`}
     >
-      <span className="font-medium">{slot.date}</span>
+      <span className="font-semibold sm:font-medium">{slot.date}</span>
       <span>{slot.available ? "Available" : "Unavailable"}</span>
     </div>
   );
@@ -189,9 +189,9 @@ function DoctorCards({ doctors, onBook }) {
         </p>
       </div>
 
-      {/* Slots (desktop) + actions */}
+      {/* Slots + actions (responsive across mobile, tablet, and desktop) */}
       <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div className="hidden gap-2 md:flex">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {(doctors.slots ?? []).map((slot, i) => (
             <Availability key={i} slot={slot} />
           ))}
@@ -202,13 +202,15 @@ function DoctorCards({ doctors, onBook }) {
   );
 }
 
-// Preview strip on each card only has room for a few days, so this shows the
-// same four weekdays as the demo doctor rather than trying to fit all seven.
+// Complete set of weekdays matching DoctorAvailability.DayOfWeek choices
 const WEEKDAY_CHIPS = [
   { label: "Mon", key: "monday" },
   { label: "Tue", key: "tuesday" },
   { label: "Wed", key: "wednesday" },
   { label: "Thu", key: "thursday" },
+  { label: "Fri", key: "friday" },
+  { label: "Sat", key: "saturday" },
+  { label: "Sun", key: "sunday" },
 ];
 
 // Maps the API's Doctor shape (first_name/last_name/specialization/practice_location/...)
@@ -225,7 +227,10 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     bio: doctor.bio,
     fee: cheapestFee,
     photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
-    slots: WEEKDAY_CHIPS.map((d) => ({ date: d.label, available: availableWeekdays.has(d.key) })),
+    slots: WEEKDAY_CHIPS.map((d) => ({
+      date: d.label,
+      available: availableWeekdays.has(d.key.toLowerCase()),
+    })),
   };
 }
 
@@ -291,9 +296,9 @@ export default function PatientOverview() {
   // on the doctor's profile, so they're matched client-side (see
   // specialtyMatchesSpecialization/locationMatchesRegion) against every
   // fetched doctor instead.
-  const runSearch = async (q) => {
+  const runSearch = async (q, { silent = false } = {}) => {
     const requestId = ++requestIdRef.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError("");
 
     try {
@@ -314,7 +319,11 @@ export default function PatientOverview() {
 
       setDocs(
         items.map((doc, i) => {
-          const weekdays = new Set(availabilityByDoctor[i].map((slot) => slot.day_of_week));
+          const weekdays = new Set(
+            (availabilityByDoctor[i] ?? [])
+              .filter((slot) => slot && slot.is_active !== false)
+              .map((slot) => String(slot.day_of_week || "").toLowerCase().trim())
+          );
           const rates = ratesByDoctor[i] ?? [];
           const cheapestFee = rates.length
             ? rates.reduce((min, r) => Math.min(min, r.rate_amount), Infinity)
@@ -325,7 +334,7 @@ export default function PatientOverview() {
     } catch (err) {
       if (requestIdRef.current === requestId) setError(err.message);
     } finally {
-      if (requestIdRef.current === requestId) setLoading(false);
+      if (requestIdRef.current === requestId && !silent) setLoading(false);
     }
   };
 
@@ -333,6 +342,15 @@ export default function PatientOverview() {
   useEffect(() => {
     runSearch("");
   }, []);
+
+  // Re-fetch doctor schedules when returning to this tab so availability updates are immediate
+  useEffect(() => {
+    const handleFocus = () => {
+      runSearch(query, { silent: true });
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [query]);
 
   const handleSearch = () => runSearch(query);
 
