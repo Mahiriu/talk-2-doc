@@ -62,6 +62,12 @@ const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
 
+function timeToMinutes(hhmmss) {
+  if (!hhmmss) return 0;
+  const [h, m] = hhmmss.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
 function formatLongDate(dateStr) {
   if (!dateStr) return "—";
   const d = new Date(`${dateStr}T00:00:00`);
@@ -223,6 +229,7 @@ export default function PatientBooking() {
   const [selectedDay, setSelectedDay] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [takenSlots, setTakenSlots] = useState(new Set());
+  const [bookedSlots, setBookedSlots] = useState([]);
 
   // Step 2: concern is sent to the backend as consultation_type (the doctor's
   // "reason for visit" data); attachment is still UI-only for now.
@@ -392,11 +399,15 @@ export default function PatientBooking() {
   // they show as "Already booked" before the patient ever tries to book one
   // (the 409-catch path below still adds to this set as a fallback).
   useEffect(() => {
-    if (!doctorId || !scheduleDate) return;
+    if (!doctorId || !scheduleDate) {
+      setBookedSlots([]);
+      return;
+    }
     let active = true;
     getAvailableSlots(doctorId, scheduleDate)
       .then((booked) => {
         if (!active) return;
+        setBookedSlots(booked ?? []);
         setTakenSlots((prev) => {
           const next = new Set(prev);
           (booked ?? []).forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
@@ -408,6 +419,21 @@ export default function PatientBooking() {
       active = false;
     };
   }, [doctorId, scheduleDate]);
+
+  // Checks whether a candidate slot overlaps with ANY booked appointment or has
+  // been explicitly recorded in takenSlots (e.g. from a 409 conflict fallback).
+  const isSlotTaken = (slot) => {
+    if (!slot || !scheduleDate) return false;
+    if (takenSlots.has(slotKey(scheduleDate, slot.start))) return true;
+    const sStart = timeToMinutes(slot.start);
+    const sEnd = timeToMinutes(slot.end);
+    return bookedSlots.some((b) => {
+      const bStart = timeToMinutes(b.schedule_time);
+      const bDuration = Number(b.duration_minutes) || 30;
+      const bEnd = bStart + bDuration;
+      return sStart < bEnd && bStart < sEnd;
+    });
+  };
 
   // Only writes back to the profile when the number actually changed, so
   // re-opening this step repeatedly doesn't spam PATCH requests. The saved
@@ -471,11 +497,11 @@ export default function PatientBooking() {
     }
     setBooking(true);
     setBookError("");
+    let appt = confirmedAppointment;
     try {
       // Reuse the appointment from a previous attempt (e.g. the patient
       // went back or failed checkout) instead of
       // creating a duplicate booking every time this runs.
-      let appt = confirmedAppointment;
       if (!appt) {
         appt = await bookAppointment({
           doctor_id: doctorId,
@@ -490,7 +516,7 @@ export default function PatientBooking() {
       window.location.href = checkout_url;
     } catch (err) {
       setBookError(err.message);
-      if (/booked|conflict|available/i.test(err.message)) {
+      if (!appt && /booked|conflict|available/i.test(err.message)) {
         setTakenSlots((prev) => new Set(prev).add(slotKey(scheduleDate, selectedSlot.start)));
         setSelectedSlot(null);
         setStep(1);
@@ -727,7 +753,7 @@ export default function PatientBooking() {
                         </p>
                       ) : (
                         slotsForSelectedDay.map((slot) => {
-                          const isTaken = takenSlots.has(slotKey(scheduleDate, slot.start));
+                          const isTaken = isSlotTaken(slot);
                           const isPast = !isTaken && isPastSlot(slot);
                           const isDisabled = isTaken || isPast;
                           const isChecked = selectedSlot?.start === slot.start;

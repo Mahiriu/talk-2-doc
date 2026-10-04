@@ -118,7 +118,6 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, excl
             Appointment.Status.CONFIRMED,
             Appointment.Status.CANCELLATION_REQUESTED,
             Appointment.Status.IN_PROGRESS,
-            Appointment.Status.COMPLETED,
         ],
     )
     if exclude_appointment_id:
@@ -189,8 +188,14 @@ def create_appointment(request, data: AppointmentCreateSchema):
     rate = doctor.consultation_rates.filter(id=data.consultation_rate_id).first()
     if rate is None:
         raise HttpError(404, "Consultation rate not found for this doctor")
-    
-    end_date, end_time = _compute_schedule_end(data.schedule_date, data.schedule_time, rate.duration_minutes)
+
+    day_name = data.schedule_date.strftime("%A").lower()
+    avail_slot = doctor.availability_slots.filter(
+        day_of_week=day_name, is_active=True,
+        start_time__lte=data.schedule_time, end_time__gt=data.schedule_time,
+    ).first()
+    duration = avail_slot.session_length_minutes if (avail_slot and avail_slot.session_length_minutes) else rate.duration_minutes
+    end_date, end_time = _compute_schedule_end(data.schedule_date, data.schedule_time, duration)
 
     if not _is_doctor_available(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
         raise HttpError(400, "Doctor is not available at the selected date/time")
@@ -205,7 +210,7 @@ def create_appointment(request, data: AppointmentCreateSchema):
         consultation_type=data.consultation_type,
         schedule_date=data.schedule_date,
         schedule_time=data.schedule_time,
-        duration_minutes=rate.duration_minutes,
+        duration_minutes=duration,
         consultation_fee=rate.rate_amount,
         currency=rate.currency,
         # Booking creates an UNPAID appointment; the patient pays next, and the
@@ -235,7 +240,6 @@ def list_booked_slots(request, doctor: int, date: date):
         Appointment.Status.CONFIRMED,
         Appointment.Status.CANCELLATION_REQUESTED,
         Appointment.Status.IN_PROGRESS,
-        Appointment.Status.COMPLETED,
     ]
     regular = Appointment.objects.filter(
         doctor=doctor_obj,
