@@ -1067,12 +1067,12 @@ function AccountDeletionPanel({ user }) {
                 : "In 30 days"}
             </div>
 
-            <div className="mt-4 rounded-xl bg-white p-3.5 border border-red-500">
+            <div className="mt-4">
               <p className="text-[11px] font-semibold text-black uppercase tracking-wider">Your Submitted Reason</p>
               <p className="mt-1 text-xs text-black italic">"{activeRequest.reason}"</p>
             </div>
 
-            <div className="mt-4 rounded-xl bg-white p-3.5 text-xs text-black leading-relaxed border border-red-500 space-y-1.5">
+            <div className="mt-4 text-xs text-black leading-relaxed space-y-1.5">
               <p className="font-bold text-black flex items-center gap-1.5">
                 <ShieldAlert size={15} className="text-red-600" />
                 Active Account Restrictions:
