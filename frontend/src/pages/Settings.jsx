@@ -609,6 +609,33 @@ function PaymentMethodsPanel() {
         });
         return;
       }
+      if (!/^\d+$/.test(m.account_number.trim())) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Invalid account number",
+          message: `The account number for ${m.label} must contain only numbers.`,
+        });
+        return;
+      }
+      if (m.account_number.trim().length > 11) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Invalid account number",
+          message: `The account number for ${m.label} cannot exceed 11 digits.`,
+        });
+        return;
+      }
+      if ((m.method === "gcash" || m.method === "maya") && m.account_number.trim().length !== 11) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Invalid account number",
+          message: `The account number for ${m.label} must be exactly 11 digits (e.g. 09XXXXXXXXX).`,
+        });
+        return;
+      }
       if (m.method === "bank" && !m.bank_name?.trim()) {
         setModal({ open: true, status: "error", title: "Missing bank name", message: "Enter the bank name before enabling Bank Transfer." });
         return;
@@ -734,7 +761,13 @@ function PaymentMethodsPanel() {
                       className={softInput}
                       style={{ borderColor: Colors.cardBorder }}
                       value={m.account_number || ""}
-                      onChange={(e) => updateMethod(m.method, { account_number: e.target.value })}
+                      maxLength={11}
+                      inputMode="numeric"
+                      placeholder={m.method === "gcash" || m.method === "maya" ? "09XXXXXXXXX" : "11-digit account number"}
+                      onChange={(e) => {
+                        const numeric = e.target.value.replace(/\D/g, "").slice(0, 11);
+                        updateMethod(m.method, { account_number: numeric });
+                      }}
                     />
                   </div>
                   {m.method === "bank" && (
