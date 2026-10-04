@@ -374,7 +374,6 @@ export default function DoctorSchedule() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [schedule, setSchedule] = useState(null);
-  const [quickSetup, setQuickSetup] = useState(defaultDayState());
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
@@ -435,58 +434,6 @@ export default function DoctorSchedule() {
   const updateDay = (key, next) => {
     setSchedule((prev) => ({ ...prev, [key]: { ...prev[key], ...next } }));
     setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
-  };
-
-  const selectDayGroup = (group) => {
-    setSchedule((prev) => {
-      const next = { ...prev };
-      WEEKDAYS.forEach((d) => {
-        if (group === "weekdays") {
-          next[d.key] = { ...next[d.key], checked: ["monday", "tuesday", "wednesday", "thursday", "friday"].includes(d.key) };
-        } else if (group === "weekends") {
-          next[d.key] = { ...next[d.key], checked: ["saturday", "sunday"].includes(d.key) };
-        } else if (group === "all") {
-          next[d.key] = { ...next[d.key], checked: true };
-        } else if (group === "none") {
-          next[d.key] = { ...next[d.key], checked: false };
-        }
-      });
-      return next;
-    });
-    setFieldErrors({});
-  };
-
-  const applyQuickSetupToTarget = (target = "checked") => {
-    setSchedule((prev) => {
-      const next = { ...prev };
-      WEEKDAYS.forEach((d) => {
-        let shouldApply = false;
-        if (target === "checked" && next[d.key].checked) shouldApply = true;
-        if (target === "weekdays" && ["monday", "tuesday", "wednesday", "thursday", "friday"].includes(d.key)) {
-          shouldApply = true;
-          next[d.key].checked = true;
-        }
-        if (target === "all") {
-          shouldApply = true;
-          next[d.key].checked = true;
-        }
-
-        if (shouldApply) {
-          next[d.key] = {
-            ...next[d.key],
-            start_time: quickSetup.start_time,
-            end_time: quickSetup.end_time,
-            session_length_minutes: quickSetup.session_length_minutes,
-            is_specific: quickSetup.is_specific,
-            specific_times: quickSetup.specific_times
-              ? JSON.parse(JSON.stringify(quickSetup.specific_times))
-              : [{ start_time: "08:30", end_time: "12:00" }],
-          };
-        }
-      });
-      return next;
-    });
-    setFieldErrors({});
   };
 
   const copyDayHoursToAllActive = (sourceKey) => {
@@ -570,7 +517,7 @@ export default function DoctorSchedule() {
       const activeDayKey = WEEKDAYS.find((d) => schedule[d.key]?.checked)?.key;
       const chosenDuration = activeDayKey
         ? Number(schedule[activeDayKey].session_length_minutes) || STANDARD_RATE_DEFAULT_DURATION
-        : Number(quickSetup.session_length_minutes) || STANDARD_RATE_DEFAULT_DURATION;
+        : originalDurationRef.current || STANDARD_RATE_DEFAULT_DURATION;
 
       const feeChanged = fee !== originalFeeRef.current;
       const durationChanged = chosenDuration !== originalDurationRef.current;
@@ -685,82 +632,7 @@ export default function DoctorSchedule() {
         ) : (
           <div className="space-y-6">
             {/* ========================================================
-                SECTION 01: BATCH HOURS CONFIGURATION
-                ======================================================== */}
-            <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-1.5">
-                  <h2 className="text-sm font-bold text-slate-900">Batch Hours Configuration</h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[11px] font-medium text-slate-400 mr-1">Select:</span>
-                  <button
-                    type="button"
-                    onClick={() => selectDayGroup("weekdays")}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
-                  >
-                    Mon–Fri
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectDayGroup("weekends")}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
-                  >
-                    Sat–Sun
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectDayGroup("all")}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50/50 transition cursor-pointer"
-                  >
-                    All 7 Days
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectDayGroup("none")}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-600 hover:border-red-200 hover:bg-red-50 transition cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-3.5">
-                <TimeAndLengthFields
-                  idPrefix="quick"
-                  value={quickSetup}
-                  onChange={setQuickSetup}
-                />
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => applyQuickSetupToTarget("checked")}
-                    className="inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-2xs transition active:brightness-90 cursor-pointer"
-                    style={{ background: DocDash.teal }}
-                  >
-                    Apply to Active Days
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyQuickSetupToTarget("weekdays")}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 transition cursor-pointer"
-                  >
-                    Apply to Mon–Fri
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyQuickSetupToTarget("all")}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 transition cursor-pointer"
-                  >
-                    Apply to All 7 Days
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* ========================================================
-                SECTION 02: CONSULTATION RATE
+                SECTION 01: CONSULTATION RATE
                 ======================================================== */}
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -831,7 +703,7 @@ export default function DoctorSchedule() {
             </div>
 
             {/* ========================================================
-                SECTION 03: WEEKLY TIMETABLE
+                SECTION 02: WEEKLY TIMETABLE
                 ======================================================== */}
             <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
