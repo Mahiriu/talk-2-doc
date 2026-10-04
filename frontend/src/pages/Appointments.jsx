@@ -271,6 +271,22 @@ export default function Appointments() {
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
   const [openActionsId, setOpenActionsId] = useState(null);
+  const [dropdownAlign, setDropdownAlign] = useState("right");
+
+  const handleToggleActions = (e, appointmentId) => {
+    if (openActionsId === appointmentId) {
+      setOpenActionsId(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      // Dropdown menu is ~224px wide (w-56).
+      // If the button's right edge is near the left screen border (rect.right < 240),
+      // a right-aligned dropdown extends off-screen to the left into negative coordinates.
+      // In that scenario, align left (left-0) so it extends inward to the right.
+      const align = rect.right < 240 ? "left" : "right";
+      setDropdownAlign(align);
+      setOpenActionsId(appointmentId);
+    }
+  };
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -278,8 +294,19 @@ export default function Appointments() {
         setOpenActionsId(null);
       }
     };
+    const handleResize = () => {
+      if (openActionsId !== null) {
+        setOpenActionsId(null);
+      }
+    };
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("touchstart", handleOutsideClick);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("touchstart", handleOutsideClick);
+      window.removeEventListener("resize", handleResize);
+    };
   }, [openActionsId]);
 
   // Patient-only: how many of the 3 weekly cancellations (across every
@@ -647,33 +674,35 @@ export default function Appointments() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                    <MeetingTimer
-                      scheduleDate={a.schedule_date}
-                      scheduleTime={a.schedule_time}
-                      durationMinutes={a.duration_minutes}
-                      status={a.status}
-                      meetingStartedAt={a.meeting_started_at}
-                      compact
-                    />
-                    <StatusBadge
-                      status={a.status}
-                      isReschedule={a.is_reschedule}
-                      cancellationReason={a.cancellation_reason}
-                    />
-                    {(a.status === "cancelled" || a.status === "canceled_refunded") && (a.is_paid || a.refund_status || a.status === "canceled_refunded") && (
-                      <RefundStatusBadge
-                        status={
-                          a.refund_status
-                            ? a.refund_status
-                            : a.status === "canceled_refunded"
-                            ? "approved"
-                            : a.is_paid
-                            ? "pending"
-                            : null
-                        }
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <MeetingTimer
+                        scheduleDate={a.schedule_date}
+                        scheduleTime={a.schedule_time}
+                        durationMinutes={a.duration_minutes}
+                        status={a.status}
+                        meetingStartedAt={a.meeting_started_at}
+                        compact
                       />
-                    )}
+                      <StatusBadge
+                        status={a.status}
+                        isReschedule={a.is_reschedule}
+                        cancellationReason={a.cancellation_reason}
+                      />
+                      {(a.status === "cancelled" || a.status === "canceled_refunded") && (a.is_paid || a.refund_status || a.status === "canceled_refunded") && (
+                        <RefundStatusBadge
+                          status={
+                            a.refund_status
+                              ? a.refund_status
+                              : a.status === "canceled_refunded"
+                              ? "approved"
+                              : a.is_paid
+                              ? "pending"
+                              : null
+                          }
+                        />
+                      )}
+                    </div>
 
                     {/* Actions Dropdown */}
                     {(() => {
@@ -681,10 +710,13 @@ export default function Appointments() {
                       const isActionsOpen = openActionsId === a.id;
 
                       return (
-                        <div className="relative" data-actions-dropdown={a.id}>
+                        <div
+                          className={`relative ml-auto sm:ml-0 ${isActionsOpen ? "z-30" : ""}`}
+                          data-actions-dropdown={a.id}
+                        >
                           <button
                             type="button"
-                            onClick={() => setOpenActionsId(isActionsOpen ? null : a.id)}
+                            onClick={(e) => handleToggleActions(e, a.id)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 hover:bg-slate-50 transition active:scale-95 cursor-pointer"
                             aria-haspopup="true"
                             aria-expanded={isActionsOpen}
@@ -704,7 +736,11 @@ export default function Appointments() {
                           </button>
 
                           {isActionsOpen && (
-                            <div className="absolute right-0 top-full mt-1.5 z-30 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                            <div
+                              className={`absolute ${
+                                dropdownAlign === "left" ? "left-0 right-auto" : "right-0 left-auto"
+                              } sm:left-auto sm:right-0 top-full mt-1.5 z-30 w-56 max-w-[calc(100vw-2.5rem)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg`}
+                            >
                               <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                                 Actions
                               </div>
