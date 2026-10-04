@@ -945,7 +945,7 @@ export default function Appointments() {
                   {/* Step 2 Patient: Initial Booking Pending Confirmation Notice */}
                   {!isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
-                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment is securely held in escrow. Your doctor will review and confirm this booking. If not confirmed within 24 hours, you will receive an automatic full refund.
+                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If not confirmed within 24 hours, you will receive an automatic full refund.
                     </div>
                   )}
 

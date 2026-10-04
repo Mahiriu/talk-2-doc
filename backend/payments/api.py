@@ -327,8 +327,8 @@ def _notify_payment_confirmed(appointment):
     notify(
         recipient=appointment.doctor.user,
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
-        title="Payment received (in escrow)",
-        body=f"Payment of {fee_label} received from {patient_name} for consultation (held in escrow).",
+        title="Payment received",
+        body=f"Payment of {fee_label} received from {patient_name} for consultation.",
         link="/appointments",
     )
 
