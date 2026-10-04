@@ -923,7 +923,6 @@ export default function PatientBooking() {
                         <option value="">Select…</option>
                         <option value="Female">Female</option>
                         <option value="Male">Male</option>
-                        <option value="Other">Other</option>
                       </select>
                     </label>
                   </div>

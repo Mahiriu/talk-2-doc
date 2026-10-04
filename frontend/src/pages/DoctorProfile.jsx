@@ -362,7 +362,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
                 <option value="">Select…</option>
                 <option value="Female">Female</option>
                 <option value="Male">Male</option>
-                <option value="Other">Other</option>
               </select>
               <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
             </div>
