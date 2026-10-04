@@ -11,7 +11,7 @@ from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment, RefundRequest
-from payments.services import create_refund_request, process_gateway_refund
+from payments.services import create_refund_request
 from telehealth.services import delete_room_for_appointment
 from .models import Appointment, AppointmentStatusHistory, Review
 from .services import (
@@ -436,8 +436,8 @@ def accept_appointment(request, id: int):
 @router.post("/{id}/reject", response=AppointmentDetailOutSchema)
 def reject_appointment(request, id: int, data: RejectAppointmentSchema):
     """Step 2 Path B: Doctor rejects initial appointment booking.
-    Triggers AUTO-REFUND TRIGGERED, releasing funds back to patient,
-    and sets final status to CANCELED_REFUNDED."""
+    Creates a pending refund request (if appointment is paid) for admin review,
+    and sets appointment status to CANCELLED."""
     if request.user.role != "doctor":
         raise HttpError(403, "Only doctors can reject appointments")
     appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
@@ -449,31 +449,57 @@ def reject_appointment(request, id: int, data: RejectAppointmentSchema):
         raise HttpError(400, "Please use the reschedule review endpoint for reschedule requests")
 
     reason = data.reason or "Doctor unavailable at scheduled time"
-    process_gateway_refund(appointment, reason=reason, staff_user=request.user)
+
+    refund_request = None
+    has_paid_payment = appointment.payments.filter(
+        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
+    ).exists()
+    if appointment.is_paid or has_paid_payment:
+        refund_request = create_refund_request(appointment, reason=f"Doctor declined appointment: {reason}")
 
     old_status = appointment.status
-    appointment.status = Appointment.Status.CANCELED_REFUNDED
+    appointment.status = Appointment.Status.CANCELLED
     appointment.cancellation_reason = reason
-    appointment.is_paid = False
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
         changed_by=request.user,
         old_status=old_status,
-        new_status=Appointment.Status.CANCELED_REFUNDED,
+        new_status=Appointment.Status.CANCELLED,
         reason=f"Doctor declined appointment: {reason}",
     )
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    if refund_request:
+        patient_body = (
+            f"{doctor_label} was unable to accept your appointment on {appointment.schedule_date}. "
+            f"A refund request has been created and is pending admin approval."
+        )
+    else:
+        patient_body = f"{doctor_label} was unable to accept your appointment on {appointment.schedule_date}."
+
     notify(
         recipient=appointment.patient.user,
         notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-        title="Appointment declined & refunded",
-        body=f"{doctor_label} was unable to accept your appointment on {appointment.schedule_date}. A full refund has been released back to your payment account.",
+        title="Appointment declined",
+        body=patient_body,
         link="/appointments",
         is_urgent=True,
     )
+
+    if refund_request:
+        fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
+        for staff_user in User.objects.filter(role=User.Role.STAFF):
+            notify(
+                recipient=staff_user,
+                notification_type=Notification.NotificationType.REFUND_REQUESTED,
+                title="Refund requested (Doctor declined)",
+                body=f"{doctor_label} declined appointment #{appointment.id} with {appointment.patient.user.get_full_name()}. Refund of {fee_label} is pending review.",
+                link=f"/admin-refunds/{refund_request.id}",
+                is_urgent=True,
+            )
+
     return appointment
 
 
@@ -670,8 +696,8 @@ def request_cancellation(request, id: int, data: CancellationRequestSchema):
 def void_payment(request, id: int, data: VoidPaymentSchema):
     """Step 3 Branch 2 Doctor Review:
     Doctor reviews cancellation request inside clinic portal and clicks Void Payment.
-    Gateway issues full refund back to patient's account.
-    Final Status: CANCELED_REFUNDED."""
+    Submits a pending refund request for admin approval.
+    Status: CANCELLED."""
     if request.user.role != "doctor":
         raise HttpError(403, "Only doctors can void payment")
     appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
@@ -681,30 +707,56 @@ def void_payment(request, id: int, data: VoidPaymentSchema):
         raise HttpError(400, f"Cannot void payment for appointment in status '{appointment.status}'")
 
     reason = appointment.cancellation_reason or data.notes or "Doctor voided payment upon cancellation"
-    process_gateway_refund(appointment, reason=reason, staff_user=request.user)
+
+    refund_request = None
+    has_paid_payment = appointment.payments.filter(
+        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
+    ).exists()
+    if appointment.is_paid or has_paid_payment:
+        refund_request = create_refund_request(appointment, reason=reason)
 
     old_status = appointment.status
-    appointment.status = Appointment.Status.CANCELED_REFUNDED
-    appointment.is_paid = False
+    appointment.status = Appointment.Status.CANCELLED
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
         changed_by=request.user,
         old_status=old_status,
-        new_status=Appointment.Status.CANCELED_REFUNDED,
-        reason=f"Doctor approved cancellation and voided payment: {reason}",
+        new_status=Appointment.Status.CANCELLED,
+        reason=f"Doctor approved cancellation: {reason}",
     )
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    if refund_request:
+        patient_body = (
+            f"{doctor_label} approved your cancellation. "
+            f"A refund request has been created and is pending admin approval."
+        )
+    else:
+        patient_body = f"{doctor_label} approved your cancellation."
+
     notify(
         recipient=appointment.patient.user,
-        notification_type=Notification.NotificationType.REFUND_APPROVED,
-        title="Cancellation approved & refunded",
-        body=f"{doctor_label} approved your cancellation. A full refund has been released back to your payment account.",
+        notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        title="Cancellation approved",
+        body=patient_body,
         link="/appointments",
         is_urgent=True,
     )
+
+    if refund_request:
+        fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
+        for staff_user in User.objects.filter(role=User.Role.STAFF):
+            notify(
+                recipient=staff_user,
+                notification_type=Notification.NotificationType.REFUND_REQUESTED,
+                title="Refund requested (Doctor approved cancellation)",
+                body=f"{doctor_label} approved cancellation for appointment #{appointment.id} with {appointment.patient.user.get_full_name()}. Refund of {fee_label} is pending review.",
+                link=f"/admin-refunds/{refund_request.id}",
+                is_urgent=True,
+            )
+
     return appointment
 
 
@@ -793,12 +845,14 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")
 
-    # A patient cancelling a paid consultation automatically creates a refund request
-    # using their cancellation reason.
-    is_patient_cancelling_paid = (
+    # Cancelling a paid consultation creates a pending refund request
+    # for admin review.
+    is_cancelling_paid = (
         new_status == Appointment.Status.CANCELLED
-        and request.user.role == "patient"
-        and appointment.payments.filter(status=Payment.Status.PAID).exists()
+        and (
+            appointment.is_paid
+            or appointment.payments.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]).exists()
+        )
     )
 
     appointment.status = new_status
@@ -812,8 +866,8 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
             delete_room_for_appointment(appointment)
 
     refund_request = None
-    if is_patient_cancelling_paid:
-        refund_reason_text = data.refund_reason or data.reason or "Patient cancelled appointment"
+    if is_cancelling_paid:
+        refund_reason_text = data.refund_reason or data.reason or f"{request.user.role.capitalize()} cancelled appointment"
         refund_request = create_refund_request(appointment, refund_reason_text)
 
     AppointmentStatusHistory.objects.create(
@@ -835,17 +889,6 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 link="/appointments",
                 is_urgent=True,
             )
-            if refund_request:
-                fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
-                for staff_user in User.objects.filter(role=User.Role.STAFF):
-                    notify(
-                        recipient=staff_user,
-                        notification_type=Notification.NotificationType.REFUND_REQUESTED,
-                        title="Refund requested",
-                        body=f"{actor_label} requested a {fee_label} refund from Dr. {appointment.doctor.user.get_full_name()}.",
-                        link=f"/admin-refunds/{refund_request.id}",
-                        is_urgent=True,
-                    )
         else:
             actor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
             notify(
@@ -856,6 +899,19 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 link="/appointments",
                 is_urgent=True,
             )
+
+        if refund_request:
+            actor_label = request.user.get_full_name()
+            fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
+            for staff_user in User.objects.filter(role=User.Role.STAFF):
+                notify(
+                    recipient=staff_user,
+                    notification_type=Notification.NotificationType.REFUND_REQUESTED,
+                    title="Refund requested",
+                    body=f"Appointment #{appointment.id} was cancelled by {actor_label}. Refund of {fee_label} is pending review.",
+                    link=f"/admin-refunds/{refund_request.id}",
+                    is_urgent=True,
+                )
     elif new_status == Appointment.Status.CONFIRMED and request.user.role == "doctor":
         doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
         notify(

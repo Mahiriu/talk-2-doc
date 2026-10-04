@@ -881,7 +881,7 @@ export default function Appointments() {
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
-                        <p className="text-amber-700 text-[11px] mt-0.5">Unreviewed requests automatically expire and refund after 24 hours.</p>
+                        <p className="text-amber-700 text-[11px] mt-0.5">Unreviewed requests automatically expire after 24 hours (refund pending admin review).</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -914,13 +914,13 @@ export default function Appointments() {
                         placeholder="e.g. Schedule full, doctor unavailable..."
                         className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-400"
                       />
-                      <p className="text-[11px] text-red-700 mt-1">Declining triggers an automatic full refund back to the patient's payment channel.</p>
+                      <p className="text-[11px] text-red-700 mt-1">Declining creates a refund request for admin review.</p>
                       <div className="mt-2.5 flex justify-end gap-2">
                         <button type="button" onClick={() => { setRejectId(null); setRejectReason(""); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600">
                           Cancel
                         </button>
                         <button type="submit" disabled={rejectSaving} className="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50">
-                          {rejectSaving ? "Declining…" : "Confirm Decline & Refund"}
+                          {rejectSaving ? "Declining…" : "Confirm Decline"}
                         </button>
                       </div>
                     </form>
@@ -929,7 +929,7 @@ export default function Appointments() {
                   {/* Step 2 Patient: Initial Booking Pending Confirmation Notice */}
                   {!isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
-                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If not confirmed within 24 hours, you will receive an automatic full refund.
+                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If not confirmed within 24 hours, the request will expire and a refund request will be submitted for admin review.
                     </div>
                   )}
 
@@ -1021,7 +1021,7 @@ export default function Appointments() {
                             onClick={() => handleDoctorVoidPayment(a.id)}
                             className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                           >
-                            {voidSaving ? "Voiding…" : "Void Payment & Refund"}
+                            {voidSaving ? "Processing…" : "Approve Cancellation"}
                           </button>
                           <button
                             type="button"
@@ -1061,7 +1061,7 @@ export default function Appointments() {
                   {/* Step 3 Branch 2 Patient: Cancellation Requested Notice */}
                   {!isDoctor && a.status === "cancellation_requested" && (
                     <div className="w-full rounded-xl bg-slate-100 border border-slate-200 p-3 text-xs text-slate-700 sm:basis-full">
-                      <span className="font-semibold text-slate-800">Cancellation Requested:</span> Your request has been sent to the doctor. Once approved, payment will be voided and automatically refunded back to your account.
+                      <span className="font-semibold text-slate-800">Cancellation Requested:</span> Your request has been sent to the doctor. Once approved, a refund request will be submitted for admin review.
                     </div>
                   )}
 
@@ -1073,6 +1073,10 @@ export default function Appointments() {
                       </span>{" "}
                       {a.status === "canceled_refunded"
                         ? "This appointment was cancelled and a full refund was released back to the payment account."
+                        : a.refund_status === "pending"
+                        ? "This appointment was cancelled. Refund request is currently pending admin approval."
+                        : a.refund_status === "rejected"
+                        ? "This appointment was cancelled. Refund request was declined by admin."
                         : "This appointment was cancelled."}
                       {a.cancellation_reason && (
                         <span className="block text-[11px] text-slate-500 mt-0.5">Reason: {a.cancellation_reason}</span>
@@ -1098,12 +1102,12 @@ export default function Appointments() {
                       />
                       {!isDoctor && a.status === "confirmed" && (
                         <p className="mt-1 text-[11px] text-slate-500">
-                          Submitting this request will send it to the doctor to void payment and issue a full refund to your account.
+                          Submitting this request will send it to the doctor to approve cancellation and submit a refund request for admin review.
                         </p>
                       )}
                       {!isDoctor && a.is_paid && a.status !== "confirmed" && (
                         <p className="mt-1.5 text-xs text-slate-500">
-                          Cancelling this paid appointment will automatically initiate a full refund back to your payment account.
+                          Cancelling this paid appointment will submit a refund request for admin approval.
                         </p>
                       )}
                       {cancelError && <p className="mt-2 text-xs text-red-600">{cancelError}</p>}

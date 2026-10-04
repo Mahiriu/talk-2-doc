@@ -543,6 +543,7 @@ def payouts_owed(request):
     _require_role(request, "staff")
     rows = (
         DoctorEarning.objects.filter(status=DoctorEarning.Status.PENDING)
+        .exclude(appointment__refund_request__status=RefundRequest.Status.PENDING)
         .values("doctor", "currency")
         .annotate(total_owed=Sum("gross_amount"), pending_count=Count("id"))
     )
@@ -624,6 +625,8 @@ def create_payout(request, data: PayoutCreateSchema):
         earnings = list(
             DoctorEarning.objects.select_for_update().filter(
                 doctor=doctor, status=DoctorEarning.Status.PENDING
+            ).exclude(
+                appointment__refund_request__status=RefundRequest.Status.PENDING
             )
         )
         if not earnings:
@@ -819,23 +822,21 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
             earning.status = DoctorEarning.Status.VOID
             earning.save(update_fields=["status"])
 
-        # Update appointment status to CANCELLED and is_paid to False
+        # Update appointment status to CANCELED_REFUNDED and is_paid to False
         appointment = refund_request.appointment
         if appointment:
             old_status = appointment.status
             appointment.is_paid = False
-            if appointment.status != Appointment.Status.CANCELLED:
-                appointment.status = Appointment.Status.CANCELLED
-                appointment.save(update_fields=["is_paid", "status"])
+            appointment.status = Appointment.Status.CANCELED_REFUNDED
+            appointment.save(update_fields=["is_paid", "status", "updated_at"])
+            if old_status != Appointment.Status.CANCELED_REFUNDED:
                 AppointmentStatusHistory.objects.create(
                     appointment=appointment,
-                    from_status=old_status,
-                    to_status=Appointment.Status.CANCELLED,
+                    old_status=old_status,
+                    new_status=Appointment.Status.CANCELED_REFUNDED,
                     changed_by=request.user,
                     reason=f"Refund approved: {refund_request.reason}",
                 )
-            else:
-                appointment.save(update_fields=["is_paid"])
 
         try:
             log_activity(

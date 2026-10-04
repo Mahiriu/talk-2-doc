@@ -276,6 +276,42 @@ class RefundReviewTests(TestCase):
         self.payment.refresh_from_db()
         self.assertEqual(self.payment.status, Payment.Status.PAID)
 
+    @patch("payments.api.get_payment_id_from_checkout_session", return_value="pay_test_paid_123")
+    @patch("payments.api.create_refund", return_value={"id": "ref_123"})
+    def test_refund_starts_pending_and_only_succeeds_on_admin_approval(self, mock_create_refund, mock_get_payment_id):
+        # 1. Verify refund request starts in PENDING status
+        self.assertEqual(self.refund_request.status, RefundRequest.Status.PENDING)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.REFUND_PENDING)
+        self.assertTrue(self.appointment.is_paid)
+
+        # 2. Payouts owed must exclude this doctor's earning while refund is pending
+        owed_resp = self.client.get("/api/payments/payouts/owed", **self._auth_header(self.staff_user))
+        self.assertEqual(owed_resp.status_code, 200)
+        owed_data = owed_resp.json()
+        doc_owed = next((d for d in owed_data if d["doctor_id"] == self.doctor.id), None)
+        self.assertIsNone(doc_owed)
+
+        # 3. Only when admin approves does the refund succeed
+        review_resp = self.client.patch(
+            f"/api/payments/refunds/{self.refund_request.id}/review",
+            data=json.dumps({"decision": "approved", "staff_notes": "Approved by admin"}),
+            content_type="application/json",
+            **self._auth_header(self.staff_user),
+        )
+        self.assertEqual(review_resp.status_code, 200)
+
+        # 4. Assert all post-approval state transitions
+        self.refund_request.refresh_from_db()
+        self.assertEqual(self.refund_request.status, RefundRequest.Status.APPROVED)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.REFUNDED)
+        self.appointment.refresh_from_db()
+        self.assertFalse(self.appointment.is_paid)
+        self.assertEqual(self.appointment.status, Appointment.Status.CANCELED_REFUNDED)
+        earning = DoctorEarning.objects.get(appointment=self.appointment)
+        self.assertEqual(earning.status, DoctorEarning.Status.VOID)
+
 
 class PaymongoPaymentIdResolutionTests(TestCase):
     @patch("payments.paymongo.retrieve_checkout_session")

@@ -43,26 +43,34 @@ def record_earning(appointment):
 
 
 def create_refund_request(appointment, reason):
-    """Creates the RefundRequest for a just-cancelled, already-paid
-    appointment and flips its Payment to REFUND_PENDING. Called from
-    appointments.api.update_status right after a patient cancels. Idempotent
-    (mirrors record_earning's guard) and returns None if the appointment was
-    never actually paid — nothing to refund, cancellation still proceeds."""
+    """Creates the RefundRequest for a cancelled, paid appointment in PENDING status
+    and flips its Payment to REFUND_PENDING. Refunds require explicit admin approval
+    before funds are released and marked refunded. Idempotent and returns None if
+    the appointment was never actually paid — nothing to refund."""
     if hasattr(appointment, "refund_request"):
         return appointment.refund_request
 
-    payment = appointment.payments.filter(status=Payment.Status.PAID).order_by("-created_at").first()
+    payment = appointment.payments.filter(
+        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
+    ).order_by("-created_at").first()
     if payment is None:
         return None
+
+    fee = appointment.consultation_fee
+    if fee is None and payment.amount:
+        fee = Decimal(payment.amount) / Decimal(100)
+    elif fee is None:
+        fee = Decimal("0.00")
 
     refund_request = RefundRequest.objects.create(
         appointment=appointment,
         payment=payment,
         patient=appointment.patient,
         doctor=appointment.doctor,
-        amount=appointment.consultation_fee,
+        amount=fee,
         currency=appointment.currency,
         reason=reason,
+        status=RefundRequest.Status.PENDING,
     )
     payment.status = Payment.Status.REFUND_PENDING
     payment.save(update_fields=["status", "updated_at"])

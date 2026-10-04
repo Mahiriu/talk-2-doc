@@ -87,10 +87,10 @@ def expire_stale_pending_confirmation(doctor=None):
     """Step 2 Path B: Auto-expiration
     If an appointment in PENDING_CONFIRMATION (with is_reschedule=False)
     is not confirmed by the doctor within 24 hours of creation OR its scheduled start time has passed:
-    - System triggers AUTO-REFUND TRIGGERED.
-    - Gateway releases funds back to patient's payment channel.
-    - Final Status: CANCELED_REFUNDED."""
-    from payments.services import process_gateway_refund
+    - Creates a pending refund request for admin review.
+    - Status updates to CANCELLED."""
+    from payments.services import create_refund_request
+    from accounts.models import User
 
     now = timezone.now()
     created_cutoff = now - timedelta(hours=CONFIRMATION_TTL_HOURS)
@@ -111,36 +111,63 @@ def expire_stale_pending_confirmation(doctor=None):
         is_past_ttl = appt.created_at < created_cutoff
 
         if is_past_time or is_past_ttl:
-            process_gateway_refund(appt, reason="Auto-refund: Doctor confirmation request expired")
-            appt.status = Appointment.Status.CANCELED_REFUNDED
-            appt.cancellation_reason = "Confirmation request expired without doctor review"
-            appt.is_paid = False
-            appt.save(update_fields=["status", "cancellation_reason", "is_paid", "updated_at"])
+            refund_reason = "Booking confirmation request expired without doctor review"
+            refund_request = None
+            has_paid_payment = appt.payments.filter(
+                status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
+            ).exists()
+            if appt.is_paid or has_paid_payment:
+                refund_request = create_refund_request(appt, reason=refund_reason)
+
+            appt.status = Appointment.Status.CANCELLED
+            appt.cancellation_reason = refund_reason
+            appt.save(update_fields=["status", "cancellation_reason", "updated_at"])
 
             AppointmentStatusHistory.objects.create(
                 appointment=appt,
                 changed_by=None,
                 old_status=Appointment.Status.PENDING_CONFIRMATION,
-                new_status=Appointment.Status.CANCELED_REFUNDED,
-                reason="Request expired without doctor confirmation (auto-refunded)",
+                new_status=Appointment.Status.CANCELLED,
+                reason="Request expired without doctor confirmation (refund pending admin approval)",
             )
 
             patient_name = appt.patient.user.get_full_name()
 
+            if refund_request:
+                patient_body = (
+                    f"Your booking on {appt.schedule_date} was not confirmed in time. "
+                    f"A refund request has been created and is pending admin approval."
+                )
+            else:
+                patient_body = f"Your booking on {appt.schedule_date} was not confirmed in time and has been cancelled."
+
             notify(
                 recipient=appt.patient.user,
                 notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-                title="Appointment request expired & refunded",
-                body=f"Your booking on {appt.schedule_date} was not confirmed in time. A full refund has been released back to your payment account.",
+                title="Appointment request expired",
+                body=patient_body,
                 link="/appointments",
             )
             notify(
                 recipient=appt.doctor.user,
                 notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
                 title="Appointment request expired",
-                body=f"The unconfirmed appointment on {appt.schedule_date} with {patient_name} expired and was automatically refunded.",
+                body=f"The unconfirmed appointment on {appt.schedule_date} with {patient_name} expired and was cancelled.",
                 link="/appointments",
             )
+
+            if refund_request:
+                fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
+                for staff_user in User.objects.filter(role=User.Role.STAFF):
+                    notify(
+                        recipient=staff_user,
+                        notification_type=Notification.NotificationType.REFUND_REQUESTED,
+                        title="Refund requested (Booking expired)",
+                        body=f"Appointment #{appt.id} with Dr. {appt.doctor.user.get_full_name()} expired without confirmation. Refund of {fee_label} is pending review.",
+                        link=f"/admin-refunds/{refund_request.id}",
+                        is_urgent=True,
+                    )
+
             count += 1
 
     return count

@@ -420,7 +420,8 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         appt.refresh_from_db()
         self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
 
-    def test_step2_doctor_rejects_triggers_auto_refund(self):
+    def test_step2_doctor_rejects_creates_pending_refund_request(self):
+        from payments.models import Payment, RefundRequest
         appt = self._make_appointment()
         resp = self.client.post(
             f"/api/appointments/{appt.id}/reject",
@@ -430,9 +431,12 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         appt.refresh_from_db()
-        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
-        self.assertFalse(appt.is_paid)
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
         self.assertEqual(appt.cancellation_reason, "Doctor in surgery")
+        self.assertTrue(hasattr(appt, "refund_request"))
+        self.assertEqual(appt.refund_request.status, RefundRequest.Status.PENDING)
+        payment = appt.payments.first()
+        self.assertEqual(payment.status, Payment.Status.REFUND_PENDING)
 
     def test_step3_patient_reschedule_flow_accepted(self):
         from datetime import date, time
@@ -524,8 +528,10 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         )
         self.assertEqual(resp_void.status_code, 200)
         appt.refresh_from_db()
-        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
-        self.assertFalse(appt.is_paid)
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        from payments.models import RefundRequest
+        self.assertTrue(hasattr(appt, "refund_request"))
+        self.assertEqual(appt.refund_request.status, RefundRequest.Status.PENDING)
 
     def test_step3_doctor_declines_cancellation_reverts_confirmed(self):
         appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
@@ -549,9 +555,10 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         appt.refresh_from_db()
         self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
 
-    def test_step2_pending_confirmation_expiration_auto_refunds(self):
+    def test_step2_pending_confirmation_expiration_creates_pending_refund(self):
         from datetime import date, time, timedelta
         from appointments.services import expire_stale_pending_confirmation
+        from payments.models import RefundRequest
 
         # Appointment scheduled in past
         appt = self._make_appointment(
@@ -562,8 +569,9 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         count = expire_stale_pending_confirmation(doctor=self.doctor)
         self.assertEqual(count, 1)
         appt.refresh_from_db()
-        self.assertEqual(appt.status, Appointment.Status.CANCELED_REFUNDED)
-        self.assertFalse(appt.is_paid)
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertTrue(hasattr(appt, "refund_request"))
+        self.assertEqual(appt.refund_request.status, RefundRequest.Status.PENDING)
 
     def test_patient_cannot_access_room_until_doctor_confirms(self):
         appt = self._make_appointment(status=Appointment.Status.PENDING_CONFIRMATION)
