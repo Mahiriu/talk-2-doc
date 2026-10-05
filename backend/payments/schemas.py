@@ -59,7 +59,6 @@ class EarningOutSchema(Schema):
     amount: Optional[Decimal] = None
     gross_amount: Decimal
     platform_fee: Decimal
-    transfer_fee: Decimal = Decimal("0.00")
     net_amount: Decimal
     currency: str
     status: str
@@ -67,11 +66,7 @@ class EarningOutSchema(Schema):
 
     @staticmethod
     def resolve_amount(obj):
-        return obj.net_amount
-
-    @staticmethod
-    def resolve_transfer_fee(obj):
-        return getattr(obj, "transfer_fee", Decimal("0.00"))
+        return obj.gross_amount
 
 class OwedDoctorSchema(Schema):
     doctor_id: int

@@ -569,14 +569,11 @@ function DoctorEarningsModal({ doctorId, onClose }) {
               Recent Earnings
             </h3>
             <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-              <table className="w-full min-w-[620px] text-left text-sm">
+              <table className="w-full min-w-[480px] text-left text-sm">
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                    <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
+                    <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
                     <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
-                    <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform Fee</th>
-                    <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment Transfer Fee</th>
-                    <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Net Amount</th>
                     <th className="px-5 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
                   </tr>
                 </thead>
@@ -588,22 +585,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                           {formatDateTime(e.created_at)}
                         </td>
                         <td className="px-5 py-3.5 font-semibold" style={{ color: Colors.textDark }}>
-                          {formatMoney(e.gross_amount ?? e.amount, e.currency)}
-                        </td>
-                        <td className="px-5 py-3.5" style={{ color: Number(e.platform_fee || 0) > 0 ? Colors.danger : Colors.textMute }}>
-                          {Number(e.platform_fee || 0) > 0 ? `-${formatMoney(e.platform_fee, e.currency)}` : "—"}
-                        </td>
-                        <td className="px-5 py-3.5" style={{ color: Number(e.transfer_fee || 0) > 0 ? Colors.danger : Colors.textMute }}>
-                          {Number(e.transfer_fee || 0) > 0 ? `-${formatMoney(e.transfer_fee, e.currency)}` : "—"}
-                        </td>
-                        <td className="px-5 py-3.5 font-semibold" style={{ color: Colors.textDark }}>
-                          {formatMoney(
-                            e.net_amount ??
-                              (Number(e.gross_amount || e.amount || 0) -
-                                Number(e.platform_fee || 0) -
-                                Number(e.transfer_fee || 0)),
-                            e.currency
-                          )}
+                          {formatMoney(e.gross_amount ?? e.amount ?? e.net_amount, e.currency)}
                         </td>
                         <td className="px-5 py-3.5">
                           <span
@@ -617,7 +599,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                      <td colSpan={3} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
                         No completed consultations yet.
                       </td>
                     </tr>
