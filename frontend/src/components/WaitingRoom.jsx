@@ -202,6 +202,12 @@ export default function WaitingRoom({
     setLocalEmrId(emrId);
   }, [emrId]);
 
+  useEffect(() => {
+    setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+    lastScribeBlobRef.current = null;
+    setShowScribeNotes(false);
+  }, [appointmentId]);
+
   const [toasts, setToasts] = useState([]);
   const scrollRef = useRef(null);
   const prevConsentRef = useRef(scribeConsent);
@@ -214,6 +220,8 @@ export default function WaitingRoom({
     if (savedEmr?.id) {
       setLocalEmrId(savedEmr.id);
     }
+    setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+    lastScribeBlobRef.current = null;
     pushToast({
       title: "Record saved",
       message: `Consultation notes saved to ${patientDetails?.name || otherName}'s medical record.`,
@@ -344,6 +352,9 @@ export default function WaitingRoom({
     setMeetError("");
     try {
       await onStartMeet();
+      setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+      lastScribeBlobRef.current = null;
+      setShowScribeNotes(false);
       setCallJoined(true);
       setShowCall(true);
     } catch (err) {
@@ -632,7 +643,7 @@ export default function WaitingRoom({
                     <button
                       type="button"
                       onClick={() => {
-                        if (scribeState.status === "idle") {
+                        if (localHasEmr || scribeState.status !== "ready") {
                           setScribeState({
                             status: "manual",
                             transcript: "",
@@ -731,7 +742,13 @@ export default function WaitingRoom({
       {isDoctor && (
         <ScribeNotesModal
           open={showScribeNotes}
-          onClose={() => setShowScribeNotes(false)}
+          onClose={() => {
+            setShowScribeNotes(false);
+            if (localHasEmr) {
+              setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+              lastScribeBlobRef.current = null;
+            }
+          }}
           appointmentId={appointmentId}
           hasEmr={localHasEmr}
           emrId={localEmrId}

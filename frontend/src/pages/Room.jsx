@@ -213,6 +213,7 @@ export default function Room() {
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 w-full min-w-0">
         <WaitingRoom
+          key={appointmentId}
           backTo="/appointments"
           roomAvailable={appointment.room_available}
           roomUnavailableReason={roomUnavailableReason}

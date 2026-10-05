@@ -83,7 +83,7 @@ def upload_scribe_audio(request, id: int, file: UploadedFile = File(...)):
         raise HttpError(502, f"Transcription failed: {exc}")
     transcript, _created = ScribeTranscript.objects.update_or_create(
         appointment=appointment,
-        defaults={"transcript_text": transcript_text},
+        defaults={"transcript_text": transcript_text, "notes_text": ""},
     )
     return transcript
 

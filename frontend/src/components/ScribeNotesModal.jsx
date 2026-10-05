@@ -154,7 +154,7 @@ export default function ScribeNotesModal({
                   ? reason === "declined"
                     ? `AI Scribe was declined by ${patientName || "the patient"}. Record your notes below.`
                     : `AI Scribe was not used. Record your notes for ${patientName || "the patient"}'s record.`
-                  : `Review before adding to ${patientName || "the patient"}&apos;s record.`}
+                  : `Review before adding to ${patientName || "the patient"}'s record.`}
               </p>
             </div>
           </div>
@@ -273,20 +273,33 @@ export default function ScribeNotesModal({
                 />
               </div>
 
-              {!isManual && transcript?.trim() && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowTranscript((v) => !v)}
-                    className="flex items-center gap-1 text-xs font-semibold cursor-pointer"
-                    style={{ color: Colors.indigo }}
-                  >
-                    {showTranscript ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                    {showTranscript ? "Hide raw transcript" : "View raw transcript"}
-                  </button>
-                  {showTranscript && (
+              {!isManual && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    {transcript?.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowTranscript((v) => !v)}
+                        className="flex items-center gap-1 text-xs font-semibold cursor-pointer"
+                        style={{ color: Colors.indigo }}
+                      >
+                        {showTranscript ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        {showTranscript ? "Hide raw transcript" : "View raw transcript"}
+                      </button>
+                    ) : <div />}
+                    {!inserted && onSwitchToManual && (
+                      <button
+                        type="button"
+                        onClick={onSwitchToManual}
+                        className="text-xs font-medium text-slate-500 hover:text-slate-700 underline cursor-pointer"
+                      >
+                        Discard draft & write manually
+                      </button>
+                    )}
+                  </div>
+                  {showTranscript && transcript?.trim() && (
                     <div
-                      className="mt-2 max-h-40 overflow-y-auto rounded-xl p-3 text-xs whitespace-pre-wrap"
+                      className="max-h-40 overflow-y-auto rounded-xl p-3 text-xs whitespace-pre-wrap"
                       style={{
                         background: "#f8fafc",
                         color: Colors.textMute,
@@ -302,7 +315,7 @@ export default function ScribeNotesModal({
               {inserted && (
                 <p className="flex items-center gap-1.5 text-xs font-medium" style={{ color: Colors.green }}>
                   <CheckCircle2 size={14} />
-                  Added to the patient&apos;s record.
+                  Added to the patient's record.
                 </p>
               )}
             </div>
