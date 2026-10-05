@@ -189,16 +189,16 @@ export default function PatientRecords() {
 
         {/* Desktop table */}
         <div
-          className="mt-5 hidden overflow-hidden rounded-2xl bg-white shadow-sm sm:block"
+          className="mt-5 hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block"
           style={{ border: `1px solid ${Colors.cardBorder}` }}
         >
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
               <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Ref/Name</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Description</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date Appointment</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Information</th>
+                <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Ref/Name</th>
+                <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Description</th>
+                <th className="whitespace-nowrap px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date Appointment</th>
+                <th className="whitespace-nowrap px-5 py-3 font-medium text-right pr-6" style={{ color: Colors.textMute }}>Information</th>
               </tr>
             </thead>
             <tbody>
@@ -214,22 +214,26 @@ export default function PatientRecords() {
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
                         <Avatar name={`${p.first_name} ${p.last_name}`} src={resolveMediaUrl(p.profile_picture)} />
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-xs" style={{ color: Colors.textMute }}>Ref:{p.ref}</p>
-                          <p className="font-semibold">
+                          <p className="font-semibold text-slate-800">
                             {p.first_name} {p.last_name}
                             {p.age != null ? `, ${p.age}` : ""}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-5 py-4" style={{ color: Colors.textMute }}>{p.latest_type || "—"}</td>
-                    <td className="px-5 py-4" style={{ color: Colors.textMute }}>{formatDate(p.latest_date)}</td>
-                    <td className="px-5 py-4">
+                    <td className="px-5 py-4" style={{ color: Colors.textMute }}>
+                      <div className="max-w-[280px] break-words [overflow-wrap:anywhere] line-clamp-2" title={p.latest_type || ""}>
+                        {p.latest_type || "—"}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-4" style={{ color: Colors.textMute }}>{formatDate(p.latest_date)}</td>
+                    <td className="whitespace-nowrap px-5 py-4 text-right pr-6">
                       <button
                         type="button"
                         onClick={() => setSelectedPatientId(p.id)}
-                        className="rounded-lg border border-gray-300 px-4 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                        className="rounded-lg border border-gray-300 px-4 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                       >
                         View Details
                       </button>
@@ -268,14 +272,16 @@ export default function PatientRecords() {
                     </p>
                   </div>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs" style={{ color: Colors.textMute }}>
-                  <span>{p.latest_type || "—"}</span>
-                  <span>{formatDate(p.latest_date)}</span>
+                <div className="mt-3 flex items-center justify-between gap-3 text-xs" style={{ color: Colors.textMute }}>
+                  <span className="min-w-0 flex-1 truncate [overflow-wrap:anywhere]" title={p.latest_type || ""}>
+                    {p.latest_type || "—"}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap">{formatDate(p.latest_date)}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedPatientId(p.id)}
-                  className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                  className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                 >
                   View Details
                 </button>

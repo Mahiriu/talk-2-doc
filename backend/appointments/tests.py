@@ -384,9 +384,9 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         self.patient = Patient.objects.create(user=self.patient_user)
 
     def _make_appointment(self, status=Appointment.Status.PENDING_CONFIRMATION, schedule_date=None, schedule_time=None):
-        from datetime import date, time
+        from datetime import date, time, timedelta
         from payments.models import Payment
-        d = schedule_date or date(2026, 10, 5) # Monday
+        d = schedule_date or (date.today() + timedelta(days=7))
         t = schedule_time or time(10, 0)
         appt = Appointment.objects.create(
             doctor=self.doctor,
@@ -585,10 +585,11 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         self.assertFalse(data["meet_available"])
 
         # Doctor accepts appointment
-        self.client.post(
+        resp_acc = self.client.post(
             f"/api/appointments/{appt.id}/accept",
             **_auth_header(self.doctor_user),
         )
+        self.assertEqual(resp_acc.status_code, 200)
         resp_after = self.client.get(
             f"/api/appointments/{appt.id}",
             **_auth_header(self.patient_user),
