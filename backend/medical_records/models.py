@@ -85,3 +85,31 @@ class Prescription(models.Model):
 
     def __str__(self):
         return f"{self.medication_name} ({self.dosage}) - EMR# {self.emr_id}"
+
+
+class PatientHealthHistory(models.Model):
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="health_histories")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="patient_health_histories")
+
+    pharmacy = models.CharField(max_length=150, blank=True)
+    room = models.CharField(max_length=50, blank=True)
+    is_pregnant = models.BooleanField(null=True, blank=True)
+    is_breastfeeding = models.BooleanField(null=True, blank=True)
+    lmp = models.DateField(null=True, blank=True)
+
+    allergies = models.TextField(blank=True)
+    nkda = models.BooleanField(default=False)
+
+    past_medical_surgical = models.TextField(blank=True)
+    social_history = models.JSONField(default=dict, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["patient", "doctor"], name="unique_patient_doctor_health_history")
+        ]
+
+    def __str__(self):
+        return f"Health History: {self.patient.user.get_full_name()} with Dr. {self.doctor.user.get_full_name()}"

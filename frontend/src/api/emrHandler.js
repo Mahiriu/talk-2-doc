@@ -123,3 +123,28 @@ export const deletePrescription = async (prescriptionId) => {
     throw new Error(extractError(error));
   }
 };
+
+// GET Patient's Health History for a doctor or patient
+export const getPatientHealthHistory = async ({ doctorId, patientId } = {}) => {
+  try {
+    const { data } = await api.get("/medical-records/patient-health-history", {
+      params: {
+        doctor_id: doctorId || undefined,
+        patient_id: patientId || undefined,
+      },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST / Save Patient's Health History
+export const savePatientHealthHistory = async (payload) => {
+  try {
+    const { data } = await api.post("/medical-records/patient-health-history", payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};

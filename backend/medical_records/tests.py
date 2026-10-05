@@ -189,3 +189,80 @@ class EmrReadAuditLoggingTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
 
+
+class PatientHealthHistoryTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="doc_hh",
+            email="doc_hh@test.com",
+            password="pass1234",
+            first_name="Gregory",
+            last_name="House",
+            role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+        self.patient_user = User.objects.create_user(
+            username="pat_hh",
+            email="pat_hh@test.com",
+            password="pass1234",
+            first_name="John",
+            last_name="Watson",
+            role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+    def test_patient_save_and_fetch_health_history(self):
+        # 1. Initially no health history
+        resp = self.client.get(
+            f"/api/medical-records/patient-health-history?doctor_id={self.doctor.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.json())
+
+        # 2. Patient saves health history during booking
+        payload = {
+            "doctor_id": self.doctor.id,
+            "pharmacy": "Mercury Drug Makati",
+            "room": "Room 302",
+            "is_pregnant": False,
+            "is_breastfeeding": False,
+            "allergies": "Penicillin",
+            "nkda": False,
+            "past_medical_surgical": "Appendectomy in 2018",
+            "social_history": {
+                "tobacco_packs_per_day": "1",
+                "tobacco_years": "5",
+                "alcohol_drinks_per": "2",
+                "alcohol_period": "month",
+                "drugs": "None",
+            },
+        }
+        resp = self.client.post(
+            "/api/medical-records/patient-health-history",
+            data=payload,
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["pharmacy"], "Mercury Drug Makati")
+        self.assertEqual(data["allergies"], "Penicillin")
+
+        # 3. Patient re-fetches when booking again at the same doctor
+        resp2 = self.client.get(
+            f"/api/medical-records/patient-health-history?doctor_id={self.doctor.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.json()["pharmacy"], "Mercury Drug Makati")
+
+        # 4. Doctor fetches patient's health history
+        doc_resp = self.client.get(
+            f"/api/medical-records/patient-health-history?patient_id={self.patient.id}",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(doc_resp.status_code, 200)
+        self.assertEqual(doc_resp.json()["allergies"], "Penicillin")
+

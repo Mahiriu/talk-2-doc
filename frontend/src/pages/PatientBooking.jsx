@@ -21,6 +21,7 @@ import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointment
 import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
+import { getPatientHealthHistory, savePatientHealthHistory } from "../api/emrHandler";
 import { isValidPhone } from "../utils/validators";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
@@ -45,6 +46,36 @@ const Colors = {
 // their Settings > My Earnings > Preferred Payment Methods). This map is
 // purely cosmetic.
 const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Banknote };
+
+const softInput =
+  "w-full rounded-lg border border-gray-200 bg-slate-50 px-3.5 py-2 text-xs outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+const softTextarea = `${softInput} resize-y`;
+const EMPTY_SOCIAL = { tobacco_packs_per_day: "", tobacco_years: "", alcohol_drinks_per: "", alcohol_period: "", drugs: "" };
+
+function YesNoPills({ value, onChange }) {
+  return (
+    <div className="flex gap-2">
+      {[
+        { v: true, label: "Yes" },
+        { v: false, label: "No" },
+      ].map((opt) => (
+        <button
+          key={String(opt.v)}
+          type="button"
+          onClick={() => onChange(value === opt.v ? null : opt.v)}
+          className="rounded-full border px-4 py-1 text-xs font-semibold transition"
+          style={
+            value === opt.v
+              ? { background: "#dcfce7", borderColor: "#16a34a", color: "#16a34a" }
+              : { borderColor: Colors.panelBorder, color: Colors.muted }
+          }
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
@@ -292,6 +323,78 @@ export default function PatientBooking() {
   const hasActiveDeletion = Boolean(
     deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")
   );
+
+  const [healthHistory, setHealthHistory] = useState({
+    pharmacy: "",
+    room: "",
+    is_pregnant: null,
+    is_breastfeeding: null,
+    lmp: "",
+    allergies: "",
+    nkda: false,
+    past_medical_surgical: "",
+    social_history: { ...EMPTY_SOCIAL },
+  });
+  const [loadingHealthHistory, setLoadingHealthHistory] = useState(false);
+  const [savingHealthHistory, setSavingHealthHistory] = useState(false);
+  const [healthHistoryError, setHealthHistoryError] = useState("");
+
+  useEffect(() => {
+    if (!doctorId) return;
+    let active = true;
+    setLoadingHealthHistory(true);
+    getPatientHealthHistory({ doctorId })
+      .then((data) => {
+        if (!active || !data) return;
+        setHealthHistory({
+          pharmacy: data.pharmacy || "",
+          room: data.room || "",
+          is_pregnant: data.is_pregnant ?? null,
+          is_breastfeeding: data.is_breastfeeding ?? null,
+          lmp: data.lmp || "",
+          allergies: data.allergies || "",
+          nkda: Boolean(data.nkda),
+          past_medical_surgical: data.past_medical_surgical || "",
+          social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHealthHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [doctorId]);
+
+  const setHistoryField = (key) => (e) => setHealthHistory((h) => ({ ...h, [key]: e.target.value }));
+  const setHistorySocial = (key) => (e) =>
+    setHealthHistory((h) => ({ ...h, social_history: { ...h.social_history, [key]: e.target.value } }));
+
+  const handleContinueFromHealthHistory = async () => {
+    if (savingHealthHistory) return;
+    setSavingHealthHistory(true);
+    setHealthHistoryError("");
+    try {
+      await savePatientHealthHistory({
+        doctor_id: doctorId,
+        pharmacy: (healthHistory.pharmacy || "").trim(),
+        room: (healthHistory.room || "").trim(),
+        is_pregnant: healthHistory.is_pregnant,
+        is_breastfeeding: healthHistory.is_breastfeeding,
+        lmp: healthHistory.lmp || null,
+        allergies: healthHistory.nkda ? "" : (healthHistory.allergies || "").trim(),
+        nkda: healthHistory.nkda,
+        past_medical_surgical: (healthHistory.past_medical_surgical || "").trim(),
+        social_history: healthHistory.social_history,
+      });
+      setStep(4);
+    } catch (err) {
+      setHealthHistoryError(err.message || "Failed to save health history.");
+    } finally {
+      setSavingHealthHistory(false);
+    }
+  };
 
   useEffect(() => {
     if (!doctorId) {
@@ -977,6 +1080,225 @@ export default function PatientBooking() {
                   type="button"
                   disabled={cancelling}
                   onClick={() => goBack(() => setStep(2))}
+                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
+                  style={{ color: Colors.green, borderColor: Colors.green }}
+                >
+                  <ArrowLeft size={14} />
+                  Back
+                </button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <h2 className="text-lg font-bold">Patient's Health History</h2>
+                  {loadingHealthHistory && (
+                    <span className="flex items-center gap-1.5 text-xs text-slate-400">
+                      <Loader2 size={12} className="animate-spin" /> Fetching previous record…
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm mb-5" style={{ color: Colors.muted }}>
+                  Please review and complete your health history. This will be securely shared with {doctor.name}.
+                </p>
+
+                <div className="space-y-4">
+                  {/* Pharmacy & Room */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">Pharmacy &amp; Clinic Details</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Preferred Pharmacy</label>
+                        <input
+                          value={healthHistory.pharmacy}
+                          onChange={setHistoryField("pharmacy")}
+                          placeholder="e.g. Mercury Drug, Watsons"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Room / Unit (Optional)</label>
+                        <input
+                          value={healthHistory.room}
+                          onChange={setHistoryField("room")}
+                          placeholder="Room number or clinic unit"
+                          className={softInput}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Reproductive & Maternal Health */}
+                  {sex !== "Male" && (
+                    <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">Reproductive Health</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1.5">Pregnant</label>
+                          <YesNoPills
+                            value={healthHistory.is_pregnant}
+                            onChange={(v) => setHealthHistory((h) => ({ ...h, is_pregnant: v }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1.5">Breast-feeding</label>
+                          <YesNoPills
+                            value={healthHistory.is_breastfeeding}
+                            onChange={(v) => setHealthHistory((h) => ({ ...h, is_breastfeeding: v }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">Last Menstrual Period (LMP)</label>
+                          <DatePicker
+                            value={healthHistory.lmp}
+                            onChange={(iso) => setHealthHistory((h) => ({ ...h, lmp: iso }))}
+                            label="LMP"
+                            maxDate={new Date().toISOString().slice(0, 10)}
+                            triggerClassName={softInput}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Allergies */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">Allergies</h3>
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={healthHistory.nkda}
+                          onChange={(e) =>
+                            setHealthHistory((h) => ({
+                              ...h,
+                              nkda: e.target.checked,
+                              allergies: e.target.checked ? "" : h.allergies,
+                            }))
+                          }
+                        />
+                        NKDA (No Known Drug Allergies)
+                      </label>
+                    </div>
+                    <textarea
+                      value={healthHistory.allergies}
+                      onChange={setHistoryField("allergies")}
+                      rows={2}
+                      disabled={healthHistory.nkda}
+                      placeholder={healthHistory.nkda ? "No known drug allergies reported." : "List any food, drug, or environmental allergies…"}
+                      className={`${softTextarea} ${healthHistory.nkda ? "opacity-50 cursor-not-allowed" : ""}`}
+                    />
+                  </div>
+
+                  {/* Past Medical and Surgical */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-2">Past Medical &amp; Surgical History</h3>
+                    <textarea
+                      value={healthHistory.past_medical_surgical}
+                      onChange={setHistoryField("past_medical_surgical")}
+                      rows={3}
+                      placeholder="Previous diagnoses, surgeries, hospitalizations, or chronic conditions…"
+                      className={softTextarea}
+                    />
+                  </div>
+
+                  {/* Social History */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">Social History</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Tobacco — Packs per Day</label>
+                        <input
+                          value={healthHistory.social_history.tobacco_packs_per_day}
+                          onChange={setHistorySocial("tobacco_packs_per_day")}
+                          placeholder="e.g. 0.5"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Tobacco — Years Smoking</label>
+                        <input
+                          value={healthHistory.social_history.tobacco_years}
+                          onChange={setHistorySocial("tobacco_years")}
+                          placeholder="e.g. 2"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Alcohol — Drinks</label>
+                        <input
+                          value={healthHistory.social_history.alcohol_drinks_per}
+                          onChange={setHistorySocial("alcohol_drinks_per")}
+                          placeholder="e.g. 2"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Alcohol Frequency</label>
+                        <div className="flex gap-2">
+                          {["day", "month"].map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() =>
+                                setHealthHistory((h) => ({
+                                  ...h,
+                                  social_history: { ...h.social_history, alcohol_period: p },
+                                }))
+                              }
+                              className="rounded-full border px-4 py-1.5 text-xs font-semibold capitalize transition"
+                              style={
+                                healthHistory.social_history.alcohol_period === p
+                                  ? { background: "#dcfce7", borderColor: "#16a34a", color: "#16a34a" }
+                                  : { borderColor: Colors.panelBorder, color: Colors.muted }
+                              }
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Recreational Drugs / Other Substances</label>
+                        <input
+                          value={healthHistory.social_history.drugs}
+                          onChange={setHistorySocial("drugs")}
+                          placeholder="Any other recreational substances (if applicable)"
+                          className={softInput}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {healthHistoryError && (
+                  <p className="mt-3 text-sm" style={{ color: Colors.red }}>
+                    {healthHistoryError}
+                  </p>
+                )}
+
+                <div className="mt-6 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingHealthHistory || hasActiveDeletion}
+                    onClick={handleContinueFromHealthHistory}
+                    className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
+                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
+                  >
+                    {savingHealthHistory && <Loader2 size={14} className="animate-spin" />}
+                    {savingHealthHistory ? "Saving…" : "Continue to Payment"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <DoctorCard doctor={doctor} />
+
+              <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(3))}
                   className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >

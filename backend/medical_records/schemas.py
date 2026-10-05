@@ -18,6 +18,36 @@ class SocialHistorySchema(Schema):
     drugs: str = ""
 
 
+class PatientHealthHistoryInSchema(Schema):
+    doctor_id: int | None = None
+    patient_id: int | None = None
+    pharmacy: str = ""
+    room: str = ""
+    is_pregnant: bool | None = None
+    is_breastfeeding: bool | None = None
+    lmp: date | None = None
+    allergies: str = ""
+    nkda: bool = False
+    past_medical_surgical: str = ""
+    social_history: SocialHistorySchema = SocialHistorySchema()
+
+
+class PatientHealthHistoryOutSchema(Schema):
+    id: int
+    patient_id: int
+    doctor_id: int
+    pharmacy: str
+    room: str
+    is_pregnant: bool | None
+    is_breastfeeding: bool | None
+    lmp: date | None
+    allergies: str
+    nkda: bool
+    past_medical_surgical: str
+    social_history: SocialHistorySchema
+    updated_at: datetime
+
+
 # EMR
 class EmrCreateSchema(Schema):
     # Exactly one of these must be given — appointment_id for the existing

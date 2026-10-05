@@ -6,16 +6,17 @@ from ninja_jwt.authentication import JWTAuth
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 from appointments.models import Appointment
-from accounts.models import Patient
+from accounts.models import Doctor, Patient
 from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
-from .models import Emr, Prescription
+from .models import Emr, Prescription, PatientHealthHistory
 from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema,
     PrescriptionCreateSchema, PrescriptionOutSchema,
     PatientListOutSchema, PatientDetailOutSchema,
+    PatientHealthHistoryInSchema, PatientHealthHistoryOutSchema,
     _age_from_dob,
 )
 from core.encryption import encrypt_value
@@ -72,6 +73,134 @@ def _get_accessible_emr(request, id):
         raise HttpError(404, "EMR not found")
     return emr
 
+# Patient Health History
+@router.get("/patient-health-history", response=PatientHealthHistoryOutSchema | None)
+def get_patient_health_history(request, doctor_id: int | None = None, patient_id: int | None = None):
+    if request.user.role == "patient":
+        patient = getattr(request.user, "patient_profile", None)
+        if not patient:
+            raise HttpError(404, "Patient profile not found")
+        if not doctor_id:
+            raise HttpError(400, "doctor_id is required")
+
+        history = PatientHealthHistory.objects.filter(patient=patient, doctor_id=doctor_id).first()
+        if history:
+            return history
+
+        fallback = PatientHealthHistory.objects.filter(patient=patient).order_by("-updated_at").first()
+        if fallback:
+            return fallback
+
+        latest_emr = Emr.objects.filter(patient=patient, doctor_id=doctor_id).order_by("-created_at").first()
+        if not latest_emr:
+            latest_emr = Emr.objects.filter(patient=patient).order_by("-created_at").first()
+        if latest_emr:
+            history, _ = PatientHealthHistory.objects.get_or_create(
+                patient=patient,
+                doctor_id=doctor_id,
+                defaults={
+                    "pharmacy": latest_emr.pharmacy,
+                    "room": latest_emr.room,
+                    "is_pregnant": latest_emr.is_pregnant,
+                    "is_breastfeeding": latest_emr.is_breastfeeding,
+                    "lmp": latest_emr.lmp,
+                    "allergies": latest_emr.allergies,
+                    "nkda": latest_emr.nkda,
+                    "past_medical_surgical": latest_emr.past_medical_surgical,
+                    "social_history": latest_emr.social_history,
+                },
+            )
+            return history
+        return None
+
+    elif request.user.role == "doctor":
+        doctor = getattr(request.user, "doctor_profile", None)
+        if not doctor:
+            raise HttpError(404, "Doctor profile not found")
+        if not patient_id:
+            raise HttpError(400, "patient_id is required")
+
+        history = PatientHealthHistory.objects.filter(doctor=doctor, patient_id=patient_id).first()
+        if history:
+            return history
+
+        fallback = PatientHealthHistory.objects.filter(patient_id=patient_id).order_by("-updated_at").first()
+        if fallback:
+            return fallback
+
+        latest_emr = Emr.objects.filter(patient_id=patient_id, doctor=doctor).order_by("-created_at").first()
+        if latest_emr:
+            history, _ = PatientHealthHistory.objects.get_or_create(
+                patient_id=patient_id,
+                doctor=doctor,
+                defaults={
+                    "pharmacy": latest_emr.pharmacy,
+                    "room": latest_emr.room,
+                    "is_pregnant": latest_emr.is_pregnant,
+                    "is_breastfeeding": latest_emr.is_breastfeeding,
+                    "lmp": latest_emr.lmp,
+                    "allergies": latest_emr.allergies,
+                    "nkda": latest_emr.nkda,
+                    "past_medical_surgical": latest_emr.past_medical_surgical,
+                    "social_history": latest_emr.social_history,
+                },
+            )
+            return history
+        return None
+
+    raise HttpError(403, "Not authorized")
+
+
+@router.post("/patient-health-history", response=PatientHealthHistoryOutSchema)
+def save_patient_health_history(request, data: PatientHealthHistoryInSchema):
+    if request.user.role == "patient":
+        patient = getattr(request.user, "patient_profile", None)
+        if not patient:
+            raise HttpError(404, "Patient profile not found")
+        if not data.doctor_id:
+            raise HttpError(400, "doctor_id is required")
+        doctor = Doctor.objects.filter(id=data.doctor_id).first()
+        if not doctor:
+            raise HttpError(404, "Doctor not found")
+    elif request.user.role == "doctor":
+        doctor = getattr(request.user, "doctor_profile", None)
+        if not doctor:
+            raise HttpError(404, "Doctor profile not found")
+        if not data.patient_id:
+            raise HttpError(400, "patient_id is required")
+        patient = Patient.objects.filter(id=data.patient_id).first()
+        if not patient:
+            raise HttpError(404, "Patient not found")
+    else:
+        raise HttpError(403, "Not authorized")
+
+    history_fields = {
+        "pharmacy": data.pharmacy,
+        "room": data.room,
+        "is_pregnant": data.is_pregnant,
+        "is_breastfeeding": data.is_breastfeeding,
+        "lmp": data.lmp,
+        "allergies": data.allergies,
+        "nkda": data.nkda,
+        "past_medical_surgical": data.past_medical_surgical,
+        "social_history": data.social_history.dict() if hasattr(data.social_history, "dict") else data.social_history,
+    }
+
+    history, _ = PatientHealthHistory.objects.update_or_create(
+        patient=patient,
+        doctor=doctor,
+        defaults=history_fields,
+    )
+
+    # Sync into any active unsigned draft EMRs between this patient and doctor
+    draft_emrs = Emr.objects.filter(patient=patient, doctor=doctor, signed_at__isnull=True)
+    for draft in draft_emrs:
+        for k, v in history_fields.items():
+            setattr(draft, k, v)
+        draft.save()
+
+    return history
+
 # EMR
 @router.post("/emr", response=EmrOutSchema)
 def create_emr(request, data: EmrCreateSchema):
@@ -113,13 +242,41 @@ def create_emr(request, data: EmrCreateSchema):
     fields = {name: getattr(data, name) for name in _DIRECT_EMR_FIELDS}
     if "notes" in fields and fields["notes"]:
         fields["notes"] = encrypt_value(fields["notes"])
+
+    social_dict = data.social_history.dict()
+    history = PatientHealthHistory.objects.filter(patient=patient, doctor=doctor).first()
+    if not history:
+        history = PatientHealthHistory.objects.filter(patient=patient).order_by("-updated_at").first()
+    if history:
+        for attr in ["pharmacy", "room", "is_pregnant", "is_breastfeeding", "lmp", "allergies", "nkda", "past_medical_surgical"]:
+            if not fields.get(attr) and getattr(history, attr) is not None:
+                fields[attr] = getattr(history, attr)
+        if not any(social_dict.values()) and history.social_history:
+            social_dict = history.social_history
+
     emr = Emr.objects.create(
         appointment=appointment,
         doctor=doctor,
         patient=patient,
         visit_date=data.visit_date or (appointment.schedule_date if appointment else None),
-        social_history=data.social_history.dict(),
+        social_history=social_dict,
         **fields,
+    )
+
+    PatientHealthHistory.objects.update_or_create(
+        patient=patient,
+        doctor=doctor,
+        defaults={
+            "pharmacy": emr.pharmacy,
+            "room": emr.room,
+            "is_pregnant": emr.is_pregnant,
+            "is_breastfeeding": emr.is_breastfeeding,
+            "lmp": emr.lmp,
+            "allergies": emr.allergies,
+            "nkda": emr.nkda,
+            "past_medical_surgical": emr.past_medical_surgical,
+            "social_history": emr.social_history,
+        },
     )
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
@@ -182,6 +339,22 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
         emr.social_history = data.social_history.dict()
     emr.current_version += 1
     emr.save()
+
+    PatientHealthHistory.objects.update_or_create(
+        patient=emr.patient,
+        doctor=emr.doctor,
+        defaults={
+            "pharmacy": emr.pharmacy,
+            "room": emr.room,
+            "is_pregnant": emr.is_pregnant,
+            "is_breastfeeding": emr.is_breastfeeding,
+            "lmp": emr.lmp,
+            "allergies": emr.allergies,
+            "nkda": emr.nkda,
+            "past_medical_surgical": emr.past_medical_surgical,
+            "social_history": emr.social_history,
+        },
+    )
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
     notify(

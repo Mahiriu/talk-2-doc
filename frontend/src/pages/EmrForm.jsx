@@ -14,6 +14,7 @@ import {
   listPrescriptions,
   addPrescription,
   deletePrescription,
+  getPatientHealthHistory,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import Navbar from "../components/Navbar";
@@ -463,9 +464,10 @@ export default function EmrForm() {
     setLoadError("");
     try {
       if (standalone) {
-        const [data, rx] = await Promise.all([
+        const [data, rx, healthHistory] = await Promise.all([
           getEmr(emrId),
           listPrescriptions(emrId).catch(() => []),
+          getPatientHealthHistory({ patientId: emrId ? undefined : undefined }).catch(() => null),
         ]);
         setEmr(data);
         setPrescriptions(rx);
@@ -481,6 +483,11 @@ export default function EmrForm() {
       ]);
       setAppointment(appt);
 
+      const healthHistory = await getPatientHealthHistory({
+        patientId: appt.patient_id,
+        doctorId: appt.doctor_id,
+      }).catch(() => null);
+
       if (appt.has_emr && appt.emr_id) {
         const [data, rx] = await Promise.all([
           getEmr(appt.emr_id),
@@ -489,6 +496,20 @@ export default function EmrForm() {
         setEmr(data);
         setPrescriptions(rx);
         const loadedForm = formToEmr(data);
+        // If the EMR is a draft and patient updated their health history, sync fields if not already populated
+        if (healthHistory && !data.signed_at) {
+          if (!loadedForm.pharmacy && healthHistory.pharmacy) loadedForm.pharmacy = healthHistory.pharmacy;
+          if (!loadedForm.room && healthHistory.room) loadedForm.room = healthHistory.room;
+          if (loadedForm.is_pregnant === null && healthHistory.is_pregnant !== null) loadedForm.is_pregnant = healthHistory.is_pregnant;
+          if (loadedForm.is_breastfeeding === null && healthHistory.is_breastfeeding !== null) loadedForm.is_breastfeeding = healthHistory.is_breastfeeding;
+          if (!loadedForm.lmp && healthHistory.lmp) loadedForm.lmp = healthHistory.lmp;
+          if (!loadedForm.allergies && healthHistory.allergies) loadedForm.allergies = healthHistory.allergies;
+          if (!loadedForm.nkda && healthHistory.nkda) loadedForm.nkda = healthHistory.nkda;
+          if (!loadedForm.past_medical_surgical && healthHistory.past_medical_surgical) loadedForm.past_medical_surgical = healthHistory.past_medical_surgical;
+          if (!loadedForm.social_history.tobacco_packs_per_day && healthHistory.social_history?.tobacco_packs_per_day) {
+            loadedForm.social_history = { ...EMPTY_SOCIAL, ...healthHistory.social_history };
+          }
+        }
         setForm(loadedForm);
         savedFormRef.current = loadedForm;
       } else {
@@ -501,7 +522,19 @@ export default function EmrForm() {
           return;
         }
         setForm((f) => {
-          const next = { ...f, facility: profile?.practice_location || "" };
+          const next = {
+            ...f,
+            facility: profile?.practice_location || "",
+            pharmacy: healthHistory?.pharmacy || "",
+            room: healthHistory?.room || "",
+            is_pregnant: healthHistory?.is_pregnant ?? null,
+            is_breastfeeding: healthHistory?.is_breastfeeding ?? null,
+            lmp: healthHistory?.lmp || "",
+            allergies: healthHistory?.allergies || "",
+            nkda: !!healthHistory?.nkda,
+            past_medical_surgical: healthHistory?.past_medical_surgical || "",
+            social_history: { ...EMPTY_SOCIAL, ...(healthHistory?.social_history || {}) },
+          };
           savedFormRef.current = next;
           return next;
         });
@@ -697,11 +730,10 @@ export default function EmrForm() {
           </div>
         )}
 
-        <div className="flex flex-col gap-4">
-          {/* Header */}
-          <Card title="Patient & Visit">
+        <div className="flex flex-col gap-5">
+          {/* Patient Demographics & Encounter Banner */}
+          <Card title="Patient & Encounter Information">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {/* Patient Demographics */}
               <div className="space-y-1.5 py-0.5">
                 <p className="text-xs sm:text-sm">
                   <span className="font-semibold" style={{ color: Colors.textMute }}>Name: </span>
@@ -716,8 +748,35 @@ export default function EmrForm() {
                   <span className="font-medium" style={{ color: Colors.textDark }}>{patientAge ?? "—"}</span>
                 </p>
               </div>
+              <Field label="Date of visit">
+                {standalone ? (
+                  <DatePicker
+                    value={form.visit_date}
+                    onChange={(iso) => setForm((f) => ({ ...f, visit_date: iso }))}
+                    label="Date of Visit"
+                    maxDate={new Date().toISOString().slice(0, 10)}
+                    triggerClassName={softInput}
+                  />
+                ) : (
+                  <p className="text-sm font-medium">{formatDate(visitDateDisplay)}</p>
+                )}
+              </Field>
+            </div>
+          </Card>
 
-              {/* Patient type */}
+          {/* ================= SECTION 1: DOCTOR'S EMR ================= */}
+          <div className="mt-1 flex items-center gap-2 border-b pb-2.5" style={{ borderColor: Colors.cardBorder }}>
+            <span className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: Colors.green }}>
+              1
+            </span>
+            <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: Colors.textDark }}>
+              Doctor's EMR
+            </h2>
+          </div>
+
+          {/* Record Details: Patient type, Record Name, Facility */}
+          <Card title="Record Details">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Patient type">
                 <div className="flex gap-2">
                   {[
@@ -741,7 +800,6 @@ export default function EmrForm() {
                 </div>
               </Field>
 
-              {/* Record name & Date of visit on the same row */}
               <Field label="Record name">
                 <input
                   value={form.name}
@@ -751,99 +809,47 @@ export default function EmrForm() {
                 />
               </Field>
 
-              <Field label="Date of visit">
-                {standalone ? (
-                  <DatePicker
-                    value={form.visit_date}
-                    onChange={(iso) => setForm((f) => ({ ...f, visit_date: iso }))}
-                    label="Date of Visit"
-                    maxDate={new Date().toISOString().slice(0, 10)}
-                    triggerClassName={softInput}
-                  />
-                ) : (
-                  <p className="text-sm font-medium">{formatDate(visitDateDisplay)}</p>
-                )}
-              </Field>
-
               <Field label="Facility" className="sm:col-span-2">
                 <input value={form.facility} onChange={set("facility")} className={softInput} placeholder="Clinic / facility name" />
-              </Field>
-
-              <Field label="Pregnant">
-                <YesNoPills value={form.is_pregnant} onChange={(v) => setForm((f) => ({ ...f, is_pregnant: v }))} />
-              </Field>
-              <Field label="Breast-feeding">
-                <YesNoPills value={form.is_breastfeeding} onChange={(v) => setForm((f) => ({ ...f, is_breastfeeding: v }))} />
-              </Field>
-
-              <Field label="LMP (last menstrual period)">
-                <DatePicker
-                  value={form.lmp}
-                  onChange={(iso) => setForm((f) => ({ ...f, lmp: iso }))}
-                  label="LMP"
-                  maxDate={new Date().toISOString().slice(0, 10)}
-                  triggerClassName={softInput}
-                />
-              </Field>
-              <Field label="Pharmacy">
-                <input value={form.pharmacy} onChange={set("pharmacy")} className={softInput} placeholder="Preferred pharmacy" />
               </Field>
             </div>
           </Card>
 
-          {/* Chief complaint + Allergies */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Card title="Chief Complaint">
-              <textarea value={form.chief_complaint} onChange={set("chief_complaint")} rows={4} className={softTextarea} placeholder="What brought the patient in today…" />
-            </Card>
-            <Card title="Allergies">
-              <textarea value={form.allergies} onChange={set("allergies")} rows={3} disabled={form.nkda} className={`${softTextarea} disabled:opacity-50`} placeholder="Known allergies…" />
-              <label className="mt-2 flex items-center gap-2 text-xs font-medium" style={{ color: Colors.textMute }}>
-                <input
-                  type="checkbox"
-                  checked={form.nkda}
-                  onChange={(e) => setForm((f) => ({ ...f, nkda: e.target.checked, allergies: e.target.checked ? "" : f.allergies }))}
+          {/* History of Illness (Chief Complaint + HPI) */}
+          <Card title="History of Illness">
+            <div className="mb-4">
+              <Field label="Chief Complaint">
+                <textarea
+                  value={form.chief_complaint}
+                  onChange={set("chief_complaint")}
+                  rows={3}
+                  className={softTextarea}
+                  placeholder="Primary reason for visit / patient complaint…"
                 />
-                NKDA (No Known Drug Allergies)
-              </label>
-            </Card>
-          </div>
-
-          {/* HPI */}
-          <Card title="History of Present Illness">
+              </Field>
+            </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Onset">
-                <input value={form.hpi_onset} onChange={set("hpi_onset")} className={softInput} />
+                <input value={form.hpi_onset} onChange={set("hpi_onset")} className={softInput} placeholder="e.g. 3 days ago" />
               </Field>
               <Field label="Severity (1–10)">
                 <input type="number" min={1} max={10} value={form.hpi_severity} onChange={set("hpi_severity")} className={softInput} />
               </Field>
               <Field label="Description" className="sm:col-span-2">
-                <textarea value={form.hpi_description} onChange={set("hpi_description")} rows={3} className={softTextarea} />
+                <textarea value={form.hpi_description} onChange={set("hpi_description")} rows={3} className={softTextarea} placeholder="Detailed symptoms / illness description…" />
               </Field>
               <Field label="Worse when">
-                <input value={form.hpi_worse_when} onChange={set("hpi_worse_when")} className={softInput} />
+                <input value={form.hpi_worse_when} onChange={set("hpi_worse_when")} className={softInput} placeholder="Aggravating factors" />
               </Field>
               <Field label="Better when">
-                <input value={form.hpi_better_when} onChange={set("hpi_better_when")} className={softInput} />
+                <input value={form.hpi_better_when} onChange={set("hpi_better_when")} className={softInput} placeholder="Relieving factors" />
               </Field>
             </div>
           </Card>
 
-          {/* Past Medical */}
-          <Card title="Past Medical and Surgical">
-            <textarea value={form.past_medical_surgical} onChange={set("past_medical_surgical")} rows={5} className={softTextarea} />
-          </Card>
-
-          {/* Notes — full width and taller since AI Scribe can insert
-              multi-paragraph transcripts here that need room to review/edit. */}
+          {/* Notes */}
           <Card title="Notes">
-            <textarea value={form.notes} onChange={set("notes")} rows={12} className={softTextarea} placeholder="Clinical notes…" />
-          </Card>
-
-          {/* Review of Systems */}
-          <Card title="Review of Systems">
-            <textarea value={form.review_of_systems} onChange={set("review_of_systems")} rows={3} className={softTextarea} />
+            <textarea value={form.notes} onChange={set("notes")} rows={8} className={softTextarea} placeholder="Clinical notes & consultation summary…" />
           </Card>
 
           {/* Prescriptions */}
@@ -972,17 +978,108 @@ export default function EmrForm() {
             )}
           </Card>
 
+          {/* Diagnosis */}
+          <Card title="Diagnosis" required>
+            <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} required className={softTextarea} placeholder="Clinical assessment / diagnosis…" />
+          </Card>
+
+          {/* Review of Systems */}
+          <Card title="Review of Systems">
+            <textarea value={form.review_of_systems} onChange={set("review_of_systems")} rows={3} className={softTextarea} placeholder="Systematic inquiry into symptoms by organ system…" />
+          </Card>
+
+          {/* ================= SECTION 2: PATIENT'S HEALTH HISTORY ================= */}
+          <div className="mt-4 flex items-center justify-between border-b pb-2.5" style={{ borderColor: Colors.cardBorder }}>
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: Colors.blue }}>
+                2
+              </span>
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: Colors.textDark }}>
+                  Patient's Health History
+                </h2>
+              </div>
+            </div>
+            <span className="text-xs font-medium" style={{ color: Colors.textMute }}>
+              Intake details &amp; health background
+            </span>
+          </div>
+
+          {/* Clinic & Pharmacy: Room, Pharmacy */}
+          <Card title="Pharmacy &amp; Clinic Details">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Pharmacy">
+                <input value={form.pharmacy} onChange={set("pharmacy")} className={softInput} placeholder="Preferred pharmacy (e.g. Mercury Drug)" />
+              </Field>
+              <Field label="Room / Unit">
+                <input value={form.room} onChange={set("room")} className={softInput} placeholder="Room / Clinic room" />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Pregnancy, Breast-feeding, LMP */}
+          <Card title="Reproductive &amp; Maternal Health">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label="Pregnant">
+                <YesNoPills value={form.is_pregnant} onChange={(v) => setForm((f) => ({ ...f, is_pregnant: v }))} />
+              </Field>
+              <Field label="Breast-feeding">
+                <YesNoPills value={form.is_breastfeeding} onChange={(v) => setForm((f) => ({ ...f, is_breastfeeding: v }))} />
+              </Field>
+              <Field label="LMP (last menstrual period)">
+                <DatePicker
+                  value={form.lmp}
+                  onChange={(iso) => setForm((f) => ({ ...f, lmp: iso }))}
+                  label="LMP"
+                  maxDate={new Date().toISOString().slice(0, 10)}
+                  triggerClassName={softInput}
+                />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Allergies */}
+          <Card title="Allergies">
+            <textarea
+              value={form.allergies}
+              onChange={set("allergies")}
+              rows={3}
+              disabled={form.nkda}
+              className={`${softTextarea} disabled:opacity-50`}
+              placeholder="Known allergies (medications, food, environmental)…"
+            />
+            <label className="mt-2 flex items-center gap-2 text-xs font-medium" style={{ color: Colors.textMute }}>
+              <input
+                type="checkbox"
+                checked={form.nkda}
+                onChange={(e) => setForm((f) => ({ ...f, nkda: e.target.checked, allergies: e.target.checked ? "" : f.allergies }))}
+              />
+              NKDA (No Known Drug Allergies)
+            </label>
+          </Card>
+
+          {/* Past Medical and Surgical */}
+          <Card title="Past Medical and Surgical">
+            <textarea
+              value={form.past_medical_surgical}
+              onChange={set("past_medical_surgical")}
+              rows={4}
+              className={softTextarea}
+              placeholder="Past illnesses, chronic conditions, surgeries, hospitalizations…"
+            />
+          </Card>
+
           {/* Social History */}
           <Card title="Social History">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Tobacco — packs per day">
-                <input value={form.social_history.tobacco_packs_per_day} onChange={setSocial("tobacco_packs_per_day")} className={softInput} />
+                <input value={form.social_history.tobacco_packs_per_day} onChange={setSocial("tobacco_packs_per_day")} className={softInput} placeholder="e.g. 0.5" />
               </Field>
               <Field label="Tobacco — years">
-                <input value={form.social_history.tobacco_years} onChange={setSocial("tobacco_years")} className={softInput} />
+                <input value={form.social_history.tobacco_years} onChange={setSocial("tobacco_years")} className={softInput} placeholder="e.g. 3" />
               </Field>
               <Field label="Alcohol — drinks per">
-                <input value={form.social_history.alcohol_drinks_per} onChange={setSocial("alcohol_drinks_per")} className={softInput} />
+                <input value={form.social_history.alcohol_drinks_per} onChange={setSocial("alcohol_drinks_per")} className={softInput} placeholder="e.g. 2" />
               </Field>
               <Field label="Alcohol — period">
                 <div className="flex gap-2">
@@ -1004,17 +1101,10 @@ export default function EmrForm() {
                 </div>
               </Field>
               <Field label="Drugs" className="sm:col-span-2">
-                <input value={form.social_history.drugs} onChange={setSocial("drugs")} className={softInput} />
+                <input value={form.social_history.drugs} onChange={setSocial("drugs")} className={softInput} placeholder="Recreational or other substances (if any)" />
               </Field>
             </div>
           </Card>
-
-          {/* Diagnosis */}
-          <Card title="Diagnosis" required>
-            <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} required className={softTextarea} />
-          </Card>
-
-          {/* Signature */}
           <Card title="Signatures">
             {isSigned ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
