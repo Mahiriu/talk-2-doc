@@ -623,8 +623,11 @@ def get_my_dashboard(request):
         for i in range(7)
     ]
 
-    appointments = [
-        {
+    appointments = []
+    for a in today_qs.select_related("patient__user").order_by("schedule_time"):
+        pfp = a.patient.user.profile_picture
+        pfp_url = str(pfp) if pfp and str(pfp).startswith("http") else (pfp.url if pfp else None)
+        appointments.append({
             "id": a.id,
             "name": f"{a.patient.user.first_name} {a.patient.user.last_name}".strip(),
             "reason": a.consultation_type,
@@ -632,9 +635,8 @@ def get_my_dashboard(request):
             "status": a.get_status_display(),
             "consultation_fee": a.consultation_fee,
             "currency": a.currency,
-        }
-        for a in today_qs.select_related("patient__user").order_by("schedule_time")
-    ]
+            "profile_picture": pfp_url,
+        })
 
     return {
         "stats": {

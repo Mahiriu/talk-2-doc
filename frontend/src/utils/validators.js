@@ -120,12 +120,9 @@ export const getLicenseStatus = (regDateValue, expiryDateValue) => {
 
   // Expiring:
   // - Reached final 3 months before expiration relative to today
-  // - OR the license validity is on its last 3 months within the 3rd year (between 2y 9m and 3y from regDate)
+  // - OR today has reached 3 months before reaching 3 years from registration
   const expiringThreshold = subtractMonths(expiryDate, 3);
-  if (
-    today >= expiringThreshold ||
-    (expiryDate >= threeYearsMinus3Months && expiryDate <= threeYearsFromReg)
-  ) {
+  if (today >= expiringThreshold || today >= threeYearsMinus3Months) {
     return "Expiring";
   }
 

@@ -112,6 +112,15 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
 
   if (!open) return null;
 
+  const maxExpiryDateIso = form.registration_date
+    ? (() => {
+        const d = new Date(form.registration_date);
+        if (Number.isNaN(d.getTime())) return undefined;
+        const maxD = new Date(d.getFullYear() + 3, d.getMonth(), d.getDate());
+        return maxD.toISOString().slice(0, 10);
+      })()
+    : undefined;
+
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const validate = () => {
@@ -134,6 +143,12 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
     }
     if (!isDateAfter(form.expiry_date, form.registration_date)) {
       return "Expiry date must be after the date of registration.";
+    }
+    const regDate = new Date(form.registration_date);
+    const maxExpiry = new Date(regDate.getFullYear() + 3, regDate.getMonth(), regDate.getDate());
+    const expDate = new Date(form.expiry_date);
+    if (expDate > maxExpiry) {
+      return "Medical license validity cannot exceed 3 years from the date of registration.";
     }
     if (!frontFile || !backFile) {
       return "Please upload both the front and back of your renewed license.";
@@ -245,6 +260,7 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
               onChange={(iso) => setForm((f) => ({ ...f, expiry_date: iso }))}
               label="Expiry Date"
               minDate={form.registration_date || undefined}
+              maxDate={maxExpiryDateIso}
               triggerClassName={inputClass}
             />
           </div>

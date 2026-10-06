@@ -232,10 +232,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const handleSave = async () => {
-    if (!form.email.trim()) {
-      setError("Email is required.");
-      return;
-    }
     if (form.license_number.trim() && !isValidLicenseNumber(form.license_number.trim())) {
       setError("PRC License number must be numbers with a maximum of 7 digits.");
       return;
@@ -249,7 +245,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       // Name is deliberately omitted — doctors can't change it once
       // registered, so there's nothing for this call to send for it.
       const updated = await updateMyDoctorProfile({
-        email: form.email.trim(),
+        email: form.email?.trim() || undefined,
         gender: form.gender,
         address: form.address,
         specialization: form.specialization,
@@ -351,10 +347,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
         </div>
 
         <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className={labelClass}>Email</label>
-            <input type="email" className={inputClass} value={form.email} onChange={set("email")} />
-          </div>
           <div>
             <label className={labelClass}>Gender</label>
             <div className="relative">
@@ -590,7 +582,34 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
       )}
 
       <div className="mt-4 rounded-xl border p-3" style={{ borderColor: DocDash.cardBorder }}>
-        <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>Medical License</p>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>Medical License</p>
+            {licenseStatus && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  licenseStatus === "Active"
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : licenseStatus === "Expiring"
+                    ? "bg-amber-50 text-amber-700 border border-amber-200"
+                    : "bg-red-50 text-red-700 border border-red-200"
+                }`}
+              >
+                {licenseStatus}
+              </span>
+            )}
+          </div>
+          {license && (
+            <button
+              type="button"
+              onClick={() => setRenewing(true)}
+              className="rounded-lg border px-3 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              style={{ borderColor: DocDash.cardBorder }}
+            >
+              Renew / Update
+            </button>
+          )}
+        </div>
         {license ? (
           <>
             <div className="mt-2 flex flex-wrap gap-3">
@@ -611,9 +630,14 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
                 />
               )}
             </div>
-            <p className="mt-1.5 text-xs" style={{ color: DocDash.green }}>
-              Submitted at registration — no need to re-upload.
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span style={{ color: DocDash.textMute }}>
+                PRC #{license.license_number || "—"} • Expires {license.expiry_date ? new Date(license.expiry_date).toLocaleDateString() : "—"}
+              </span>
+              <span style={{ color: DocDash.green }}>
+                Submitted at registration — click Renew / Update to change.
+              </span>
+            </div>
           </>
         ) : (
           <>
@@ -664,8 +688,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
           <select
             value={idType}
             onChange={(e) => setIdType(e.target.value)}
-            disabled={!licenseOk}
-            className="flex-1 rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none disabled:opacity-50"
+            className="flex-1 rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none"
             style={{ borderColor: DocDash.cardBorder }}
           >
             {ID_DOCUMENT_TYPES.map(({ key, label }) => (
@@ -675,7 +698,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading || !licenseOk || !idConsent}
+            disabled={uploading || !idConsent}
             className="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-50 disabled:opacity-50"
             style={{ borderColor: DocDash.blue, color: DocDash.blue }}
           >

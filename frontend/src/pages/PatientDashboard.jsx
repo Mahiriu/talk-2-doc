@@ -5,6 +5,7 @@ import { Calendar, DoorOpen, MapPin } from "lucide-react";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
+import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import Navbar from "../components/Navbar";
 import JoinCallModal from "../components/JoinCallModal";
@@ -84,6 +85,7 @@ function mapOtherDoctor(doctor) {
     credentials: doctor.credentials || "MD",
     field: doctor.specialization || "General Medicine",
     location: doctor.practice_location || "Location not set",
+    photoUrl: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
   };
 }
 
@@ -107,7 +109,16 @@ function avatarColors(name) {
   return colors[Math.abs(a) % colors.length];
 }
 
-function Avatar({ name, size = "h-10 w-10" }) {
+function Avatar({ name, photoUrl, size = "h-10 w-10" }) {
+  if (photoUrl) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name}
+        className={`${size} shrink-0 rounded-full object-cover`}
+      />
+    );
+  }
   return (
     <span
       className={`flex ${size} shrink-0 items-center justify-center rounded-full text-xs font-semibold`}
@@ -121,13 +132,18 @@ function Avatar({ name, size = "h-10 w-10" }) {
 function CardView({ a, doctor, onBlockedJoin }) {
   const date = appointmentDateTime(a);
   const name = doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : "Doctor";
+  const photoUrl = doctor?.profile_picture
+    ? resolveMediaUrl(doctor.profile_picture)
+    : a.doctor_profile_picture
+    ? resolveMediaUrl(a.doctor_profile_picture)
+    : "";
   return (
     <div
       className="rounded-xl p-3 transition hover:shadow-sm"
       style={{ background: Colors.panel, border: `1px solid ${Colors.cardBorder}` }}
     >
       <div className="flex items-start gap-3">
-        <Avatar name={name} size="h-9 w-9" />
+        <Avatar name={name} photoUrl={photoUrl} size="h-9 w-9" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -394,7 +410,7 @@ export default function PatientDashboard() {
                       className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar name={d.name} />
+                        <Avatar name={d.name} photoUrl={d.photoUrl} />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
                             {d.name}

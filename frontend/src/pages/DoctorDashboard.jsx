@@ -20,6 +20,7 @@ import { getMyLicenses, getMyVerificationDocuments, getMyVerificationHistory } f
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerificationSteps } from "../utils/verificationSteps";
+import { resolveMediaUrl } from "../api/axios";
 import Navbar from "../components/Navbar";
 import DoctorEarningsPanel from "../components/DoctorEarningsPanel";
 import VerificationStepsSummary from "../components/VerificationStepsSummary";
@@ -294,12 +295,20 @@ export default function DoctorDashboard() {
                 <div key={a.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
                   {/* left: avatar + name */}
                   <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-                      style={{ background: avatarColor(a.name), color: "#374151" }}
-                    >
-                      {nicknNames(a.name)}
-                    </span>
+                    {a.profile_picture ? (
+                      <img
+                        src={resolveMediaUrl(a.profile_picture)}
+                        alt={a.name}
+                        className="h-9 w-9 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                        style={{ background: avatarColor(a.name), color: "#374151" }}
+                      >
+                        {nicknNames(a.name)}
+                      </span>
+                    )}
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium" style={{ color: DocDash.textDark }}>
                         {a.name}

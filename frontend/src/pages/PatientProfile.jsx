@@ -473,8 +473,8 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const handleSave = async () => {
-    if (!form.first_name.trim() || !form.last_name.trim() || !form.email.trim()) {
-      setError("First name, last name, and email are required.");
+    if (!form.first_name.trim() || !form.last_name.trim()) {
+      setError("First name and last name are required.");
       return;
     }
     setSaving(true);
@@ -486,7 +486,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       const updated = await updateMyPatientProfile({
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
-        email: form.email.trim(),
+        email: form.email?.trim() || undefined,
         gender: form.gender,
         address: form.address,
         phone: form.phone,
@@ -575,10 +575,6 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <div>
             <label className={labelClass}>Last Name</label>
             <input className={inputClass} value={form.last_name} onChange={set("last_name")} />
-          </div>
-          <div className="sm:col-span-2">
-            <label className={labelClass}>Email</label>
-            <input type="email" className={inputClass} value={form.email} onChange={set("email")} />
           </div>
           <div>
             <label className={labelClass}>Gender</label>

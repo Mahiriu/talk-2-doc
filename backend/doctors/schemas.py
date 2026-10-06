@@ -31,10 +31,7 @@ def compute_license_status(license):
         return "Expired"
 
     expiring_threshold = license.expiry_date - relativedelta(months=3)
-    if (
-        today >= expiring_threshold
-        or (three_years_minus_3_months <= license.expiry_date <= three_years_from_reg)
-    ):
+    if today >= expiring_threshold or today >= three_years_minus_3_months:
         return "Expiring"
 
     return "Active"
@@ -504,6 +501,7 @@ class DashboardAppointmentSchema(Schema):
     status: str
     consultation_fee: int | None
     currency: str
+    profile_picture: str | None = None
 
 class DoctorDashboardOutSchema(Schema):
     stats: DashboardStatsSchema
