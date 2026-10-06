@@ -42,11 +42,6 @@ export const isDateAfter = (laterValue, earlierValue) => {
   return later > earlier;
 };
 
-// A license counts as "Expiring" once it's within the last 10% of its
-// registration-to-expiry window (rather than a flat day count), so a
-// 10-year license and a 1-year license each get a proportional warning period.
-const EXPIRING_WINDOW_RATIO = 0.1;
-
 // Whole years elapsed since dobValue, or null if dobValue isn't a valid date.
 export const calculateAge = (dobValue) => {
   if (!isValidDate(dobValue)) return null;
@@ -58,17 +53,61 @@ export const calculateAge = (dobValue) => {
   return age;
 };
 
+// Medical license validity computation:
+// - Maximum validity is 3 years from registration date before requiring renewal.
+// - Anything beyond 3 years from registration (or past the expiry date) is marked "Expired".
+// - When the license is within its last 3 months before expiration (within the 3rd year), it is marked "Expiring".
+// - Otherwise, it is marked "Active".
 export const getLicenseStatus = (regDateValue, expiryDateValue) => {
   if (!isValidDate(regDateValue) || !isValidDate(expiryDateValue)) return null;
 
-  const regDate = new Date(regDateValue);
-  const expiryDate = new Date(expiryDateValue);
+  const parseDate = (val) => {
+    if (val instanceof Date) return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+    if (typeof val === "string" && val.includes("-")) {
+      const parts = val.slice(0, 10).split("-").map(Number);
+      if (parts.length === 3 && !parts.some(Number.isNaN)) {
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+      }
+    }
+    const d = new Date(val);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+
+  const regDate = parseDate(regDateValue);
+  const expiryDate = parseDate(expiryDateValue);
   const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
-  if (today > expiryDate) return "Expired";
+  const addYears = (d, years) => {
+    const year = d.getFullYear() + years;
+    const month = d.getMonth();
+    const day = d.getDate();
+    const res = new Date(year, month, day);
+    if (res.getMonth() !== month) {
+      return new Date(year, month + 1, 0);
+    }
+    return res;
+  };
 
-  const totalSpan = expiryDate - regDate;
-  const remaining = expiryDate - today;
-  if (totalSpan > 0 && remaining <= totalSpan * EXPIRING_WINDOW_RATIO) return "Expiring";
+  const subtractMonths = (d, months) => {
+    const targetMonth = d.getMonth() - months;
+    const targetYear = d.getFullYear() + Math.floor(targetMonth / 12);
+    const normalizedMonth = ((targetMonth % 12) + 12) % 12;
+    const day = d.getDate();
+    const res = new Date(targetYear, normalizedMonth, day);
+    if (res.getMonth() !== normalizedMonth) {
+      return new Date(targetYear, normalizedMonth + 1, 0);
+    }
+    return res;
+  };
+
+  const threeYearsFromReg = addYears(regDate, 3);
+  const effectiveExpiry = expiryDate < threeYearsFromReg ? expiryDate : threeYearsFromReg;
+
+  if (today > effectiveExpiry) return "Expired";
+
+  const expiringThreshold = subtractMonths(effectiveExpiry, 3);
+  if (today >= expiringThreshold) return "Expiring";
+
   return "Active";
 };

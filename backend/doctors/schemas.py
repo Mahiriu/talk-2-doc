@@ -1,3 +1,4 @@
+from dateutil.relativedelta import relativedelta
 from ninja import Field, Schema
 from datetime import date, time, datetime
 from decimal import Decimal
@@ -5,24 +6,25 @@ from django.db.models import Avg, Count
 from django.db.models.functions import Lower, Trim
 from .models import DoctorVerificationDocument
 
-# A license counts as "Expiring" once it's within the last 10% of its
-# registration-to-expiry window (rather than a flat day count), so a
-# 10-year license and a 1-year license each get a proportional warning period.
+# Medical license validity computation:
+# - Maximum validity is 3 years from registration date before requiring renewal.
+# - Anything beyond 3 years from registration (or past the expiry date) is marked "Expired".
+# - When the license is within its last 3 months before expiration (within the 3rd year), it is marked "Expiring".
+# - Otherwise, it is marked "Active".
 # Mirrors getLicenseStatus() in frontend/src/utils/validators.js so the
 # frontend and backend agree. Shared here (rather than living only in api.py)
 # so both the review-eligibility check and the staff verification page read
 # the same live-computed value instead of a stale DB field.
-EXPIRING_WINDOW_RATIO = 0.1
-
 def compute_license_status(license):
     if license is None or not license.registration_date or not license.expiry_date:
         return None
     today = date.today()
-    if today > license.expiry_date:
+    three_years_from_reg = license.registration_date + relativedelta(years=3)
+    effective_expiry = min(license.expiry_date, three_years_from_reg)
+    if today > effective_expiry:
         return "Expired"
-    total_span = (license.expiry_date - license.registration_date).days
-    remaining = (license.expiry_date - today).days
-    if total_span > 0 and remaining <= total_span * EXPIRING_WINDOW_RATIO:
+    expiring_threshold = effective_expiry - relativedelta(months=3)
+    if today >= expiring_threshold:
         return "Expiring"
     return "Active"
 

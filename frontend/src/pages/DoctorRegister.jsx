@@ -281,6 +281,7 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
             maxDate={new Date().toISOString().slice(0, 10)}
             triggerClassName={rectangle}
           />
+          <p className="mt-1 text-xs text-gray-400">Note: please input your latest registration date.</p>
         </Field>
         <Field label="PRC ID Expiration Date" required>
           <DatePicker
@@ -328,7 +329,7 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
   );
 }
 
-function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSubmit }) {
+function Step3({ form, set, error, rules, loading, agree, setAgree, agreeDpa, setAgreeDpa, onPrev, onSubmit }) {
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -421,11 +422,32 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, onPrev, onSu
         </label>
       </div>
 
+      <div className="mt-4 flex items-start gap-2.5">
+        <input
+          id="agreeDpa"
+          type="checkbox"
+          checked={agreeDpa}
+          onChange={(e) => setAgreeDpa(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-teal-200"
+          style={{ accentColor: TEAL }}
+        />
+        <label
+          htmlFor="agreeDpa"
+          className="text-xs leading-relaxed text-gray-400 cursor-pointer select-none"
+        >
+          I consent to the collection, processing, and storage of my personal and sensitive professional information in compliance with the{" "}
+          <a href="/privacy-policy" target="_blank" className="underline" style={{ color: LINK }}>
+            Data Privacy Act of 2012 (RA 10173)
+          </a>
+          .
+        </label>
+      </div>
+
       <ErrorText>{error}</ErrorText>
 
       <div className="mt-7 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
-        <GhostButton onClick={onSubmit} disabled={loading || !agree}>
+        <GhostButton onClick={onSubmit} disabled={loading || !agree || !agreeDpa}>
           {loading ? "Registering..." : "Register"}
         </GhostButton>
       </div>
@@ -441,6 +463,7 @@ const defaultDoctorSession = {
     pass: "", confirm: "",
   },
   agree: false,
+  agreeDpa: false,
 };
 
 export default function DoctorRegister() {
@@ -459,11 +482,12 @@ export default function DoctorRegister() {
   // away and back; everything else on this page is restored.
   const [frontFile, setFrontFile] = useState(null);
   const [backFile, setBackFile] = useState(null);
-  const [agree, setAgree] = useState(saved.agree);
+  const [agree, setAgree] = useState(Boolean(saved.agree));
+  const [agreeDpa, setAgreeDpa] = useState(Boolean(saved.agreeDpa));
 
   useEffect(() => {
-    saveSession(SESSION_KEY, { step, form, agree });
-  }, [step, form, agree]);
+    saveSession(SESSION_KEY, { step, form, agree, agreeDpa });
+  }, [step, form, agree, agreeDpa]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -542,8 +566,8 @@ export default function DoctorRegister() {
       setError("Passwords don't match.");
       return false;
     }
-    if (!agree) {
-      setError("You must agree to the Terms and Conditions and Privacy Policy.");
+    if (!agree || !agreeDpa) {
+      setError("You must agree to both the Terms and Conditions / Privacy Policy and the Data Privacy Act (DPA) consent to proceed.");
       return false;
     }
     setError("");
@@ -641,6 +665,8 @@ export default function DoctorRegister() {
             loading={loading}
             agree={agree}
             setAgree={setAgree}
+            agreeDpa={agreeDpa}
+            setAgreeDpa={setAgreeDpa}
             onPrev={() => goTo(2)}
             onSubmit={handleRegister}
           />
