@@ -20,6 +20,7 @@ def compute_license_status(license):
         return None
     today = date.today()
     three_years_from_reg = license.registration_date + relativedelta(years=3)
+    three_years_minus_3_months = three_years_from_reg - relativedelta(months=3)
 
     if (
         today >= license.expiry_date
@@ -29,9 +30,11 @@ def compute_license_status(license):
     ):
         return "Expired"
 
-    effective_expiry = min(license.expiry_date, three_years_from_reg)
-    expiring_threshold = effective_expiry - relativedelta(months=3)
-    if today >= expiring_threshold:
+    expiring_threshold = license.expiry_date - relativedelta(months=3)
+    if (
+        today >= expiring_threshold
+        or (three_years_minus_3_months <= license.expiry_date <= three_years_from_reg)
+    ):
         return "Expiring"
 
     return "Active"
