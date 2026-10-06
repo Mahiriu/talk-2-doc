@@ -12,7 +12,7 @@ from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment, RefundRequest
 from payments.services import create_refund_request
-from telehealth.services import delete_room_for_appointment
+from telehealth.services import delete_room_for_appointment, delete_scribe_for_appointment
 from .models import Appointment, AppointmentStatusHistory, Review
 from .services import (
     expire_stale_pending_payment,
@@ -949,6 +949,7 @@ def start_meet(request, id: int):
     appointment.status = Appointment.Status.IN_PROGRESS
     appointment.meeting_started_at = timezone.now()
     appointment.save()
+    delete_scribe_for_appointment(appointment)
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,

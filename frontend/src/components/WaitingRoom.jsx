@@ -615,6 +615,9 @@ export default function WaitingRoom({
                   <button
                     type="button"
                     onClick={() => {
+                      setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+                      lastScribeBlobRef.current = null;
+                      setShowScribeNotes(false);
                       setCallJoined(true);
                       setShowCall(true);
                     }}
@@ -643,15 +646,13 @@ export default function WaitingRoom({
                     <button
                       type="button"
                       onClick={() => {
-                        if (localHasEmr || scribeState.status !== "ready") {
-                          setScribeState({
-                            status: "manual",
-                            transcript: "",
-                            notes: "",
-                            error: "",
-                            reason: scribeConsent === "declined" ? "declined" : "not_opened",
-                          });
-                        }
+                        setScribeState({
+                          status: "manual",
+                          transcript: "",
+                          notes: "",
+                          error: "",
+                          reason: scribeConsent === "declined" ? "declined" : "not_opened",
+                        });
                         setShowScribeNotes(true);
                       }}
                       className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
@@ -744,10 +745,8 @@ export default function WaitingRoom({
           open={showScribeNotes}
           onClose={() => {
             setShowScribeNotes(false);
-            if (localHasEmr) {
-              setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-              lastScribeBlobRef.current = null;
-            }
+            setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+            lastScribeBlobRef.current = null;
           }}
           appointmentId={appointmentId}
           hasEmr={localHasEmr}

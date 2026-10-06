@@ -300,3 +300,14 @@ class ScribeEndpointTests(TestCase):
             **_auth_header(self.doctor_user),
         )
         self.assertEqual(resp.status_code, 404)
+
+    def test_delete_scribe_for_appointment(self):
+        from telehealth.services import delete_scribe_for_appointment
+
+        ScribeTranscript.objects.create(
+            appointment=self.appointment, transcript_text="hello", notes_text="notes here"
+        )
+        self.assertEqual(ScribeTranscript.objects.filter(appointment=self.appointment).count(), 1)
+        delete_scribe_for_appointment(self.appointment)
+        self.assertEqual(ScribeTranscript.objects.filter(appointment=self.appointment).count(), 0)
+

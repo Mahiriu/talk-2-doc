@@ -490,6 +490,28 @@ function useScribeRecording({ active, remoteAudioTrack }) {
         // panel shows nothing is being captured instead of a silent no-op.
       }
     })();
+
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {}
+      }
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localSourceRef.current?.disconnect();
+      remoteSourceRef.current?.disconnect();
+      audioCtxRef.current?.close().catch(() => {});
+      chunksRef.current = [];
+      startedRef.current = false;
+      recorderRef.current = null;
+      micStreamRef.current = null;
+      localSourceRef.current = null;
+      remoteSourceRef.current = null;
+      audioCtxRef.current = null;
+      destRef.current = null;
+      mergerRef.current = null;
+      setRecording(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supported, active]);
 
@@ -524,7 +546,20 @@ function useScribeRecording({ active, remoteAudioTrack }) {
         localSourceRef.current?.disconnect();
         remoteSourceRef.current?.disconnect();
         audioCtxRef.current?.close().catch(() => {});
-        resolve(chunksRef.current.length ? new Blob(chunksRef.current, { type: recorder?.mimeType || "audio/webm" }) : null);
+        const blob = chunksRef.current.length
+          ? new Blob(chunksRef.current, { type: recorder?.mimeType || "audio/webm" })
+          : null;
+        chunksRef.current = [];
+        startedRef.current = false;
+        recorderRef.current = null;
+        micStreamRef.current = null;
+        localSourceRef.current = null;
+        remoteSourceRef.current = null;
+        audioCtxRef.current = null;
+        destRef.current = null;
+        mergerRef.current = null;
+        setRecording(false);
+        resolve(blob);
       };
       if (!recorder || recorder.state === "inactive") {
         finish();

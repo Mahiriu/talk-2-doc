@@ -68,3 +68,11 @@ def delete_room_for_appointment(appointment):
     its own once every participant disconnects — so this only clears our
     own record, ensuring a reopened appointment gets a fresh room row."""
     TelehealthRoom.objects.filter(appointment=appointment).delete()
+
+
+def delete_scribe_for_appointment(appointment):
+    """Clears any existing AI Scribe transcript and notes for the appointment
+    so a new consultation session starts with a clean slate."""
+    from .models import ScribeTranscript
+    ScribeTranscript.objects.filter(appointment=appointment).delete()
+
