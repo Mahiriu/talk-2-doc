@@ -39,48 +39,81 @@ function formatDate(value) {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
-// Fetch the signature image and hand back both a data URL (for doc.addImage,
-// which needs an explicit format) and its natural pixel size (so it can be
-// drawn at the right aspect ratio instead of stretched).
-async function loadImageAsDataUrl(url) {
-  const res = await fetch(url, { mode: "cors" });
-  if (!res.ok) throw new Error("Could not load signature image");
-  const blob = await res.blob();
-  const dataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("Could not read signature image"));
-    reader.readAsDataURL(blob);
-  });
-  const size = await new Promise((resolve, reject) => {
+// Helper to safely load an HTMLImageElement with timeout & immediate complete check
+function loadImageElement(url, timeoutMs = 2500) {
+  return new Promise((resolve, reject) => {
+    if (!url) return reject(new Error("No URL provided"));
     const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = () => reject(new Error("Could not decode signature image"));
-    img.src = dataUrl;
+    img.crossOrigin = "anonymous";
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(`Timeout loading image: ${url}`));
+      }
+    }, timeoutMs);
+
+    img.onload = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(img);
+      }
+    };
+
+    img.onerror = (err) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(err || new Error(`Failed to load image: ${url}`));
+      }
+    };
+
+    img.src = url;
+
+    // Base64 data URLs or cached images often complete synchronously
+    if (img.complete && img.naturalWidth > 0) {
+      settled = true;
+      clearTimeout(timer);
+      resolve(img);
+    }
   });
-  const format = blob.type === "image/jpeg" ? "JPEG" : "PNG";
-  return { dataUrl, format, ...size };
 }
 
-// The bundled logo asset is a 498×501 source PNG, but the letterhead only
-// ever shows it at ~15pt — embedded as-is, jsPDF stores that full-resolution
-// bitmap in the PDF and balloons the download to nearly 1MB. Redrawing it
-// onto a small canvas first lets the browser re-encode a version sized for
-// how it's actually displayed.
-async function loadLogoDataUrl(url) {
-  const full = await loadImageAsDataUrl(url);
+// Loads an image, renders it to an offscreen canvas to guarantee a clean PNG data URL,
+// and returns dimensions and data URL for doc.addImage.
+async function loadImageAsDataUrl(url, timeoutMs = 2500) {
+  const img = await loadImageElement(url, timeoutMs);
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth || 100;
+  canvas.height = img.naturalHeight || 100;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  const dataUrl = canvas.toDataURL("image/png");
+  return {
+    dataUrl,
+    format: "PNG",
+    width: img.naturalWidth || 100,
+    height: img.naturalHeight || 100,
+  };
+}
+
+// Sized logo down to 64px for a crisp, lightweight letterhead icon (~15pt)
+async function loadLogoDataUrl(url, timeoutMs = 2500) {
+  const img = await loadImageElement(url, timeoutMs);
   const target = 64;
   const canvas = document.createElement("canvas");
   canvas.width = target;
   canvas.height = target;
-  const img = new Image();
-  await new Promise((resolve, reject) => {
-    img.onload = resolve;
-    img.onerror = () => reject(new Error("Could not decode logo image"));
-    img.src = full.dataUrl;
-  });
-  canvas.getContext("2d").drawImage(img, 0, 0, target, target);
-  return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: target, height: target };
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, target, target);
+  return {
+    dataUrl: canvas.toDataURL("image/png"),
+    format: "PNG",
+    width: target,
+    height: target,
+  };
 }
 
 function createRxWatermarkDataUrl(size = 320) {
@@ -515,5 +548,25 @@ export async function downloadEmrPdf(emr) {
   const fileSafeName = (emr.patient_name || "patient").replace(/[^a-z0-9]+/gi, "_");
   const fileDate = emr.signed_at ? new Date(emr.signed_at) : new Date();
   const fileDateStr = fileDate.toISOString().slice(0, 10);
-  doc.save(`PRESCRIPTION_${fileSafeName}_${fileDateStr}.pdf`);
+  const fileName = `PRESCRIPTION_${fileSafeName}_${fileDateStr}.pdf`;
+
+  // Cross-browser download trigger (attaches anchor to DOM to prevent mobile/pop-up blocking)
+  try {
+    const pdfBlob = doc.output("blob");
+    const blobUrl = URL.createObjectURL(pdfBlob);
+    const downloadLink = document.createElement("a");
+    downloadLink.href = blobUrl;
+    downloadLink.download = fileName;
+    downloadLink.style.display = "none";
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    setTimeout(() => {
+      if (document.body.contains(downloadLink)) {
+        document.body.removeChild(downloadLink);
+      }
+      URL.revokeObjectURL(blobUrl);
+    }, 1500);
+  } catch {
+    doc.save(fileName);
+  }
 }

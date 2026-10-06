@@ -264,25 +264,21 @@ function PrescriptionRow({ prescription, onDownload, downloading = false }) {
             {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
           </p>
           {onDownload && (
-            <span className="group relative flex items-center">
-              <button
-                type="button"
-                onClick={onDownload}
-                disabled={downloading}
-                aria-label="Download Prescription"
-                className="flex items-center justify-center rounded-full p-1.5 transition hover:brightness-95 disabled:cursor-default disabled:opacity-50 cursor-pointer"
-                style={{ background: Colors.fieldBg, color: Colors.textMute }}
-              >
-                {downloading ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-              </button>
-              <span
-                role="tooltip"
-                className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
-                style={{ background: Colors.textDark }}
-              >
-                Download Prescription
-              </span>
-            </span>
+            <button
+              type="button"
+              onClick={onDownload}
+              disabled={downloading}
+              aria-label="Download Prescription"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:cursor-default disabled:opacity-50 cursor-pointer"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+            >
+              {downloading ? (
+                <Loader2 size={13} className="animate-spin text-emerald-600" />
+              ) : (
+                <Download size={13} className="text-emerald-600" />
+              )}
+              <span>Download PDF</span>
+            </button>
           )}
         </div>
       </div>
@@ -290,6 +286,35 @@ function PrescriptionRow({ prescription, onDownload, downloading = false }) {
         <p className="text-xs font-medium" style={{ color: Colors.blue }}>
           From: {prescription.doctor_name}
         </p>
+      )}
+
+      {/* Mobile Download Action Button — full-width, touch-friendly, high-contrast */}
+      {onDownload && (
+        <div className="mt-2 pt-2.5 border-t sm:hidden" style={{ borderColor: Colors.cardBorder }}>
+          <button
+            type="button"
+            onClick={onDownload}
+            disabled={downloading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 px-4 text-xs font-semibold shadow-xs transition active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+            style={{
+              borderColor: "#bbf7d0",
+              background: "#f0fdf4",
+              color: "#15803d",
+            }}
+          >
+            {downloading ? (
+              <>
+                <Loader2 size={15} className="animate-spin text-emerald-700" />
+                <span>Preparing Prescription PDF…</span>
+              </>
+            ) : (
+              <>
+                <Download size={15} className="text-emerald-700" />
+                <span>Download Prescription (PDF)</span>
+              </>
+            )}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -365,25 +390,21 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
             </span>
           )}
           {record.signed_at && (
-            <span className="group relative flex items-center">
-              <button
-                type="button"
-                onClick={handleDownload}
-                disabled={downloading}
-                aria-label="Download"
-                className="flex items-center justify-center rounded-full p-1.5 transition hover:brightness-95 disabled:cursor-default disabled:opacity-50"
-                style={{ background: Colors.fieldBg, color: Colors.textMute, cursor: downloading ? "default" : "pointer" }}
-              >
-                {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-              </button>
-              <span
-                role="tooltip"
-                className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
-                style={{ background: Colors.textDark }}
-              >
-                Download
-              </span>
-            </span>
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={downloading}
+              aria-label="Download Medical Record"
+              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:cursor-default disabled:opacity-50 cursor-pointer"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+            >
+              {downloading ? (
+                <Loader2 size={13} className="animate-spin text-emerald-600" />
+              ) : (
+                <Download size={13} className="text-emerald-600" />
+              )}
+              <span className="hidden sm:inline">Download</span>
+            </button>
           )}
         </div>
       </div>
