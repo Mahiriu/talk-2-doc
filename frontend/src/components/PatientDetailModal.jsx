@@ -125,24 +125,24 @@ export default function PatientDetailModal({ patientId, onClose }) {
   return (
     <>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-lg sm:max-w-xl md:max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b px-5 py-4" style={{ borderColor: Colors.cardBorder }}>
-          <div>
-            <h2 className="text-lg font-bold" style={{ color: Colors.textDark }}>Patient Information</h2>
+          <div className="min-w-0 pr-2">
+            <h2 className="text-lg font-bold truncate" style={{ color: Colors.textDark }}>Patient Information</h2>
             <p className="text-xs" style={{ color: Colors.textMute }}>Your safety is Our care</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-700">
+          <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
             <X size={20} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: Colors.textMute }}>
               <Loader2 size={18} className="animate-spin" />
@@ -163,51 +163,51 @@ export default function PatientDetailModal({ patientId, onClose }) {
 
               {/* Header */}
               <div
-                className="flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-center sm:justify-between"
                 style={{ border: `1px solid ${Colors.cardBorder}` }}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   {patient.profile_picture ? (
-                    <img src={resolveMediaUrl(patient.profile_picture)} alt={fullName} className="h-14 w-14 rounded-full object-cover" />
+                    <img src={resolveMediaUrl(patient.profile_picture)} alt={fullName} className="h-14 w-14 shrink-0 rounded-full object-cover" />
                   ) : (
                     <span
-                      className="flex h-14 w-14 items-center justify-center rounded-full text-base font-semibold"
+                      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-base font-semibold"
                       style={{ background: avatarColor(fullName), color: "#374151" }}
                     >
                       {nicknNames(fullName)}
                     </span>
                   )}
-                  <div>
-                    <p className="font-semibold" style={{ color: Colors.textDark }}>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-sm sm:text-base" style={{ color: Colors.textDark }} title={fullName}>
                       {fullName}
                       {patient.age != null ? ` · Age: ${patient.age}` : ""}
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs" style={{ color: Colors.textMute }}>
-                      <MapPin size={12} />
-                      {patient.address || "No address on file"}
+                    <p className="mt-0.5 flex items-center gap-1 text-xs truncate" style={{ color: Colors.textMute }} title={patient.address || ""}>
+                      <MapPin size={12} className="shrink-0" />
+                      <span className="truncate">{patient.address || "No address on file"}</span>
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
                   <span className="flex items-center gap-1 text-xs" style={{ color: Colors.textMute }}>
-                    <Phone size={12} />
-                    {patient.phone || "—"}
+                    <Phone size={12} className="shrink-0" />
+                    <span className="break-all">{patient.phone || "—"}</span>
                   </span>
                 </div>
               </div>
 
               {/* Last consultation + add encounter */}
-              <div className="mt-4 flex items-center justify-between">
-                <div>
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-xs" style={{ color: Colors.textMute }}>Last Consultation</p>
-                  <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+                  <p className="text-sm font-semibold truncate" style={{ color: Colors.textDark }}>
                     {formatDate(patient.last_consultation)}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setNamingEmr(true)}
-                  className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                   style={{ background: Colors.green }}
                 >
                   <Plus size={14} />
@@ -217,7 +217,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
 
               {/* Medication */}
               <div className="mt-5 grid grid-cols-1 gap-4">
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <SectionLabel>Medication</SectionLabel>
                     <button
@@ -234,13 +234,13 @@ export default function PatientDetailModal({ patientId, onClose }) {
                   {prescriptions.length ? (
                     <ul className="mt-2 space-y-2">
                       {prescriptions.map((rx) => (
-                        <li key={rx.id} className="text-xs" style={{ color: Colors.textDark }}>
-                          <p className="font-semibold" style={{ color: "#2563eb" }}>{rx.medication_name}</p>
-                          <p style={{ color: Colors.textMute }}>{rx.dosage}</p>
-                          <p style={{ color: Colors.textMute }}>
+                        <li key={rx.id} className="min-w-0 rounded-lg p-2.5 text-xs" style={{ background: "#f8fafc", border: `1px solid ${Colors.cardBorder}`, color: Colors.textDark }}>
+                          <p className="break-words [overflow-wrap:anywhere] font-semibold" style={{ color: "#2563eb" }}>{rx.medication_name}</p>
+                          <p className="break-words [overflow-wrap:anywhere] mt-0.5" style={{ color: Colors.textMute }}>{rx.dosage}</p>
+                          <p className="break-words [overflow-wrap:anywhere] mt-0.5" style={{ color: Colors.textMute }}>
                             {rx.frequency}{rx.duration ? ` · ${rx.duration}` : ""}
                           </p>
-                          {rx.instructions && <p style={{ color: Colors.textMute }}>{rx.instructions}</p>}
+                          {rx.instructions && <p className="break-words [overflow-wrap:anywhere] mt-1 italic" style={{ color: Colors.textMute }}>{rx.instructions}</p>}
                         </li>
                       ))}
                     </ul>
@@ -319,22 +319,29 @@ export default function PatientDetailModal({ patientId, onClose }) {
               {/* Encounters — each opens the full EMR page (view/edit + signature) */}
               <div className="mt-5">
                 <SectionLabel>Encounters</SectionLabel>
-                <div className="mt-2 space-y-1.5">
+                <div className="mt-2 space-y-2">
                   {patient.encounters.length ? (
                     patient.encounters.map((enc) => (
                       <Link
                         key={enc.id}
                         to={enc.appointment_id ? `/emr/${enc.appointment_id}` : `/emr/record/${enc.id}`}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition hover:brightness-95"
+                        className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition hover:bg-slate-100"
                         style={{ background: "#f7f9fb", color: Colors.textDark }}
                       >
-                        <span className="flex items-center gap-1.5">
-                          {enc.signed_at ? <FileText size={12} style={{ color: Colors.green }} /> : <FilePlus2 size={12} style={{ color: Colors.textMute }} />}
-                          {enc.consultation_type || "Encounter"}
-                        </span>
-                        <span className="flex items-center gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="shrink-0">
+                            {enc.signed_at ? <FileText size={14} style={{ color: Colors.green }} /> : <FilePlus2 size={14} style={{ color: Colors.textMute }} />}
+                          </span>
                           <span
-                            className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            className="min-w-0 flex-1 truncate [overflow-wrap:anywhere] font-medium text-slate-800"
+                            title={enc.consultation_type || "Encounter"}
+                          >
+                            {enc.consultation_type || "Encounter"}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                             style={
                               enc.signed_at
                                 ? { background: Colors.greenTint, color: Colors.green }
@@ -343,8 +350,8 @@ export default function PatientDetailModal({ patientId, onClose }) {
                           >
                             {enc.signed_at ? "Signed" : "Draft"}
                           </span>
-                          <span style={{ color: Colors.textMute }}>{formatDate(enc.schedule_date)}</span>
-                        </span>
+                          <span className="shrink-0 whitespace-nowrap text-slate-500">{formatDate(enc.schedule_date)}</span>
+                        </div>
                       </Link>
                     ))
                   ) : (
