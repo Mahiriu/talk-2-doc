@@ -77,14 +77,14 @@ return (
     <Navbar />
     <main className="flex-1 w-full">
 
-<header className="relative z-30 bg-gradient-to-br from-teal-200 via-teal-100 to-slate-100">
+<header className="bg-gradient-to-br from-teal-200 via-teal-100 to-slate-100">
 <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 lg:py-0">
   <div className="grid grid-cols-1 lg:grid-cols-2 items-center gap-8">
 
     <div className="py-4 lg:py-20">
       <p className="text-teal-600 text-sm font-medium mb-2"> Talk to a Doctor Online</p>
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
-    <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center">
+    <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center relative z-40">
       <div className="flex flex-col gap-3 md:contents">
         {/* Specialization Dropdown */}
         <div className="relative flex-1 min-w-0" ref={specRef}>
@@ -230,22 +230,39 @@ return (
 </header>
 
 <section className="max-w-6xl mx-auto px-4 sm:px-6 -mt-6 lg:-mt-10 relative z-10 pb-16">
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
     {[
-      {title: "Fast online bookings.", img:Feat1},
-      {title: "Easy scheduling.", img:Feat2},
-      {title: "Access doctors nationwide.", img:Feat3},
-    ].map ((card) => 
-    (<div key={card.title} className="bg-white rounded-2xl shadow-md overflow-hidden hover:shadow-lg transition-all duration-200">
-      <div className="relative">
-        <img src={card.img} alt="" className="h-36 w-full object-cover"/>
-        <span className="absolute top-3 left-3 bg-white/90 text-slate-700 text-xs font-semibold px-3 py-1 rounded-full shadow">
-        {card.title}
-        </span>
+      {
+        title: "Fast online bookings.",
+        img: Feat1,
+        desc: "Book your appointment quickly without the hassle of going to the clinic or hospital. Choose your preferred doctor, date, and time in just one click.",
+      },
+      {
+        title: "Easy scheduling.",
+        img: Feat2,
+        desc: "Manage consultations and appointments effortlessly with real-time doctor availability and automated calendar reminders.",
+      },
+      {
+        title: "Access doctors nationwide.",
+        img: Feat3,
+        desc: "Connect with certified medical specialists from across the Philippines from the comfort and safety of your home.",
+      },
+    ].map((card) => (
+      <div
+        key={card.title}
+        className="flex flex-col h-full bg-white rounded-2xl shadow-md overflow-hidden hover:shadow-lg transition-all duration-200"
+      >
+        <div className="relative">
+          <img src={card.img} alt={card.title} className="h-40 w-full object-cover" />
+          <span className="absolute top-3 left-3 bg-white/95 backdrop-blur-sm text-slate-700 text-xs font-semibold px-3 py-1 rounded-full shadow-sm">
+            {card.title}
+          </span>
+        </div>
+        <p className="flex-1 p-4 sm:p-5 text-xs text-slate-500 leading-relaxed">
+          {card.desc}
+        </p>
       </div>
-      <p className="p-4 text-xs text-slate-500"> Book your appointment quickly without the hassle
-of going to the clinic or hospital. Choose your preferred doctor, date, and time in just one click.</p>
-    </div>))}
+    ))}
   </div>
 </section>
 
