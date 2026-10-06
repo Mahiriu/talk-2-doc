@@ -57,6 +57,7 @@ const TYPE_META = {
   verification_reviewed: { Icon: ShieldCheck, bg: "#ccfbf1", color: "#0d9488" },
   verification_submitted: { Icon: ShieldQuestion, bg: Colors.blueTint, color: Colors.blue },
   verification_document_updated: { Icon: UploadCloud, bg: "#ede9fe", color: "#7c3aed" },
+  license_renewed: { Icon: ShieldCheck, bg: "#ede9fe", color: "#7c3aed" },
   refund_requested: { Icon: Banknote, bg: "#ede9fe", color: "#7c3aed" },
   refund_approved: { Icon: Banknote, bg: "#dcfce7", color: Colors.green },
   refund_rejected: { Icon: Banknote, bg: Colors.dangerTint, color: Colors.danger },

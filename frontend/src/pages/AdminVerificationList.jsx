@@ -681,7 +681,32 @@ export default function AdminVerificationList() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.license_number || "—"}</td>
+                      <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>
+                        <div className="flex items-center gap-2">
+                          <span>{row.license_number || "—"}</span>
+                          {row.license_status && (
+                            <span
+                              className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                background:
+                                  row.license_status === "Active"
+                                    ? Colors.greenTint
+                                    : row.license_status === "Expiring"
+                                    ? Colors.amberBg
+                                    : Colors.dangerBg,
+                                color:
+                                  row.license_status === "Active"
+                                    ? Colors.green
+                                    : row.license_status === "Expiring"
+                                    ? Colors.amberText
+                                    : Colors.danger,
+                              }}
+                            >
+                              {row.license_status}
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.specialization || "—"}</td>
                       <td className="px-5 py-3.5 whitespace-nowrap" style={{ color: Colors.textMute }}>{formatDate(row.applied_on)}</td>
                       <td className="px-5 py-3.5 whitespace-nowrap">

@@ -16,6 +16,7 @@ class Notification(models.Model):
         VERIFICATION_REVIEWED = "verification_reviewed", "Account Verification"
         VERIFICATION_SUBMITTED = "verification_submitted", "Verification Requested"
         VERIFICATION_DOCUMENT_UPDATED = "verification_document_updated", "Verification Document Updated"
+        LICENSE_RENEWED = "license_renewed", "Medical License Renewed"
         REFUND_REQUESTED = "refund_requested", "Refund Requested"
         REFUND_APPROVED = "refund_approved", "Refund Approved"
         REFUND_REJECTED = "refund_rejected", "Refund Rejected"

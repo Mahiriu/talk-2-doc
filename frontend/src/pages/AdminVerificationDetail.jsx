@@ -17,6 +17,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getVerificationDetail, reviewVerification, getVerificationRequirements } from "../api/verificationHandler";
 import { extractError } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
+import { getLicenseStatus } from "../utils/validators";
 import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import ImageLightboxModal from "../components/ImageLightboxModal";
@@ -41,13 +42,15 @@ const Colors = {
 };
 
 function licenseStatusMeta(status) {
-  switch (status) {
-    case "Active":
-      return { bg: Colors.greenTint, color: Colors.green };
-    case "Expiring":
-      return { bg: Colors.amberBg, color: Colors.amberText };
-    case "Expired":
-      return { bg: Colors.dangerBg, color: Colors.danger };
+  if (!status) return null;
+  const s = String(status).trim().toLowerCase();
+  switch (s) {
+    case "active":
+      return { label: "Active", bg: Colors.greenTint, color: Colors.green };
+    case "expiring":
+      return { label: "Expiring", bg: Colors.amberBg, color: Colors.amberText };
+    case "expired":
+      return { label: "Expired", bg: Colors.dangerBg, color: Colors.danger };
     default:
       return null;
   }
@@ -61,7 +64,7 @@ function LicenseStatusBadge({ status }) {
       className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold"
       style={{ background: meta.bg, color: meta.color }}
     >
-      {status}
+      {meta.label}
     </span>
   );
 }
@@ -283,7 +286,9 @@ export default function AdminVerificationDetail() {
                 </div>
                 <div>
                   <p className="text-xs" style={{ color: Colors.textMute }}>License Status</p>
-                  <div className="mt-1"><LicenseStatusBadge status={v.license_status} /></div>
+                  <div className="mt-1">
+                    <LicenseStatusBadge status={v.license_status || getLicenseStatus(v.registration_date, v.expiry_date)} />
+                  </div>
                 </div>
               </div>
               {(v.license_image_url || v.license_image_back_url) && (

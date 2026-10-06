@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from dateutil.relativedelta import relativedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
@@ -119,6 +120,14 @@ def submit_license(
     if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
         raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
 
+    if data.registration_date and data.expiry_date:
+        if data.expiry_date <= data.registration_date:
+            raise HttpError(400, "Expiry date must be after registration date.")
+        if data.expiry_date > data.registration_date + relativedelta(years=3):
+            raise HttpError(400, "Medical license validity cannot exceed 3 years from the date of registration.")
+
+    has_prior_license = doctor.licenses.exists()
+
     license = DoctorLicense.objects.create(
         doctor=doctor,
         license_number=lic_num,
@@ -126,17 +135,35 @@ def submit_license(
         license_image=license_front,
         license_image_back=license_back,
         registration_date=data.registration_date,
-        valid_from=data.valid_from,
+        valid_from=data.valid_from or data.registration_date,
         expiry_date=data.expiry_date,
         issuing_authority=data.issuing_authority,
     )
-    _notify_staff(
-        notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
-        title="Verification Requirements Submitted",
-        body=f"Dr. {doctor.user.get_full_name()} submitted license requirements for verification.",
-        link=f"/admin-verifications/{doctor.id}",
-        is_urgent=True,
-    )
+    doctor_name = doctor.user.get_full_name()
+    if has_prior_license:
+        # Create a pending identity verification row so the renewed license appears for staff review
+        DoctorIdentityVerification.objects.create(
+            doctor=doctor,
+            license=license,
+            status=DoctorIdentityVerification.Status.PENDING,
+        )
+        doctor.verification_status = False
+        doctor.save(update_fields=["verification_status"])
+        _notify_staff(
+            notification_type=Notification.NotificationType.LICENSE_RENEWED,
+            title="Medical License Renewed",
+            body=f"Dr. {doctor_name} submitted a renewed PRC medical license ({lic_num}) for verification.",
+            link=f"/admin-verifications/{doctor.id}",
+            is_urgent=True,
+        )
+    else:
+        _notify_staff(
+            notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+            title="Verification Requirements Submitted",
+            body=f"Dr. {doctor_name} submitted license requirements for verification.",
+            link=f"/admin-verifications/{doctor.id}",
+            is_urgent=True,
+        )
     return license
 
 @router.get("/me/license", response=list[DoctorLicenseOutSchema])

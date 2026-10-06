@@ -15,22 +15,47 @@ from .models import DoctorVerificationDocument
 # frontend and backend agree. Shared here (rather than living only in api.py)
 # so both the review-eligibility check and the staff verification page read
 # the same live-computed value instead of a stale DB field.
-def compute_license_status(license):
-    if license is None or not license.registration_date or not license.expiry_date:
+def _to_date(val):
+    if val is None:
         return None
+    if isinstance(val, date) and not isinstance(val, datetime):
+        return val
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, str):
+        try:
+            return date.fromisoformat(val[:10])
+        except (ValueError, TypeError):
+            return None
+    return None
+
+def compute_license_status(license):
+    if license is None:
+        return None
+    reg_val = getattr(license, "registration_date", None)
+    exp_val = getattr(license, "expiry_date", None)
+    if isinstance(license, dict):
+        reg_val = license.get("registration_date")
+        exp_val = license.get("expiry_date")
+
+    reg_date = _to_date(reg_val)
+    exp_date = _to_date(exp_val)
+    if not reg_date or not exp_date:
+        return None
+
     today = date.today()
-    three_years_from_reg = license.registration_date + relativedelta(years=3)
+    three_years_from_reg = reg_date + relativedelta(years=3)
     three_years_minus_3_months = three_years_from_reg - relativedelta(months=3)
 
     if (
-        today >= license.expiry_date
-        or license.expiry_date > three_years_from_reg
+        today >= exp_date
+        or exp_date > three_years_from_reg
         or today > three_years_from_reg
-        or license.expiry_date <= license.registration_date
+        or exp_date <= reg_date
     ):
         return "Expired"
 
-    expiring_threshold = license.expiry_date - relativedelta(months=3)
+    expiring_threshold = exp_date - relativedelta(months=3)
     if today >= expiring_threshold or today >= three_years_minus_3_months:
         return "Expiring"
 
@@ -133,6 +158,7 @@ class VerificationListItemSchema(Schema):
     doctor_name: str
     profile_picture: str | None
     license_number: str | None
+    license_status: str | None = None
     specialization: str
     status: str
     is_suspended: bool = False
@@ -167,6 +193,11 @@ class VerificationListItemSchema(Schema):
     def resolve_license_number(obj):
         license = obj.licenses.order_by("-created_at").first()
         return license.license_number if license and license.license_number else None
+
+    @staticmethod
+    def resolve_license_status(obj):
+        license = obj.licenses.order_by("-created_at").first()
+        return compute_license_status(license)
 
     @staticmethod
     def resolve_status(obj):
@@ -302,10 +333,11 @@ class VerificationDetailOutSchema(Schema):
     def resolve_checklist(obj):
         license = obj._latest_license
         uploaded_types = set(obj.verification_documents.values_list("document_type", flat=True))
+        status = compute_license_status(license)
         return [
             {"label": "License Number Provided", "checked": bool(license and license.license_number)},
             {"label": "License Document Uploaded", "checked": bool(license and license.license_image)},
-            {"label": "License is Valid", "checked": bool(license and license.expiry_date and license.expiry_date >= date.today())},
+            {"label": "License is Valid", "checked": bool(license and status in ("Active", "Expiring"))},
             {"label": "Issuing Authority Verified", "checked": bool(license and license.issuing_authority)},
             {"label": "Valid ID Verified", "checked": bool(set(DoctorVerificationDocument.VALID_ID_TYPES) & uploaded_types)},
         ]
