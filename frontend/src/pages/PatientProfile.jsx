@@ -248,7 +248,7 @@ function DoctorRow({ doctor, info }) {
   );
 }
 
-function PrescriptionRow({ prescription }) {
+function PrescriptionRow({ prescription, onDownload, downloading = false }) {
   return (
     <div className="flex flex-col gap-2 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -259,9 +259,32 @@ function PrescriptionRow({ prescription }) {
           <DetailLine label="Duration" value={prescription.duration} />
           <DetailLine label="Instructions" value={prescription.instructions} />
         </div>
-        <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
-          {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
+            {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          </p>
+          {onDownload && (
+            <span className="group relative flex items-center">
+              <button
+                type="button"
+                onClick={onDownload}
+                disabled={downloading}
+                aria-label="Download Prescription"
+                className="flex items-center justify-center rounded-full p-1.5 transition hover:brightness-95 disabled:cursor-default disabled:opacity-50 cursor-pointer"
+                style={{ background: Colors.fieldBg, color: Colors.textMute }}
+              >
+                {downloading ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                style={{ background: Colors.textDark }}
+              >
+                Download Prescription
+              </span>
+            </span>
+          )}
+        </div>
       </div>
       {prescription.doctor_name && (
         <p className="text-xs font-medium" style={{ color: Colors.blue }}>
@@ -288,7 +311,7 @@ function DetailLine({ label, value }) {
 // patient needs from the record: what was diagnosed, the doctor's notes,
 // and what was prescribed (everything else the doctor captured stays
 // internal to the doctor's own working copy of the EMR).
-function MedicalRecordCard({ record, prescriptions = [] }) {
+function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, doctor = null }) {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const dateLabel = new Date(record.date).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
@@ -297,7 +320,16 @@ function MedicalRecordCard({ record, prescriptions = [] }) {
     setDownloading(true);
     setDownloadError("");
     try {
-      await downloadEmrPdf({ ...record, prescriptions });
+      await downloadEmrPdf({
+        ...record,
+        prescriptions,
+        patient_name: record.patient_name || (patientProfile ? `${patientProfile.first_name} ${patientProfile.last_name}`.trim() : ""),
+        patient_birthdate: record.patient_birthdate || patientProfile?.date_of_birth,
+        patient_age: record.patient_age,
+        doctor_name: record.doctor_name || (doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : ""),
+        doctor_license_number: record.doctor_license_number || record.signed_by_license,
+        doctor_ptr_number: record.doctor_ptr_number || record.registration_number,
+      });
     } catch (err) {
       setDownloadError(err.message || "Could not generate the PDF. Please try again.");
     } finally {
@@ -768,6 +800,30 @@ export default function PatientProfile() {
     return map;
   }, [prescriptions]);
 
+  const [downloadingPrescriptionId, setDownloadingPrescriptionId] = useState(null);
+
+  const handleDownloadPrescription = async (prescription) => {
+    setDownloadingPrescriptionId(prescription.id);
+    try {
+      const emr = emrList.find((e) => e.id === prescription.emr_id) || {};
+      const doc = doctorsById[emr.doctor_id];
+      await downloadEmrPdf({
+        ...emr,
+        prescriptions: [prescription],
+        patient_name: emr.patient_name || (user ? `${user.first_name} ${user.last_name}`.trim() : ""),
+        patient_birthdate: emr.patient_birthdate || user?.date_of_birth,
+        patient_age: emr.patient_age,
+        doctor_name: prescription.doctor_name || emr.doctor_name || (doc ? `Dr. ${doc.first_name} ${doc.last_name}`.trim() : ""),
+        doctor_license_number: emr.doctor_license_number || emr.signed_by_license,
+        doctor_ptr_number: emr.doctor_ptr_number || emr.registration_number,
+      });
+    } catch (err) {
+      console.error("Could not download prescription PDF:", err);
+    } finally {
+      setDownloadingPrescriptionId(null);
+    }
+  };
+
   const handleTabChange = (key) => {
     setTab(key);
     setSearch("");
@@ -954,7 +1010,14 @@ export default function PatientProfile() {
                 {prescriptionsLoading ? (
                   <PanelLoading />
                 ) : filteredPrescriptions.length ? (
-                  filteredPrescriptions.map((p) => <PrescriptionRow key={p.id} prescription={p} />)
+                  filteredPrescriptions.map((p) => (
+                    <PrescriptionRow
+                      key={p.id}
+                      prescription={p}
+                      onDownload={() => handleDownloadPrescription(p)}
+                      downloading={downloadingPrescriptionId === p.id}
+                    />
+                  ))
                 ) : (
                   <EmptyPanelState message="You don't have any prescriptions yet. Consult a doctor first and they'll appear here." />
                 )}
@@ -972,7 +1035,13 @@ export default function PatientProfile() {
                   <PanelLoading />
                 ) : filteredRecords.length ? (
                   filteredRecords.map((r) => (
-                    <MedicalRecordCard key={r.id} record={r} prescriptions={prescriptionsByEmr[r.id] || []} />
+                    <MedicalRecordCard
+                      key={r.id}
+                      record={r}
+                      prescriptions={prescriptionsByEmr[r.id] || []}
+                      patientProfile={user}
+                      doctor={doctorsById[r.doctor_id]}
+                    />
                   ))
                 ) : (
                   <EmptyPanelState message="You don't have any medical records yet. Consult a doctor first and they'll appear here." />

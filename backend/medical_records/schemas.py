@@ -111,6 +111,7 @@ class EmrOutSchema(Schema):
     doctor_id: int
     doctor_name: str
     doctor_license_number: str
+    doctor_ptr_number: str = ""
     patient_id: int
     patient_name: str
     patient_birthdate: date | None
@@ -158,6 +159,11 @@ class EmrOutSchema(Schema):
     def resolve_doctor_license_number(obj):
         license = obj.doctor.licenses.order_by("-created_at").first()
         return license.license_number if license else ""
+
+    @staticmethod
+    def resolve_doctor_ptr_number(obj):
+        license = obj.doctor.licenses.order_by("-created_at").first()
+        return license.registration_number if (license and license.registration_number) else ""
 
     @staticmethod
     def resolve_patient_name(obj):

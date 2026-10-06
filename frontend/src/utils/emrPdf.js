@@ -83,6 +83,51 @@ async function loadLogoDataUrl(url) {
   return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: target, height: target };
 }
 
+function createRxWatermarkDataUrl(size = 320) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+
+  // Very subtle medical watermark (soft teal / slate)
+  ctx.fillStyle = "rgba(15, 118, 110, 0.08)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `bold ${Math.round(size * 0.75)}px "Times New Roman", "Georgia", serif`;
+  
+  const testMetrics = ctx.measureText("℞");
+  if (testMetrics.width > 20) {
+    ctx.fillText("℞", size / 2, size / 2);
+  } else {
+    ctx.fillText("Rx", size / 2, size / 2);
+  }
+
+  return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: size, height: size };
+}
+
+function createRxSymbolDataUrl(size = 64) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+
+  ctx.fillStyle = "#0f766e";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `bold ${Math.round(size * 0.85)}px "Times New Roman", "Georgia", serif`;
+  
+  const testMetrics = ctx.measureText("℞");
+  if (testMetrics.width > 10) {
+    ctx.fillText("℞", size / 2, size / 2);
+  } else {
+    ctx.fillText("Rx", size / 2, size / 2);
+  }
+
+  return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: size, height: size };
+}
+
 export async function downloadEmrPdf(emr) {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -230,9 +275,9 @@ export async function downloadEmrPdf(emr) {
   y += 26;
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(17);
+  doc.setFontSize(16);
   doc.setTextColor(...Colors.textDark);
-  doc.text("Notes", margin, y + 16);
+  doc.text("MEDICAL PRESCRIPTION", margin, y + 16);
 
   const signed = Boolean(emr.signed_at);
   const badgeLabel = signed ? "SIGNED" : "DRAFT";
@@ -247,64 +292,126 @@ export async function downloadEmrPdf(emr) {
   doc.text(badgeLabel, pageWidth - margin - badgeWidth / 2, y + 9, { align: "center" });
 
   y += 28;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.setTextColor(...Colors.blue);
-  doc.text(`Patient: ${emr.patient_name}`, margin, y);
-  y += 13;
-  doc.text(`Doctor: ${emr.doctor_name}`, margin, y);
-  y += 13;
-  doc.text(`Visit date: ${formatDate(emr.visit_date || emr.created_at)}`, margin, y);
-  y += 8;
+
+  // ---- Patient & Clinical Header (Top of the Prescription) ---------------
+  // Formatted as requested: Name, Age, Birthday, Current Date, then Diagnosis
+  const patientName = (emr.patient_name || "Patient").trim();
+  const patientDob = emr.patient_birthdate ? formatDate(emr.patient_birthdate) : "—";
+
+  let patientAge = emr.patient_age;
+  if ((patientAge == null || patientAge === "") && emr.patient_birthdate) {
+    const dob = new Date(emr.patient_birthdate);
+    if (!Number.isNaN(dob.getTime())) {
+      const today = new Date();
+      patientAge = today.getFullYear() - dob.getFullYear() - ((today.getMonth(), today.getDate()) < (dob.getMonth(), dob.getDate()) ? 1 : 0);
+    }
+  }
+  const ageDisplay = patientAge != null && patientAge !== "" ? `${patientAge} yrs old` : "—";
+  const currentDateDisplay = formatDate(new Date().toISOString());
+  const diagnosisText = (emr.diagnosis || "No diagnosis recorded.").trim();
+
+  // Patient Info Card
+  const diagLines = doc.splitTextToSize(diagnosisText, contentWidth - 85);
+  const diagHeight = Math.max(14, diagLines.length * 12);
+  const patientCardHeight = 62 + diagHeight;
+  ensureSpace(patientCardHeight + 14);
+
+  doc.setFillColor(...Colors.fieldBg);
   doc.setDrawColor(...Colors.cardBorder);
   doc.setLineWidth(1);
-  doc.line(margin, y, pageWidth - margin, y);
-  y += 17;
+  doc.roundedRect(margin, y, contentWidth, patientCardHeight, 6, 6, "FD");
 
-  // ---- Diagnosis -----------------------------------------------------------
-  // The patient-facing copy is deliberately narrower than the doctor's own
-  // working form (no chief complaint, HPI, allergies, history, etc.) — it
-  // only carries what the patient actually needs: what was diagnosed, the
-  // doctor's notes, and what was prescribed.
-  sectionTitle("Diagnosis");
-  if (emr.diagnosis) {
+  // Name row
+  let innerY = y + 15;
+  doc.setFont("helvetica", "bold").setFontSize(9.5);
+  doc.setTextColor(...Colors.textMute);
+  doc.text("Name:", margin + 14, innerY);
+  doc.setFont("helvetica", "bold").setFontSize(10.5);
+  doc.setTextColor(...Colors.textDark);
+  doc.text(patientName, margin + 55, innerY);
+
+  // Age / Birthday / Current Date row (3-column layout)
+  innerY += 18;
+  const col1X = margin + 14;
+  const col2X = margin + contentWidth * 0.35;
+  const col3X = margin + contentWidth * 0.70;
+
+  // Age
+  doc.setFont("helvetica", "bold").setFontSize(9.5);
+  doc.setTextColor(...Colors.textMute);
+  doc.text("Age:", col1X, innerY);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...Colors.textDark);
+  doc.text(ageDisplay, col1X + 30, innerY);
+
+  // Birthday
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...Colors.textMute);
+  doc.text("Birthday:", col2X, innerY);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...Colors.textDark);
+  doc.text(patientDob, col2X + 50, innerY);
+
+  // Current Date
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...Colors.textMute);
+  doc.text("Date:", col3X, innerY);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...Colors.textDark);
+  doc.text(currentDateDisplay, col3X + 32, innerY);
+
+  // Diagnosis row
+  innerY += 18;
+  doc.setFont("helvetica", "bold").setFontSize(9.5);
+  doc.setTextColor(...Colors.textMute);
+  doc.text("Diagnosis:", margin + 14, innerY);
+  doc.setFont("helvetica", "normal").setFontSize(9.5);
+  doc.setTextColor(...Colors.textDark);
+  doc.text(diagLines, margin + 75, innerY);
+
+  y += patientCardHeight + 16;
+
+  // ---- Notes (if recorded) -----------------------------------------------
+  if (emr.notes && emr.notes.trim()) {
+    sectionTitle("Clinical Notes");
     doc.setFont("helvetica", "normal").setFontSize(fieldFontSize);
     doc.setTextColor(...Colors.textDark);
-    const lines = doc.splitTextToSize(emr.diagnosis, contentWidth);
+    const lines = doc.splitTextToSize(emr.notes.trim(), contentWidth);
     ensureSpace(lines.length * lineHeight + rowGap);
     doc.text(lines, margin, y + 8);
     y += lines.length * lineHeight + rowGap;
-  } else {
-    doc.setFont("helvetica", "italic").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textMute);
-    doc.text("No diagnosis recorded.", margin, y + 8);
-    y += lineHeight + rowGap;
+    gap();
   }
-  gap();
-
-  // ---- Notes -----------------------------------------------------------------
-  sectionTitle("Notes");
-  if (emr.notes) {
-    doc.setFont("helvetica", "normal").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textDark);
-    const lines = doc.splitTextToSize(emr.notes, contentWidth);
-    ensureSpace(lines.length * lineHeight + rowGap);
-    doc.text(lines, margin, y + 8);
-    y += lines.length * lineHeight + rowGap;
-  } else {
-    doc.setFont("helvetica", "italic").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textMute);
-    doc.text("No notes recorded.", margin, y + 8);
-    y += lineHeight + rowGap;
-  }
-  gap();
 
   // ---- Prescriptions -----------------------------------------------------
-  // Each prescription renders as its own set of "Label: value" rows (same
-  // shape as the site's <DetailLine>/<PrescriptionRow>) rather than a single
-  // bullet-joined line, with a divider between entries when there's more
-  // than one.
-  sectionTitle("Prescriptions");
+  ensureSpace(40);
+
+  // Section Title with Rx symbol mark
+  try {
+    const rxIcon = createRxSymbolDataUrl(22);
+    doc.addImage(rxIcon.dataUrl, rxIcon.format, margin, y - 7, 16, 16);
+    doc.setFont("helvetica", "bold").setFontSize(10);
+    doc.setTextColor(...Colors.textDark);
+    doc.text("PRESCRIPTIONS", margin + 22, y + 5);
+    y += 10;
+    doc.setDrawColor(...Colors.green);
+    doc.setLineWidth(1.4);
+    doc.line(margin, y, margin + 34, y);
+    y += 14;
+  } catch {
+    sectionTitle("Prescriptions");
+  }
+
+  // Subtle Rx Watermark in the background of the prescription area
+  try {
+    const rxWm = createRxWatermarkDataUrl(200);
+    const wmSize = 135;
+    const wmX = margin + (contentWidth - wmSize) / 2;
+    doc.addImage(rxWm.dataUrl, rxWm.format, wmX, y + 5, wmSize, wmSize);
+  } catch {
+    // Graceful fallback if canvas is unavailable
+  }
+
   const prescriptions = emr.prescriptions || [];
   if (prescriptions.length) {
     prescriptions.forEach((rx, idx) => {
@@ -327,51 +434,81 @@ export async function downloadEmrPdf(emr) {
     doc.text("No prescriptions recorded for this visit.", margin, y + 8);
     y += lineHeight + rowGap;
   }
-  gap();
+  gap(16);
 
-  // ---- Signature -----------------------------------------------------------
-  // Reserve the whole block's height up front (title + image + fields) so it
-  // moves to a fresh page as one piece instead of splitting — e.g. the
-  // signature image stranded at the bottom of one page with its own label
-  // fields orphaned onto an otherwise-empty next page.
+  // ---- Doctor & Signature Section (Under the Form) -------------------------
   let signatureImage = null;
   if (signed && emr.signature_url) {
     try {
       signatureImage = await loadImageAsDataUrl(resolveMediaUrl(emr.signature_url));
     } catch {
-      // If the signature image can't be fetched (e.g. offline), fall back
-      // to the text record below rather than failing the whole download.
+      // Graceful fallback if image unavailable
     }
   }
-  const signatureBlockHeight = signed ? (signatureImage ? 40 + 6 + 11 : 0) + 20 + 20 : 18;
-  ensureSpace(20 + signatureBlockHeight);
-  sectionTitle("Signature");
-  if (signed) {
-    let imgBottom = y;
-    if (signatureImage) {
-      const drawHeight = 40;
-      const drawWidth = Math.min(180, (signatureImage.width / signatureImage.height) * drawHeight);
-      doc.addImage(signatureImage.dataUrl, signatureImage.format, margin, y, drawWidth, drawHeight);
-      imgBottom = y + drawHeight;
-    }
-    y = imgBottom + 6;
-    doc.setDrawColor(...Colors.cardBorder);
-    doc.line(margin, y, margin + 180, y);
-    y += 11;
 
-    field("Signed by", `${emr.signed_by_name}${emr.signed_by_license ? ` · Lic. ${emr.signed_by_license}` : ""}`);
-    // Explicit "given to patient" timestamp: the moment the doctor signed
-    // and finalized the record is also the moment it was released/notified
-    // to the patient (see sign_emr's notify() call) — there is no separate
-    // "shared" event, so signed_at doubles as that timestamp here.
-    row({ label: "Signed on", value: formatDateTime(emr.signed_at) }, { label: "Released to patient on", value: formatDateTime(emr.signed_at) });
-  } else {
-    doc.setFont("helvetica", "italic");
-    doc.setFontSize(9.5);
-    doc.setTextColor(...Colors.textMute);
-    doc.text("This record has not yet been signed by the provider.", margin, y + 9);
-    y += 20;
+  const doctorName = emr.signed_by_name || emr.doctor_name || "Physician";
+  const prcLicense = emr.signed_by_license || emr.doctor_license_number || "—";
+  const ptrNumber = emr.doctor_ptr_number || emr.signed_by_ptr || emr.registration_number || "—";
+
+  const sigBlockHeight = 110;
+  ensureSpace(sigBlockHeight);
+
+  // Position signature block on the right half (mirrors handwritten prescription pad)
+  const sigBoxWidth = 210;
+  const sigX = pageWidth - margin - sigBoxWidth;
+
+  // Left side: Digital prescription verification details
+  doc.setFont("helvetica", "bold").setFontSize(8);
+  doc.setTextColor(...Colors.textMute);
+  doc.text("TALK2DOC E-PRESCRIPTION", margin, y + 25);
+  doc.setFont("helvetica", "normal").setFontSize(7.5);
+  doc.text("Official electronic medical prescription issued via Talk2Doc.", margin, y + 37);
+  doc.text("Generated securely under Philippine telemedicine regulations.", margin, y + 47);
+  if (signed && emr.signed_at) {
+    doc.text(`Released: ${formatDateTime(emr.signed_at)}`, margin, y + 59);
   }
+
+  // Right side: Doctor Signature & Credentials
+  let imgY = y;
+  if (signed && signatureImage) {
+    const drawHeight = 38;
+    const drawWidth = Math.min(160, (signatureImage.width / signatureImage.height) * drawHeight);
+    doc.addImage(signatureImage.dataUrl, signatureImage.format, sigX + (sigBoxWidth - drawWidth) / 2, imgY, drawWidth, drawHeight);
+    imgY += drawHeight + 4;
+  } else {
+    imgY += 28;
+  }
+
+  // Signature line
+  doc.setDrawColor(...Colors.textDark);
+  doc.setLineWidth(0.85);
+  doc.line(sigX, imgY, sigX + sigBoxWidth, imgY);
+
+  // Doctor's name
+  doc.setFont("helvetica", "bold").setFontSize(10.5);
+  doc.setTextColor(...Colors.textDark);
+  doc.text(doctorName, sigX, imgY + 13);
+
+  // PRC License number
+  doc.setFont("helvetica", "normal").setFontSize(9);
+  doc.setTextColor(...Colors.textMute);
+  doc.text(`Lic. No.: ${prcLicense}`, sigX, imgY + 25);
+
+  // PTR number
+  doc.text(`PTR No.: ${ptrNumber}`, sigX, imgY + 36);
+
+  // Signed timestamp
+  if (signed && emr.signed_at) {
+    doc.setFontSize(8);
+    doc.setTextColor(...Colors.textMute);
+    doc.text(`Signed on: ${formatDateTime(emr.signed_at)}`, sigX, imgY + 47);
+  } else {
+    doc.setFont("helvetica", "italic").setFontSize(8.5);
+    doc.setTextColor(...Colors.textMute);
+    doc.text("Pending physician signature", sigX, imgY + 47);
+  }
+
+  y = imgY + 55;
 
   drawFooter();
 
