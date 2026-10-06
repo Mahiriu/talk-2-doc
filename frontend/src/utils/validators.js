@@ -102,12 +102,28 @@ export const getLicenseStatus = (regDateValue, expiryDateValue) => {
   };
 
   const threeYearsFromReg = addYears(regDate, 3);
+
+  // Expired:
+  // - Current date has reached or passed expiration date: today >= expiryDate
+  // - Expiration date is beyond 3 years from registration date: expiryDate > threeYearsFromReg
+  // - More than 3 years have passed since registration date: today > threeYearsFromReg
+  // - Non-positive validity duration: expiryDate <= regDate
+  if (
+    today >= expiryDate ||
+    expiryDate > threeYearsFromReg ||
+    today > threeYearsFromReg ||
+    expiryDate <= regDate
+  ) {
+    return "Expired";
+  }
+
+  // Expiring:
+  // - Within the last 3 months before effective expiration:
   const effectiveExpiry = expiryDate < threeYearsFromReg ? expiryDate : threeYearsFromReg;
-
-  if (today > effectiveExpiry) return "Expired";
-
   const expiringThreshold = subtractMonths(effectiveExpiry, 3);
-  if (today >= expiringThreshold) return "Expiring";
+  if (today >= expiringThreshold) {
+    return "Expiring";
+  }
 
   return "Active";
 };
