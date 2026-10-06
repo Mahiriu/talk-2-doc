@@ -288,6 +288,7 @@ def _hide_settled_cancellations(qs):
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_appointments(request, patient_id: int = None, search: str = None, status: str = None, tab: str = None):
+    expire_stale_pending_payment()
     expire_stale_pending_confirmation()
     # Status filters accept a single value or a comma-separated list (e.g.
     # "pending,confirmed") so the frontend can group statuses into buckets.
