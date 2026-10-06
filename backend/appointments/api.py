@@ -864,6 +864,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         appointment.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
         if old_status == Appointment.Status.IN_PROGRESS:
             delete_room_for_appointment(appointment)
+        delete_scribe_for_appointment(appointment)
 
     refund_request = None
     if is_cancelling_paid:

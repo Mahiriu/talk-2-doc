@@ -616,6 +616,25 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         self.assertTrue(hasattr(appt, "refund_request"))
         self.assertEqual(appt.refund_request.reason, "Family emergency")
 
+    def test_patient_can_cancel_pending_confirmation_appointment(self):
+        from payments.models import RefundRequest
+        appt = self._make_appointment(status=Appointment.Status.PENDING_CONFIRMATION)
+        appt.is_paid = True
+        appt.save()
+
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({"status": "cancelled", "reason": "Patient decided to cancel"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertEqual(appt.cancellation_reason, "Patient decided to cancel")
+        self.assertTrue(hasattr(appt, "refund_request"))
+        self.assertEqual(appt.refund_request.status, RefundRequest.Status.PENDING)
+
 
 class AppointmentTabsTests(TestCase):
     def setUp(self):
@@ -763,6 +782,7 @@ class AppointmentTabsTests(TestCase):
         resp_arc = self.client.get("/api/appointments/?tab=archive", **_auth_header(self.doctor_user))
         items_arc = resp_arc.json()["items"]
         self.assertEqual(items_arc[0]["id"], self.appt_live.id)
+
 
 
 

@@ -617,7 +617,7 @@ export default function Appointments() {
               const canPatientReschedule = !isDoctor && a.status === "confirmed";
               const cancellationBlocked = !isDoctor && !!cancellationStatus?.limit_reached;
               const canCancel = !isDoctor
-                ? a.status === "confirmed" && !cancellationBlocked
+                ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked
                 : ["confirmed", "in_progress"].includes(a.status);
               const isCancelling = cancelId === a.id;
               return (
@@ -798,7 +798,7 @@ export default function Appointments() {
                                     {isCancelling ? "Never Mind" : "Cancel"}
                                   </button>
                                 )}
-                                {!isDoctor && a.status === "confirmed" && cancellationBlocked && (
+                                {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancellationBlocked && (
                                   <div
                                     title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
                                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-300 cursor-not-allowed"
