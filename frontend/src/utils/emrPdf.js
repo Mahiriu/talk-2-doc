@@ -139,17 +139,17 @@ function createRxWatermarkDataUrl(size = 320) {
   return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: size, height: size };
 }
 
-function createRxSymbolDataUrl(size = 64) {
+function createRxSymbolDataUrl(size = 96) {
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, size, size);
 
-  ctx.fillStyle = "#0f766e";
+  ctx.fillStyle = "#000000";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `bold ${Math.round(size * 0.85)}px "Times New Roman", "Georgia", serif`;
+  ctx.font = `bold ${Math.round(size * 0.88)}px "Times New Roman", "Georgia", serif`;
   
   const testMetrics = ctx.measureText("℞");
   if (testMetrics.width > 10) {
@@ -405,20 +405,20 @@ export async function downloadEmrPdf(emr) {
   y += patientCardHeight + 20;
 
   // ---- Prescriptions -----------------------------------------------------
-  ensureSpace(40);
+  ensureSpace(45);
 
-  // Section Title with Rx symbol mark
+  // Section Title with prominent black Rx symbol mark
   try {
-    const rxIcon = createRxSymbolDataUrl(22);
-    doc.addImage(rxIcon.dataUrl, rxIcon.format, margin, y - 7, 16, 16);
-    doc.setFont("helvetica", "bold").setFontSize(10);
+    const rxIcon = createRxSymbolDataUrl(96);
+    const rxDrawSize = 24;
+    doc.addImage(rxIcon.dataUrl, rxIcon.format, margin, y - 7, rxDrawSize, rxDrawSize);
+    doc.setFont("helvetica", "bold").setFontSize(10.5);
     doc.setTextColor(...Colors.textDark);
-    doc.text("PRESCRIPTIONS", margin + 22, y + 5);
-    y += 10;
+    doc.text("PRESCRIPTIONS", margin + rxDrawSize + 6, y + 8);
     doc.setDrawColor(...Colors.green);
-    doc.setLineWidth(1.4);
-    doc.line(margin, y, margin + 34, y);
-    y += 14;
+    doc.setLineWidth(1.5);
+    doc.line(margin + rxDrawSize + 6, y + 13, margin + rxDrawSize + 46, y + 13);
+    y += 24;
   } catch {
     sectionTitle("Prescriptions");
   }
