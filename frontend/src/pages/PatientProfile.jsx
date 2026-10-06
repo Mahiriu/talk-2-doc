@@ -95,11 +95,24 @@ function formatAppointment(date) {
   };
 }
 
+// Active statuses that can represent upcoming appointments
+const ACTIVE_APPOINTMENT_STATUSES = new Set([
+  "confirmed",
+  "in_progress",
+  "pending_confirmation",
+  "pending",
+  "rescheduled",
+]);
+
 // The API returns schedule_date + schedule_time as separate fields (no
 // combined timestamp), so every place that needs "when" combines them here.
+// Accounts for reschedule_date and reschedule_time when an appointment has been rescheduled.
 function appointmentDateTime(a) {
-  if (!a?.schedule_date) return null;
-  const d = new Date(`${a.schedule_date}T${a.schedule_time || "00:00:00"}`);
+  if (!a) return null;
+  const dateStr = a.is_reschedule && a.reschedule_date ? a.reschedule_date : a.schedule_date;
+  const timeStr = a.is_reschedule && a.reschedule_time ? a.reschedule_time : (a.schedule_time || "00:00:00");
+  if (!dateStr) return null;
+  const d = new Date(`${dateStr}T${timeStr}`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -728,6 +741,7 @@ export default function PatientProfile() {
   const nextAppointment = useMemo(() => {
     const now = new Date();
     const upcoming = appointments
+      .filter((a) => ACTIVE_APPOINTMENT_STATUSES.has(a.status))
       .map((a) => ({ a, date: appointmentDateTime(a) }))
       .filter((x) => x.date && x.date >= now)
       .sort((x, y) => x.date - y.date);
@@ -741,14 +755,23 @@ export default function PatientProfile() {
 
   // One row per doctor the patient has ever had an appointment with: the
   // soonest upcoming visit if there is one, otherwise the most recent past
-  // visit — this is what "My Doctor" lists.
+  // visit — this is what "My Doctor" lists. Cancelled, refunded, or rejected
+  // bookings are ignored so they never appear as upcoming consultations.
   const doctorSummaries = useMemo(() => {
     const now = new Date();
     const byDoctor = new Map();
     appointments.forEach((a) => {
+      if (
+        a.status === "cancelled" ||
+        a.status === "canceled_refunded" ||
+        a.status === "rejected" ||
+        a.status === "pending_payment"
+      ) {
+        return;
+      }
       const date = appointmentDateTime(a);
       if (!date) return;
-      const isUpcoming = date >= now;
+      const isUpcoming = ACTIVE_APPOINTMENT_STATUSES.has(a.status) && date >= now;
       const existing = byDoctor.get(a.doctor_id);
       if (!existing) {
         byDoctor.set(a.doctor_id, { appointment: a, date, isUpcoming });

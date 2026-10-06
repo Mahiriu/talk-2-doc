@@ -49,9 +49,13 @@ function explainMeetUnavailable(a) {
 
 // The API returns schedule_date + schedule_time as separate fields (no
 // combined timestamp), so this combines them into a real Date to sort/split by.
+// Accounts for reschedule_date and reschedule_time when an appointment has been rescheduled.
 function appointmentDateTime(a) {
-  if (!a?.schedule_date) return null;
-  const d = new Date(`${a.schedule_date}T${a.schedule_time || "00:00:00"}`);
+  if (!a) return null;
+  const dateStr = a.is_reschedule && a.reschedule_date ? a.reschedule_date : a.schedule_date;
+  const timeStr = a.is_reschedule && a.reschedule_time ? a.reschedule_time : (a.schedule_time || "00:00:00");
+  if (!dateStr) return null;
+  const d = new Date(`${dateStr}T${timeStr}`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
