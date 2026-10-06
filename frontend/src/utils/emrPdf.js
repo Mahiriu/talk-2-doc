@@ -178,7 +178,7 @@ export async function downloadEmrPdf(emr) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(...Colors.textMute);
-    doc.text(`Talk2Doc · Notes · Generated ${formatDate(new Date().toISOString())}`, margin, footerY);
+    doc.text(`Talk2Doc · Prescription · Generated ${formatDate(new Date().toISOString())}`, margin, footerY);
     doc.text(`Page ${pageNum}`, pageWidth - margin, footerY, { align: "right" });
   };
 
@@ -402,19 +402,7 @@ export async function downloadEmrPdf(emr) {
   doc.setTextColor(...Colors.textDark);
   doc.text(diagLines, margin + 75, innerY);
 
-  y += patientCardHeight + 16;
-
-  // ---- Notes (if recorded) -----------------------------------------------
-  if (emr.notes && emr.notes.trim()) {
-    sectionTitle("Clinical Notes");
-    doc.setFont("helvetica", "normal").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textDark);
-    const lines = doc.splitTextToSize(emr.notes.trim(), contentWidth);
-    ensureSpace(lines.length * lineHeight + rowGap);
-    doc.text(lines, margin, y + 8);
-    y += lines.length * lineHeight + rowGap;
-    gap();
-  }
+  y += patientCardHeight + 20;
 
   // ---- Prescriptions -----------------------------------------------------
   ensureSpace(40);
@@ -481,9 +469,8 @@ export async function downloadEmrPdf(emr) {
 
   const doctorName = emr.signed_by_name || emr.doctor_name || "Physician";
   const prcLicense = emr.signed_by_license || emr.doctor_license_number || "—";
-  const ptrNumber = emr.doctor_ptr_number || emr.signed_by_ptr || emr.registration_number || "—";
 
-  const sigBlockHeight = 110;
+  const sigBlockHeight = 100;
   ensureSpace(sigBlockHeight);
 
   // Position signature block on the right half (mirrors handwritten prescription pad)
@@ -527,21 +514,18 @@ export async function downloadEmrPdf(emr) {
   doc.setTextColor(...Colors.textMute);
   doc.text(`Lic. No.: ${prcLicense}`, sigX, imgY + 25);
 
-  // PTR number
-  doc.text(`PTR No.: ${ptrNumber}`, sigX, imgY + 36);
-
   // Signed timestamp
   if (signed && emr.signed_at) {
     doc.setFontSize(8);
     doc.setTextColor(...Colors.textMute);
-    doc.text(`Signed on: ${formatDateTime(emr.signed_at)}`, sigX, imgY + 47);
+    doc.text(`Signed on: ${formatDateTime(emr.signed_at)}`, sigX, imgY + 37);
   } else {
     doc.setFont("helvetica", "italic").setFontSize(8.5);
     doc.setTextColor(...Colors.textMute);
-    doc.text("Pending physician signature", sigX, imgY + 47);
+    doc.text("Pending physician signature", sigX, imgY + 37);
   }
 
-  y = imgY + 55;
+  y = imgY + 46;
 
   drawFooter();
 
