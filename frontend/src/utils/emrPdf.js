@@ -139,7 +139,7 @@ function createRxWatermarkDataUrl(size = 320) {
   return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: size, height: size };
 }
 
-function createRxSymbolDataUrl(size = 96) {
+function createRxSymbolDataUrl(size = 160) {
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -405,20 +405,20 @@ export async function downloadEmrPdf(emr) {
   y += patientCardHeight + 20;
 
   // ---- Prescriptions -----------------------------------------------------
-  ensureSpace(45);
+  ensureSpace(70);
 
-  // Section Title with prominent black Rx symbol mark
+  // Section Title with prominent black Rx symbol mark (nearly half of the watermark size)
   try {
-    const rxIcon = createRxSymbolDataUrl(96);
-    const rxDrawSize = 24;
-    doc.addImage(rxIcon.dataUrl, rxIcon.format, margin, y - 7, rxDrawSize, rxDrawSize);
-    doc.setFont("helvetica", "bold").setFontSize(10.5);
+    const rxDrawSize = 58;
+    const rxIcon = createRxSymbolDataUrl(160);
+    doc.addImage(rxIcon.dataUrl, rxIcon.format, margin, y - 6, rxDrawSize, rxDrawSize);
+    doc.setFont("helvetica", "bold").setFontSize(11);
     doc.setTextColor(...Colors.textDark);
-    doc.text("PRESCRIPTIONS", margin + rxDrawSize + 6, y + 8);
+    doc.text("PRESCRIPTIONS", margin + rxDrawSize + 8, y + 16);
     doc.setDrawColor(...Colors.green);
-    doc.setLineWidth(1.5);
-    doc.line(margin + rxDrawSize + 6, y + 13, margin + rxDrawSize + 46, y + 13);
-    y += 24;
+    doc.setLineWidth(1.6);
+    doc.line(margin + rxDrawSize + 8, y + 22, margin + rxDrawSize + 56, y + 22);
+    y += rxDrawSize + 6;
   } catch {
     sectionTitle("Prescriptions");
   }
