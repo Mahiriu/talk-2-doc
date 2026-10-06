@@ -317,13 +317,23 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
             );
           })}
         </div>
+        {currentStatus === "Expiring" && (
+          <p className="mt-2 text-xs font-medium text-amber-600">
+            Notice: Your license is reaching its expiry date. Please consider getting it renewed.
+          </p>
+        )}
+        {currentStatus === "Expired" && (
+          <p className="mt-2 text-xs font-medium text-red-500">
+            Notice: Your license is expired, please renew it before proceeding.
+          </p>
+        )}
       </div>
 
       <ErrorText>{error}</ErrorText>
 
       <div className="mt-8 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
-        <GhostButton onClick={onNext}>Next</GhostButton>
+        <GhostButton onClick={onNext} disabled={currentStatus === "Expired"}>Next</GhostButton>
       </div>
     </>
   );
@@ -551,6 +561,10 @@ export default function DoctorRegister() {
     }
     if (!frontFile || !backFile) {
       setError("Please upload both the front and back of your medical license.");
+      return false;
+    }
+    if (getLicenseStatus(form.regDate, form.expiryDate) === "Expired") {
+      setError("Notice: Your license is expired, please renew it before proceeding.");
       return false;
     }
     setError("");
