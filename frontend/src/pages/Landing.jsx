@@ -1,6 +1,6 @@
-import React, {useState} from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Check } from "lucide-react";
 import CookiesModal from "./CookiesModal";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
@@ -47,7 +47,29 @@ const Landing = () => {
   const [openFaq, setOpenFaq] = useState(0);
   const [region, setRegion] = useState("");
   const [specialization, setSpecialization] = useState("");
+  const [specOpen, setSpecOpen] = useState(false);
+  const [regionOpen, setRegionOpen] = useState(false);
+
+  const specRef = useRef(null);
+  const regionRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (specRef.current && !specRef.current.contains(e.target)) {
+        setSpecOpen(false);
+      }
+      if (regionRef.current && !regionRef.current.contains(e.target)) {
+        setRegionOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+    };
+  }, []);
 
 return (
 
@@ -55,45 +77,148 @@ return (
     <Navbar />
     <main className="flex-1 w-full">
 
-<header className="bg-gradient-to-br from-teal-200 via-teal-100 to-slate-100">
+<header className="relative z-30 bg-gradient-to-br from-teal-200 via-teal-100 to-slate-100">
 <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 lg:py-0">
   <div className="grid grid-cols-1 lg:grid-cols-2 items-center gap-8">
 
-    <div className="py-4  lg:py-20">
+    <div className="py-4 lg:py-20">
       <p className="text-teal-600 text-sm font-medium mb-2"> Talk to a Doctor Online</p>
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
     <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center">
       <div className="flex flex-col gap-3 md:contents">
-      <div className="relative flex-1 min-w-0">
-      <select
-        value={specialization}
-        onChange={(e) => setSpecialization(e.target.value)}
-        className="w-full appearance-none rounded-full bg-white px-5 py-3 pr-9 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400"
-      >
-        <option value="">Specializations</option>
-        {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
-          <option key={spec} value={spec}>{spec}</option>
-        ))}
-      </select>
-      <ChevronDown size={16} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
-      </div>
+        {/* Specialization Dropdown */}
+        <div className="relative flex-1 min-w-0" ref={specRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setSpecOpen((prev) => !prev);
+              setRegionOpen(false);
+            }}
+            className={`flex w-full items-center justify-between rounded-full bg-white px-5 py-3 text-sm shadow-sm border transition-all duration-200 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+              specOpen
+                ? "border-teal-400 ring-2 ring-teal-400"
+                : "border-slate-200 hover:ring-2 hover:ring-teal-300"
+            } ${specialization ? "text-slate-800 font-medium" : "text-slate-500"}`}
+            aria-haspopup="listbox"
+            aria-expanded={specOpen}
+          >
+            <span className="truncate pr-2">{specialization || "Specializations"}</span>
+            <ChevronDown
+              size={16}
+              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+                specOpen ? "rotate-180 text-teal-500" : ""
+              }`}
+            />
+          </button>
 
-      <div className="relative flex-1 min-w-0">
-      <select
-      value={region}
-      onChange={(e) => setRegion(e.target.value)}
-      className="w-full appearance-none rounded-full bg-white px-5 py-3 pr-9 text-sm text-slate-600 shadow-sm border border-slate-200 hover:cursor-pointer hover:ring-2 ring-teal-400 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-teal-400">
-      <option value="">Select Region (optional)</option>
-      {PH_REGIONS.map((r) => (
-        <option key={r.label} value={r.label}>{r.label}</option>
-      ))}
-      </select>
-      <ChevronDown size={16} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
-      </div>
+          {specOpen && (
+            <div className="absolute left-0 top-full mt-2 z-50 w-full min-w-[16rem] max-h-60 sm:max-h-72 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-1.5 shadow-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setSpecialization("");
+                  setSpecOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                  !specialization
+                    ? "bg-teal-50 font-semibold text-teal-700"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <span>All Specializations</span>
+                {!specialization && <Check size={14} className="text-teal-600 shrink-0" />}
+              </button>
+              <div className="my-1 border-t border-slate-100" />
+              {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
+                <button
+                  key={spec}
+                  type="button"
+                  onClick={() => {
+                    setSpecialization(spec);
+                    setSpecOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                    specialization === spec
+                      ? "bg-teal-50 font-semibold text-teal-700"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+                >
+                  <span className="truncate">{spec}</span>
+                  {specialization === spec && <Check size={14} className="text-teal-600 shrink-0" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Region Dropdown */}
+        <div className="relative flex-1 min-w-0" ref={regionRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setRegionOpen((prev) => !prev);
+              setSpecOpen(false);
+            }}
+            className={`flex w-full items-center justify-between rounded-full bg-white px-5 py-3 text-sm shadow-sm border transition-all duration-200 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+              regionOpen
+                ? "border-teal-400 ring-2 ring-teal-400"
+                : "border-slate-200 hover:ring-2 hover:ring-teal-300"
+            } ${region ? "text-slate-800 font-medium" : "text-slate-500"}`}
+            aria-haspopup="listbox"
+            aria-expanded={regionOpen}
+          >
+            <span className="truncate pr-2">{region || "Select Region (optional)"}</span>
+            <ChevronDown
+              size={16}
+              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+                regionOpen ? "rotate-180 text-teal-500" : ""
+              }`}
+            />
+          </button>
+
+          {regionOpen && (
+            <div className="absolute left-0 top-full mt-2 z-50 w-full min-w-[16rem] max-h-60 sm:max-h-72 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-1.5 shadow-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegion("");
+                  setRegionOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                  !region
+                    ? "bg-teal-50 font-semibold text-teal-700"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <span>All Regions (Anywhere)</span>
+                {!region && <Check size={14} className="text-teal-600 shrink-0" />}
+              </button>
+              <div className="my-1 border-t border-slate-100" />
+              {PH_REGIONS.map((r) => (
+                <button
+                  key={r.label}
+                  type="button"
+                  onClick={() => {
+                    setRegion(r.label);
+                    setRegionOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                    region === r.label
+                      ? "bg-teal-50 font-semibold text-teal-700"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+                >
+                  <span className="truncate">{r.label}</span>
+                  {region === r.label && <Check size={14} className="text-teal-600 shrink-0" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     <button
     onClick={()=> navigate("/patient-overview", { state: { region, specialization } })}
-    className="mx-auto md:mx-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
+    className="mx-auto md:mx-0 shrink-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
     </div>
     </div>
 
