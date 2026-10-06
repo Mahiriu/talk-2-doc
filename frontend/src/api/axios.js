@@ -25,7 +25,10 @@ const api = axios.create({
 // in this file, so it needs its own resolver instead of the `api` baseURL.
 export function resolveMediaUrl(path) {
   if (!path) return null;
-  return path.startsWith("http") ? path : `${BACKEND_ORIGIN}${path}`;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  const origin = (BACKEND_ORIGIN || "").replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${origin}${cleanPath}`;
 }
 
 // ---------------------------------------------------------------------------

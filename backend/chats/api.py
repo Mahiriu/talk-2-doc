@@ -80,11 +80,23 @@ def _other_participant(thread, me):
 
 
 def _participant_out(user):
+    pic = None
+    if getattr(user, "profile_picture", None):
+        try:
+            val = str(user.profile_picture)
+            if val.startswith("http"):
+                pic = val
+            elif hasattr(user.profile_picture, "url"):
+                pic = user.profile_picture.url
+            else:
+                pic = val
+        except Exception:
+            pic = None
     return {
         "user_id": user.id,
         "first_name": user.first_name,
         "last_name": user.last_name,
-        "profile_picture": user.profile_picture.url if user.profile_picture else None,
+        "profile_picture": pic,
     }
 
 

@@ -296,7 +296,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 
     if request.user.role == "doctor":
         # Only paid appointments are visible to the doctor.
-        qs = Appointment.objects.select_related("patient__user", "refund_request", "scribe_transcript").filter(
+        qs = Appointment.objects.select_related("doctor__user", "patient__user", "refund_request", "scribe_transcript").filter(
             doctor__user=request.user
         ).filter(
             Q(is_paid=True) | Q(payments__status__in=[Payment.Status.PAID, Payment.Status.REFUNDED]) | Q(status=Appointment.Status.CANCELED_REFUNDED)
@@ -381,10 +381,18 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 @router.get("/{id}", response=AppointmentDetailOutSchema)
 def get_appointment(request, id: int):
     expire_stale_pending_confirmation()
+    qs = Appointment.objects.select_related(
+        "doctor__user",
+        "patient__user",
+        "emr",
+        "refund_request",
+        "review",
+        "scribe_transcript",
+    )
     if request.user.role == "doctor":
-        appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
+        appointment = qs.filter(id=id, doctor__user=request.user).first()
     elif request.user.role == "patient":
-        appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+        appointment = qs.filter(id=id, patient__user=request.user).first()
     else:
         raise HttpError(403, "Only doctors and patients can access appointments")
 

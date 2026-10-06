@@ -61,6 +61,21 @@ def compute_license_status(license):
 
     return "Active"
 
+
+def _resolve_user_profile_picture(user):
+    if not user or not user.profile_picture:
+        return None
+    try:
+        val = str(user.profile_picture)
+        if val.startswith("http"):
+            return val
+        if hasattr(user.profile_picture, "url"):
+            return user.profile_picture.url
+        return val
+    except Exception:
+        return None
+
+
 #Doctor License
 class DoctorLicenseCreateSchema(Schema):
     license_number: str = Field(..., max_length=7, pattern=r"^\d{1,7}$")
@@ -187,7 +202,7 @@ class VerificationListItemSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        return _resolve_user_profile_picture(getattr(obj, "user", None))
 
     @staticmethod
     def resolve_license_number(obj):
@@ -272,7 +287,7 @@ class VerificationDetailOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        return _resolve_user_profile_picture(getattr(obj, "user", None))
 
     @staticmethod
     def resolve_gender(obj):
@@ -451,7 +466,7 @@ class DoctorProfileOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        return _resolve_user_profile_picture(getattr(obj, "user", None))
 
     @staticmethod
     def resolve_verification_status(obj):

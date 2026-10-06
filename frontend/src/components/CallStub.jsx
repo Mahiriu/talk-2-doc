@@ -665,6 +665,11 @@ function StatusBadge({ icon: Icon }) {
 // since it comes from the audio track, not the video track this tile renders.
 function LiveKitVideoTile({ name, track, micOff = false, photoUrl }) {
   const containerRef = useRef(null);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [photoUrl]);
 
   useEffect(() => {
     if (!track) return;
@@ -685,8 +690,13 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl }) {
     <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6">
       {showVideo ? (
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
-      ) : photoUrl ? (
-        <img src={photoUrl} alt={name} className="h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28" />
+      ) : photoUrl && !imgError ? (
+        <img
+          src={photoUrl}
+          alt={name}
+          onError={() => setImgError(true)}
+          className="h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28"
+        />
       ) : (
         <span
           className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28"

@@ -74,7 +74,7 @@ export default function Room() {
       if (prefetched) loadAppointment(); // revalidate in the background
       if (!active || !data || !data.room_available) return;
 
-      const amDoctor = user?.id === data.doctor_user_id;
+      const amDoctor = user?.role === "doctor" || (user?.id != null && Number(user.id) === Number(data.doctor_user_id));
       const otherUserId = amDoctor ? data.patient_user_id : data.doctor_user_id;
       try {
         const t = await openThread(otherUserId);
@@ -134,16 +134,20 @@ export default function Room() {
     );
   }
 
-  const amDoctor = user?.id === appointment.doctor_user_id;
-  const otherName = thread
-    ? `${thread.other_participant.first_name} ${thread.other_participant.last_name}`.trim()
+  const amDoctor = user?.role === "doctor" || (user?.id != null && Number(user.id) === Number(appointment.doctor_user_id));
+  const otherName = thread?.other_participant
+    ? `${thread.other_participant.first_name || ""} ${thread.other_participant.last_name || ""}`.trim()
     : amDoctor
-    ? `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim()
-    : "Doctor";
-  const myName = user ? `${user.first_name} ${user.last_name}`.trim() : "You";
+    ? `${appointment.patient_first_name || ""} ${appointment.patient_last_name || ""}`.trim()
+    : appointment.doctor_name || (appointment.doctor_first_name ? `${appointment.doctor_first_name} ${appointment.doctor_last_name || ""}`.trim() : "Doctor");
+  const myName = user ? `${user.first_name || ""} ${user.last_name || ""}`.trim() : "You";
   
-  const myPhoto = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : null;
-  const otherPhotoRaw = amDoctor ? appointment.patient_profile_picture : appointment.doctor_profile_picture;
+  const myPhotoRaw = user?.profile_picture || (amDoctor ? appointment.doctor_profile_picture : appointment.patient_profile_picture);
+  const myPhoto = myPhotoRaw ? resolveMediaUrl(myPhotoRaw) : null;
+
+  const otherPhotoRaw = amDoctor
+    ? (appointment.patient_profile_picture || thread?.other_participant?.profile_picture)
+    : (appointment.doctor_profile_picture || thread?.other_participant?.profile_picture);
   const otherPhoto = otherPhotoRaw ? resolveMediaUrl(otherPhotoRaw) : null;
 
   let roomUnavailableReason = `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
@@ -157,14 +161,15 @@ export default function Room() {
     roomUnavailableReason = "This appointment has not been paid for.";
   }
 
+  const patientPhotoRaw = appointment.patient_profile_picture || (!amDoctor ? user?.profile_picture : thread?.other_participant?.profile_picture);
   const patientDetails = {
-    name: `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim(),
+    name: `${appointment.patient_first_name || ""} ${appointment.patient_last_name || ""}`.trim(),
     age: appointment.patient_age,
     gender: appointment.patient_gender,
     reason: appointment.consultation_type,
     phone: appointment.patient_phone,
     email: appointment.patient_email,
-    photoUrl: appointment.patient_profile_picture ? resolveMediaUrl(appointment.patient_profile_picture) : null,
+    photoUrl: patientPhotoRaw ? resolveMediaUrl(patientPhotoRaw) : null,
     // Only present once the full detail fetch lands (list-view prefetch doesn't include it).
     lastConsultation: appointment.last_consultation,
   };

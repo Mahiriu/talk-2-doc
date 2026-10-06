@@ -97,6 +97,9 @@ class AppointmentOutSchema(Schema):
     patient_phone: str
     patient_profile_picture: str | None
     doctor_profile_picture: str | None
+    doctor_name: str | None = None
+    doctor_first_name: str | None = None
+    doctor_last_name: str | None = None
     doctor_user_id: int
     patient_user_id: int
     is_paid: bool
@@ -196,22 +199,54 @@ class AppointmentOutSchema(Schema):
         return obj.patient.user.phone
 
     @staticmethod
-    def resolve_doctor_profile_picture(obj):
-        if not obj.doctor.user.profile_picture:
+    def resolve_doctor_name(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            return f"{user.first_name} {user.last_name}".strip() if user else None
+        except Exception:
             return None
-        val = str(obj.doctor.user.profile_picture)
-        if val.startswith("http"):
-            return val
-        return obj.doctor.user.profile_picture.url
+
+    @staticmethod
+    def resolve_doctor_first_name(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            return user.first_name if user else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def resolve_doctor_last_name(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            return user.last_name if user else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def resolve_doctor_profile_picture(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            if not user or not user.profile_picture:
+                return None
+            val = str(user.profile_picture)
+            if val.startswith("http"):
+                return val
+            return user.profile_picture.url
+        except Exception:
+            return None
 
     @staticmethod
     def resolve_patient_profile_picture(obj):
-        if not obj.patient.user.profile_picture:
+        try:
+            user = getattr(obj.patient, "user", None) if getattr(obj, "patient", None) else None
+            if not user or not user.profile_picture:
+                return None
+            val = str(user.profile_picture)
+            if val.startswith("http"):
+                return val
+            return user.profile_picture.url
+        except Exception:
             return None
-        val = str(obj.patient.user.profile_picture)
-        if val.startswith("http"):
-            return val
-        return obj.patient.user.profile_picture.url
 
 
 class AppointmentDetailOutSchema(AppointmentOutSchema):

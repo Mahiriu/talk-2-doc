@@ -87,6 +87,11 @@ function formatFee(amount, currency) {
 
 function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
   const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    setErrored(false);
+  }, [photoUrl]);
+
   if (!photoUrl || errored) {
     return (
       <span
@@ -497,7 +502,7 @@ export default function WaitingRoom({
         <div className="flex h-[32rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={otherName} size="h-10 w-10" />
+              <Avatar name={otherName} photoUrl={otherPhoto} size="h-10 w-10" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
                 <p className="text-xs" style={{ color: Colors.textMute }}>
