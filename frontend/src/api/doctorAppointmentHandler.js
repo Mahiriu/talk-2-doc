@@ -39,6 +39,19 @@ export const searchDoctors = async ({ specialization, location, page = 1, pageSi
   }
 };
 
+// GET the distinct specialization / practice-location values that bookable
+// doctors currently have (public). Drives which options the search dropdowns
+// offer — see useDoctorFilterOptions.
+// Expected shape: { specializations: [...], locations: [...] }.
+export const getDoctorFilterOptions = async () => {
+  try {
+    const { data } = await api.get("/accounts/doctors/filter-options");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET a single doctor's public profile (for the doctor-info / booking pages).
 export const getDoctorById = async (doctorId) => {
   try {

@@ -201,6 +201,43 @@ class DoctorVisibilityAndSuspensionTests(TestCase):
         detail_resp3 = self.client.get(f"/api/accounts/doctors/{self.doctor.id}")
         self.assertEqual(detail_resp3.status_code, 200)
 
+    def test_filter_options_only_include_bookable_doctors(self):
+        self.doctor.practice_location = "Region III – Central Luzon"
+        self.doctor.save()
+
+        # Not bookable yet (no rates, no schedule) -> contributes no options
+        resp = self.client.get("/api/accounts/doctors/filter-options")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"specializations": [], "locations": []})
+
+        ConsultationRate.objects.create(
+            doctor=self.doctor,
+            label="General Checkup",
+            duration_minutes=30,
+            rate_amount=500,
+        )
+        # Two slots: the joins must not duplicate the doctor's values
+        for day in (DoctorAvailability.DayOfWeek.MONDAY, DoctorAvailability.DayOfWeek.TUESDAY):
+            DoctorAvailability.objects.create(
+                doctor=self.doctor,
+                day_of_week=day,
+                start_time=time(9, 0),
+                end_time=time(17, 0),
+                is_active=True,
+            )
+
+        resp2 = self.client.get("/api/accounts/doctors/filter-options")
+        self.assertEqual(
+            resp2.json(),
+            {"specializations": ["Cardiology"], "locations": ["Region III – Central Luzon"]},
+        )
+
+        # Suspended doctors drop back out
+        self.doc_user.is_suspended = True
+        self.doc_user.save()
+        resp3 = self.client.get("/api/accounts/doctors/filter-options")
+        self.assertEqual(resp3.json(), {"specializations": [], "locations": []})
+
     def test_suspended_doctor_hidden_and_forced_out(self):
         # Configure doctor fully
         ConsultationRate.objects.create(

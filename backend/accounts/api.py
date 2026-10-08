@@ -12,6 +12,7 @@ from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
+    DoctorFilterOptionsSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
@@ -831,14 +832,11 @@ def set_password(request, data: SetPasswordSchema):
     return {"detail": "Password set successfully"}
 
 
-# doctor listing (all)
-@router.get("/doctors", response=list[DoctorOutSchema])
-@paginate(PageNumberPagination, page_size=10)
-def list_doctors(request, search: str = None, specialization: str = None):
+def _bookable_doctors():
     # Only staff-verified, non-suspended doctors with an enabled payout method,
     # configured consultation rate(s), and active schedule slots are visible
     # and bookable by patients. distinct() guards against joins duplicating rows.
-    qs = (
+    return (
         Doctor.objects.select_related("user")
         .filter(
             verification_status=True,
@@ -855,8 +853,14 @@ def list_doctors(request, search: str = None, specialization: str = None):
             ]
         )
         .distinct()
-        .order_by("id")
     )
+
+
+# doctor listing (all)
+@router.get("/doctors", response=list[DoctorOutSchema])
+@paginate(PageNumberPagination, page_size=10)
+def list_doctors(request, search: str = None, specialization: str = None):
+    qs = _bookable_doctors().order_by("id")
 
     if search:
         qs = qs.filter(
@@ -871,30 +875,30 @@ def list_doctors(request, search: str = None, specialization: str = None):
     
     return qs
 
+# Distinct specialization / practice-location values across bookable doctors,
+# so the patient-facing search dropdowns only offer options that actually
+# have a doctor behind them. Both fields are free text, so the raw values are
+# returned as-is and the frontend maps them onto its canonical labels (same
+# keyword matching it filters the doctor list with). Declared before
+# /doctors/{id} so the literal path is never mistaken for an id.
+@router.get("/doctors/filter-options", response=DoctorFilterOptionsSchema)
+def doctor_filter_options(request):
+    rows = _bookable_doctors().order_by().values_list("specialization", "practice_location")
+    specializations = set()
+    locations = set()
+    for specialization, practice_location in rows:
+        if specialization.strip():
+            specializations.add(specialization.strip())
+        if practice_location.strip():
+            locations.add(practice_location.strip())
+    return {"specializations": sorted(specializations), "locations": sorted(locations)}
+
+
 # doctor listing (single)
 
 @router.get("/doctors/{id}", response=DoctorOutSchema)
 def get_doctor(request, id: int):
-    doctor = (
-        Doctor.objects.select_related("user")
-        .filter(
-            id=id,
-            verification_status=True,
-            user__is_suspended=False,
-            payout_details__is_enabled=True,
-            consultation_rates__isnull=False,
-            consultation_rates__rate_amount__isnull=False,
-            availability_slots__is_active=True,
-        )
-        .exclude(
-            user__deletion_requests__status__in=[
-                AccountDeletionRequest.Status.PENDING,
-                AccountDeletionRequest.Status.APPROVED,
-            ]
-        )
-        .distinct()
-        .first()
-    )
+    doctor = _bookable_doctors().filter(id=id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor

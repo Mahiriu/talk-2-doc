@@ -262,6 +262,10 @@ class ParentalConsentOutSchema(Schema):
     def resolve_id_image_back(obj):
         return obj.id_image_back.url if obj.id_image_back else None
 
+class DoctorFilterOptionsSchema(Schema):
+    specializations: list[str]
+    locations: list[str]
+
 class DoctorOutSchema(Schema):
     id: int
     first_name: str

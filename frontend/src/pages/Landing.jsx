@@ -5,8 +5,7 @@ import CookiesModal from "./CookiesModal";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import Hero from "../assets/hero-pic.png";
-import { PH_REGIONS } from "../utils/phRegions";
-import { TELEHEALTH_SPECIALIZATIONS } from "./PatientOverview";
+import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 
 import Feat1 from "../assets/feat-card-1.png";
 import Feat2 from "../assets/feat-card-2.png";
@@ -43,12 +42,125 @@ const ImagePlaceholder = ({label, className=""}) => (
 </div>
 );
 
+// Hero search dropdown that allows picking any number of options. Stays open
+// while options are toggled; the "all" row clears the selection (no filter).
+const MultiSelectDropdown = ({
+  containerRef,
+  open,
+  onToggle,
+  onClose,
+  placeholder,
+  allLabel,
+  emptyLabel,
+  options,
+  loading,
+  selected,
+  onChange,
+}) => {
+  const toggleOption = (option) =>
+    onChange(selected.includes(option) ? selected.filter((o) => o !== option) : [...selected, option]);
+
+  return (
+    <div className="relative flex-1 min-w-0" ref={containerRef}>
+      <button
+        type="button"
+        onClick={onToggle}
+        className={`flex w-full items-center justify-between rounded-full bg-white px-5 py-3 text-sm shadow-sm border transition-all duration-200 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+          open
+            ? "border-teal-400 ring-2 ring-teal-400"
+            : "border-slate-200 hover:ring-2 hover:ring-teal-300"
+        } ${selected.length ? "text-slate-800 font-medium" : "text-slate-500"}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className="flex min-w-0 items-center gap-1.5 pr-2">
+          <span className="truncate">{selected[0] || placeholder}</span>
+          {selected.length > 1 && (
+            <span className="shrink-0 rounded-full bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-700">
+              +{selected.length - 1}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          size={16}
+          className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+            open ? "rotate-180 text-teal-500" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-multiselectable="true"
+          className="absolute left-0 top-full mt-2 z-50 w-full min-w-[16rem] max-h-60 sm:max-h-72 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-1.5 shadow-xl"
+        >
+          {loading ? (
+            <p className="px-3.5 py-2.5 text-sm text-slate-400">Loading…</p>
+          ) : options.length === 0 ? (
+            <p className="px-3.5 py-2.5 text-sm text-slate-400">{emptyLabel}</p>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="option"
+                aria-selected={!selected.length}
+                onClick={() => {
+                  onChange([]);
+                  onClose();
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                  !selected.length
+                    ? "bg-teal-50 font-semibold text-teal-700"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <span>{allLabel}</span>
+                {!selected.length && <Check size={14} className="text-teal-600 shrink-0" />}
+              </button>
+              <div className="my-1 border-t border-slate-100" />
+              {options.map((option) => {
+                const isSelected = selected.includes(option);
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => toggleOption(option)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-teal-50 font-semibold text-teal-700"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                        isSelected ? "border-teal-500 bg-teal-500" : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {isSelected && <Check size={12} className="text-white" />}
+                    </span>
+                    <span className="truncate">{option}</span>
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const Landing = () => {
   const [openFaq, setOpenFaq] = useState(0);
-  const [region, setRegion] = useState("");
-  const [specialization, setSpecialization] = useState("");
+  const [regions, setRegions] = useState([]);
+  const [specializations, setSpecializations] = useState([]);
   const [specOpen, setSpecOpen] = useState(false);
   const [regionOpen, setRegionOpen] = useState(false);
+  // Only specializations/regions that currently have a bookable doctor.
+  const available = useDoctorFilterOptions();
 
   const specRef = useRef(null);
   const regionRef = useRef(null);
@@ -86,138 +198,42 @@ return (
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
     <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center relative z-40">
       <div className="flex flex-col gap-3 md:contents">
-        {/* Specialization Dropdown */}
-        <div className="relative flex-1 min-w-0" ref={specRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setSpecOpen((prev) => !prev);
-              setRegionOpen(false);
-            }}
-            className={`flex w-full items-center justify-between rounded-full bg-white px-5 py-3 text-sm shadow-sm border transition-all duration-200 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-              specOpen
-                ? "border-teal-400 ring-2 ring-teal-400"
-                : "border-slate-200 hover:ring-2 hover:ring-teal-300"
-            } ${specialization ? "text-slate-800 font-medium" : "text-slate-500"}`}
-            aria-haspopup="listbox"
-            aria-expanded={specOpen}
-          >
-            <span className="truncate pr-2">{specialization || "Specializations"}</span>
-            <ChevronDown
-              size={16}
-              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
-                specOpen ? "rotate-180 text-teal-500" : ""
-              }`}
-            />
-          </button>
+        <MultiSelectDropdown
+          containerRef={specRef}
+          open={specOpen}
+          onToggle={() => {
+            setSpecOpen((prev) => !prev);
+            setRegionOpen(false);
+          }}
+          onClose={() => setSpecOpen(false)}
+          placeholder="Specializations"
+          allLabel="All Specializations"
+          emptyLabel="No specializations available yet"
+          options={available.specializations}
+          loading={available.loading}
+          selected={specializations}
+          onChange={setSpecializations}
+        />
 
-          {specOpen && (
-            <div className="absolute left-0 top-full mt-2 z-50 w-full min-w-[16rem] max-h-60 sm:max-h-72 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-1.5 shadow-xl">
-              <button
-                type="button"
-                onClick={() => {
-                  setSpecialization("");
-                  setSpecOpen(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
-                  !specialization
-                    ? "bg-teal-50 font-semibold text-teal-700"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                <span>All Specializations</span>
-                {!specialization && <Check size={14} className="text-teal-600 shrink-0" />}
-              </button>
-              <div className="my-1 border-t border-slate-100" />
-              {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
-                <button
-                  key={spec}
-                  type="button"
-                  onClick={() => {
-                    setSpecialization(spec);
-                    setSpecOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
-                    specialization === spec
-                      ? "bg-teal-50 font-semibold text-teal-700"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  <span className="truncate">{spec}</span>
-                  {specialization === spec && <Check size={14} className="text-teal-600 shrink-0" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Region Dropdown */}
-        <div className="relative flex-1 min-w-0" ref={regionRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setRegionOpen((prev) => !prev);
-              setSpecOpen(false);
-            }}
-            className={`flex w-full items-center justify-between rounded-full bg-white px-5 py-3 text-sm shadow-sm border transition-all duration-200 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-              regionOpen
-                ? "border-teal-400 ring-2 ring-teal-400"
-                : "border-slate-200 hover:ring-2 hover:ring-teal-300"
-            } ${region ? "text-slate-800 font-medium" : "text-slate-500"}`}
-            aria-haspopup="listbox"
-            aria-expanded={regionOpen}
-          >
-            <span className="truncate pr-2">{region || "Select Region (optional)"}</span>
-            <ChevronDown
-              size={16}
-              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
-                regionOpen ? "rotate-180 text-teal-500" : ""
-              }`}
-            />
-          </button>
-
-          {regionOpen && (
-            <div className="absolute left-0 top-full mt-2 z-50 w-full min-w-[16rem] max-h-60 sm:max-h-72 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-1.5 shadow-xl">
-              <button
-                type="button"
-                onClick={() => {
-                  setRegion("");
-                  setRegionOpen(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
-                  !region
-                    ? "bg-teal-50 font-semibold text-teal-700"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                <span>All Regions (Anywhere)</span>
-                {!region && <Check size={14} className="text-teal-600 shrink-0" />}
-              </button>
-              <div className="my-1 border-t border-slate-100" />
-              {PH_REGIONS.map((r) => (
-                <button
-                  key={r.label}
-                  type="button"
-                  onClick={() => {
-                    setRegion(r.label);
-                    setRegionOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
-                    region === r.label
-                      ? "bg-teal-50 font-semibold text-teal-700"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  <span className="truncate">{r.label}</span>
-                  {region === r.label && <Check size={14} className="text-teal-600 shrink-0" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <MultiSelectDropdown
+          containerRef={regionRef}
+          open={regionOpen}
+          onToggle={() => {
+            setRegionOpen((prev) => !prev);
+            setSpecOpen(false);
+          }}
+          onClose={() => setRegionOpen(false)}
+          placeholder="Select Region (optional)"
+          allLabel="All Regions (Anywhere)"
+          emptyLabel="No regions available yet"
+          options={available.regions}
+          loading={available.loading}
+          selected={regions}
+          onChange={setRegions}
+        />
       </div>
     <button
-    onClick={()=> navigate("/patient-overview", { state: { region, specialization } })}
+    onClick={()=> navigate("/patient-overview", { state: { regions, specializations } })}
     className="mx-auto md:mx-0 shrink-0 rounded-full bg-teal-400 hover:cursor-pointer hover:bg-teal-500 text-white text-sm font-semibold px-8 py-3 shadow-md transition-all duration-300">Search</button>
     </div>
     </div>

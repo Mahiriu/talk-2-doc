@@ -18,7 +18,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus, isValidLicenseNumber } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
-import { TELEHEALTH_SPECIALIZATIONS } from "./PatientOverview";
+import { TELEHEALTH_SPECIALIZATIONS } from "../utils/specializations";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,

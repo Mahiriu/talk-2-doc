@@ -16,67 +16,15 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 import { resolveMediaUrl } from "../api/axios";
-import { PH_REGIONS, escapeRegExp, locationMatchesRegion } from "../utils/phRegions";
+import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
+import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 
 const blue_book = "#7c8ae0";
-
-// Common medical specializations offered by doctors on the platform. Doctors
-// enter their own specialization as free text on their profile (e.g.
-// "Cardiologist" or "Pediatrics, Neonatal care"), so exact/substring matching
-// against the canonical label misses many real entries. Each option instead
-// carries alternate keywords and is matched client-side the same way as
-// PH_REGIONS below.
-// Keywords are matched as word-start prefixes (see specialtyMatchesSpecialization)
-// so a stem like "cardiolog" also catches "Cardiologist" — except entries
-// ending in "$", which are short/ambiguous whole words (e.g. "ent") that
-// need a full word-boundary match to avoid matching inside unrelated words
-// like "entrance".
-const SPECIALIZATIONS = [
-  { label: "General Medicine", keywords: ["general medicine", "general practice", "general practitioner", "gp$"] },
-  { label: "Family Medicine", keywords: ["family medicine", "family doctor", "family physician"] },
-  { label: "Internal Medicine", keywords: ["internal medicine", "internist"] },
-  { label: "Pediatrics", keywords: ["pediatric", "paediatric"] },
-  { label: "Obstetrics & Gynecology", keywords: ["obstetric", "gynecolog", "gynaecolog", "ob-gyn", "obgyn", "ob gyn"] },
-  { label: "Cardiology", keywords: ["cardiolog", "cardiac"] },
-  { label: "Dermatology", keywords: ["dermatolog"] },
-  { label: "Psychiatry", keywords: ["psychiatr"] },
-  { label: "Neurology", keywords: ["neurolog"] },
-  { label: "Orthopedics", keywords: ["orthoped", "orthopaed"] },
-  { label: "Ophthalmology", keywords: ["ophthalmolog"] },
-  { label: "ENT (Otorhinolaryngology)", keywords: ["ent$", "otorhinolaryngolog", "otolaryngolog"] },
-  { label: "Pulmonology", keywords: ["pulmonolog", "chest medicine"] },
-  { label: "Endocrinology", keywords: ["endocrinolog"] },
-  { label: "Gastroenterology", keywords: ["gastroenterolog"] },
-  { label: "Nephrology", keywords: ["nephrolog"] },
-  { label: "Oncology", keywords: ["oncolog"] },
-  { label: "Urology", keywords: ["urolog"] },
-  { label: "General Surgery", keywords: ["general surgery", "surgeon", "surgery"] },
-  { label: "Infectious Disease", keywords: ["infectious disease"] },
-  { label: "Allergy & Immunology", keywords: ["allerg", "immunolog"] },
-  { label: "Rheumatology", keywords: ["rheumatolog"] },
-];
-
-export const TELEHEALTH_SPECIALIZATIONS = SPECIALIZATIONS.map((s) => s.label);
-
-// Specialization keywords are deliberately word-start stems (e.g. "cardiolog"
-// so it also catches "Cardiologist"), so only the leading edge is
-// word-bounded — except entries ending in "$", which mark a short/ambiguous
-// whole word (e.g. "ent", "gp") that needs both ends bounded so it doesn't
-// also match inside unrelated words like "entrance".
-function specialtyMatchesSpecialization(specialty, spec) {
-  if (!specialty) return false;
-  const text = specialty.toLowerCase();
-  return spec.keywords.some((kw) => {
-    const whole = kw.endsWith("$");
-    const stem = whole ? kw.slice(0, -1) : kw;
-    const pattern = whole ? `\\b${escapeRegExp(stem)}\\b` : `\\b${escapeRegExp(stem)}`;
-    return new RegExp(pattern, "i").test(text);
-  });
-}
 
 function Avatar({ doctors }) {
   const [errored, setErrored] = useState(false);
@@ -239,7 +187,8 @@ export default function PatientOverview() {
   // so a guest is left alone; only a wrong-role logged-in user (e.g. staff)
   // gets redirected away.
   useRoleGuard(["patient", "doctor"], "/login", { allowGuest: true });
-  // Landing's own region dropdown (same PH_REGIONS list) hands its pick
+  // Landing's own specialization/region dropdowns hand their picks over via
+  // router state (arrays of labels — any number of each can be selected).
   const location = useLocation();
   const navigate = useNavigate();
   // Search + results state (replaces the sampleDocs constant)
@@ -270,8 +219,10 @@ export default function PatientOverview() {
   // Neither specialization nor region has a reliable backend field to filter
   // on (both are free text on the doctor's profile), so both are applied
   // client-side against the already-fetched list via keyword matching.
-  const [specialization, setSpecialization] = useState(location.state?.specialization || "");
-  const [region, setRegion] = useState(location.state?.region || "");
+  const [specializations, setSpecializations] = useState(location.state?.specializations ?? []);
+  const [regions, setRegions] = useState(location.state?.regions ?? []);
+  // Only specializations/regions that currently have a bookable doctor.
+  const available = useDoctorFilterOptions();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const filtersRef = useRef(null);
@@ -361,27 +312,28 @@ export default function PatientOverview() {
     }
   };
 
-  const handleSelectSpecialization = (value) => {
-    setSpecialization((prev) => (value === prev ? "" : value));
-    setFiltersOpen(false);
-  };
+  // Both dropdowns are multi-select: picking an option toggles it and leaves
+  // the dropdown open so more can be added.
+  const toggleValue = (value) => (prev) =>
+    prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value];
 
-  const handleSelectRegion = (value) => {
-    setRegion((prev) => (value === prev ? "" : value));
-    setLocationOpen(false);
-  };
+  const handleSelectSpecialization = (value) => setSpecializations(toggleValue(value));
 
-  const clearSpecialization = () => setSpecialization("");
+  const handleSelectRegion = (value) => setRegions(toggleValue(value));
 
-  const clearRegion = () => setRegion("");
+  const clearSpecializations = () => setSpecializations([]);
 
-  // Neither has a backend field, so both are applied on the already-fetched list.
-  const regionObj = PH_REGIONS.find((r) => r.label === region);
-  const specObj = SPECIALIZATIONS.find((s) => s.label === specialization);
+  const clearRegions = () => setRegions([]);
+
+  // Neither has a backend field, so both are applied on the already-fetched
+  // list. A doctor is shown if they match ANY selected specialization and ANY
+  // selected region (an empty selection means no filter).
+  const regionObjs = PH_REGIONS.filter((r) => regions.includes(r.label));
+  const specObjs = SPECIALIZATIONS.filter((s) => specializations.includes(s.label));
   const visibleDocs = docs
-    .filter((d) => !regionObj || locationMatchesRegion(d.location, regionObj))
-    .filter((d) => !specObj || specialtyMatchesSpecialization(d.specialty, specObj));
-  const activeFilterCount = (specialization ? 1 : 0) + (region ? 1 : 0);
+    .filter((d) => !regionObjs.length || regionObjs.some((r) => locationMatchesRegion(d.location, r)))
+    .filter((d) => !specObjs.length || specObjs.some((s) => specialtyMatchesSpecialization(d.specialty, s)));
+  const activeFilterCount = specializations.length + regions.length;
 
   return (
     <div className="flex flex-col min-h-screen bg-white text-gray-800">
@@ -422,23 +374,25 @@ export default function PatientOverview() {
                 }}
                 aria-expanded={locationOpen}
                 className={`flex w-full items-center justify-center gap-2 rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
-                  region
+                  regions.length
                     ? "border-teal-400 bg-teal-300 text-white"
                     : "border-gray-200 text-gray-600 hover:bg-teal-300 hover:text-white"
                 }`}
               >
                 <MapPinned size={16} />
-                <span className="max-w-[10rem] truncate">{region || "Select Location"}</span>
+                <span className="max-w-[10rem] truncate">
+                  {regions.length > 1 ? `${regions.length} regions` : regions[0] || "Select Location"}
+                </span>
               </button>
 
               {locationOpen && (
                 <div className="absolute left-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-md border border-gray-100 bg-white p-2 shadow-lg md:left-auto md:right-0">
                   <div className="flex items-center justify-between px-2 py-1.5">
                     <span className="text-xs font-semibold text-gray-500">Region (Philippines)</span>
-                    {region && (
+                    {regions.length > 0 && (
                       <button
                         type="button"
-                        onClick={clearRegion}
+                        onClick={clearRegions}
                         className="text-xs font-medium text-teal-600 hover:underline"
                       >
                         Clear
@@ -446,17 +400,23 @@ export default function PatientOverview() {
                     )}
                   </div>
                   <div className="mt-1 flex flex-col gap-0.5 border-t border-gray-100 pt-1">
-                    {PH_REGIONS.map((r) => (
-                      <button
-                        key={r.label}
-                        type="button"
-                        onClick={() => handleSelectRegion(r.label)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
-                      >
-                        {r.label}
-                        {region === r.label && <Check size={14} className="shrink-0 text-teal-500" />}
-                      </button>
-                    ))}
+                    {available.loading ? (
+                      <p className="px-2 py-1.5 text-sm text-gray-400">Loading…</p>
+                    ) : available.regions.length === 0 ? (
+                      <p className="px-2 py-1.5 text-sm text-gray-400">No regions available yet</p>
+                    ) : (
+                      available.regions.map((label) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => handleSelectRegion(label)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
+                        >
+                          {label}
+                          {regions.includes(label) && <Check size={14} className="shrink-0 text-teal-500" />}
+                        </button>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -471,23 +431,27 @@ export default function PatientOverview() {
                 }}
                 aria-expanded={filtersOpen}
                 className={`flex w-full items-center justify-center gap-2 rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
-                  specialization
+                  specializations.length
                     ? "border-teal-400 bg-teal-300 text-white"
                     : "border-teal-400 text-teal-600 hover:bg-teal-300 hover:text-white"
                 }`}
               >
                 <SlidersHorizontal size={16} />
-                <span className="max-w-[10rem] truncate">{specialization || "Filters"}</span>
+                <span className="max-w-[10rem] truncate">
+                  {specializations.length > 1
+                    ? `${specializations.length} specializations`
+                    : specializations[0] || "Filters"}
+                </span>
               </button>
 
               {filtersOpen && (
                 <div className="absolute right-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-md border border-gray-100 bg-white p-2 shadow-lg">
                   <div className="flex items-center justify-between px-2 py-1.5">
                     <span className="text-xs font-semibold text-gray-500">Specialization</span>
-                    {specialization && (
+                    {specializations.length > 0 && (
                       <button
                         type="button"
-                        onClick={clearSpecialization}
+                        onClick={clearSpecializations}
                         className="text-xs font-medium text-teal-600 hover:underline"
                       >
                         Clear
@@ -495,17 +459,23 @@ export default function PatientOverview() {
                     )}
                   </div>
                   <div className="mt-1 flex flex-col gap-0.5 border-t border-gray-100 pt-1">
-                    {SPECIALIZATIONS.map((s) => (
-                      <button
-                        key={s.label}
-                        type="button"
-                        onClick={() => handleSelectSpecialization(s.label)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
-                      >
-                        {s.label}
-                        {specialization === s.label && <Check size={14} className="shrink-0 text-teal-500" />}
-                      </button>
-                    ))}
+                    {available.loading ? (
+                      <p className="px-2 py-1.5 text-sm text-gray-400">Loading…</p>
+                    ) : available.specializations.length === 0 ? (
+                      <p className="px-2 py-1.5 text-sm text-gray-400">No specializations available yet</p>
+                    ) : (
+                      available.specializations.map((label) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => handleSelectSpecialization(label)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-teal-50"
+                        >
+                          {label}
+                          {specializations.includes(label) && <Check size={14} className="shrink-0 text-teal-500" />}
+                        </button>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -515,22 +485,22 @@ export default function PatientOverview() {
 
         {activeFilterCount > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {specialization && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
-                {specialization}
-                <button type="button" onClick={clearSpecialization} aria-label="Remove specialization filter">
+            {specializations.map((label) => (
+              <span key={label} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
+                {label}
+                <button type="button" onClick={() => handleSelectSpecialization(label)} aria-label={`Remove ${label} filter`}>
                   <X size={12} />
                 </button>
               </span>
-            )}
-            {region && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
-                {region}
-                <button type="button" onClick={clearRegion} aria-label="Remove region filter">
+            ))}
+            {regions.map((label) => (
+              <span key={label} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-4 py-1.5 text-xs font-medium text-white">
+                {label}
+                <button type="button" onClick={() => handleSelectRegion(label)} aria-label={`Remove ${label} filter`}>
                   <X size={12} />
                 </button>
               </span>
-            )}
+            ))}
           </div>
         )}
 
