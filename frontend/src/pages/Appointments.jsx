@@ -35,6 +35,7 @@ import {
 } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useAppointmentPresence } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
@@ -43,6 +44,7 @@ import TranscriptModal from "../components/TranscriptModal";
 import RescheduleModal from "../components/RescheduleModal";
 import Navbar from "../components/Navbar";
 import RefundStatusBadge from "../components/RefundStatusBadge";
+import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -107,25 +109,27 @@ function avatarColor(name) {
   return colors[Math.abs(a) % colors.length];
 }
 
-function Avatar({ name, src }) {
+function Avatar({ name, src, online }) {
   const [errored, setErrored] = useState(false);
-  if (!src || errored) {
-    return (
-      <span
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
-        style={{ background: avatarColor(name || "?"), color: "#374151" }}
-      >
-        {nicknNames(name || "?")}
-      </span>
-    );
-  }
   return (
-    <img
-      src={src}
-      alt={name}
-      onError={() => setErrored(true)}
-      className="h-12 w-12 shrink-0 rounded-full object-cover"
-    />
+    <span className="relative h-12 w-12 shrink-0">
+      {!src || errored ? (
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-full text-sm font-semibold"
+          style={{ background: avatarColor(name || "?"), color: "#374151" }}
+        >
+          {nicknNames(name || "?")}
+        </span>
+      ) : (
+        <img
+          src={src}
+          alt={name}
+          onError={() => setErrored(true)}
+          className="h-12 w-12 rounded-full object-cover"
+        />
+      )}
+      <PresenceDot online={online} />
+    </span>
   );
 }
 
@@ -357,6 +361,15 @@ export default function Appointments() {
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(count / pageSize));
 
+  // Each appointment arrives with both parties' activity status as of when
+  // the list loaded; this keeps the other person's online dot current while
+  // the page stays open, without reloading the list itself.
+  const presenceById = useAppointmentPresence(appointments.map((a) => a.id));
+  const isOtherPartyOnline = (a) => {
+    const presence = presenceById?.[a.id] ?? a;
+    return Boolean(isDoctor ? presence.patient_is_online : presence.doctor_is_online);
+  };
+
   useEffect(() => {
     setPage(1);
   }, [view]);
@@ -567,7 +580,9 @@ export default function Appointments() {
           </div>
         )}
 
-        <div className="mt-4 inline-flex w-full max-w-md rounded-full p-1 sm:w-auto overflow-x-auto" style={{ background: "#eef2f4" }}>
+        {/* data-guide attributes mark what the User Guide tour points at
+            (see constants/userGuide.js). */}
+        <div data-guide="appointment-tabs" className="mt-4 inline-flex w-full max-w-md rounded-full p-1 sm:w-auto overflow-x-auto" style={{ background: "#eef2f4" }}>
           {TABS.map(({ key, label, Icon }) => (
             <button
               key={key}
@@ -620,6 +635,7 @@ export default function Appointments() {
                 ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked
                 : ["confirmed", "in_progress"].includes(a.status);
               const isCancelling = cancelId === a.id;
+              const otherOnline = isOtherPartyOnline(a);
               return (
                 <div
                   key={a.id}
@@ -627,12 +643,15 @@ export default function Appointments() {
                   style={{ border: `1px solid ${Colors.cardBorder}` }}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <Avatar name={displayName} src={avatarSrc} />
+                    <Avatar name={displayName} src={avatarSrc} online={otherOnline} />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-                        {displayName}
-                        {displaySuffix}
-                      </p>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                          {displayName}
+                          {displaySuffix}
+                        </p>
+                        <PresenceLabel online={otherOnline} />
+                      </div>
                       {!isDoctor && doctor?.specialization && (
                         <p className="truncate text-xs" style={{ color: Colors.textMute }}>
                           {doctor.specialization}
@@ -700,6 +719,7 @@ export default function Appointments() {
                         >
                           <button
                             type="button"
+                            data-guide="appointment-actions"
                             onClick={(e) => handleToggleActions(e, a.id)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 hover:bg-slate-50 transition active:scale-95 cursor-pointer"
                             aria-haspopup="true"
@@ -889,7 +909,7 @@ export default function Appointments() {
 
                   {/* Step 2 Path A & B Doctor: Initial Booking Awaiting Confirmation */}
                   {isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
-                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div data-guide="appointment-request" className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
                         <p className="text-amber-700 text-[11px] mt-0.5">Unreviewed requests automatically expire after 24 hours (refund pending admin review).</p>

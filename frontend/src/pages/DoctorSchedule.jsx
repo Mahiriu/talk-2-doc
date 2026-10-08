@@ -633,8 +633,10 @@ export default function DoctorSchedule() {
           <div className="space-y-6">
             {/* ========================================================
                 SECTION 01: CONSULTATION RATE
+                (data-guide marks each section for the User Guide tour —
+                see constants/userGuide.js)
                 ======================================================== */}
-            <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
+            <div data-guide="schedule-rate" className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-bold text-slate-900">Consultation Rate</h2>
@@ -705,7 +707,7 @@ export default function DoctorSchedule() {
             {/* ========================================================
                 SECTION 02: WEEKLY TIMETABLE
                 ======================================================== */}
-            <div className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
+            <div data-guide="schedule-timetable" className="rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-bold text-slate-900">Weekly Availability Timetable</h2>

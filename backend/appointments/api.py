@@ -24,6 +24,7 @@ from .schemas import (
     AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CallPresenceUpdateSchema, CancellationStatusOutSchema,
     ReviewCreateSchema, ReviewOutSchema, ScribeConsentUpdateSchema, _is_meet_available,
     RejectAppointmentSchema, RescheduleRequestSchema, RescheduleReviewSchema, CancellationRequestSchema, VoidPaymentSchema,
+    AppointmentPresenceOutSchema,
 )
 
 """
@@ -32,6 +33,7 @@ API Endpoints
 POST   /                          - patient books an appointment
 GET    /slots/                     - booked time slots for a doctor on a date (for the booking calendar)
 GET    /                          - list my appointments (doctor or patient)
+GET    /presence                  - activity status of both parties for the given appointment ids (?ids=1,2,3)
 GET    /{id}                      - view one appointment
 POST   /{id}/accept               - doctor accepts initial booking (pending_confirmation -> confirmed)
 POST   /{id}/reject               - doctor rejects initial booking (pending_confirmation -> auto-refund -> canceled_refunded)
@@ -376,6 +378,24 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
                 | Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff)
             )
         return qs.order_by("-schedule_date", "-schedule_time")
+
+
+# Activity status for a page of appointments, so the list can keep its online
+# dots fresh without refetching (and re-rendering) every appointment. Scoped
+# to the caller's own appointments, so presence is only ever visible to the
+# other party of a booking. NOTE: must stay registered before "/{id}" below,
+# which would otherwise swallow "presence" as an id.
+MAX_PRESENCE_IDS = 100
+
+@router.get("/presence", response=list[AppointmentPresenceOutSchema])
+def list_appointment_presence(request, ids: str = ""):
+    appointment_ids = [int(part) for part in ids.split(",") if part.strip().isdigit()][:MAX_PRESENCE_IDS]
+    if not appointment_ids:
+        return []
+    return Appointment.objects.select_related("doctor__user", "patient__user").filter(
+        Q(doctor__user=request.user) | Q(patient__user=request.user),
+        id__in=appointment_ids,
+    )
 
 
 @router.get("/{id}", response=AppointmentDetailOutSchema)

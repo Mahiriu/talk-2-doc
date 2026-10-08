@@ -94,6 +94,9 @@ class UserOutSchema(Schema):
     profile_picture: str | None
     auth_provider: str
     has_password: bool
+    # False until the user finishes or skips the User Guide tour once — the
+    # frontend auto-opens the guide for these accounts on their dashboard.
+    guide_completed: bool
 
     @staticmethod
     def resolve_profile_picture(obj):
@@ -107,6 +110,10 @@ class UserOutSchema(Schema):
     @staticmethod
     def resolve_has_password(obj):
         return obj.has_usable_password()
+
+    @staticmethod
+    def resolve_guide_completed(obj):
+        return obj.guide_completed_at is not None
 
 class TokenOutSchema(Schema):
     access: str
@@ -286,6 +293,11 @@ class DoctorOutSchema(Schema):
     review_average: float | None
     review_count: int
     verification_status: bool
+    is_online: bool
+
+    @staticmethod
+    def resolve_is_online(obj):
+        return obj.user.is_online
 
     @staticmethod
     def resolve_first_name(obj):
@@ -312,6 +324,10 @@ class DoctorOutSchema(Schema):
     @staticmethod
     def resolve_review_count(obj):
         return obj.reviews_received.count()
+
+
+class OnlineDoctorsOutSchema(Schema):
+    online_ids: list[int]
 
 
 class VerifyEmailSchema(Schema):

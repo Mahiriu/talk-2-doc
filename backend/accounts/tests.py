@@ -107,3 +107,172 @@ class EmailVerificationSubaddressTests(TestCase):
         std_user.refresh_from_db()
         self.assertTrue(std_user.is_verified)
 
+
+def _auth_header(user):
+    from ninja_jwt.tokens import RefreshToken
+
+    token = RefreshToken.for_user(user).access_token
+    return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+
+class ActivityStatusTests(TestCase):
+    def setUp(self):
+        from accounts.models import Doctor, User
+
+        self.doctor_user = User.objects.create_user(
+            username="presence_doc@test.com", email="presence_doc@test.com", password="Password123!",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+    def _set_last_seen(self, user, when):
+        from accounts.models import User
+
+        User.objects.filter(pk=user.pk).update(last_seen_at=when)
+        user.refresh_from_db()
+
+    def test_user_is_offline_until_first_heartbeat(self):
+        self.assertIsNone(self.doctor_user.last_seen_at)
+        self.assertFalse(self.doctor_user.is_online)
+
+    def test_heartbeat_marks_user_online(self):
+        resp = self.client.post("/api/accounts/me/heartbeat", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        self.doctor_user.refresh_from_db()
+        self.assertTrue(self.doctor_user.is_online)
+
+    def test_heartbeat_requires_authentication(self):
+        resp = self.client.post("/api/accounts/me/heartbeat")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_heartbeat_does_not_bump_updated_at(self):
+        before = self.doctor_user.updated_at
+        self.client.post("/api/accounts/me/heartbeat", **_auth_header(self.doctor_user))
+        self.doctor_user.refresh_from_db()
+        self.assertEqual(self.doctor_user.updated_at, before)
+
+    def test_user_goes_offline_once_the_online_window_lapses(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import ONLINE_WINDOW
+
+        self._set_last_seen(self.doctor_user, timezone.now() - ONLINE_WINDOW + timedelta(seconds=10))
+        self.assertTrue(self.doctor_user.is_online)
+
+        self._set_last_seen(self.doctor_user, timezone.now() - ONLINE_WINDOW - timedelta(seconds=1))
+        self.assertFalse(self.doctor_user.is_online)
+
+    def test_offline_endpoint_marks_user_offline_immediately(self):
+        self.client.post("/api/accounts/me/heartbeat", **_auth_header(self.doctor_user))
+        resp = self.client.post("/api/accounts/me/offline", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        self.doctor_user.refresh_from_db()
+        self.assertFalse(self.doctor_user.is_online)
+
+    def test_online_doctors_lookup_returns_only_online_ids(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import Doctor, User, ONLINE_WINDOW
+
+        stale_user = User.objects.create_user(
+            username="presence_stale@test.com", email="presence_stale@test.com", password="Password123!",
+            role=User.Role.DOCTOR,
+        )
+        stale_doctor = Doctor.objects.create(user=stale_user, verification_status=True)
+        never_user = User.objects.create_user(
+            username="presence_never@test.com", email="presence_never@test.com", password="Password123!",
+            role=User.Role.DOCTOR,
+        )
+        never_doctor = Doctor.objects.create(user=never_user, verification_status=True)
+
+        self._set_last_seen(self.doctor_user, timezone.now())
+        self._set_last_seen(stale_user, timezone.now() - ONLINE_WINDOW - timedelta(minutes=5))
+
+        # Public on purpose: the doctor list this decorates is open to guests too.
+        resp = self.client.get(
+            f"/api/accounts/doctors/online?ids={self.doctor.id},{stale_doctor.id},{never_doctor.id}"
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"online_ids": [self.doctor.id]})
+
+    def test_online_doctors_lookup_tolerates_missing_and_malformed_ids(self):
+        self.assertEqual(self.client.get("/api/accounts/doctors/online").json(), {"online_ids": []})
+        resp = self.client.get("/api/accounts/doctors/online?ids=abc,,9x, ,-3")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"online_ids": []})
+
+    def test_online_doctors_lookup_never_reports_unlisted_doctors(self):
+        from django.utils import timezone
+        from accounts.models import Doctor, User
+
+        unverified_user = User.objects.create_user(
+            username="presence_unverified@test.com", email="presence_unverified@test.com",
+            password="Password123!", role=User.Role.DOCTOR,
+        )
+        unverified = Doctor.objects.create(user=unverified_user, verification_status=False)
+        self._set_last_seen(unverified_user, timezone.now())
+
+        resp = self.client.get(f"/api/accounts/doctors/online?ids={unverified.id}")
+        self.assertEqual(resp.json(), {"online_ids": []})
+
+    def test_doctor_profile_reports_is_online(self):
+        from django.utils import timezone
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+
+        # Everything a doctor needs to be publicly listed (see list_doctors).
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=1000, duration_minutes=30)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="08:00:00", end_time="18:00:00", is_active=True,
+        )
+
+        resp = self.client.get(f"/api/accounts/doctors/{self.doctor.id}")
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["is_online"])
+
+        self._set_last_seen(self.doctor_user, timezone.now())
+        self.assertTrue(self.client.get(f"/api/accounts/doctors/{self.doctor.id}").json()["is_online"])
+        listed = self.client.get("/api/accounts/doctors").json()["items"]
+        self.assertEqual([d["is_online"] for d in listed if d["id"] == self.doctor.id], [True])
+
+
+class UserGuideCompletionTests(TestCase):
+    def setUp(self):
+        from accounts.models import Patient, User
+
+        self.user = User.objects.create_user(
+            username="guide_patient@test.com", email="guide_patient@test.com", password="Password123!",
+            first_name="Jane", last_name="Doe", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.user)
+
+    def test_new_account_has_not_completed_the_guide(self):
+        import json
+
+        resp = self.client.post(
+            "/api/accounts/login",
+            data=json.dumps({"email": "guide_patient@test.com", "password": "Password123!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["user"]["guide_completed"])
+
+    def test_guide_complete_is_recorded_once(self):
+        resp = self.client.post("/api/accounts/me/guide-complete", **_auth_header(self.user))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["guide_completed"])
+        self.user.refresh_from_db()
+        first_completed_at = self.user.guide_completed_at
+        self.assertIsNotNone(first_completed_at)
+
+        # Re-opening the guide later and finishing it again keeps the original timestamp.
+        self.client.post("/api/accounts/me/guide-complete", **_auth_header(self.user))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.guide_completed_at, first_completed_at)
+        self.assertTrue(self.client.get("/api/accounts/me", **_auth_header(self.user)).json()["guide_completed"])
+
+    def test_guide_complete_requires_authentication(self):
+        resp = self.client.post("/api/accounts/me/guide-complete")
+        self.assertEqual(resp.status_code, 401)
+

@@ -9,6 +9,7 @@ import {
   Banknote,
   Check,
   X,
+  Wifi,
 } from "lucide-react";
 
 import { useLocation, useNavigate } from "react-router-dom";
@@ -17,12 +18,14 @@ import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doc
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
+import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
 import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
+import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 
 const blue_book = "#7c8ae0";
 
@@ -35,20 +38,22 @@ function Avatar({ doctors }) {
     .join("")
     .slice(0, 2);
 
-  if (errored || !doctors.photo) {
-    return (
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-teal-100 text-base font-semibold text-teal-700">
-        {nicknames}
-      </div>
-    );
-  }
   return (
-    <img
-      src={doctors.photo}
-      alt={doctors.name}
-      onError={() => setErrored(true)}
-      className="h-16 w-16 shrink-0 rounded-full object-cover"
-    />
+    <div className="relative h-16 w-16 shrink-0">
+      {errored || !doctors.photo ? (
+        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-100 text-base font-semibold text-teal-700">
+          {nicknames}
+        </div>
+      ) : (
+        <img
+          src={doctors.photo}
+          alt={doctors.name}
+          onError={() => setErrored(true)}
+          className="h-16 w-16 rounded-full object-cover"
+        />
+      )}
+      <PresenceDot online={doctors.isOnline} size="h-4 w-4" />
+    </div>
   );
 }
 
@@ -61,9 +66,12 @@ function DoctorInfo({ doctors }) {
   const fee = formatFee(doctors.fee);
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5">
-        <UserPen size={15} className="text-gray-700" />
-        <h3 className="font-semibold text-gray-800">{doctors.name}</h3>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <UserPen size={15} className="shrink-0 text-gray-700" />
+          <h3 className="font-semibold text-gray-800">{doctors.name}</h3>
+        </div>
+        <PresenceLabel online={doctors.isOnline} />
       </div>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
         <MapPin size={14} className="shrink-0 text-gray-400" />
@@ -103,6 +111,7 @@ function CardButtons({ doctors, onBook }) {
   return (
     <div className="flex shrink-0 gap-3">
       <button
+        data-guide="view-info"
         onClick={() => navigate("/doctor-info", { state: { doctor: doctors } })}
         className="rounded-md border border-gray-300 bg-gray-100 px-5 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
       >
@@ -110,6 +119,7 @@ function CardButtons({ doctors, onBook }) {
       </button>
       {!isDoctor && (
         <button
+          data-guide="book-now"
           onClick={() => (onBook ? onBook(doctors) : navigate("/patient-booking", { state: { doctor: doctors } }))}
           className="rounded-md px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
           style={{ backgroundColor: blue_book }}
@@ -174,6 +184,7 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     experience: doctor.work_experience_years,
     bio: doctor.bio,
     fee: cheapestFee,
+    isOnline: Boolean(doctor.is_online),
     photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
     slots: WEEKDAY_CHIPS.map((d) => ({
       date: d.label,
@@ -223,6 +234,7 @@ export default function PatientOverview() {
   const [regions, setRegions] = useState(location.state?.regions ?? []);
   // Only specializations/regions that currently have a bookable doctor.
   const available = useDoctorFilterOptions();
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const filtersRef = useRef(null);
@@ -343,14 +355,22 @@ export default function PatientOverview() {
 
   const clearRegions = () => changeRegions([]);
 
+  // Each doctor arrives with its activity status, but that's only a snapshot
+  // from when the list loaded — this keeps the online dots current while the
+  // page stays open, without refetching every schedule and rate.
+  const onlineIds = useOnlineDoctors(docs.map((d) => d.id));
+  const liveDocs = onlineIds ? docs.map((d) => ({ ...d, isOnline: onlineIds.has(d.id) })) : docs;
+
   // Neither has a backend field, so both are applied on the already-fetched
   // list. A doctor is shown if they match ANY selected specialization and ANY
   // selected region (an empty selection means no filter).
   const regionObjs = PH_REGIONS.filter((r) => regions.includes(r.label));
   const specObjs = SPECIALIZATIONS.filter((s) => specializations.includes(s.label));
-  const visibleDocs = docs
+  const matchingDocs = liveDocs
     .filter((d) => !regionObjs.length || regionObjs.some((r) => locationMatchesRegion(d.location, r)))
     .filter((d) => !specObjs.length || specObjs.some((s) => specialtyMatchesSpecialization(d.specialty, s)));
+  const onlineCount = matchingDocs.filter((d) => d.isOnline).length;
+  const visibleDocs = onlineOnly ? matchingDocs.filter((d) => d.isOnline) : matchingDocs;
   const activeFilterCount = specializations.length + regions.length;
 
   return (
@@ -362,7 +382,12 @@ export default function PatientOverview() {
           Find Doctors and access care anywhere in the Philippines
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 md:mt-8 md:flex-row md:items-center">
+        {/* data-guide attributes mark what the User Guide tour points at
+            (see constants/userGuide.js). */}
+        {/* One row only from lg up: at tablet width the search box and the
+            three buttons don't fit side by side, so the buttons take their
+            own row under it. */}
+        <div data-guide="doctor-search" className="mt-6 flex flex-col gap-3 md:mt-8 lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <button
               type="button"
@@ -383,6 +408,30 @@ export default function PatientOverview() {
           </div>
 
           <div className="flex flex-col gap-3 md:flex-row">
+            <button
+              type="button"
+              onClick={() => setOnlineOnly((v) => !v)}
+              aria-pressed={onlineOnly}
+              title="Show only doctors who are online right now"
+              className={`flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
+                onlineOnly
+                  ? "border-green-600 bg-green-600 text-white"
+                  : "border-gray-200 text-gray-600 hover:border-green-600 hover:bg-green-50 hover:text-green-700"
+              }`}
+            >
+              <Wifi size={16} />
+              Online now
+              {!loading && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none ${
+                    onlineOnly ? "bg-white/25 text-white" : "bg-green-100 text-green-700"
+                  }`}
+                >
+                  {onlineCount}
+                </span>
+              )}
+            </button>
+
             <div className="relative w-full md:w-auto md:flex-none" ref={locationRef}>
               <button
                 type="button"
@@ -539,6 +588,11 @@ export default function PatientOverview() {
             </p>
           ) : visibleDocs.length ? (
             visibleDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} onBook={handleBook} />)
+          ) : onlineOnly && matchingDocs.length ? (
+            <p className="py-10 text-center text-sm text-gray-500">
+              None of these doctors are online right now. Turn off “Online now” to see everyone — you can still
+              book a doctor who is offline.
+            </p>
           ) : (
             <p className="py-10 text-center text-sm text-gray-500">
               No doctors found. Try a different search.

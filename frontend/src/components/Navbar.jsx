@@ -6,11 +6,13 @@ import {
   Bell,
   Menu,
   X,
+  CircleHelp,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
+import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
@@ -136,6 +138,7 @@ export default function Navbar({ active }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const rootRef = useRef(null);
+  const { openGuide } = useUserGuide();
 
   const rawUser = isAuthenticated() ? getCurrentUser() : null;
   // Only patient/doctor sessions get the authed nav. A staff (or any other
@@ -216,6 +219,20 @@ export default function Navbar({ active }) {
                     {l.label}
                   </Link>
                 ))}
+            {/* Opens the User Guide. data-guide lets the tour's last step
+                point back at this button ("find the guide again here"). */}
+            {authed && (
+              <button
+                type="button"
+                onClick={openGuide}
+                aria-label="User Guide"
+                title="User Guide"
+                data-guide="nav-guide"
+                className="flex items-center justify-center rounded-full p-2 text-slate-600 transition hover:bg-white/70 hover:text-teal-600"
+              >
+                <CircleHelp size={18} />
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-3">
@@ -225,6 +242,7 @@ export default function Navbar({ active }) {
               onClick={() => setMenuOpen((v) => !v)}
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
+              data-guide="nav-menu"
               className="text-slate-700 sm:hidden"
             >
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
@@ -258,6 +276,19 @@ export default function Navbar({ active }) {
                   {l.label}
                 </Link>
               ))}
+          {authed && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openGuide();
+              }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <CircleHelp size={18} />
+              User Guide
+            </button>
+          )}
         </div>
       )}
     </header>

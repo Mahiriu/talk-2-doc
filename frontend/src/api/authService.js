@@ -95,9 +95,27 @@ export async function googleAuth(credential, role) {
   return res.data;
 }
 
-// Log out: there's no server call needed for JWT, just drop the tokens.
+// Log out: JWT itself needs no server call, just drop the tokens. The one
+// request sent is best-effort — it flips the user's activity status to
+// offline right away instead of leaving it to lapse on its own. The token is
+// passed explicitly because the request interceptor reads localStorage only
+// after clearTokens() below has already emptied it.
 export function logout() {
+  const token = localStorage.getItem("access");
+  if (token) {
+    api
+      .post("/accounts/me/offline", null, { headers: { Authorization: `Bearer ${token}` } })
+      .catch(() => {});
+  }
   clearTokens();
+}
+
+// Record that the logged-in user has been through (or dismissed) the User
+// Guide, so it stops opening by itself for them — on every device, since the
+// flag lives on the account. Returns the updated user.
+export async function completeUserGuide() {
+  const res = await api.post("/accounts/me/guide-complete");
+  return res.data;
 }
 
 // Link Google sign-in to the currently logged-in patient/doctor account (the

@@ -21,9 +21,9 @@ from .schemas import (
     ParentalConsentSchema, ParentalConsentOutSchema,
     VerifyEmailSchema, ResendVerificationSchema,
     SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
-    DeletionRequestReviewSchema, DeletionRequestOutSchema,
+    DeletionRequestReviewSchema, DeletionRequestOutSchema, OnlineDoctorsOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest, online_cutoff
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -199,6 +199,11 @@ API Endpoints
 
 GET /doctors/{id}       - search for a doctor
 GET /doctors            - list all doctors in row of 10 (paginated)
+GET /doctors/online     - which of the given doctor ids (?ids=1,2,3) are online right now
+
+POST /me/heartbeat      - activity status: the caller's app is open (marks them online)
+POST /me/offline        - activity status: the caller is logging out (marks them offline)
+POST /me/guide-complete - the caller finished or skipped the User Guide tour
 
 POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
@@ -236,6 +241,26 @@ def _require_staff(request):
 @router.get("/me", response=UserOutSchema, auth=JWTAuth())
 def get_my_user(request):
     return request.user
+
+# Activity status. queryset.update() rather than save() on purpose: a ping
+# every 45s shouldn't bump the user's updated_at or rewrite the whole row.
+@router.post("/me/heartbeat", auth=JWTAuth())
+def presence_heartbeat(request):
+    User.objects.filter(pk=request.user.pk).update(last_seen_at=timezone.now())
+    return {"online": True}
+
+@router.post("/me/offline", auth=JWTAuth())
+def presence_offline(request):
+    User.objects.filter(pk=request.user.pk).update(last_seen_at=None)
+    return {"online": False}
+
+@router.post("/me/guide-complete", response=UserOutSchema, auth=JWTAuth())
+def complete_user_guide(request):
+    user = request.user
+    if user.guide_completed_at is None:
+        user.guide_completed_at = timezone.now()
+        user.save(update_fields=["guide_completed_at"])
+    return user
 
 # patient registration
 @router.post("/register/patient", response=TokenOutSchema)
@@ -872,7 +897,7 @@ def list_doctors(request, search: str = None, specialization: str = None):
     
     if specialization:
         qs = qs.filter(specialization__icontains=specialization)
-    
+
     return qs
 
 # Distinct specialization / practice-location values across bookable doctors,
@@ -906,6 +931,26 @@ def doctor_filter_options(request):
             for specialization, practice_location in sorted(combinations)
         ],
     }
+
+
+# Lightweight presence lookup so a page already showing doctors can refresh
+# just their online dots without refetching every profile, schedule and rate.
+# NOTE: must stay registered before "/doctors/{id}" below, which would
+# otherwise swallow "online" as an id.
+MAX_PRESENCE_IDS = 200
+
+@router.get("/doctors/online", response=OnlineDoctorsOutSchema)
+def list_online_doctors(request, ids: str = ""):
+    doctor_ids = [int(part) for part in ids.split(",") if part.strip().isdigit()][:MAX_PRESENCE_IDS]
+    if not doctor_ids:
+        return {"online_ids": []}
+    online_ids = Doctor.objects.filter(
+        id__in=doctor_ids,
+        verification_status=True,
+        user__is_suspended=False,
+        user__last_seen_at__gte=online_cutoff(),
+    ).values_list("id", flat=True)
+    return {"online_ids": list(online_ids)}
 
 
 # doctor listing (single)

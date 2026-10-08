@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { getCallToken } from "../api/telehealthHandler";
+import { PresenceLabel } from "./PresenceBadge";
 
 // Same palette as WaitingRoom's chat panel, so the in-call chat reads as the
 // same product even though it's floating over the dark call surface.
@@ -64,7 +65,7 @@ function formatMessageTime(iso) {
 // here on the same cadence as the waiting-room chat (see Room.jsx's
 // POLL_MS interval). Sizing/position/animation is owned by the dock
 // wrapper in CallStub so this panel can share the dock with AI Scribe.
-function ChatPanel({ otherName, messages, currentUserId, onSendMessage, sending, onClose }) {
+function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMessage, sending, onClose }) {
   const [input, setInput] = useState("");
   const scrollRef = useRef(null);
 
@@ -83,9 +84,12 @@ function ChatPanel({ otherName, messages, currentUserId, onSendMessage, sending,
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
-        <div>
+        <div className="min-w-0">
           <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>In-call messages</p>
-          <p className="text-xs" style={{ color: Colors.textMute }}>Chatting with {otherName}</p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate text-xs" style={{ color: Colors.textMute }}>Chatting with {otherName}</p>
+            <PresenceLabel online={otherOnline} />
+          </div>
         </div>
         <button
           type="button"
@@ -755,7 +759,7 @@ function RemoteAudioTrack({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, track, micOff, photoUrl }) {
+function PresenceTile({ name, present, online, track, micOff, photoUrl }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -780,6 +784,15 @@ function PresenceTile({ name, present, track, micOff, photoUrl }) {
         }`}
       >
         <p className="text-sm text-white/60">Waiting for {name}…</p>
+        {/* Their activity status, so whoever is waiting can tell "online but
+            not in the call yet" apart from "not on Talk2Doc at all". */}
+        <p className="flex items-center gap-1.5 text-xs text-white/60">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${online ? "bg-emerald-400" : "bg-white/30"}`}
+          />
+          {online ? "Online — hasn't joined the call yet" : "Currently offline"}
+        </p>
       </div>
       {mounted && (
         <div
@@ -803,6 +816,7 @@ export default function CallStub({
   otherName,
   myPhoto,
   otherPhoto,
+  otherOnline = false,
   startedAt,
   isDoctor,
   onEnd,
@@ -1007,6 +1021,7 @@ export default function CallStub({
               <PresenceTile
                 name={otherName}
                 present={otherInCall}
+                online={otherOnline}
                 track={call.remoteCameraOff ? null : call.remoteVideoTrack}
                 micOff={call.remoteMicOff}
                 photoUrl={otherPhoto}
@@ -1039,6 +1054,7 @@ export default function CallStub({
               >
                 <ChatPanel
                   otherName={otherName}
+                  otherOnline={otherOnline}
                   messages={messages}
                   currentUserId={currentUserId}
                   onSendMessage={onSendMessage}

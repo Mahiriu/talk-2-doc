@@ -7,6 +7,7 @@ import JoinCallModal from "./JoinCallModal";
 import ScribeConsentModal from "./ScribeConsentModal";
 import ScribeNotesModal from "./ScribeNotesModal";
 import Toast from "./Toast";
+import { PresenceDot, PresenceLabel } from "./PresenceBadge";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
 import { uploadScribeAudio, generateScribeNotes } from "../api/telehealthHandler";
 
@@ -149,6 +150,7 @@ export default function WaitingRoom({
   myName,
   myPhoto,
   otherPhoto,
+  otherOnline = false,
   currentUserId,
   scheduleDate,
   scheduleTime,
@@ -502,9 +504,15 @@ export default function WaitingRoom({
         <div className="flex h-[32rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={otherName} photoUrl={otherPhoto} size="h-10 w-10" />
+              <span className="relative shrink-0">
+                <Avatar name={otherName} photoUrl={otherPhoto} size="h-10 w-10" />
+                <PresenceDot online={otherOnline} size="h-3 w-3" />
+              </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+                <div className="flex min-w-0 items-center gap-2">
+                  <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+                  <PresenceLabel online={otherOnline} />
+                </div>
                 <p className="text-xs" style={{ color: Colors.textMute }}>
                   {formatLongDate(scheduleDate)} · {formatTime(scheduleTime)}
                 </p>
@@ -710,6 +718,7 @@ export default function WaitingRoom({
             otherName={otherName}
             myPhoto={myPhoto}
             otherPhoto={otherPhoto}
+            otherOnline={otherOnline}
             startedAt={meetingStartedAt}
             isDoctor={isDoctor}
             onEnd={handleEnd}

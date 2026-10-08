@@ -635,7 +635,8 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
   };
 
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
+    // data-guide marks this card for the User Guide tour (see constants/userGuide.js).
+    <div data-guide="verification" className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
       <h3 className="text-sm font-semibold" style={{ color: DocDash.textDark }}>
         Verification Documents
       </h3>

@@ -883,7 +883,10 @@ export default function PatientProfile() {
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {/* Mobile heading + tabs */}
         <h1 className="mb-4 text-lg font-bold sm:hidden">Profile</h1>
-        <div className="mb-5 flex gap-5 overflow-x-auto border-b sm:hidden" style={{ borderColor: Colors.cardBorder }}>
+        {/* data-guide marks the tabs for the User Guide tour (see
+            constants/userGuide.js) — on both the mobile and desktop rows,
+            since only one of the two is ever visible. */}
+        <div data-guide="profile-tabs" className="mb-5 flex gap-5 overflow-x-auto border-b sm:hidden" style={{ borderColor: Colors.cardBorder }}>
           {TABS.map((t) => {
             const isActive = tab === t.key;
             return (
@@ -909,7 +912,7 @@ export default function PatientProfile() {
           <h1 className="pb-3 text-lg font-bold">
             MY<span style={{ color: Colors.green }}>Profile</span>
           </h1>
-          <div className="flex items-baseline gap-6">
+          <div data-guide="profile-tabs" className="flex items-baseline gap-6">
             {TABS.map((t) => {
               const isActive = tab === t.key;
               return (

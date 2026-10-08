@@ -784,6 +784,101 @@ class AppointmentTabsTests(TestCase):
         self.assertEqual(items_arc[0]["id"], self.appt_live.id)
 
 
+class AppointmentActivityStatusTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="presence_doc", email="presence_doc@test.com", password="pass1234",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+        self.patient_user = User.objects.create_user(
+            username="presence_pat", email="presence_pat@test.com", password="pass1234",
+            first_name="Jane", last_name="Doe", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+
+        self.appointment = self._create_appt(self.doctor, self.patient)
+
+    def _create_appt(self, doctor, patient):
+        return Appointment.objects.create(
+            doctor=doctor,
+            patient=patient,
+            consultation_type="Checkup",
+            schedule_date=timezone.localdate(),
+            schedule_time=timezone.localtime().time(),
+            duration_minutes=30,
+            is_paid=True,
+            status=Appointment.Status.CONFIRMED,
+        )
+
+    def _heartbeat(self, user):
+        return self.client.post("/api/accounts/me/heartbeat", **_auth_header(user))
+
+    def test_appointment_reports_each_party_activity_status(self):
+        resp = self.client.get(f"/api/appointments/{self.appointment.id}", **_auth_header(self.patient_user))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["doctor_is_online"])
+        self.assertFalse(resp.json()["patient_is_online"])
+
+        self._heartbeat(self.doctor_user)
+
+        # The patient sees their doctor come online, in both the detail and list payloads.
+        detail = self.client.get(f"/api/appointments/{self.appointment.id}", **_auth_header(self.patient_user)).json()
+        self.assertTrue(detail["doctor_is_online"])
+        self.assertFalse(detail["patient_is_online"])
+        listed = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.patient_user)).json()["items"]
+        self.assertEqual([a["doctor_is_online"] for a in listed], [True])
+
+        # ...and the doctor sees the patient once they are online too.
+        self._heartbeat(self.patient_user)
+        detail = self.client.get(f"/api/appointments/{self.appointment.id}", **_auth_header(self.doctor_user)).json()
+        self.assertTrue(detail["patient_is_online"])
+
+    def test_presence_lookup_returns_status_for_own_appointments(self):
+        self._heartbeat(self.doctor_user)
+
+        resp = self.client.get(
+            f"/api/appointments/presence?ids={self.appointment.id}", **_auth_header(self.patient_user)
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.json(),
+            [{"id": self.appointment.id, "doctor_is_online": True, "patient_is_online": False}],
+        )
+
+    def test_presence_lookup_goes_offline_after_logout(self):
+        self._heartbeat(self.doctor_user)
+        self.client.post("/api/accounts/me/offline", **_auth_header(self.doctor_user))
+
+        resp = self.client.get(
+            f"/api/appointments/presence?ids={self.appointment.id}", **_auth_header(self.patient_user)
+        )
+        self.assertFalse(resp.json()[0]["doctor_is_online"])
+
+    def test_presence_lookup_hides_other_peoples_appointments(self):
+        other_patient_user = User.objects.create_user(
+            username="presence_other", email="presence_other@test.com", password="pass1234",
+            role=User.Role.PATIENT,
+        )
+        other_patient = Patient.objects.create(user=other_patient_user)
+        other_appointment = self._create_appt(self.doctor, other_patient)
+        self._heartbeat(self.doctor_user)
+
+        resp = self.client.get(
+            f"/api/appointments/presence?ids={self.appointment.id},{other_appointment.id}",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual([row["id"] for row in resp.json()], [self.appointment.id])
+
+    def test_presence_lookup_requires_authentication_and_tolerates_bad_ids(self):
+        self.assertEqual(self.client.get(f"/api/appointments/presence?ids={self.appointment.id}").status_code, 401)
+
+        resp = self.client.get("/api/appointments/presence?ids=abc,,", **_auth_header(self.patient_user))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), [])
+
+
 
 
 

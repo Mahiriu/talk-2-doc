@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import RegexValidator
@@ -8,6 +10,16 @@ phone_validator = RegexValidator(
     regex=r"^09\d{9}$",
     message="Phone number must be an 11-digit Philippine mobile number starting with 09 (e.g. 09123456789).",
 )
+
+# How long after its last heartbeat an account still counts as "online". The
+# frontend pings every 45s while the app is open (see usePresenceHeartbeat),
+# so this tolerates one late or dropped ping before the status flips to
+# offline. Logging out clears last_seen_at, so that flips it immediately.
+ONLINE_WINDOW = timedelta(seconds=120)
+
+
+def online_cutoff():
+    return timezone.now() - ONLINE_WINDOW
 
 
 class User(AbstractUser):
@@ -31,8 +43,17 @@ class User(AbstractUser):
     is_suspended = models.BooleanField(default=False)
     suspension_reason = models.CharField(max_length=255, blank=True)
     suspended_at = models.DateTimeField(null=True, blank=True)
+    # Activity status: stamped by POST /accounts/me/heartbeat, cleared on logout.
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    # Set the first time the user finishes or skips the User Guide tour, so it
+    # only auto-opens once per account (not once per browser).
+    guide_completed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def is_online(self):
+        return bool(self.last_seen_at and self.last_seen_at >= online_cutoff())
 
 
 class Doctor(models.Model):

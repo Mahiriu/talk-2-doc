@@ -187,8 +187,11 @@ export default function PatientRecords() {
           </div>
         )}
 
-        {/* Desktop table */}
+        {/* Desktop table. data-guide attributes mark what the User Guide tour
+            points at (see constants/userGuide.js) — on both this table and
+            the mobile cards below, since only one of the two is ever visible. */}
         <div
+          data-guide="emr-list"
           className="mt-5 hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block"
           style={{ border: `1px solid ${Colors.cardBorder}` }}
         >
@@ -232,6 +235,7 @@ export default function PatientRecords() {
                     <td className="whitespace-nowrap px-5 py-4 text-right pr-6">
                       <button
                         type="button"
+                        data-guide="emr-view-details"
                         onClick={() => setSelectedPatientId(p.id)}
                         className="rounded-lg border border-gray-300 px-4 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                       >
@@ -252,7 +256,7 @@ export default function PatientRecords() {
         </div>
 
         {/* Mobile cards */}
-        <div className="mt-5 flex flex-col gap-3 sm:hidden">
+        <div data-guide="emr-list" className="mt-5 flex flex-col gap-3 sm:hidden">
           {loading ? (
             <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading patients…</p>
           ) : patients.length ? (
@@ -280,6 +284,7 @@ export default function PatientRecords() {
                 </div>
                 <button
                   type="button"
+                  data-guide="emr-view-details"
                   onClick={() => setSelectedPatientId(p.id)}
                   className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                 >

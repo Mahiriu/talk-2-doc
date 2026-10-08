@@ -92,10 +92,43 @@ html {
   display: none;
 }
 
+/* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever
+   the current step is pointing at, and the spinner shown if that element is
+   slow to appear — delayed so it never flashes on a normal, fast step. */
+@keyframes t2d-guide-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(45, 212, 191, 0);
+  }
+}
+
+.t2d-guide-ring {
+  border: 3px solid #2dd4bf;
+  animation: t2d-guide-ring 1.8s ease-in-out infinite;
+}
+
+@keyframes t2d-guide-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.t2d-guide-searching {
+  animation: t2d-guide-fade-in 0.2s ease-out 0.4s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2d-page-transition,
   .animate-modal-in,
-  .animate-toast-in {
+  .animate-toast-in,
+  .t2d-guide-ring,
+  .t2d-guide-searching {
     animation: none;
   }
   html {

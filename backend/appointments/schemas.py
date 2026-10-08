@@ -102,6 +102,9 @@ class AppointmentOutSchema(Schema):
     doctor_last_name: str | None = None
     doctor_user_id: int
     patient_user_id: int
+    # Activity status of each party (see accounts.models.User.is_online).
+    doctor_is_online: bool
+    patient_is_online: bool
     is_paid: bool
     meeting_started_at: datetime | None
     ai_scribe_consent: str
@@ -112,6 +115,14 @@ class AppointmentOutSchema(Schema):
     meet_available: bool
     refund_status: str | None
     refund_requested_at: datetime | None
+
+    @staticmethod
+    def resolve_doctor_is_online(obj):
+        return obj.doctor.user.is_online
+
+    @staticmethod
+    def resolve_patient_is_online(obj):
+        return obj.patient.user.is_online
 
     @staticmethod
     def resolve_refund_status(obj):
@@ -304,6 +315,19 @@ class ScribeConsentUpdateSchema(Schema):
 
 class CallPresenceUpdateSchema(Schema):
     in_call: bool
+
+class AppointmentPresenceOutSchema(Schema):
+    id: int
+    doctor_is_online: bool
+    patient_is_online: bool
+
+    @staticmethod
+    def resolve_doctor_is_online(obj):
+        return obj.doctor.user.is_online
+
+    @staticmethod
+    def resolve_patient_is_online(obj):
+        return obj.patient.user.is_online
 
 class CancellationStatusOutSchema(Schema):
     used: int

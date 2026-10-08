@@ -149,6 +149,9 @@ export default function Room() {
     ? (appointment.patient_profile_picture || thread?.other_participant?.profile_picture)
     : (appointment.doctor_profile_picture || thread?.other_participant?.profile_picture);
   const otherPhoto = otherPhotoRaw ? resolveMediaUrl(otherPhotoRaw) : null;
+  // Activity status of the person on the other side of this room. Rides along
+  // on the appointment poll above, so it stays current with no extra request.
+  const otherOnline = Boolean(amDoctor ? appointment.patient_is_online : appointment.doctor_is_online);
 
   let roomUnavailableReason = `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
   if (appointment.status === "pending_confirmation") {
@@ -226,6 +229,7 @@ export default function Room() {
           myName={myName}
           myPhoto={myPhoto}
           otherPhoto={otherPhoto}
+          otherOnline={otherOnline}
           currentUserId={user?.id}
           scheduleDate={appointment.schedule_date}
           scheduleTime={appointment.schedule_time}

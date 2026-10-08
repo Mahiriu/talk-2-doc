@@ -18,8 +18,10 @@ import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
+import { useOnlineDoctors } from "../hooks/usePresence";
 import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
+import { PresenceLabel } from "../components/PresenceBadge";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -277,6 +279,13 @@ export default function DoctorInfo() {
 
   const reviewsTotalPages = Math.max(1, Math.ceil(reviewsCount / REVIEWS_PAGE_SIZE));
 
+  // Activity status: the profile carries it as of page load, the poll keeps
+  // it current. doctorId can be a string here (URL/sessionStorage), hence Number().
+  const onlineIds = useOnlineDoctors([doctorId]);
+  const doctorIsOnline = onlineIds
+    ? onlineIds.has(Number(doctorId))
+    : Boolean(doctorDetail ? doctorDetail.is_online : passedDoctor?.isOnline);
+
   const doctor = useMemo(
     () => ({
       id: doctorId,
@@ -293,8 +302,9 @@ export default function DoctorInfo() {
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",
+      isOnline: doctorIsOnline,
     }),
-    [doctorDetail, passedDoctor, doctorId]
+    [doctorDetail, passedDoctor, doctorId, doctorIsOnline]
   );
 
   const handleBookNow = () => {
@@ -365,7 +375,10 @@ export default function DoctorInfo() {
                 <DoctorPhoto photo={doctor.photo} name={doctor.name} />
 
                 <div className="flex-1">
-                  <h1 className="text-xl font-bold">{doctor.name}</h1>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h1 className="text-xl font-bold">{doctor.name}</h1>
+                    <PresenceLabel online={doctor.isOnline} />
+                  </div>
                   <p className="text-base font-semibold mb-5">{doctor.credentials}</p>
 
                   <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">

@@ -16,6 +16,7 @@ import {
 
 import { getCurrentUser, saveUser, getMyDeletionRequest } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
@@ -26,6 +27,7 @@ import { isValidPhone } from "../utils/validators";
 import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
 import DatePicker from "../components/DatePicker";
+import { PresenceLabel } from "../components/PresenceBadge";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -192,7 +194,10 @@ function DoctorCard({ doctor }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
       <DoctorPhoto photo={doctor.photo} name={doctor.name} />
-      <h1 className="text-lg font-bold">{doctor.name}</h1>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <h1 className="text-lg font-bold">{doctor.name}</h1>
+        <PresenceLabel online={doctor.isOnline} />
+      </div>
       <p className="text-sm font-semibold mb-4" style={{ color: Colors.muted }}>
         {doctor.credentials}
       </p>
@@ -431,6 +436,13 @@ export default function PatientBooking() {
     };
   }, [doctorId]);
 
+  // The doctor's activity status as of page load comes with their profile;
+  // the poll keeps it current for as long as the patient stays on the wizard.
+  const onlineIds = useOnlineDoctors([doctorId]);
+  const doctorIsOnline = onlineIds
+    ? onlineIds.has(Number(doctorId))
+    : Boolean(doctorDetail ? doctorDetail.is_online : passedDoctor?.isOnline);
+
   const doctor = useMemo(
     () => ({
       id: doctorId,
@@ -442,8 +454,9 @@ export default function PatientBooking() {
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",
+      isOnline: doctorIsOnline,
     }),
-    [doctorDetail, passedDoctor, doctorId]
+    [doctorDetail, passedDoctor, doctorId, doctorIsOnline]
   );
 
   const cheapestRate = useMemo(() => {

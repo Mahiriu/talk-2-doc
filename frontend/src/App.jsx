@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
 import { logout, getCurrentUser, isAuthenticated } from "./api/authService";
+import { usePresenceHeartbeat } from "./hooks/usePresence";
 
 function LegacyParamRedirect({ toPrefix }) {
     const { id } = useParams();
@@ -29,6 +30,7 @@ function LandingRoute() {
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
 import ErrorBoundary from "./components/ErrorBoundary";
+import UserGuideProvider from "./components/UserGuide";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
 import DoctorRegister from "./pages/DoctorRegister";
@@ -110,8 +112,11 @@ function PageTransition({ children }) {
 
 function App  () {
     useInactivityTimer();
+    usePresenceHeartbeat();
     return (
-        <>
+        // Wraps every route (rather than living inside one page) because the
+        // guided tour keeps running while it moves the user between pages.
+        <UserGuideProvider>
         <ScrollToTop/>
         <ToastNotifications/>
         <PageTransition>
@@ -165,7 +170,7 @@ function App  () {
         </Routes>
         </ErrorBoundary>
         </PageTransition>
-        </>
+        </UserGuideProvider>
     );
 }
 

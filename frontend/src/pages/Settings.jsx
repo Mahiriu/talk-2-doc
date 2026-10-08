@@ -15,6 +15,7 @@ import {
   Landmark,
   Download,
   ShieldAlert,
+  Compass,
 } from "lucide-react";
 
 import api from "../api/axios";
@@ -30,6 +31,7 @@ import {
   cancelAccountDeletion,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useUserGuide } from "../hooks/useUserGuide";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
@@ -39,6 +41,7 @@ import StatusModal from "../components/StatusModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
+import GuideTopics from "../components/GuideTopics";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -83,6 +86,7 @@ function getSections(role) {
     sections.push({ key: "support", label: "Support Center" });
   }
   sections.push(
+    { key: "guide", label: "User Guide" },
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
   return sections;
@@ -693,7 +697,8 @@ function PaymentMethodsPanel() {
   }
 
   return (
-    <div>
+    // data-guide marks this panel for the User Guide tour (see constants/userGuide.js).
+    <div data-guide="payment-methods">
       <PanelHeader
         title="Payment Methods"
         description="Enable the methods you accept and fill in your account details. Patients booking with you will only be able to choose from what you enable here — the rest show as unavailable."
@@ -954,6 +959,44 @@ function SupportPanel() {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
+// User Guide — the same guide the navbar's "?" button opens, readable in
+// place here. "Start guided tour" (and each topic's "Show me where") hands
+// over to the tour, which walks the user through the real pages and then
+// brings them back to this section.
+// --------------------------------------------------------------------------
+const GUIDE_SECTION_PATH = "/settings?section=guide";
+
+function UserGuidePanel() {
+  const { topics, startTour } = useUserGuide();
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div>
+          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+            User Guide
+          </h2>
+          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+            Everything you can do on Talk2Doc, one topic at a time. Open a topic to read about it, or take the
+            guided tour to be shown each one on the real pages.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => startTour({ returnTo: GUIDE_SECTION_PATH })}
+          className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
+        >
+          <Compass size={16} />
+          Start guided tour
+        </button>
+      </div>
+
+      <GuideTopics topics={topics} onShow={(topicKey) => startTour({ topicKey, returnTo: GUIDE_SECTION_PATH })} />
     </div>
   );
 }
@@ -1603,6 +1646,7 @@ export default function Settings() {
             {section === "backup" && <BackupPanel />}
             {section === "deletion" && <AccountDeletionPanel user={user} />}
             {section === "support" && role === "patient" && <SupportPanel />}
+            {section === "guide" && <UserGuidePanel />}
           </div>
         </div>
       </main>
