@@ -38,6 +38,20 @@ export const SPECIALIZATIONS = [
 
 export const TELEHEALTH_SPECIALIZATIONS = SPECIALIZATIONS.map((s) => s.label);
 
+// A doctor can hold several specializations; they're stored on the profile
+// as one comma-separated string (e.g. "Cardiology, Internal Medicine"), which
+// the keyword matching below already handles as-is.
+export function parseSpecializations(value) {
+  return (value || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+export function joinSpecializations(list) {
+  return list.join(", ");
+}
+
 // Specialization keywords are deliberately word-start stems (e.g. "cardiolog"
 // so it also catches "Cardiologist"), so only the leading edge is
 // word-bounded — except entries ending in "$", which mark a short/ambiguous

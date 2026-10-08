@@ -11,6 +11,7 @@ import {
   CalendarClock,
   FileText,
   ChevronDown,
+  Check,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -18,7 +19,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus, isValidLicenseNumber } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
-import { TELEHEALTH_SPECIALIZATIONS } from "../utils/specializations";
+import { TELEHEALTH_SPECIALIZATIONS, parseSpecializations, joinSpecializations } from "../utils/specializations";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
@@ -215,7 +216,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
     email: profile.email || "",
     gender: profile.gender || "",
     address: profile.address || "",
-    specialization: profile.specialization || "",
+    specializations: parseSpecializations(profile.specialization),
     work_experience_years: profile.work_experience_years ?? "",
     education: profile.education || "",
     license_number: profile.license_number || "",
@@ -230,6 +231,33 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   const [error, setError] = useState("");
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  // Specialization is multi-select: the dropdown stays open while options
+  // are toggled and closes on an outside click.
+  const [specOpen, setSpecOpen] = useState(false);
+  const specRef = useRef(null);
+  // A previously saved value that isn't one of the standard options (older
+  // free-text entries) stays listed so it isn't silently dropped on save.
+  const [specializationOptions] = useState(() => [
+    ...parseSpecializations(profile.specialization).filter((s) => !TELEHEALTH_SPECIALIZATIONS.includes(s)),
+    ...TELEHEALTH_SPECIALIZATIONS,
+  ]);
+
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (specRef.current && !specRef.current.contains(e.target)) setSpecOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const toggleSpecialization = (spec) =>
+    setForm((f) => ({
+      ...f,
+      specializations: f.specializations.includes(spec)
+        ? f.specializations.filter((s) => s !== spec)
+        : [...f.specializations, spec],
+    }));
 
   const handleSave = async () => {
     if (form.license_number.trim() && !isValidLicenseNumber(form.license_number.trim())) {
@@ -248,7 +276,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
         email: form.email?.trim() || undefined,
         gender: form.gender,
         address: form.address,
-        specialization: form.specialization,
+        specialization: joinSpecializations(form.specializations),
         work_experience_years: form.work_experience_years === "" ? null : Number(form.work_experience_years),
         education: form.education,
         license_number: form.license_number.trim() || null,
@@ -364,24 +392,61 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           </div>
           <div>
             <label className={labelClass}>Specialization</label>
-            <div className="relative">
-              <select
-                className={`${inputClass} appearance-none pr-8`}
-                value={form.specialization}
-                onChange={set("specialization")}
+            <div className="relative" ref={specRef}>
+              <button
+                type="button"
+                onClick={() => setSpecOpen((open) => !open)}
+                aria-haspopup="listbox"
+                aria-expanded={specOpen}
+                title={joinSpecializations(form.specializations)}
+                className={`${inputClass} pr-8 text-left`}
               >
-                <option value="">Select your specialization</option>
-                {form.specialization && !TELEHEALTH_SPECIALIZATIONS.includes(form.specialization) && (
-                  <option value={form.specialization}>{form.specialization}</option>
-                )}
-                {TELEHEALTH_SPECIALIZATIONS.map((spec) => (
-                  <option key={spec} value={spec}>
-                    {spec}
-                  </option>
-                ))}
-              </select>
+                <span className={`block truncate ${form.specializations.length ? "" : "text-gray-400"}`}>
+                  {form.specializations.length > 1
+                    ? `${form.specializations[0]} +${form.specializations.length - 1}`
+                    : form.specializations[0] || "Select your specialization(s)"}
+                </span>
+              </button>
               <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+
+              {specOpen && (
+                <div
+                  role="listbox"
+                  aria-multiselectable="true"
+                  className="absolute left-0 top-full z-10 mt-1 max-h-56 w-full min-w-[15rem] overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-lg"
+                >
+                  {specializationOptions.map((spec) => {
+                    const isSelected = form.specializations.includes(spec);
+                    return (
+                      <button
+                        key={spec}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => toggleSpecialization(spec)}
+                        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-teal-50 ${
+                          isSelected ? "font-medium text-teal-700" : "text-gray-700"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            isSelected ? "border-teal-500 bg-teal-500" : "border-gray-300 bg-white"
+                          }`}
+                        >
+                          {isSelected && <Check size={12} className="text-white" />}
+                        </span>
+                        <span className="truncate">{spec}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+            {form.specializations.length > 1 && (
+              <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>
+                {joinSpecializations(form.specializations)}
+              </p>
+            )}
           </div>
           <div>
             <label className={labelClass}>Education</label>

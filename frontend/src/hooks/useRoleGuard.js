@@ -13,9 +13,8 @@ import { getCurrentUser, isAuthenticated } from "../api/authService";
 // redirected away.
 //
 // `guestRedirectTo` lets a page send an unauthenticated visitor somewhere
-// different from a wrong-role logged-in user — e.g. PatientBooking sends a
-// guest who clicked "Book Now" to /patient-register (they need an account
-// first), but still sends a logged-in doctor who wandered in to /login.
+// different from a wrong-role logged-in user (e.g. straight to a
+// registration page). When omitted, guests go to `redirectTo` as well.
 export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest = false, guestRedirectTo } = {}) {
   const navigate = useNavigate();
 

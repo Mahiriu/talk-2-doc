@@ -314,16 +314,34 @@ export default function PatientOverview() {
 
   // Both dropdowns are multi-select: picking an option toggles it and leaves
   // the dropdown open so more can be added.
-  const toggleValue = (value) => (prev) =>
-    prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value];
+  const toggleValue = (list, value) =>
+    list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
-  const handleSelectSpecialization = (value) => setSpecializations(toggleValue(value));
+  // The two filters narrow each other: each dropdown only offers options
+  // that have a doctor in combination with what's picked in the other one.
+  const options = available.narrow(specializations, regions);
 
-  const handleSelectRegion = (value) => setRegions(toggleValue(value));
+  // Changing one filter also drops any pick in the other that no longer has
+  // a doctor in combination with it, so the results can't end up empty.
+  const changeSpecializations = (next) => {
+    setSpecializations(next);
+    const stillOffered = available.narrow(next, []).regions;
+    setRegions((prev) => prev.filter((r) => stillOffered.includes(r)));
+  };
 
-  const clearSpecializations = () => setSpecializations([]);
+  const changeRegions = (next) => {
+    setRegions(next);
+    const stillOffered = available.narrow([], next).specializations;
+    setSpecializations((prev) => prev.filter((s) => stillOffered.includes(s)));
+  };
 
-  const clearRegions = () => setRegions([]);
+  const handleSelectSpecialization = (value) => changeSpecializations(toggleValue(specializations, value));
+
+  const handleSelectRegion = (value) => changeRegions(toggleValue(regions, value));
+
+  const clearSpecializations = () => changeSpecializations([]);
+
+  const clearRegions = () => changeRegions([]);
 
   // Neither has a backend field, so both are applied on the already-fetched
   // list. A doctor is shown if they match ANY selected specialization and ANY
@@ -402,10 +420,10 @@ export default function PatientOverview() {
                   <div className="mt-1 flex flex-col gap-0.5 border-t border-gray-100 pt-1">
                     {available.loading ? (
                       <p className="px-2 py-1.5 text-sm text-gray-400">Loading…</p>
-                    ) : available.regions.length === 0 ? (
+                    ) : options.regions.length === 0 ? (
                       <p className="px-2 py-1.5 text-sm text-gray-400">No regions available yet</p>
                     ) : (
-                      available.regions.map((label) => (
+                      options.regions.map((label) => (
                         <button
                           key={label}
                           type="button"
@@ -461,10 +479,10 @@ export default function PatientOverview() {
                   <div className="mt-1 flex flex-col gap-0.5 border-t border-gray-100 pt-1">
                     {available.loading ? (
                       <p className="px-2 py-1.5 text-sm text-gray-400">Loading…</p>
-                    ) : available.specializations.length === 0 ? (
+                    ) : options.specializations.length === 0 ? (
                       <p className="px-2 py-1.5 text-sm text-gray-400">No specializations available yet</p>
                     ) : (
-                      available.specializations.map((label) => (
+                      options.specializations.map((label) => (
                         <button
                           key={label}
                           type="button"

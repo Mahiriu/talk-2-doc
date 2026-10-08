@@ -161,6 +161,23 @@ const Landing = () => {
   const [regionOpen, setRegionOpen] = useState(false);
   // Only specializations/regions that currently have a bookable doctor.
   const available = useDoctorFilterOptions();
+  // The two dropdowns narrow each other: each only offers options that have
+  // a doctor in combination with what's picked in the other one.
+  const options = available.narrow(specializations, regions);
+
+  // Changing one filter also drops any pick in the other that no longer has
+  // a doctor in combination with it, so the search can't come back empty.
+  const changeSpecializations = (next) => {
+    setSpecializations(next);
+    const stillOffered = available.narrow(next, []).regions;
+    setRegions((prev) => prev.filter((r) => stillOffered.includes(r)));
+  };
+
+  const changeRegions = (next) => {
+    setRegions(next);
+    const stillOffered = available.narrow([], next).specializations;
+    setSpecializations((prev) => prev.filter((s) => stillOffered.includes(s)));
+  };
 
   const specRef = useRef(null);
   const regionRef = useRef(null);
@@ -209,10 +226,10 @@ return (
           placeholder="Specializations"
           allLabel="All Specializations"
           emptyLabel="No specializations available yet"
-          options={available.specializations}
+          options={options.specializations}
           loading={available.loading}
           selected={specializations}
-          onChange={setSpecializations}
+          onChange={changeSpecializations}
         />
 
         <MultiSelectDropdown
@@ -226,10 +243,10 @@ return (
           placeholder="Select Region (optional)"
           allLabel="All Regions (Anywhere)"
           emptyLabel="No regions available yet"
-          options={available.regions}
+          options={options.regions}
           loading={available.loading}
           selected={regions}
-          onChange={setRegions}
+          onChange={changeRegions}
         />
       </div>
     <button

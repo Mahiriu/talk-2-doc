@@ -233,9 +233,10 @@ function useFilePreview(file) {
 }
 
 export default function PatientBooking() {
-  // Guests can browse doctors freely, but booking requires an account —
-  // send a logged-out visitor to register instead of the generic login page.
-  useRoleGuard(["patient"], "/login", { guestRedirectTo: "/patient-register" });
+  // Guests can browse doctors freely, but booking requires an account — a
+  // logged-out visitor who clicks "Book Now" is sent to log in (the login
+  // page links on to registration for anyone without an account yet).
+  useRoleGuard(["patient"], "/login");
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
