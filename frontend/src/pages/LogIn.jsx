@@ -4,6 +4,7 @@ import Logo from "../assets/logo.png";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { login, googleAuth, extractError, resendVerification } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
+import { takePendingBooking } from "../utils/pendingBooking";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
@@ -45,6 +46,21 @@ export default function LogIn() {
     const [resendCooldown, setResendCooldown] = useState(0);
 
     const navigate = useNavigate();
+
+    // A guest who clicked "Book Now" was sent here to log in first — carry
+    // them on to that doctor's booking page instead of the dashboard. Only
+    // patients can book, so a doctor logging in just drops the pending pick.
+    const goAfterLogin = (user) => {
+        const pendingDoctor = takePendingBooking();
+        if (user.role === "doctor") {
+            navigate("/doctor-dashboard");
+        } else if (pendingDoctor) {
+            navigate("/patient-booking", { state: { doctor: pendingDoctor } });
+        } else {
+            navigate("/patient-dashboard");
+        }
+    };
+
     const [searchParams, setSearchParams] = useSearchParams();
     const resetFlowParam = searchParams.get("reset_flow") === "true";
     const resetEmailParam = searchParams.get("email") || "";
@@ -172,9 +188,7 @@ export default function LogIn() {
             const data = await login(email, password);   // <-- one clean call
             clearSession(SESSION_KEY);
             setStatusModal({ status: "success", title: "You are successfully logged in!" });
-            setTimeout(() => {
-                navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
-            }, 900);
+            setTimeout(() => goAfterLogin(data.user), 900);
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));    // <-- readable message from service, e.g. wrong password
@@ -193,9 +207,7 @@ export default function LogIn() {
             const data = await googleAuth(credentialResponse.credential, null);
             clearSession(SESSION_KEY);
             setStatusModal({ status: "success", title: "You are successfully logged in!" });
-            setTimeout(() => {
-                navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
-            }, 900);
+            setTimeout(() => goAfterLogin(data.user), 900);
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));
