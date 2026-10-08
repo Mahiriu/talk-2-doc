@@ -14,6 +14,7 @@ import { resolveMediaUrl } from "../api/axios";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
+import ExploreMenu from "./ExploreMenu";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -194,6 +195,9 @@ export default function Navbar({ active }) {
             clustered together on the right instead of `justify-between`
             spreading them apart on wide screens. */}
         <div className="flex items-center gap-4">
+          {/* Guests only: site links from the footer, as their own control
+              rather than extra rows in the mobile hamburger menu. */}
+          {!authed && <ExploreMenu onOpen={() => setMenuOpen(false)} />}
           <nav className="hidden items-center gap-2 sm:flex">
             {authed
               ? navItems.map(({ key, label, Icon, to }) => (
