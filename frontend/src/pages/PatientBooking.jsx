@@ -14,7 +14,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 
-import { getCurrentUser, saveUser, getMyDeletionRequest } from "../api/authService";
+import { getCurrentUser, saveUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
+import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
@@ -245,6 +246,13 @@ export default function PatientBooking() {
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
+
+  // A guest is about to be redirected to /login by the guard above — remember
+  // the doctor they picked so logging in brings them straight back here.
+  useEffect(() => {
+    if (!isAuthenticated() && passedDoctor) savePendingBooking(passedDoctor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [step, setStep] = useState(1);
 
