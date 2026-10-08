@@ -7,9 +7,11 @@ import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useOnlineDoctors } from "../hooks/usePresence";
 import Navbar from "../components/Navbar";
 import JoinCallModal from "../components/JoinCallModal";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
+import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 
 // `meet_available` (from AppointmentOutSchema) is the backend's precise
 // "can this call be joined right now" signal — false once the appointment is
@@ -86,6 +88,7 @@ function mapOtherDoctor(doctor) {
     field: doctor.specialization || "General Medicine",
     location: doctor.practice_location || "Location not set",
     photoUrl: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
+    isOnline: Boolean(doctor.is_online),
   };
 }
 
@@ -109,27 +112,30 @@ function avatarColors(name) {
   return colors[Math.abs(a) % colors.length];
 }
 
-function Avatar({ name, photoUrl, size = "h-10 w-10" }) {
-  if (photoUrl) {
-    return (
-      <img
-        src={photoUrl}
-        alt={name}
-        className={`${size} shrink-0 rounded-full object-cover`}
-      />
-    );
-  }
+// `online` is the doctor's activity status, shown as a dot on the avatar.
+function Avatar({ name, photoUrl, online, size = "h-10 w-10" }) {
   return (
-    <span
-      className={`flex ${size} shrink-0 items-center justify-center rounded-full text-xs font-semibold`}
-      style={{ background: avatarColors(name), color: "#374151" }}
-    >
-      {nicknames(name)}
+    <span className={`relative ${size} shrink-0`}>
+      {photoUrl ? (
+        <img
+          src={photoUrl}
+          alt={name}
+          className={`${size} rounded-full object-cover`}
+        />
+      ) : (
+        <span
+          className={`flex ${size} items-center justify-center rounded-full text-xs font-semibold`}
+          style={{ background: avatarColors(name), color: "#374151" }}
+        >
+          {nicknames(name)}
+        </span>
+      )}
+      <PresenceDot online={online} size="h-3 w-3" />
     </span>
   );
 }
 
-function CardView({ a, doctor, onBlockedJoin }) {
+function CardView({ a, doctor, online, onBlockedJoin }) {
   const date = appointmentDateTime(a);
   const name = doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : "Doctor";
   const photoUrl = doctor?.profile_picture
@@ -143,7 +149,7 @@ function CardView({ a, doctor, onBlockedJoin }) {
       style={{ background: Colors.panel, border: `1px solid ${Colors.cardBorder}` }}
     >
       <div className="flex items-start gap-3">
-        <Avatar name={name} photoUrl={photoUrl} size="h-9 w-9" />
+        <Avatar name={name} photoUrl={photoUrl} online={online} size="h-9 w-9" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -162,9 +168,12 @@ function CardView({ a, doctor, onBlockedJoin }) {
             </span>
           </div>
           <div className="mt-1 flex items-center justify-between gap-2">
-            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-              {a.consultation_type}
-            </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+                {a.consultation_type}
+              </p>
+              <PresenceLabel online={online} />
+            </div>
             {a.status === "pending_confirmation" && (
               <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200">
                 {a.is_reschedule ? "Reschedule Pending" : "Pending Confirmation"}
@@ -205,7 +214,7 @@ function CardView({ a, doctor, onBlockedJoin }) {
   );
 }
 
-function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsById, onBlockedJoin }) {
+function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsById, isDoctorOnline, onBlockedJoin }) {
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
       <h2 className="text-center text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -246,7 +255,13 @@ function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsByI
           </p>
         ) : viewing.length ? (
           viewing.map((a) => (
-            <CardView key={a.id} a={a} doctor={doctorsById[a.doctor_id]} onBlockedJoin={onBlockedJoin} />
+            <CardView
+              key={a.id}
+              a={a}
+              doctor={doctorsById[a.doctor_id]}
+              online={isDoctorOnline(a.doctor_id, doctorsById[a.doctor_id]?.is_online ?? a.doctor_is_online)}
+              onBlockedJoin={onBlockedJoin}
+            />
           ))
         ) : (
           <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
@@ -356,6 +371,12 @@ export default function PatientDashboard() {
 
   const viewing = tab === "upcoming" ? upcoming : recent;
 
+  // Activity status. Every doctor arrives with it as of page load; the poll
+  // keeps the dots current while the dashboard stays open. Until its first
+  // result lands, fall back to what came with the doctor.
+  const onlineIds = useOnlineDoctors([...Object.keys(doctorsById).map(Number), ...otherDoctors.map((d) => d.id)]);
+  const isDoctorOnline = (doctorId, fallback) => (onlineIds ? onlineIds.has(doctorId) : Boolean(fallback));
+
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-slate-50 via-white to-teal-100/40" style={{ color: Colors.textDark }}>
       <Navbar active="dashboard" />
@@ -381,7 +402,7 @@ export default function PatientDashboard() {
           <div className="space-y-6 lg:col-span-2">
 
             <div className="lg:hidden">
-              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} onBlockedJoin={handleBlockedJoin} />
+              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} isDoctorOnline={isDoctorOnline} onBlockedJoin={handleBlockedJoin} />
             </div>
 
             <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
@@ -410,11 +431,14 @@ export default function PatientDashboard() {
                       className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar name={d.name} photoUrl={d.photoUrl} />
+                        <Avatar name={d.name} photoUrl={d.photoUrl} online={isDoctorOnline(d.id, d.isOnline)} />
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-                            {d.name}
-                          </p>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                              {d.name}
+                            </p>
+                            <PresenceLabel online={isDoctorOnline(d.id, d.isOnline)} />
+                          </div>
                           <p className="truncate text-xs" style={{ color: Colors.textMute }}>
                             {d.field}
                           </p>
@@ -463,7 +487,7 @@ export default function PatientDashboard() {
           </div>
 
           <aside className="hidden lg:col-span-1 lg:block">
-            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} onBlockedJoin={handleBlockedJoin} />
+            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} isDoctorOnline={isDoctorOnline} onBlockedJoin={handleBlockedJoin} />
           </aside>
         </div>
       </main>

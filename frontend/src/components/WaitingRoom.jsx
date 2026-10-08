@@ -182,8 +182,9 @@ export default function WaitingRoom({
   // mounted (still ticking: elapsed timer, AI Scribe recording, mic/camera
   // state, presence) whenever callJoined is true, even while showCall is
   // false. That split is what lets the in-call "back" arrow return to this
-  // waiting-room view without ending anything — only Leave Call / End
-  // Meeting actually flip callJoined back to false.
+  // waiting-room view without ending anything — only the doctor's End
+  // Meeting (or the meeting ending from the other side) flips callJoined
+  // back to false; the patient has no leave button of their own.
   const [callJoined, setCallJoined] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [meetBusy, setMeetBusy] = useState(false);
@@ -269,7 +270,7 @@ export default function WaitingRoom({
   // Whichever side has joined the call (whether they're currently looking at
   // it or stepped back to this waiting-room view) needs to be kicked out the
   // moment the *other* side ends the meeting (or the appointment gets
-  // cancelled from under it) — otherwise a patient who never clicked "Leave"
+  // cancelled from under it) — otherwise the patient (who has no leave button)
   // would be stuck with a call session running in the background forever.
   // The doctor's own "End Meeting" click already closes their own session
   // directly (see handleEnd); this effect is what closes it for whoever
@@ -710,8 +711,7 @@ export default function WaitingRoom({
         // Hidden (not unmounted) while showCall is false, so stepping back to
         // this view via CallStub's back arrow doesn't reset the elapsed
         // timer, mic/camera state, chat dock, or AI Scribe's recording —
-        // everything just keeps running off-screen until Leave/End actually
-        // tears it down.
+        // everything just keeps running off-screen until the meeting ends.
         <div className={showCall ? undefined : "hidden"}>
           <CallStub
             myName={myName}
@@ -722,10 +722,6 @@ export default function WaitingRoom({
             startedAt={meetingStartedAt}
             isDoctor={isDoctor}
             onEnd={handleEnd}
-            onLeave={() => {
-              setShowCall(false);
-              setCallJoined(false);
-            }}
             onBack={() => setShowCall(false)}
             messages={messages}
             onSendMessage={onSendMessage}

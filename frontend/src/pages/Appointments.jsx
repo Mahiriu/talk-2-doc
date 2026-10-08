@@ -6,8 +6,6 @@ import {
   DoorOpen,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
-  X,
   XCircle,
   CalendarClock,
   Banknote,
@@ -207,6 +205,23 @@ function StatusBadge({ status, isReschedule, cancellationReason }) {
   );
 }
 
+// Per-appointment action buttons (Go to Room, Reschedule, Cancel, …). One
+// shared shape so every button in the row lines up; the tone carries meaning.
+// flex-1 lets the buttons split a phone-width row evenly, sm:flex-none gives
+// them their natural width once there is room.
+const ACTION_BUTTON =
+  "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold transition sm:flex-none";
+const ACTION_TONES = {
+  primary: "border-blue-600 bg-blue-600 text-white hover:bg-blue-700 active:scale-95 cursor-pointer",
+  muted: "border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 cursor-pointer",
+  teal: "border-teal-200 bg-white text-teal-700 hover:bg-teal-50 active:scale-95 cursor-pointer",
+  danger: "border-red-200 bg-white text-red-600 hover:bg-red-50 active:scale-95 cursor-pointer",
+  emerald: "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 active:scale-95 cursor-pointer",
+  amber: "border-amber-200 bg-white text-amber-600 hover:bg-amber-50 active:scale-95 cursor-pointer",
+  reviewed: "border-transparent text-emerald-600",
+  disabled: "border-slate-200 bg-white text-slate-300 cursor-not-allowed",
+};
+
 function checkStartingSoonOrLive(a) {
   if (!a) return { isStarting: false, isLive: false };
   if (a.status === "in_progress" || Boolean(a.meeting_started_at) || a.doctor_in_call) {
@@ -271,44 +286,6 @@ export default function Appointments() {
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
-  const [openActionsId, setOpenActionsId] = useState(null);
-  const [dropdownAlign, setDropdownAlign] = useState("right");
-
-  const handleToggleActions = (e, appointmentId) => {
-    if (openActionsId === appointmentId) {
-      setOpenActionsId(null);
-    } else {
-      const rect = e.currentTarget.getBoundingClientRect();
-      // Dropdown menu is ~224px wide (w-56).
-      // If the button's right edge is near the left screen border (rect.right < 240),
-      // a right-aligned dropdown extends off-screen to the left into negative coordinates.
-      // In that scenario, align left (left-0) so it extends inward to the right.
-      const align = rect.right < 240 ? "left" : "right";
-      setDropdownAlign(align);
-      setOpenActionsId(appointmentId);
-    }
-  };
-
-  useEffect(() => {
-    const handleOutsideClick = (e) => {
-      if (openActionsId !== null && !e.target.closest(`[data-actions-dropdown="${openActionsId}"]`)) {
-        setOpenActionsId(null);
-      }
-    };
-    const handleResize = () => {
-      if (openActionsId !== null) {
-        setOpenActionsId(null);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("touchstart", handleOutsideClick);
-    window.addEventListener("resize", handleResize);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("touchstart", handleOutsideClick);
-      window.removeEventListener("resize", handleResize);
-    };
-  }, [openActionsId]);
 
   // Patient-only: how many of the 3 weekly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
@@ -677,235 +654,150 @@ export default function Appointments() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <MeetingTimer
-                        scheduleDate={a.schedule_date}
-                        scheduleTime={a.schedule_time}
-                        durationMinutes={a.duration_minutes}
-                        status={a.status}
-                        meetingStartedAt={a.meeting_started_at}
-                        compact
+                  {/* Timer and status, always in view: under the name on a phone,
+                      on the right from sm up. */}
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    <MeetingTimer
+                      scheduleDate={a.schedule_date}
+                      scheduleTime={a.schedule_time}
+                      durationMinutes={a.duration_minutes}
+                      status={a.status}
+                      meetingStartedAt={a.meeting_started_at}
+                      compact
+                    />
+                    <StatusBadge
+                      status={a.status}
+                      isReschedule={a.is_reschedule}
+                      cancellationReason={a.cancellation_reason}
+                    />
+                    {(a.status === "cancelled" || a.status === "canceled_refunded") && (a.is_paid || a.refund_status || a.status === "canceled_refunded") && (
+                      <RefundStatusBadge
+                        status={
+                          a.refund_status
+                            ? a.refund_status
+                            : a.status === "canceled_refunded"
+                            ? "approved"
+                            : a.is_paid
+                            ? "pending"
+                            : null
+                        }
                       />
-                      <StatusBadge
-                        status={a.status}
-                        isReschedule={a.is_reschedule}
-                        cancellationReason={a.cancellation_reason}
-                      />
-                      {(a.status === "cancelled" || a.status === "canceled_refunded") && (a.is_paid || a.refund_status || a.status === "canceled_refunded") && (
-                        <RefundStatusBadge
-                          status={
-                            a.refund_status
-                              ? a.refund_status
-                              : a.status === "canceled_refunded"
-                              ? "approved"
-                              : a.is_paid
-                              ? "pending"
-                              : null
-                          }
-                        />
-                      )}
-                    </div>
+                    )}
+                  </div>
 
-                    {/* Actions Dropdown */}
-                    {(() => {
-                      const { isStarting, isLive } = checkStartingSoonOrLive(a);
-                      const isActionsOpen = openActionsId === a.id;
-
-                      return (
-                        <div
-                          className={`relative ml-auto sm:ml-0 ${isActionsOpen ? "z-30" : ""}`}
-                          data-actions-dropdown={a.id}
-                        >
+                  {/* Everything the user can do with this appointment, as its
+                      own full-width row so the buttons never compete with the
+                      name or the badges for space. On a phone the buttons
+                      share the row equally and wrap when they don't fit; from
+                      sm up they keep their natural width, right-aligned.
+                      data-guide marks the row for the User Guide tour (see
+                      constants/userGuide.js). */}
+                  {(() => {
+                    const { isStarting, isLive } = checkStartingSoonOrLive(a);
+                    const liveBadge = isStarting && (
+                      <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-[10px] font-bold leading-none animate-pulse">
+                        {isLive ? "Live" : "Ready"}
+                      </span>
+                    );
+                    return (
+                      <div
+                        data-guide="appointment-actions"
+                        className="flex w-full flex-wrap items-center gap-2 border-t pt-3 sm:basis-full sm:justify-end"
+                        style={{ borderColor: Colors.cardBorder }}
+                      >
+                        {a.room_available ? (
+                          <Link
+                            to={`/room/${a.id}`}
+                            state={{ appointment: a }}
+                            className={`${ACTION_BUTTON} ${ACTION_TONES.primary}`}
+                          >
+                            <DoorOpen size={14} />
+                            {view === "archive" ? "View Conversation" : "Go to Room"}
+                            {liveBadge}
+                          </Link>
+                        ) : (
                           <button
                             type="button"
-                            data-guide="appointment-actions"
-                            onClick={(e) => handleToggleActions(e, a.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 hover:bg-slate-50 transition active:scale-95 cursor-pointer"
-                            aria-haspopup="true"
-                            aria-expanded={isActionsOpen}
+                            onClick={() => setRoomNotice(explainRoomUnavailable(a))}
+                            className={`${ACTION_BUTTON} ${ACTION_TONES.muted}`}
                           >
-                            Actions
-                            {isStarting && (
-                              <span className="inline-flex items-center rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none animate-pulse">
-                                {isLive ? "Live" : "Ready"}
-                              </span>
-                            )}
-                            <ChevronDown
-                              size={14}
-                              className={`text-slate-400 transition-transform duration-200 ${
-                                isActionsOpen ? "rotate-180" : ""
-                              }`}
-                            />
+                            <DoorOpen size={14} />
+                            Go to Room
                           </button>
+                        )}
 
-                          {isActionsOpen && (
-                            <div
-                              className={`absolute ${
-                                dropdownAlign === "left" ? "left-0 right-auto" : "right-0 left-auto"
-                              } sm:left-auto sm:right-0 top-full mt-1.5 z-30 w-56 max-w-[calc(100vw-2.5rem)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg`}
+                        {canPatientReschedule && (
+                          <button
+                            type="button"
+                            onClick={() => setRescheduleAppointment(a)}
+                            className={`${ACTION_BUTTON} ${ACTION_TONES.teal}`}
+                          >
+                            <CalendarClock size={14} />
+                            Reschedule
+                          </button>
+                        )}
+
+                        {canCancel && (
+                          <button
+                            type="button"
+                            onClick={() => (isCancelling ? closeCancel() : openCancel(a.id))}
+                            className={`${ACTION_BUTTON} ${ACTION_TONES.danger}`}
+                          >
+                            <XCircle size={14} />
+                            {isCancelling ? "Never Mind" : "Cancel"}
+                          </button>
+                        )}
+                        {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancellationBlocked && (
+                          <button
+                            type="button"
+                            disabled
+                            title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+                            className={`${ACTION_BUTTON} ${ACTION_TONES.disabled}`}
+                          >
+                            <XCircle size={14} />
+                            Cancel (Limit Reached)
+                          </button>
+                        )}
+
+                        {/* Doctor, Archive tab */}
+                        {view === "archive" && isDoctor && (a.has_emr || a.status === "completed") && (
+                          <Link to={`/emr/${a.id}`} className={`${ACTION_BUTTON} ${ACTION_TONES.emerald}`}>
+                            {a.has_emr ? <FileText size={14} /> : <FilePlus2 size={14} />}
+                            {a.has_emr ? "View/Edit EMR" : "Create EMR"}
+                          </Link>
+                        )}
+                        {view === "archive" && isDoctor && a.has_scribe_transcript && (
+                          <button
+                            type="button"
+                            onClick={() => setTranscriptAppointment(a)}
+                            className={`${ACTION_BUTTON} ${ACTION_TONES.emerald}`}
+                          >
+                            <ScrollText size={14} />
+                            View Transcript
+                          </button>
+                        )}
+
+                        {/* Patient, Archive tab */}
+                        {view === "archive" && !isDoctor && a.status === "completed" && (
+                          a.has_review ? (
+                            <span className={`${ACTION_BUTTON} ${ACTION_TONES.reviewed}`}>
+                              <Star size={14} fill="currentColor" />
+                              Reviewed
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setRatingAppointment(a)}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.amber}`}
                             >
-                              <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                                Actions
-                              </div>
-
-                              <div className="space-y-0.5">
-                                {/* Go to Room */}
-                                {a.room_available ? (
-                                  <Link
-                                    to={`/room/${a.id}`}
-                                    state={{ appointment: a }}
-                                    onClick={() => setOpenActionsId(null)}
-                                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition"
-                                  >
-                                    <span className="inline-flex items-center gap-2">
-                                      <DoorOpen size={14} className="text-blue-600" />
-                                      {view === "archive" ? "View Conversation" : "Go to Room"}
-                                    </span>
-                                    {isStarting && (
-                                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                        {isLive ? "Live" : "Ready"}
-                                      </span>
-                                    )}
-                                  </Link>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionsId(null);
-                                      setRoomNotice(explainRoomUnavailable(a));
-                                    }}
-                                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition cursor-pointer"
-                                  >
-                                    <span className="inline-flex items-center gap-2">
-                                      <DoorOpen size={14} className="text-slate-400" />
-                                      Go to Room
-                                    </span>
-                                    {isStarting && (
-                                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                        {isLive ? "Live" : "Ready"}
-                                      </span>
-                                    )}
-                                  </button>
-                                )}
-
-                                {/* Reschedule */}
-                                {canPatientReschedule && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionsId(null);
-                                      setRescheduleAppointment(a);
-                                    }}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-700 transition cursor-pointer"
-                                  >
-                                    <CalendarClock size={14} className="text-teal-600" />
-                                    Reschedule Meeting
-                                  </button>
-                                )}
-
-                                {/* Cancel */}
-                                {canCancel && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionsId(null);
-                                      isCancelling ? closeCancel() : openCancel(a.id);
-                                    }}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-red-600 hover:bg-red-50 transition cursor-pointer"
-                                  >
-                                    <XCircle size={14} />
-                                    {isCancelling ? "Never Mind" : "Cancel"}
-                                  </button>
-                                )}
-                                {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancellationBlocked && (
-                                  <div
-                                    title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-300 cursor-not-allowed"
-                                  >
-                                    <XCircle size={14} />
-                                    Cancel (Limit Reached)
-                                  </div>
-                                )}
-
-                                {/* Doctor Archive Actions */}
-                                {view === "archive" && isDoctor && (
-                                  <>
-                                    {a.has_emr ? (
-                                      <Link
-                                        to={`/emr/${a.id}`}
-                                        onClick={() => setOpenActionsId(null)}
-                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition"
-                                      >
-                                        <FileText size={14} />
-                                        View/Edit EMR
-                                      </Link>
-                                    ) : a.status === "completed" ? (
-                                      <Link
-                                        to={`/emr/${a.id}`}
-                                        onClick={() => setOpenActionsId(null)}
-                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition"
-                                      >
-                                        <FilePlus2 size={14} />
-                                        Create EMR
-                                      </Link>
-                                    ) : null}
-                                    {a.has_scribe_transcript && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenActionsId(null);
-                                          setTranscriptAppointment(a);
-                                        }}
-                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
-                                      >
-                                        <ScrollText size={14} />
-                                        View Transcript
-                                      </button>
-                                    )}
-                                  </>
-                                )}
-
-                                {/* Patient Archive Actions */}
-                                {view === "archive" && !isDoctor && a.status === "completed" && (
-                                  a.has_review ? (
-                                    <div className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-600">
-                                      <Star size={14} fill="currentColor" />
-                                      Reviewed
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenActionsId(null);
-                                        setRatingAppointment(a);
-                                      }}
-                                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-amber-600 hover:bg-amber-50 transition cursor-pointer"
-                                    >
-                                      <Star size={14} />
-                                      Rate Doctor
-                                    </button>
-                                  )
-                                )}
-                              </div>
-
-                              {/* Close Actions Button */}
-                              <div className="border-t border-slate-100 pt-1 mt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setOpenActionsId(null)}
-                                  className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 transition cursor-pointer"
-                                >
-                                  <X size={13} />
-                                  Close Actions
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </div>
+                              <Star size={14} />
+                              Rate Doctor
+                            </button>
+                          )
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Step 2 Path A & B Doctor: Initial Booking Awaiting Confirmation */}
                   {isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (

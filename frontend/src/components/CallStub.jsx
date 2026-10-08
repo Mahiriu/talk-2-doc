@@ -820,7 +820,6 @@ export default function CallStub({
   startedAt,
   isDoctor,
   onEnd,
-  onLeave,
   onBack,
   messages = [],
   onSendMessage,
@@ -1169,16 +1168,21 @@ export default function CallStub({
           );
         })()}
 
-        <button
-          type="button"
-          onClick={isDoctor ? handleEnd : onLeave}
-          disabled={ending}
-          className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold disabled:opacity-60"
-          style={{ background: Colors.danger }}
-        >
-          {ending ? <Loader2 size={18} className="animate-spin" /> : <PhoneOff size={18} />}
-          {isDoctor ? (ending ? "Ending…" : "End Meeting") : "Leave Call"}
-        </button>
+        {/* Only the doctor can end the meeting. The patient has no leave
+            button: they stay in the call until the doctor ends it (the back
+            arrow above still takes them to the chat without hanging up). */}
+        {isDoctor && (
+          <button
+            type="button"
+            onClick={handleEnd}
+            disabled={ending}
+            className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold disabled:opacity-60"
+            style={{ background: Colors.danger }}
+          >
+            {ending ? <Loader2 size={18} className="animate-spin" /> : <PhoneOff size={18} />}
+            {ending ? "Ending…" : "End Meeting"}
+          </button>
+        )}
       </div>
 
       {/* Real-time notice modal when doctor opens AI Scribe */}
