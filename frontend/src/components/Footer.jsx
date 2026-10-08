@@ -1,13 +1,6 @@
 import { Link } from "react-router-dom";
 import Logo from "../assets/logo.png";
-
-const siteMapLinks = [
-  { label: "Find a Doctor", to: "/patient-overview" },
-  { label: "Conditions", to: "/#conditions" },
-  { label: "Services", to: "/#services" },
-  { label: "Support Center", to: "/contact-us" },
-  { label: "FAQ", to: "/#faq" },
-];
+import { SITE_MAP_LINKS } from "../utils/siteLinks";
 
 const legalLinks = [
   { label: "Privacy Policy", to: "/privacy-policy" },
@@ -98,7 +91,7 @@ export default function Footer() {
             </button>
           </div>
 
-          <LinkColumn title="Site Map" links={siteMapLinks} />
+          <LinkColumn title="Site Map" links={SITE_MAP_LINKS} />
           <LinkColumn title="Legal" links={legalLinks} />
         </div>
       </div>
