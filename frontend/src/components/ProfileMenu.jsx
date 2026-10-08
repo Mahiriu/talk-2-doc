@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ChevronDown, User, Settings } from "lucide-react";
-import { getCurrentUser } from "../api/authService";
+import { Link, useNavigate } from "react-router-dom";
+import { ChevronDown, User, Settings, LogOut } from "lucide-react";
+import { getCurrentUser, logout } from "../api/authService";
+import LogoutConfirmModal from "./LogoutConfirmModal";
 
 const GREEN = "#16a34a";
 const BORDER = "#eef0f2";
@@ -23,12 +24,21 @@ function avatarColor(name) {
   return colors[Math.abs(a) % colors.length];
 }
 
-// Avatar + small green chevron badge that opens a "Profile / Settings"
-// dropdown. Used in every logged-in header (patient and doctor alike) so
+// Avatar + small green chevron badge that opens a "Profile / Settings /
+// Log out" dropdown. Used in every logged-in header (patient and doctor alike) so
 // there's one consistent account menu instead of a dead-end avatar.
 export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
   const [open, setOpen] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const rootRef = useRef(null);
+  const navigate = useNavigate();
+
+  // Logging out lands on the public landing page rather than the login form.
+  const confirmLogout = () => {
+    logout();
+    setShowLogoutConfirm(false);
+    navigate("/");
+  };
 
   const user = getCurrentUser();
   const displayName = name || (user ? `${user.first_name} ${user.last_name}`.trim() : "Account");
@@ -94,8 +104,27 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
             <Settings size={16} className="text-teal-500" />
             Settings
           </Link>
+          <div className="my-1 border-t" style={{ borderColor: BORDER }} />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              setShowLogoutConfirm(true);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50"
+          >
+            <LogOut size={16} />
+            Log out
+          </button>
         </div>
       )}
+
+      <LogoutConfirmModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={confirmLogout}
+      />
     </div>
   );
 }

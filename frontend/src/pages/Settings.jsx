@@ -21,7 +21,6 @@ import api from "../api/axios";
 import {
   getCurrentUser,
   saveUser,
-  logout,
   extractError,
   changePassword,
   setPassword,
@@ -37,7 +36,6 @@ import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
-import LogoutConfirmModal from "../components/LogoutConfirmModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
@@ -1527,7 +1525,6 @@ export default function Settings() {
   const [searchParams] = useSearchParams();
   const initialSection = searchParams.get("section") || "account";
   const [section, setSection] = useState(initialSection);
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   // On mobile each section is its own full-screen view (list, then detail);
   // on md+ screens the list and detail panel always show side by side, so
   // this flag only ever matters below the md breakpoint.
@@ -1549,11 +1546,6 @@ export default function Settings() {
   // redirects it away before render.
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const sections = getSections(role);
-
-  const confirmLogout = () => {
-    logout();
-    navigate("/login");
-  };
 
   if (section === "audit") {
     return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
@@ -1592,15 +1584,6 @@ export default function Settings() {
                 {label}
               </button>
             ))}
-            <div className="my-2 hidden border-t md:block" style={{ borderColor: Colors.cardBorder }} />
-            <button
-              type="button"
-              onClick={() => setShowLogoutConfirm(true)}
-              className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-red-50 md:px-3 md:py-2 md:text-sm"
-              style={{ color: Colors.danger }}
-            >
-              Log Out
-            </button>
           </nav>
 
           <div className={`${mobileDetailOpen ? "block" : "hidden md:block"} min-w-0 flex-1 p-4 sm:p-6 lg:p-8`}>
@@ -1623,12 +1606,6 @@ export default function Settings() {
           </div>
         </div>
       </main>
-
-      <LogoutConfirmModal
-        open={showLogoutConfirm}
-        onCancel={() => setShowLogoutConfirm(false)}
-        onConfirm={confirmLogout}
-      />
     </div>
   );
 }
