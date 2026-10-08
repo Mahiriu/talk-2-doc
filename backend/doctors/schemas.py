@@ -519,7 +519,7 @@ class DoctorProfileUpdateSchema(Schema):
     email: str | None = None
     gender: str | None = None
     address: str | None = None
-    specialization: str | None = None
+    specialization: str | None = Field(None, max_length=500)
     work_experience_years: int | None = None
     education: str | None = None
     license_number: str | None = Field(None, max_length=7, pattern=r"^\d{0,7}$")

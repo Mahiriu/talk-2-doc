@@ -208,7 +208,7 @@ class DoctorVisibilityAndSuspensionTests(TestCase):
         # Not bookable yet (no rates, no schedule) -> contributes no options
         resp = self.client.get("/api/accounts/doctors/filter-options")
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json(), {"specializations": [], "locations": []})
+        self.assertEqual(resp.json(), {"specializations": [], "locations": [], "combinations": []})
 
         ConsultationRate.objects.create(
             doctor=self.doctor,
@@ -229,14 +229,18 @@ class DoctorVisibilityAndSuspensionTests(TestCase):
         resp2 = self.client.get("/api/accounts/doctors/filter-options")
         self.assertEqual(
             resp2.json(),
-            {"specializations": ["Cardiology"], "locations": ["Region III – Central Luzon"]},
+            {
+                "specializations": ["Cardiology"],
+                "locations": ["Region III – Central Luzon"],
+                "combinations": [{"specialization": "Cardiology", "location": "Region III – Central Luzon"}],
+            },
         )
 
         # Suspended doctors drop back out
         self.doc_user.is_suspended = True
         self.doc_user.save()
         resp3 = self.client.get("/api/accounts/doctors/filter-options")
-        self.assertEqual(resp3.json(), {"specializations": [], "locations": []})
+        self.assertEqual(resp3.json(), {"specializations": [], "locations": [], "combinations": []})
 
     def test_suspended_doctor_hidden_and_forced_out(self):
         # Configure doctor fully

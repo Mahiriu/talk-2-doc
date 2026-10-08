@@ -4,6 +4,7 @@ import re
 import secrets
 import string
 import urllib.parse
+from collections import Counter
 from datetime import timedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
@@ -684,13 +685,12 @@ def get_staff_dashboard(request):
         # supported on Windows, so the day number is appended manually.
         appointment_trend.append({"label": f"{d.strftime('%b')} {d.day}", "count": counts_by_date.get(d, 0)})
 
-    specialization_rows = (
-        Doctor.objects.exclude(specialization="")
-        .values("specialization")
-        .annotate(count=Count("id"))
-        .order_by("-count")[:8]
-    )
-    specializations = [{"label": row["specialization"], "count": row["count"]} for row in specialization_rows]
+    # A doctor can hold several comma-separated specializations, so each one
+    # is counted on its own rather than grouping by the combined string.
+    specialization_counts = Counter()
+    for value in Doctor.objects.exclude(specialization="").values_list("specialization", flat=True):
+        specialization_counts.update({part.strip() for part in value.split(",") if part.strip()})
+    specializations = [{"label": label, "count": count} for label, count in specialization_counts.most_common(8)]
 
     role_counts = {row["role"]: row["n"] for row in User.objects.values("role").annotate(n=Count("id"))}
     user_overview = {
@@ -886,12 +886,26 @@ def doctor_filter_options(request):
     rows = _bookable_doctors().order_by().values_list("specialization", "practice_location")
     specializations = set()
     locations = set()
+    # The (specialization, location) pairs are kept together too, so picking
+    # one filter can narrow the other to combinations a doctor actually has.
+    combinations = set()
     for specialization, practice_location in rows:
-        if specialization.strip():
-            specializations.add(specialization.strip())
-        if practice_location.strip():
-            locations.add(practice_location.strip())
-    return {"specializations": sorted(specializations), "locations": sorted(locations)}
+        specialization = specialization.strip()
+        practice_location = practice_location.strip()
+        if specialization:
+            specializations.add(specialization)
+        if practice_location:
+            locations.add(practice_location)
+        if specialization or practice_location:
+            combinations.add((specialization, practice_location))
+    return {
+        "specializations": sorted(specializations),
+        "locations": sorted(locations),
+        "combinations": [
+            {"specialization": specialization, "location": practice_location}
+            for specialization, practice_location in sorted(combinations)
+        ],
+    }
 
 
 # doctor listing (single)

@@ -38,7 +38,9 @@ class User(AbstractUser):
 class Doctor(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="doctor_profile")
     credentials = models.CharField(max_length=100, blank=True)
-    specialization = models.CharField(max_length=100, blank=True)
+    # One or more specializations, stored comma-separated (e.g.
+    # "Cardiology, Internal Medicine") — sized to hold every option at once.
+    specialization = models.CharField(max_length=500, blank=True)
     work_experience_years = models.IntegerField(null=True, blank=True)
     bio = models.TextField(blank=True)
     education = models.CharField(max_length=100, blank=True)
