@@ -181,7 +181,9 @@ export default function Navbar({ active }) {
       style={{ backgroundColor: "#D9EBEF" }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link to="/" className="shrink-0" onClick={() => setMenuOpen(false)}>
+        {/* Logged-in users can't return to the landing page (see LandingRoute
+            in App.jsx), so their logo goes to their dashboard instead. */}
+        <Link to={user ? navItems[0].to : "/"} className="shrink-0" onClick={() => setMenuOpen(false)}>
           <LogoDisplay />
         </Link>
 

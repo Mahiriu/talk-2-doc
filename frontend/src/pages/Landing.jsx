@@ -153,7 +153,10 @@ const MultiSelectDropdown = ({
   );
 };
 
-const Landing = () => {
+// `infoOnly` is the logged-in view: the landing page itself is for guests
+// only (see LandingRoute in App.jsx), but its Services / Conditions / FAQ
+// sections stay reachable from the footer links, so this renders just those.
+const Landing = ({ infoOnly = false }) => {
   const [openFaq, setOpenFaq] = useState(0);
   const [regions, setRegions] = useState([]);
   const [specializations, setSpecializations] = useState([]);
@@ -204,8 +207,9 @@ return (
 
   <div className="flex flex-col min-h-screen font-sans bg-slate-100 text-slate-800">
     <Navbar />
-    <main className="flex-1 w-full">
+    <main className={`flex-1 w-full ${infoOnly ? "pt-12" : ""}`}>
 
+{!infoOnly && (<>
 <header className="bg-gradient-to-br from-teal-200 via-teal-100 to-slate-100">
 <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 lg:py-0">
   <div className="grid grid-cols-1 lg:grid-cols-2 items-center gap-8">
@@ -343,6 +347,7 @@ return (
 </div>
 </div>
 </section>
+</>)}
 
 <section id="services" className="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">

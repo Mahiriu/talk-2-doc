@@ -1,10 +1,30 @@
 import { useEffect, useRef } from "react";
 import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
-import { logout } from "./api/authService";
+import { logout, getCurrentUser, isAuthenticated } from "./api/authService";
 
 function LegacyParamRedirect({ toPrefix }) {
     const { id } = useParams();
     return <Navigate to={`${toPrefix}/${id}`} replace />;
+}
+
+const LANDING_INFO_SECTIONS = ["#services", "#conditions", "#faq"];
+
+// The landing page is for guests only: anyone logged in who heads back to it
+// (logo click, browser Back, typing the URL) is sent to their own dashboard
+// instead — or to /login if the account isn't verified yet, since a
+// dashboard would only bounce them there anyway.
+//
+// The footer's Services / Conditions / FAQ links point at sections of this
+// page, so those stay reachable when logged in, but as an info-only view
+// without the rest of the landing page.
+function LandingRoute() {
+    const { hash } = useLocation();
+    const user = isAuthenticated() ? getCurrentUser() : null;
+    if (!user) return <Landing/>;
+    if (LANDING_INFO_SECTIONS.includes(hash)) return <Landing infoOnly/>;
+    if (user.role === "staff") return <Navigate to="/admin-dashboard" replace />;
+    if (!user.is_verified) return <Navigate to="/login" replace />;
+    return <Navigate to={user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard"} replace />;
 }
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
@@ -97,7 +117,7 @@ function App  () {
         <PageTransition>
         <ErrorBoundary>
         <Routes>
-            <Route path="/" element={<Landing/>}/>
+            <Route path="/" element={<LandingRoute/>}/>
             <Route path="/verify-email" element={<VerifyEmail/>}/>
             <Route path="/login" element={<LogIn/>}/>
             <Route path="/doctor-register" element={<DoctorRegister/>}/>
