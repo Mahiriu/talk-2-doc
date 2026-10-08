@@ -55,7 +55,9 @@ export default function LogIn() {
         if (user.role === "doctor") {
             navigate("/doctor-dashboard");
         } else if (pendingDoctor) {
-            navigate("/patient-booking", { state: { doctor: pendingDoctor } });
+            // `fromLogin` tells the booking page its Back button should go to
+            // the dashboard — plain history-back would return to this page.
+            navigate("/patient-booking", { replace: true, state: { doctor: pendingDoctor, fromLogin: true } });
         } else {
             navigate("/patient-dashboard");
         }

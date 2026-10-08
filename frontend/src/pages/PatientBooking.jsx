@@ -691,7 +691,7 @@ export default function PatientBooking() {
             <button
               type="button"
               disabled={cancelling}
-              onClick={() => goBack(() => navigate(-1))}
+              onClick={() => goBack(() => (location.state?.fromLogin ? navigate("/patient-dashboard") : navigate(-1)))}
               className="mb-5 inline-flex items-center gap-1 text-sm font-medium disabled:opacity-40"
               style={{ color: Colors.green }}
             >
