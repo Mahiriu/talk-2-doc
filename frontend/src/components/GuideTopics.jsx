@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Info, MapPin } from "lucide-react";
+import { ChevronDown, Info, MapPin, Search, X } from "lucide-react";
 
 const Colors = {
   cardBorder: "#eef0f2",
@@ -42,16 +42,67 @@ export function GuideStepContent({ step }) {
   );
 }
 
+// Everything a topic says, lower-cased, for the "Search the guide" box.
+function topicText(topic) {
+  const steps = topic.steps.map((s) =>
+    [s.title, s.body, s.note, ...(s.items ?? []).flat()].filter(Boolean).join(" ")
+  );
+  return [topic.title, topic.summary, ...steps].join(" ").toLowerCase();
+}
+
 // Readable, expandable list of every guide topic for the current role. Used
 // by the navbar's User Guide window and by Settings > User Guide. `onShow`
 // starts the guided tour at that topic, taking the user to the real thing.
 export default function GuideTopics({ topics, onShow }) {
   const [openKey, setOpenKey] = useState(null);
+  const [query, setQuery] = useState("");
+
+  // Topics keep their own number while filtered, so "topic 5" is always the
+  // same topic whether or not the list is narrowed down.
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const visible = topics
+    .map((topic, i) => ({ topic, i }))
+    .filter(({ topic }) => words.every((w) => topicText(topic).includes(w)));
+  // A search that leaves one topic opens it — no second click needed.
+  const onlyKey = words.length && visible.length === 1 ? visible[0].topic.key : null;
 
   return (
+    <>
+    <div className="relative mb-3">
+      <Search
+        size={16}
+        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+        style={{ color: Colors.textMute }}
+      />
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search the guide"
+        aria-label="Search the guide"
+        className="w-full rounded-lg border bg-white py-2.5 pl-10 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+        style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+      />
+      {query && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => setQuery("")}
+          className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full hover:bg-slate-100"
+          style={{ color: Colors.textMute }}
+        >
+          <X size={15} />
+        </button>
+      )}
+    </div>
+    {visible.length === 0 && (
+      <p className="rounded-xl border px-4 py-6 text-center text-sm" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
+        No topic mentions “{query.trim()}”. Try a simpler word, such as “appointment” or “payment”.
+      </p>
+    )}
     <ol className="space-y-2.5">
-      {topics.map((topic, i) => {
-        const open = openKey === topic.key;
+      {visible.map(({ topic, i }) => {
+        const open = openKey === topic.key || onlyKey === topic.key;
         const canShow = topic.steps.some((s) => s.target);
         const Icon = topic.Icon;
         return (
@@ -111,5 +162,6 @@ export default function GuideTopics({ topics, onShow }) {
         );
       })}
     </ol>
+    </>
   );
 }

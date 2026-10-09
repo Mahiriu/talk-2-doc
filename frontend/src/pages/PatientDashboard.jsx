@@ -1,27 +1,44 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Calendar, DoorOpen, MapPin } from "lucide-react";
+import {
+  AlertCircle,
+  Calendar,
+  CalendarClock,
+  CalendarPlus,
+  ChevronRight,
+  ClipboardCheck,
+  Clock,
+  DoorOpen,
+  MapPin,
+  NotebookPen,
+  Pill,
+  ReceiptText,
+  Star,
+  Stethoscope,
+} from "lucide-react";
 
-import { getPatientAppointments } from "../api/patientAppointmentHandler";
-import { getDoctorById, searchDoctors } from "../api/doctorAppointmentHandler";
+import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { searchDoctors } from "../api/doctorAppointmentHandler";
+import { listMyEmr, listPrescriptions } from "../api/emrHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import Navbar from "../components/Navbar";
+import DashboardSearch from "../components/DashboardSearch";
+import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 
-// `meet_available` (from AppointmentOutSchema) is the backend's precise
-// "can this call be joined right now" signal — false once the appointment is
-// completed or cancelled, so it's what gates the button rather than
-// re-deriving status/time logic here.
-function explainMeetUnavailable(a) {
+// `room_available` (from AppointmentOutSchema) is the backend's "can this
+// consultation room be opened" signal, so it gates the button rather than
+// re-deriving status/time logic here. This explains a "no" to the patient.
+function explainRoomUnavailable(a) {
   if (a.status === "cancelled" || a.status === "canceled_refunded") {
     return {
       title: "Appointment cancelled",
-      message: "This appointment was cancelled, so the call is no longer available.",
+      message: "This appointment was cancelled, so the room is no longer available.",
     };
   }
   if (a.status === "pending_confirmation") {
@@ -45,42 +62,80 @@ function explainMeetUnavailable(a) {
     };
   }
   return {
-    title: "Call not available yet",
-    message: "You can join a few minutes before the scheduled time.",
+    title: "Room not available yet",
+    message: "The room opens once your doctor has confirmed the appointment.",
   };
 }
 
 // The API returns schedule_date + schedule_time as separate fields (no
-// combined timestamp), so this combines them into a real Date to sort/split by.
-// Accounts for reschedule_date and reschedule_time when an appointment has been rescheduled.
+// combined timestamp), so this combines them into a real Date to sort by.
 function appointmentDateTime(a) {
-  if (!a) return null;
-  const dateStr = a.is_reschedule && a.reschedule_date ? a.reschedule_date : a.schedule_date;
-  const timeStr = a.is_reschedule && a.reschedule_time ? a.reschedule_time : (a.schedule_time || "00:00:00");
-  if (!dateStr) return null;
-  const d = new Date(`${dateStr}T${timeStr}`);
+  if (!a?.schedule_date) return null;
+  const d = new Date(`${a.schedule_date}T${a.schedule_time || "00:00:00"}`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+function formatDay(date) {
+  return date ? date.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+}
+
+function formatClock(date) {
+  return date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+}
+
+const isLive = (a) => a.status === "in_progress" || Boolean(a.meeting_started_at) || Boolean(a.doctor_in_call);
+
 const Colors = {
-  headerBg: "#d9ebef",
   green: "#16a34a",
+  greenTint: "#dcfce7",
   teal: "#14b8a6",
-  page: "#f7f9fb",
+  tealDeep: "#0f766e",
+  tealTint: "#ccfbf1",
   cardBorder: "#eef0f2",
   textDark: "#1f2731",
   textMute: "#5c6166",
   blue: "#2563eb",
-  blueSoft: "#dbeafe",
   panel: "#f8fafc",
   danger: "#dc2626",
 };
 
-// Preview count for the dashboard's compact "Other Doctors" panel — the full
-// list lives on PatientOverview, this is just a taste of who else is available.
-const OTHER_DOCTORS_LIMIT = 3;
+const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
+const cardStyle = { border: `1px solid ${Colors.cardBorder}` };
 
-function mapOtherDoctor(doctor) {
+// Preview counts — the full lists live on Appointments, Profile and
+// PatientOverview; the dashboard only shows the next few of each.
+const UPCOMING_PREVIEW = 4;
+const ATTENTION_PREVIEW = 4;
+const RECORDS_PREVIEW = 3;
+const DOCTORS_PREVIEW = 3;
+
+const STATUS_CHIPS = {
+  confirmed: { label: "Confirmed", className: "bg-green-50 text-green-700 border-green-200" },
+  in_progress: { label: "In progress", className: "bg-blue-50 text-blue-700 border-blue-200" },
+  pending_confirmation: { label: "Pending Confirmation", className: "bg-amber-50 text-amber-700 border-amber-200" },
+  reschedule_pending: { label: "Reschedule Pending", className: "bg-amber-50 text-amber-700 border-amber-200" },
+  cancellation_requested: { label: "Cancellation Pending", className: "bg-red-50 text-red-700 border-red-200" },
+};
+
+const TONE_STYLES = {
+  amber: { background: "#fef3c7", color: "#b45309" },
+  red: { background: "#fee2e2", color: Colors.danger },
+  slate: { background: "#e2e8f0", color: "#475569" },
+  teal: { background: Colors.tealTint, color: Colors.tealDeep },
+};
+
+function StatusChip({ a }) {
+  const key = a.status === "pending_confirmation" && a.is_reschedule ? "reschedule_pending" : a.status;
+  const chip = STATUS_CHIPS[key];
+  if (!chip) return null;
+  return (
+    <span className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${chip.className}`}>
+      {chip.label}
+    </span>
+  );
+}
+
+function mapDoctor(doctor) {
   return {
     id: doctor.id,
     name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
@@ -92,11 +147,12 @@ function mapOtherDoctor(doctor) {
   };
 }
 
+// What /doctor-info and /patient-booking expect in their route state.
+const doctorState = (d) => ({ doctor: { id: d.id, name: d.name, credentials: d.credentials, specialty: d.field } });
+
 function nicknames(name) {
   if (!name) return "";
-  const parts = name
-    .split(" ")
-    .filter((p) => !p.includes(".") && p.length > 1);
+  const parts = name.split(" ").filter((p) => !p.includes(".") && p.length > 1);
   const pick = parts.length ? parts : name.split(" ");
   return pick
     .slice(0, 2)
@@ -117,11 +173,7 @@ function Avatar({ name, photoUrl, online, size = "h-10 w-10" }) {
   return (
     <span className={`relative ${size} shrink-0`}>
       {photoUrl ? (
-        <img
-          src={photoUrl}
-          alt={name}
-          className={`${size} rounded-full object-cover`}
-        />
+        <img src={photoUrl} alt={name} className={`${size} rounded-full object-cover`} />
       ) : (
         <span
           className={`flex ${size} items-center justify-center rounded-full text-xs font-semibold`}
@@ -135,164 +187,114 @@ function Avatar({ name, photoUrl, online, size = "h-10 w-10" }) {
   );
 }
 
-function CardView({ a, doctor, online, onBlockedJoin }) {
-  const date = appointmentDateTime(a);
-  const name = doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : "Doctor";
-  const photoUrl = doctor?.profile_picture
-    ? resolveMediaUrl(doctor.profile_picture)
-    : a.doctor_profile_picture
-    ? resolveMediaUrl(a.doctor_profile_picture)
-    : "";
+function SectionHeader({ title, to, linkLabel = "See all" }) {
   return (
-    <div
-      className="rounded-xl p-3 transition hover:shadow-sm"
-      style={{ background: Colors.panel, border: `1px solid ${Colors.cardBorder}` }}
-    >
-      <div className="flex items-start gap-3">
-        <Avatar name={name} photoUrl={photoUrl} online={online} size="h-9 w-9" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-              {name}
-            </p>
-            <span className="shrink-0 text-xs font-medium" style={{ color: Colors.textMute }}>
-              {date ? date.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-            </span>
-          </div>
-          <div className="flex items-start justify-between gap-2">
-            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-              {doctor?.specialization || "General Medicine"}
-            </p>
-            <span className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
-              {date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
-            </span>
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-                {a.consultation_type}
-              </p>
-              <PresenceLabel online={online} />
-            </div>
-            {a.status === "pending_confirmation" && (
-              <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200">
-                {a.is_reschedule ? "Reschedule Pending" : "Pending Confirmation"}
-              </span>
-            )}
-            {a.status === "cancellation_requested" && (
-              <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-medium text-red-700 border border-red-200">
-                Cancellation Pending
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-      <div className="mt-2 flex justify-end">
-        {a.meet_available ? (
-          <Link
-            to={`/room/${a.id}`}
-            state={{ appointment: a }}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-            style={{ background: Colors.blue }}
-          >
-            <DoorOpen size={13} />
-            Go to Room
-          </Link>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onBlockedJoin(a)}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition"
-            style={{ background: "#f3f4f6", color: "#9ca3af", cursor: "not-allowed" }}
-          >
-            <DoorOpen size={13} />
-            Go to Room
-          </button>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="text-base font-semibold" style={{ color: Colors.textDark }}>
+        {title}
+      </h2>
+      {to && (
+        <Link to={to} className="inline-flex shrink-0 items-center gap-0.5 text-sm font-medium text-teal-700 hover:underline">
+          {linkLabel}
+          <ChevronRight size={15} />
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function EmptyNote({ children }) {
+  return (
+    <p className="py-5 text-center text-sm" style={{ color: Colors.textMute }}>
+      {children}
+    </p>
+  );
+}
+
+function GlanceTile({ icon, label, value, sub }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: Colors.panel }}>
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+        style={{ background: Colors.tealTint, color: Colors.tealDeep }}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="text-xs" style={{ color: Colors.textMute }}>
+          {label}
+        </p>
+        <p className="text-base font-bold leading-tight" style={{ color: Colors.textDark }}>
+          {value}
+        </p>
+        {sub && (
+          <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+            {sub}
+          </p>
         )}
       </div>
     </div>
   );
 }
 
-function AppointmentPanelView({ tab, setTab, viewing, loading, error, doctorsById, isDoctorOnline, onBlockedJoin }) {
+// "Go to Room" in its two states: a real link when the room can be opened,
+// otherwise a muted button that explains why not.
+function RoomButton({ a, onBlocked, large = false }) {
+  const size = large ? "px-5 py-2.5 text-sm" : "px-3 py-1.5 text-xs";
+  if (a.room_available) {
+    return (
+      <Link
+        to={`/room/${a.id}`}
+        state={{ appointment: a }}
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-semibold text-white transition hover:brightness-95 active:scale-95 ${size}`}
+        style={{ background: Colors.blue }}
+      >
+        <DoorOpen size={large ? 16 : 13} />
+        Go to Room
+        {isLive(a) && <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-xs font-bold leading-none">Live</span>}
+      </Link>
+    );
+  }
   return (
-    <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-      <h2 className="text-center text-sm font-semibold" style={{ color: Colors.textDark }}>
-        Appointments Viewing
-      </h2>
-      <div className="mt-4 flex border-b" style={{ borderColor: Colors.cardBorder }}>
-        {[
-          { key: "upcoming", label: "Upcoming" },
-          { key: "recent", label: "Recent" },
-        ].map((t) => {
-          const itsActive = tab === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key)}
-              className="flex-1 pb-2 text-sm font-medium transition"
-              style={{
-                color: itsActive ? Colors.teal : Colors.textMute,
-                borderBottom: `2px solid ${itsActive ? Colors.teal : "transparent"}`,
-                marginBottom: "-1px",
-              }}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-4 space-y-3">
-        {loading ? (
-          <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
-            Loading appointments…
-          </p>
-        ) : error ? (
-          <p className="py-6 text-center text-xs" style={{ color: Colors.danger }}>
-            {error}
-          </p>
-        ) : viewing.length ? (
-          viewing.map((a) => (
-            <CardView
-              key={a.id}
-              a={a}
-              doctor={doctorsById[a.doctor_id]}
-              online={isDoctorOnline(a.doctor_id, doctorsById[a.doctor_id]?.is_online ?? a.doctor_is_online)}
-              onBlockedJoin={onBlockedJoin}
-            />
-          ))
-        ) : (
-          <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
-            No appointments to show.
-          </p>
-        )}
-      </div>
-    </div>
+    <button
+      type="button"
+      onClick={() => onBlocked(a)}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-500 transition hover:bg-slate-100 ${size}`}
+    >
+      <DoorOpen size={large ? 16 : 13} />
+      Go to Room
+    </button>
   );
 }
 
 export default function PatientDashboard() {
   useRoleGuard(["patient"]);
   const navigate = useNavigate();
-  const [tab, setTab] = useState("upcoming");
 
   const user = getCurrentUser();
   const firstName = user?.first_name?.trim() || "Patient";
 
-  // Fetched appointment state (replaces sample_Upcoming / sample_Recent)
-  const [upcoming, setUpcoming] = useState([]);
-  const [recent, setRecent] = useState([]);
-  const [doctorsById, setDoctorsById] = useState({});
+  // Active = everything still ahead of the patient (the Appointments page's
+  // Upcoming + Soon tabs), soonest first.
+  const [active, setActive] = useState([]);
+  const [activeCount, setActiveCount] = useState(0);
+  const [archive, setArchive] = useState([]);
+  const [cancelled, setCancelled] = useState([]);
+  const [cancellationStatus, setCancellationStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [callNotice, setCallNotice] = useState(null);
 
-  const [otherDoctors, setOtherDoctors] = useState([]);
-  const [otherDoctorsLoading, setOtherDoctorsLoading] = useState(true);
+  const [records, setRecords] = useState([]); // latest EMRs, each with its prescriptions
+  const [recordsLoading, setRecordsLoading] = useState(true);
+
+  const [doctors, setDoctors] = useState([]);
+  const [doctorsLoading, setDoctorsLoading] = useState(true);
+
+  const [callNotice, setCallNotice] = useState(null);
   const [deletionRequest, setDeletionRequest] = useState(null);
   const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
+  // "Now" as of opening the dashboard — read once, so rendering stays pure.
+  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     getMyDeletionRequest()
@@ -300,144 +302,417 @@ export default function PatientDashboard() {
       .catch(() => {});
   }, []);
 
+  // Appointments: the first page of each tab is plenty for a dashboard, and
+  // `count` still gives the true totals.
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      getPatientAppointments({ tab: "upcoming", page: 1 }),
+      getPatientAppointments({ tab: "soon", page: 1 }),
+      getPatientAppointments({ tab: "archive", page: 1 }),
+      getPatientAppointments({ tab: "cancelled", page: 1 }),
+      getCancellationStatus().catch(() => null),
+    ])
+      .then(([upcoming, soon, archived, cancelledPage, cancellations]) => {
+        if (!alive) return;
+        setActive([...upcoming.items, ...soon.items]);
+        setActiveCount(upcoming.count + soon.count);
+        setArchive(archived.items);
+        setCancelled(cancelledPage.items);
+        setCancellationStatus(cancellations);
+      })
+      .catch((err) => alive && setError(err.message))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // What the patient's doctors have written for them. Independent of the
+  // appointments above, so a failure here only empties this one card.
+  useEffect(() => {
+    let alive = true;
+    listMyEmr()
+      .then(async (emrs) => {
+        const latest = (emrs ?? []).slice(0, RECORDS_PREVIEW);
+        const prescriptions = await Promise.all(latest.map((e) => listPrescriptions(e.id).catch(() => [])));
+        if (alive) setRecords(latest.map((e, i) => ({ ...e, prescriptions: prescriptions[i] ?? [] })));
+      })
+      .catch(() => {})
+      .finally(() => alive && setRecordsLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    searchDoctors({})
+      .then((results) => alive && setDoctors((results.items ?? []).map(mapDoctor)))
+      .catch(() => {})
+      .finally(() => alive && setDoctorsLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Activity status. Every doctor arrives with it as of page load; the poll
+  // keeps the dots current while the dashboard stays open. Until its first
+  // result lands, fall back to what came with the doctor or the appointment.
+  const doctorsById = useMemo(() => Object.fromEntries(doctors.map((d) => [d.id, d])), [doctors]);
+  const onlineIds = useOnlineDoctors([...doctors.map((d) => d.id), ...active.map((a) => a.doctor_id)]);
+  const isDoctorOnline = (doctorId, fallback) => (onlineIds ? onlineIds.has(doctorId) : Boolean(fallback));
+
+  const doctorOf = (a) => {
+    const doctor = doctorsById[a.doctor_id];
+    return {
+      name: doctor?.name || (a.doctor_name ? `Dr. ${a.doctor_name}` : "Doctor"),
+      field: doctor?.field || a.consultation_type || "Consultation",
+      photoUrl: doctor?.photoUrl || (a.doctor_profile_picture ? resolveMediaUrl(a.doctor_profile_picture) : ""),
+      online: isDoctorOnline(a.doctor_id, doctor?.isOnline ?? a.doctor_is_online),
+    };
+  };
+
+  // The consultation to put front and centre: one that is live right now,
+  // otherwise the soonest confirmed one that hasn't ended yet.
+  const next = useMemo(() => {
+    const notOver = (a) => {
+      const start = appointmentDateTime(a);
+      return start && start.getTime() + (a.duration_minutes || 30) * 60000 >= now;
+    };
+    return active.find(isLive) || active.find((a) => a.status === "confirmed" && notOver(a)) || null;
+  }, [active, now]);
+
+  // Things waiting on someone — a doctor's decision, an admin's refund
+  // review, or the patient's own rating.
+  const attention = useMemo(() => {
+    const items = [];
+    active.forEach((a) => {
+      const who = a.doctor_name ? `Dr. ${a.doctor_name}` : "your doctor";
+      const when = formatDay(appointmentDateTime(a));
+      if (a.status === "pending_confirmation" && a.is_reschedule) {
+        items.push({
+          key: `reschedule-${a.id}`,
+          Icon: CalendarClock,
+          tone: "amber",
+          title: `Reschedule request sent to ${who}`,
+          text: "Your original time stays booked until the doctor accepts the new one.",
+          to: "/appointments",
+          action: "View",
+        });
+      } else if (a.status === "pending_confirmation") {
+        items.push({
+          key: `pending-${a.id}`,
+          Icon: Clock,
+          tone: "amber",
+          title: `Waiting for ${who} to confirm your ${when} booking`,
+          text: "If it isn't confirmed within 24 hours, the request expires and a refund is requested for you.",
+          to: "/appointments",
+          action: "View",
+        });
+      } else if (a.status === "cancellation_requested") {
+        items.push({
+          key: `cancel-${a.id}`,
+          Icon: AlertCircle,
+          tone: "red",
+          title: `Cancellation of your ${when} appointment is under review`,
+          text: `${who} will approve or decline your request.`,
+          to: "/appointments",
+          action: "View",
+        });
+      }
+    });
+    cancelled
+      .filter((a) => a.refund_status === "pending")
+      .forEach((a) =>
+        items.push({
+          key: `refund-${a.id}`,
+          Icon: ReceiptText,
+          tone: "slate",
+          title: `Refund for your ${formatDay(appointmentDateTime(a))} appointment is being reviewed`,
+          text: "An admin is checking the request. You'll get a notification with the result.",
+          to: "/appointments?tab=cancelled",
+          action: "View",
+        })
+      );
+    archive
+      .filter((a) => !a.has_review)
+      .forEach((a) =>
+        items.push({
+          key: `rate-${a.id}`,
+          Icon: Star,
+          tone: "teal",
+          title: `Rate your visit with ${a.doctor_name ? `Dr. ${a.doctor_name}` : "your doctor"}`,
+          text: "Your rating helps other patients choose a doctor.",
+          to: "/appointments?tab=archive",
+          action: "Rate",
+        })
+      );
+    return items;
+  }, [active, cancelled, archive]);
+
+  const refundsInReview = cancelled.filter((a) => a.refund_status === "pending").length;
+  const upcomingRows = active.filter((a) => a.id !== next?.id).slice(0, UPCOMING_PREVIEW);
+
+  // Online doctors first; the heading says which kind the patient is seeing.
+  const doctorPreview = useMemo(() => {
+    const live = doctors.map((d) => ({ ...d, online: onlineIds ? onlineIds.has(d.id) : d.isOnline }));
+    const online = live.filter((d) => d.online);
+    return {
+      anyOnline: online.length > 0,
+      list: [...online, ...live.filter((d) => !d.online)].slice(0, DOCTORS_PREVIEW),
+    };
+  }, [doctors, onlineIds]);
+
   const handleBookDoctor = (d) => {
     if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
       setShowDeletionBlockedModal(true);
       return;
     }
-    navigate("/patient-booking", {
-      state: {
-        doctor: {
-          id: d.id,
-          name: d.name,
-          credentials: d.credentials,
-          specialty: d.field,
-        },
-      },
-    });
+    navigate("/patient-booking", { state: doctorState(d) });
   };
 
-  const handleBlockedJoin = (a) => setCallNotice(explainMeetUnavailable(a));
+  const handleBlockedRoom = (a) => setCallNotice(explainRoomUnavailable(a));
 
-  useEffect(() => {
-    let active = true; // guard against setting state after unmount
+  // Live content for the search bar, on top of its built-in entries: the
+  // doctors on Talk2Doc and the patient's own upcoming appointments.
+  const searchItems = useMemo(
+    () => [
+      ...doctors.map((d) => ({
+        label: d.name,
+        hint: `${d.field} · ${d.location}`,
+        keywords: "doctor view info book",
+        to: "/doctor-info",
+        state: doctorState(d),
+        Icon: Stethoscope,
+        group: "Doctors",
+      })),
+      ...active.map((a) => {
+        const start = appointmentDateTime(a);
+        return {
+          label: `Appointment with ${a.doctor_name ? `Dr. ${a.doctor_name}` : "your doctor"}`,
+          hint: `${formatDay(start)}, ${formatClock(start)} · ${a.consultation_type || "Consultation"}`,
+          keywords: "booking consultation room upcoming",
+          to: a.room_available ? `/room/${a.id}` : "/appointments",
+          state: a.room_available ? { appointment: a } : undefined,
+          Icon: Calendar,
+          group: "Appointments",
+        };
+      }),
+    ],
+    [doctors, active]
+  );
 
-    const load = async () => {
-      try {
-        const data = await getPatientAppointments();
-        if (!active) return;
-
-        // Cancelled/completed appointments are no longer actionable, so they
-        // always land in "Recent" (history) regardless of their scheduled
-        // date — "Upcoming" is reserved for calls the patient can still join.
-        const now = new Date();
-        const isEnded = (a) => a.status === "cancelled" || a.status === "canceled_refunded" || a.status === "completed";
-        setUpcoming(data.filter((a) => !isEnded(a) && appointmentDateTime(a) >= now));
-        setRecent(data.filter((a) => isEnded(a) || appointmentDateTime(a) < now));
-
-        const doctorIds = [...new Set(data.map((a) => a.doctor_id))];
-        const doctors = await Promise.all(doctorIds.map((id) => getDoctorById(id).catch(() => null)));
-        if (!active) return;
-        const map = {};
-        doctorIds.forEach((id, i) => {
-          if (doctors[i]) map[id] = doctors[i];
-        });
-        setDoctorsById(map);
-
-        // "Other Doctors" = real registered doctors, shown regardless of
-        // booking history so a doctor never disappears from the list just
-        // because the patient has booked them before.
-        try {
-          const results = await searchDoctors({});
-          if (!active) return;
-          setOtherDoctors(
-            (results.items ?? []).slice(0, OTHER_DOCTORS_LIMIT).map(mapOtherDoctor)
-          );
-        } finally {
-          if (active) setOtherDoctorsLoading(false);
-        }
-      } catch (err) {
-        if (active) setError(err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const viewing = tab === "upcoming" ? upcoming : recent;
-
-  // Activity status. Every doctor arrives with it as of page load; the poll
-  // keeps the dots current while the dashboard stays open. Until its first
-  // result lands, fall back to what came with the doctor.
-  const onlineIds = useOnlineDoctors([...Object.keys(doctorsById).map(Number), ...otherDoctors.map((d) => d.id)]);
-  const isDoctorOnline = (doctorId, fallback) => (onlineIds ? onlineIds.has(doctorId) : Boolean(fallback));
+  const nextDoctor = next ? doctorOf(next) : null;
+  const nextStart = next ? appointmentDateTime(next) : null;
 
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-slate-50 via-white to-teal-100/40" style={{ color: Colors.textDark }}>
       <Navbar active="dashboard" />
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold leading-tight sm:text-3xl">
-              <span style={{ color: Colors.green }}>Welcome back</span>, {firstName}
-            </h1>
-          </div>
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <h1 className="text-2xl font-bold leading-tight sm:text-3xl">
+            <span style={{ color: Colors.green }}>Welcome back</span>, {firstName}
+          </h1>
           <button
             onClick={() => navigate("/patient-overview")}
-            className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-95"
+            className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-95 sm:self-auto"
             style={{ background: Colors.teal }}
           >
-            <Calendar size={16} />
+            <CalendarPlus size={16} />
             Book Appointment
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
+        <div className="mb-5">
+          <DashboardSearch role="patient" items={searchItems} placeholder="Search doctors, appointments, prescriptions, settings…" />
+        </div>
 
-            <div className="lg:hidden">
-              <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} isDoctorOnline={isDoctorOnline} onBlockedJoin={handleBlockedJoin} />
-            </div>
+        {error && (
+          <div
+            className="mb-5 rounded-xl px-4 py-3 text-sm"
+            style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }}
+          >
+            {error}
+          </div>
+        )}
 
-            <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-              <div className="mb-4 flex items-center justify-between border-b pb-3" style={{ borderColor: Colors.cardBorder }}>
-                <h2 className="text-base font-semibold sm:text-lg" style={{ color: Colors.textDark }}>
-                  Other Doctors
-                </h2>
-                <button
-                  onClick={() => navigate("/patient-overview")}
-                  className="text-sm font-medium hover:underline"
-                  style={{ color: Colors.textMute }}
-                >
-                  See all
-                </button>
-              </div>
-
-              <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
-                {otherDoctorsLoading ? (
-                  <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
-                    Loading doctors…
+        {/* Next consultation — the one thing most patients open the app for.
+            data-guide attributes on this page mark what the User Guide tour
+            points at (see constants/userGuide.js). */}
+        <section data-guide="dashboard-next" className={`${card} mb-5`} style={cardStyle}>
+          <SectionHeader title="Your next consultation" />
+          {loading ? (
+            <EmptyNote>Loading your appointments…</EmptyNote>
+          ) : next ? (
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={nextDoctor.name} photoUrl={nextDoctor.photoUrl} online={nextDoctor.online} size="h-14 w-14" />
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate text-base font-semibold">{nextDoctor.name}</p>
+                    <PresenceLabel online={nextDoctor.online} />
+                  </div>
+                  <p className="truncate text-sm" style={{ color: Colors.textMute }}>
+                    {nextDoctor.field}
                   </p>
-                ) : otherDoctors.length ? (
-                  otherDoctors.map((d) => (
-                    <div
-                      key={d.id}
-                      className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" style={{ color: Colors.textMute }}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar size={14} />
+                      {nextStart?.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock size={14} />
+                      {formatClock(nextStart)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-col gap-3 lg:items-end">
+                <div className="flex flex-wrap items-center gap-2">
+                  <MeetingTimer
+                    scheduleDate={next.schedule_date}
+                    scheduleTime={next.schedule_time}
+                    durationMinutes={next.duration_minutes}
+                    status={next.status}
+                    meetingStartedAt={next.meeting_started_at}
+                    compact
+                  />
+                  <StatusChip a={next} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <RoomButton a={next} onBlocked={handleBlockedRoom} large />
+                  <Link
+                    to="/appointments"
+                    className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    Reschedule or cancel
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm" style={{ color: Colors.textMute }}>
+                {active.length
+                  ? "None of your bookings are confirmed yet. You'll see the next one here as soon as a doctor accepts."
+                  : "You have no consultation scheduled. Find a doctor and book a time that suits you."}
+              </p>
+              <Link
+                to="/patient-overview"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-teal-600 px-4 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50"
+              >
+                <Stethoscope size={15} />
+                Find a doctor
+              </Link>
+            </div>
+          )}
+        </section>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="space-y-5 lg:col-span-2">
+            <section data-guide="dashboard-attention" className={card} style={cardStyle}>
+              <SectionHeader title="Needs your attention" />
+              {loading ? (
+                <EmptyNote>Loading…</EmptyNote>
+              ) : attention.length ? (
+                <ul className="space-y-2">
+                  {attention.slice(0, ATTENTION_PREVIEW).map((item) => (
+                    <li
+                      key={item.key}
+                      className="flex flex-col gap-2 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between"
+                      style={{ background: Colors.panel }}
                     >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span
+                          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                          style={TONE_STYLES[item.tone]}
+                        >
+                          <item.Icon size={16} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">{item.title}</p>
+                          <p className="text-xs leading-relaxed" style={{ color: Colors.textMute }}>
+                            {item.text}
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        to={item.to}
+                        className="inline-flex shrink-0 items-center justify-center self-end rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:self-auto"
+                      >
+                        {item.action}
+                      </Link>
+                    </li>
+                  ))}
+                  {attention.length > ATTENTION_PREVIEW && (
+                    <li className="pt-1 text-center text-xs" style={{ color: Colors.textMute }}>
+                      +{attention.length - ATTENTION_PREVIEW} more in{" "}
+                      <Link to="/appointments" className="font-medium text-teal-700 hover:underline">
+                        My Appointments
+                      </Link>
+                    </li>
+                  )}
+                </ul>
+              ) : (
+                <EmptyNote>You're all caught up. Nothing is waiting on you or your doctors.</EmptyNote>
+              )}
+            </section>
+
+            <section className={card} style={cardStyle}>
+              <SectionHeader title="Upcoming appointments" to="/appointments" />
+              {loading ? (
+                <EmptyNote>Loading appointments…</EmptyNote>
+              ) : upcomingRows.length ? (
+                <ul className="divide-y divide-slate-100">
+                  {upcomingRows.map((a) => {
+                    const doctor = doctorOf(a);
+                    const start = appointmentDateTime(a);
+                    return (
+                      <li key={a.id} className="flex flex-col gap-2.5 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Avatar name={doctor.name} photoUrl={doctor.photoUrl} online={doctor.online} />
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <p className="truncate text-sm font-semibold">{doctor.name}</p>
+                              <PresenceLabel online={doctor.online} />
+                            </div>
+                            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+                              {formatDay(start)}, {formatClock(start)} · {doctor.field}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                          <StatusChip a={a} />
+                          <RoomButton a={a} onBlocked={handleBlockedRoom} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <EmptyNote>{next ? "No other appointments after your next one." : "No upcoming appointments."}</EmptyNote>
+              )}
+            </section>
+
+            <section className={card} style={cardStyle}>
+              <SectionHeader
+                title={doctorPreview.anyOnline ? "Doctors online now" : "Available doctors"}
+                to="/patient-overview"
+              />
+              {doctorsLoading ? (
+                <EmptyNote>Loading doctors…</EmptyNote>
+              ) : doctorPreview.list.length ? (
+                <ul className="divide-y divide-slate-100">
+                  {doctorPreview.list.map((d) => (
+                    <li key={d.id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar name={d.name} photoUrl={d.photoUrl} online={isDoctorOnline(d.id, d.isOnline)} />
+                        <Avatar name={d.name} photoUrl={d.photoUrl} online={d.online} />
                         <div className="min-w-0">
                           <div className="flex min-w-0 items-center gap-2">
-                            <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-                              {d.name}
-                            </p>
-                            <PresenceLabel online={isDoctorOnline(d.id, d.isOnline)} />
+                            <p className="truncate text-sm font-semibold">{d.name}</p>
+                            <PresenceLabel online={d.online} />
                           </div>
                           <p className="truncate text-xs" style={{ color: Colors.textMute }}>
                             {d.field}
@@ -448,22 +723,10 @@ export default function PatientDashboard() {
                           </p>
                         </div>
                       </div>
-
                       <div className="flex items-center gap-2 sm:shrink-0">
                         <button
-                          onClick={() =>
-                            navigate("/doctor-info", {
-                              state: {
-                                doctor: {
-                                  id: d.id,
-                                  name: d.name,
-                                  credentials: d.credentials,
-                                  specialty: d.field,
-                                },
-                              },
-                            })
-                          }
-                          className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none bg-slate-200"
+                          onClick={() => navigate("/doctor-info", { state: doctorState(d) })}
+                          className="flex-1 rounded-lg bg-slate-200 px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none"
                         >
                           View Info
                         </button>
@@ -475,19 +738,86 @@ export default function PatientDashboard() {
                           Book Now
                         </button>
                       </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="py-6 text-center text-xs" style={{ color: Colors.textMute }}>
-                    No other doctors to show right now.
-                  </p>
-                )}
-              </div>
-            </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyNote>No doctors to show right now.</EmptyNote>
+              )}
+            </section>
           </div>
 
-          <aside className="hidden lg:col-span-1 lg:block">
-            <AppointmentPanelView tab={tab} setTab={setTab} viewing={viewing} loading={loading} error={error} doctorsById={doctorsById} isDoctorOnline={isDoctorOnline} onBlockedJoin={handleBlockedJoin} />
+          <aside className="space-y-5">
+            <section className={card} style={cardStyle}>
+              <SectionHeader title="At a glance" />
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
+                <GlanceTile
+                  icon={<ClipboardCheck size={18} />}
+                  label="Upcoming appointments"
+                  value={loading ? "—" : activeCount}
+                />
+                <GlanceTile
+                  icon={<CalendarClock size={18} />}
+                  label="Cancellations left this week"
+                  value={cancellationStatus ? `${cancellationStatus.remaining} of ${cancellationStatus.max}` : "—"}
+                  sub={
+                    cancellationStatus?.refreshes_at
+                      ? `Resets ${formatDay(new Date(`${String(cancellationStatus.refreshes_at).slice(0, 10)}T00:00:00`))}`
+                      : undefined
+                  }
+                />
+                <GlanceTile
+                  icon={<ReceiptText size={18} />}
+                  label="Refunds in review"
+                  value={loading ? "—" : refundsInReview}
+                />
+              </div>
+            </section>
+
+            <section data-guide="dashboard-records" className={card} style={cardStyle}>
+              <SectionHeader title="Latest from your doctors" to="/patient-profile?tab=notes" />
+              {recordsLoading ? (
+                <EmptyNote>Loading…</EmptyNote>
+              ) : records.length ? (
+                <ul className="space-y-2.5">
+                  {records.map((r) => (
+                    <li key={r.id} className="rounded-xl p-3" style={{ background: Colors.panel }}>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 truncate text-sm font-semibold">
+                          {r.doctor_name ? `Dr. ${r.doctor_name.replace(/^Dr\.?\s*/i, "")}` : "Your doctor"}
+                        </p>
+                        <span className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
+                          {formatDay(new Date(r.visit_date ? `${r.visit_date}T00:00:00` : r.created_at))}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed" style={{ color: Colors.textMute }}>
+                        {r.diagnosis || r.chief_complaint || "Consultation notes"}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Link
+                          to="/patient-profile?tab=notes"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <NotebookPen size={13} />
+                          Notes
+                        </Link>
+                        {r.prescriptions.length > 0 && (
+                          <Link
+                            to="/patient-profile?tab=prescription"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                          >
+                            <Pill size={13} />
+                            {r.prescriptions.length} {r.prescriptions.length === 1 ? "prescription" : "prescriptions"}
+                          </Link>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyNote>Notes and prescriptions from your doctors will appear here after your first consultation.</EmptyNote>
+              )}
+            </section>
           </aside>
         </div>
       </main>

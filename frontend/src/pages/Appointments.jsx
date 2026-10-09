@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Calendar,
   Clock,
@@ -250,7 +250,13 @@ export default function Appointments() {
   const user = getCurrentUser();
   const isDoctor = user?.role === "doctor";
 
-  const [view, setView] = useState("upcoming"); // "upcoming" | "soon" | "archive" | "cancelled"
+  // ?tab=archive (etc.) opens the page on that tab — the dashboards and
+  // their search bar link straight to "rate a doctor" or "create an EMR".
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const [view, setView] = useState(
+    TABS.some((t) => t.key === requestedTab) ? requestedTab : "upcoming"
+  ); // "upcoming" | "soon" | "archive" | "cancelled"
   const [page, setPage] = useState(1);
   const [refreshKey, setRefreshKey] = useState(0);
 

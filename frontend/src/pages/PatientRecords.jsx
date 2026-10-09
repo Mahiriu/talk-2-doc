@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useLocation } from "react-router-dom";
 import {
   Search,
   SlidersHorizontal,
@@ -87,7 +88,10 @@ export default function PatientRecords() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedPatientId, setSelectedPatientId] = useState(null);
+  // The dashboard's search bar links here with a patient already chosen
+  // (route state), so their record opens straight away.
+  const location = useLocation();
+  const [selectedPatientId, setSelectedPatientId] = useState(location.state?.patientId ?? null);
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(count / pageSize));

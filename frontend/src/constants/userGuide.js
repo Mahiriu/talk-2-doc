@@ -29,9 +29,49 @@ import {
   CreditCard,
   NotebookPen,
   CircleHelp,
+  LayoutDashboard,
 } from "lucide-react";
 
 export const DOCTOR_GUIDE = [
+  {
+    key: "dashboard",
+    Icon: LayoutDashboard,
+    title: "Your dashboard",
+    summary: "Your home page: what needs your answer, today's patients and a search bar.",
+    steps: [
+      {
+        route: "/doctor-dashboard",
+        target: "dashboard-search",
+        title: "Search for anything",
+        body: "Type what you are looking for — a patient's name, \"schedule\", \"payment\", \"EMR\" — and pick a result to go straight there.",
+        items: [
+          ["Patients and appointments", "Your own patients and bookings show up by name."],
+          ["Actions and pages", "Everything a doctor can do, even if it is tucked inside Settings or your Profile."],
+          ["How to…", "Results that start with \"How to\" open this guide at that topic."],
+        ],
+        note: "Press / on your keyboard to jump to the search box. Use the arrow keys and Enter to choose a result.",
+      },
+      {
+        route: "/doctor-dashboard",
+        target: "dashboard-attention",
+        title: "Needs your action",
+        body: "Anything waiting on you is listed here first, so nothing expires unnoticed.",
+        items: [
+          ["Booking requests", "Press Accept right here, or Decline… to open the appointment and give a reason."],
+          ["Reschedule and cancellation requests", "Review opens the appointment so you can approve or decline."],
+          ["No EMR yet", "A finished consultation without a medical record. Create EMR opens a new one."],
+        ],
+        missing: "The Needs your action list sits near the top of your dashboard.",
+      },
+      {
+        route: "/doctor-dashboard",
+        target: "dashboard-today",
+        title: "Today's schedule",
+        body: "Every consultation booked for today, in order. The next one is highlighted with a countdown, and a green dot means that patient has Talk2Doc open right now. Go to Room opens the consultation room.",
+        missing: "Today's schedule sits below the four summary cards on your dashboard.",
+      },
+    ],
+  },
   {
     key: "verification",
     Icon: BadgeCheck,
@@ -102,7 +142,7 @@ export const DOCTOR_GUIDE = [
         route: "/appointments",
         target: ["appointment-request", "appointment-tabs"],
         title: "Accept appointments",
-        body: "A new booking arrives already paid and marked Pending Confirmation. Press Accept to confirm it, or Decline and give a reason.",
+        body: "A new booking arrives already paid and marked Pending Confirmation. Press Accept to confirm it, or Decline and give a reason. New requests also appear under Needs your action on your dashboard, where you can accept them in one click.",
         items: [
           ["24 hours", "A request you do not answer expires after a day, and the patient's refund goes to admin review."],
           ["Reschedules and cancellations", "When a patient asks to move or cancel a visit, the request appears on the appointment the same way for you to approve or decline."],
@@ -194,6 +234,45 @@ export const DOCTOR_GUIDE = [
 ];
 
 export const PATIENT_GUIDE = [
+  {
+    key: "dashboard",
+    Icon: LayoutDashboard,
+    title: "Your dashboard",
+    summary: "Your home page: your next consultation, what is pending and a search bar.",
+    steps: [
+      {
+        route: "/patient-dashboard",
+        target: "dashboard-search",
+        title: "Search for anything",
+        body: "Type what you are looking for — a doctor's name, \"prescription\", \"refund\", \"password\" — and pick a result to go straight there.",
+        items: [
+          ["Doctors and appointments", "Doctors on Talk2Doc and your own bookings show up by name."],
+          ["Actions and pages", "Everything a patient can do, even if it is tucked inside Settings or your Profile."],
+          ["How to…", "Results that start with \"How to\" open this guide at that topic."],
+        ],
+        note: "Press / on your keyboard to jump to the search box. Use the arrow keys and Enter to choose a result.",
+      },
+      {
+        route: "/patient-dashboard",
+        target: "dashboard-next",
+        title: "Your next consultation",
+        body: "Your soonest confirmed appointment, with a countdown and whether your doctor is online. Go to Room opens the consultation room, where you chat with the doctor and join the video call.",
+        missing: "Your next consultation is the first card on your dashboard.",
+      },
+      {
+        route: "/patient-dashboard",
+        target: "dashboard-attention",
+        title: "Needs your attention",
+        body: "Anything still pending is listed here, so you always know where a booking stands.",
+        items: [
+          ["Waiting for a doctor", "Bookings, reschedules and cancellations a doctor has not answered yet."],
+          ["Refunds", "Refund requests an admin is still reviewing."],
+          ["Rate your visit", "Finished consultations you have not rated yet."],
+        ],
+        missing: "The Needs your attention list sits below your next consultation.",
+      },
+    ],
+  },
   {
     key: "find",
     Icon: Search,
@@ -287,7 +366,7 @@ export const PATIENT_GUIDE = [
           ["Notes", "Your doctor's diagnosis and consultation notes for each visit."],
           ["My Doctor", "The doctors you have consulted."],
         ],
-        note: "Want everything in one file? Settings › Data Backup exports a PDF summary.",
+        note: "Your newest notes and prescriptions also appear under Latest from your doctors on your dashboard. Want everything in one file? Settings › Data Backup exports a PDF summary.",
       },
     ],
   },
