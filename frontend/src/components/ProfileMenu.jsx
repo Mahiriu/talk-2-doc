@@ -60,7 +60,10 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Account menu"
-        className="relative flex shrink-0 items-center"
+        // Tooltip (see index.css) — dropped while the menu is open, where it
+        // would sit on top of the menu itself.
+        data-tip={open ? undefined : "Account"}
+        className="t2d-tip relative flex shrink-0 items-center rounded-full"
       >
         <span
           className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold`}

@@ -84,18 +84,21 @@ function NavIcon({ label, Icon, to, active, badge }) {
           ? "text-slate-600 hover:bg-white/70 hover:text-teal-600"
           : "cursor-not-allowed text-slate-400"
       }`}
-      title={to ? label : `${label} (coming soon)`}
     >
       <Icon size={18} />
       <NavBadge count={badge} />
     </span>
   );
+  // t2d-tip + data-tip draw the tooltip under the icon (see index.css). It
+  // replaces the browser's own `title` tooltip, which would show as well.
   return to ? (
-    <Link to={to} aria-label={label}>
+    <Link to={to} aria-label={label} data-tip={label} className="t2d-tip inline-flex rounded-full">
       {content}
     </Link>
   ) : (
-    <span aria-disabled="true">{content}</span>
+    <span aria-disabled="true" data-tip={`${label} (coming soon)`} className="t2d-tip inline-flex rounded-full">
+      {content}
+    </span>
   );
 }
 
@@ -230,9 +233,9 @@ export default function Navbar({ active }) {
                 type="button"
                 onClick={openGuide}
                 aria-label="User Guide"
-                title="User Guide"
+                data-tip="User Guide"
                 data-guide="nav-guide"
-                className="flex items-center justify-center rounded-full p-2 text-slate-600 transition hover:bg-white/70 hover:text-teal-600"
+                className="t2d-tip flex items-center justify-center rounded-full p-2 text-slate-600 transition hover:bg-white/70 hover:text-teal-600"
               >
                 <CircleHelp size={18} />
               </button>

@@ -92,6 +92,69 @@ html {
   display: none;
 }
 
+/* Navigation bar tooltips. Any element with class "t2d-tip" and a
+   data-tip="Label" attribute gets a small label under it on hover or
+   keyboard focus — used by the navbar icons (components/Navbar.jsx) and the
+   account avatar (components/ProfileMenu.jsx).
+
+   Colors are the system's own: the deep teal used for primary buttons and
+   active states (#0f766e, Tailwind teal-700) with white text.
+
+   Hover is limited to devices that really hover, so a tap on a phone or
+   tablet doesn't leave a label stuck on screen. */
+.t2d-tip {
+  position: relative;
+}
+
+.t2d-tip[data-tip]::after,
+.t2d-tip[data-tip]::before {
+  position: absolute;
+  left: 50%;
+  z-index: 50;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+}
+
+.t2d-tip[data-tip]::after {
+  content: attr(data-tip);
+  top: calc(100% + 9px);
+  transform: translate(-50%, -3px);
+  white-space: nowrap;
+  border-radius: 0.375rem;
+  background: #0f766e;
+  padding: 0.375rem 0.625rem;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(15, 118, 110, 0.25);
+}
+
+/* The little pointer joining the label to its icon. */
+.t2d-tip[data-tip]::before {
+  content: "";
+  top: calc(100% + 4px);
+  transform: translate(-50%, -3px);
+  border: 5px solid transparent;
+  border-top-width: 0;
+  border-bottom-color: #0f766e;
+}
+
+@media (hover: hover) {
+  .t2d-tip[data-tip]:hover::after,
+  .t2d-tip[data-tip]:hover::before {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.t2d-tip[data-tip]:focus-visible::after,
+.t2d-tip[data-tip]:focus-visible::before {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 /* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever
    the current step is pointing at, and the spinner shown if that element is
    slow to appear — delayed so it never flashes on a normal, fast step. */
