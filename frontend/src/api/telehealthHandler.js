@@ -17,6 +17,18 @@ export const getCallToken = async (appointmentId) => {
   }
 };
 
+// POST get a LiveKit access token for this user's own private test room, so
+// the waiting room can check camera, microphone and connection before the
+// meet starts. Works at any time — it isn't tied to an appointment.
+export const getConnectionTestToken = async () => {
+  try {
+    const { data } = await api.post("/telehealth/connection-test/token");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // MediaRecorder's actual output codec varies by browser (see CallStub's
 // useScribeRecording) — Chrome/Firefox record audio/webm, Safari records
 // audio/mp4. OpenAI's transcription API infers the audio format from the

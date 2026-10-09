@@ -15,6 +15,7 @@ from .services import create_room_token, get_or_create_room_for_appointment
 API Endpoints
 
 POST   /appointments/{id}/token             - get a LiveKit access token to join this appointment's call
+POST   /connection-test/token               - get a LiveKit access token for the caller's own pre-call test room
 POST   /appointments/{id}/scribe/transcript  - doctor uploads the recorded call audio, gets it transcribed
 POST   /appointments/{id}/scribe/notes       - doctor generates a clinical note draft from the stored transcript
 GET    /appointments/{id}/scribe             - doctor fetches the stored transcript/notes for this appointment
@@ -56,6 +57,31 @@ def get_call_token(request, id: int):
         "token": token,
         "identity": user_name,
         "is_owner": is_doctor,
+    }
+
+
+@router.post("/connection-test/token", response=RoomTokenOutSchema)
+def get_connection_test_token(request):
+    # Backs the waiting room's "test camera, mic & connection" check. Each
+    # user gets a throwaway room of their own, so the test exercises the same
+    # path to LiveKit as a real call without touching any appointment's room
+    # (or needing the meet to have started).
+    if request.user.role not in ("doctor", "patient"):
+        raise HttpError(403, "Only doctors and patients can test a call connection")
+
+    room_name = f"t2d-conntest-{request.user.id}"
+    identity = f"conntest-{request.user.id}"
+    try:
+        token = create_room_token(room_name, identity, False)
+    except RuntimeError:
+        raise HttpError(503, "Video calling is temporarily unavailable")
+
+    return {
+        "livekit_url": settings.LIVEKIT_URL,
+        "room_name": room_name,
+        "token": token,
+        "identity": identity,
+        "is_owner": False,
     }
 
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Send, Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
+import ConnectionTest from "./ConnectionTest";
 import JoinCallModal from "./JoinCallModal";
 import ScribeConsentModal from "./ScribeConsentModal";
 import ScribeNotesModal from "./ScribeNotesModal";
@@ -622,6 +623,10 @@ export default function WaitingRoom({
             {meetError && (
               <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{meetError}</p>
             )}
+
+            {/* Offered until the consultation is over, but not while this
+                side is in the call — the test needs the camera and mic. */}
+            {!callJoined && !["completed", "cancelled"].includes(status) && <ConnectionTest />}
 
             {isDoctor ? (
               canRejoinAsDoctor ? (

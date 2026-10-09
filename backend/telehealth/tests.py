@@ -97,6 +97,28 @@ class CallTokenEndpointTests(TestCase):
         self.assertEqual(claims["video"]["room"], SESSION_NAME)
         self.assertFalse(claims["video"]["roomAdmin"])
 
+    def test_connection_test_token_is_for_a_private_room(self):
+        resp = self.client.post(
+            "/api/telehealth/connection-test/token",
+            **_auth_header(self.patient_user),
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["room_name"], f"t2d-conntest-{self.patient_user.id}")
+        self.assertFalse(data["is_owner"])
+        # Never an appointment's room, and no room row left behind.
+        self.assertNotEqual(data["room_name"], SESSION_NAME)
+        self.assertFalse(TelehealthRoom.objects.exists())
+
+        claims = _decode(data["token"])
+        self.assertEqual(claims["video"]["room"], f"t2d-conntest-{self.patient_user.id}")
+        self.assertFalse(claims["video"]["roomAdmin"])
+
+    def test_connection_test_token_requires_login(self):
+        resp = self.client.post("/api/telehealth/connection-test/token")
+        self.assertEqual(resp.status_code, 401)
+
     def test_stranger_cannot_get_a_token(self):
         resp = self.client.post(
             f"/api/telehealth/appointments/{self.appointment.id}/token",

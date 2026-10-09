@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Room, RoomEvent, Track } from "livekit-client";
+import { Room, RoomEvent, Track, ConnectionQuality, AudioPresets, VideoPresets } from "livekit-client";
 import {
   Mic,
   MicOff,
@@ -13,6 +13,9 @@ import {
   Captions,
   Loader2,
   AlertTriangle,
+  SignalHigh,
+  SignalLow,
+  WifiOff,
 } from "lucide-react";
 import { getCallToken } from "../api/telehealthHandler";
 import { PresenceLabel } from "./PresenceBadge";
@@ -31,6 +34,15 @@ const Colors = {
 // How long to hold a "left the call" presence report before actually sending
 // it, so an immediate remount (see the presence effect below) can cancel it.
 const PRESENCE_LEAVE_DEBOUNCE_MS = 300;
+
+// Collapses LiveKit's connection quality into the three levels shown on a
+// participant's tile. Null (unknown — e.g. not measured yet) shows nothing.
+function signalLevel(quality) {
+  if (quality === ConnectionQuality.Excellent || quality === ConnectionQuality.Good) return "good";
+  if (quality === ConnectionQuality.Poor) return "weak";
+  if (quality === ConnectionQuality.Lost) return "lost";
+  return null;
+}
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -155,6 +167,13 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
 function useLiveKitCall(appointmentId) {
   const [status, setStatus] = useState("connecting"); // connecting | joined | error
   const [error, setError] = useState("");
+  // True while LiveKit is retrying a dropped connection on its own. The call
+  // stays "joined" through this — only a retry that gives up ends in "error".
+  const [reconnecting, setReconnecting] = useState(false);
+  const [localQuality, setLocalQuality] = useState(null);
+  const [remoteQuality, setRemoteQuality] = useState(null);
+  // Bumped by retry() to tear the room down and connect from scratch.
+  const [attempt, setAttempt] = useState(0);
   const [micOn, setMicOn] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [micBusy, setMicBusy] = useState(false);
@@ -179,7 +198,22 @@ function useLiveKitCall(appointmentId) {
   useEffect(() => {
     let cancelled = false;
     let selfInitiated = false;
-    const room = new Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: false });
+    const room = new Room({
+      adaptiveStream: true,
+      dynacast: true,
+      disconnectOnPageLeave: false,
+      // Voice first: when bandwidth drops, the picture should give way before
+      // the sound does. LiveKit already sends audio at high priority with
+      // redundancy (red) — on top of that, use the lighter speech-tuned audio
+      // bitrate, mark video as low priority so the browser starves it first,
+      // and let video lose resolution *or* frame rate ("balanced") rather
+      // than holding its frame rate at audio's expense.
+      publishDefaults: {
+        audioPreset: AudioPresets.speech,
+        videoEncoding: { ...VideoPresets.h720.encoding, priority: "low" },
+        degradationPreference: "balanced",
+      },
+    });
     roomRef.current = room;
 
     const onTrackSubscribed = (track, publication) => {
@@ -241,11 +275,20 @@ function useLiveKitCall(appointmentId) {
         setMicOn(false);
       }
     };
+    const onReconnecting = () => setReconnecting(true);
+    const onReconnected = () => setReconnecting(false);
+    // Only fires once LiveKit's own retries have given up.
     const onDisconnected = () => {
+      setReconnecting(false);
       if (cancelled || selfInitiated) return;
-      setError("The video call connection ended unexpectedly.");
+      setError("The connection was lost and couldn't be restored. Check your internet, then try again.");
       setStatus("error");
     };
+    const onConnectionQualityChanged = (quality, participant) => {
+      if (participant.isLocal) setLocalQuality(quality);
+      else setRemoteQuality(quality);
+    };
+    const onParticipantDisconnected = () => setRemoteQuality(null);
     const onAudioPlaybackChanged = () => setAudioBlocked(!room.canPlaybackAudio);
     const onDataReceived = (payload) => {
       try {
@@ -270,6 +313,11 @@ function useLiveKitCall(appointmentId) {
     room.on(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
     room.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
     room.on(RoomEvent.Disconnected, onDisconnected);
+    room.on(RoomEvent.Reconnecting, onReconnecting);
+    room.on(RoomEvent.SignalReconnecting, onReconnecting);
+    room.on(RoomEvent.Reconnected, onReconnected);
+    room.on(RoomEvent.ConnectionQualityChanged, onConnectionQualityChanged);
+    room.on(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
     room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
     room.on(RoomEvent.DataReceived, onDataReceived);
 
@@ -310,12 +358,32 @@ function useLiveKitCall(appointmentId) {
       room.off(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
       room.off(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
       room.off(RoomEvent.Disconnected, onDisconnected);
+      room.off(RoomEvent.Reconnecting, onReconnecting);
+      room.off(RoomEvent.SignalReconnecting, onReconnecting);
+      room.off(RoomEvent.Reconnected, onReconnected);
+      room.off(RoomEvent.ConnectionQualityChanged, onConnectionQualityChanged);
+      room.off(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
       room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
       room.off(RoomEvent.DataReceived, onDataReceived);
       room.disconnect().catch(() => {});
       roomRef.current = null;
     };
-  }, [appointmentId]);
+  }, [appointmentId, attempt]);
+
+  // Starts over after a connection that couldn't be restored: clears what the
+  // dead room left behind, then the effect above connects a fresh one.
+  const retry = useCallback(() => {
+    setError("");
+    setStatus("connecting");
+    setReconnecting(false);
+    setLocalQuality(null);
+    setRemoteQuality(null);
+    setMicOn(false);
+    setCameraOn(false);
+    setLocalVideoTrack(null);
+    setRemote({ videoTrack: null, audioTrack: null });
+    setAttempt((n) => n + 1);
+  }, []);
 
   const toggleMic = useCallback(async () => {
     const room = roomRef.current;
@@ -380,6 +448,11 @@ function useLiveKitCall(appointmentId) {
   return {
     status,
     error,
+    retry,
+    reconnecting,
+    // While reconnecting nothing is getting through, whatever was last measured.
+    localSignal: reconnecting ? "lost" : signalLevel(localQuality),
+    remoteSignal: signalLevel(remoteQuality),
     micOn,
     cameraOn,
     micBusy,
@@ -659,6 +732,30 @@ function StatusBadge({ icon: Icon }) {
   );
 }
 
+const SIGNAL_STYLES = {
+  good: { icon: SignalHigh, label: "Good", color: "#6ee7b7" },
+  weak: { icon: SignalLow, label: "Weak", color: "#fcd34d" },
+  lost: { icon: WifiOff, label: "Lost", color: "#fca5a5" },
+};
+
+// Connection strength of the participant whose tile this sits on, so a
+// frozen or blurry picture can be traced to the side that's struggling.
+function SignalBadge({ level }) {
+  const style = SIGNAL_STYLES[level];
+  if (!style) return null;
+  const Icon = style.icon;
+  return (
+    <span
+      className="absolute bottom-3 left-3 flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium"
+      style={{ background: "rgba(0,0,0,0.45)", color: style.color }}
+      title={`Connection: ${style.label.toLowerCase()}`}
+    >
+      <Icon size={13} />
+      {style.label}
+    </span>
+  );
+}
+
 // Renders a participant's LiveKit video into its own tile: Track.attach()
 // hands back a plain <video> element wired straight to the track's
 // MediaStream, which this just sizes and appends into a ref'd container —
@@ -667,7 +764,7 @@ function StatusBadge({ icon: Icon }) {
 // initials avatar when the camera track is absent (camera off, or not yet
 // subscribed). `micOff` is passed in separately (rather than derived here)
 // since it comes from the audio track, not the video track this tile renders.
-function LiveKitVideoTile({ name, track, micOff = false, photoUrl }) {
+function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null }) {
   const containerRef = useRef(null);
   const [imgError, setImgError] = useState(false);
 
@@ -726,6 +823,8 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl }) {
           {cameraOff && <StatusBadge icon={VideoOff} />}
         </div>
       )}
+
+      <SignalBadge level={signal} />
     </div>
   );
 }
@@ -759,7 +858,7 @@ function RemoteAudioTrack({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, online, track, micOff, photoUrl }) {
+function PresenceTile({ name, present, online, track, micOff, photoUrl, signal }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -800,7 +899,7 @@ function PresenceTile({ name, present, online, track, micOff, photoUrl }) {
             visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <LiveKitVideoTile name={name} track={track} micOff={micOff} photoUrl={photoUrl} />
+          <LiveKitVideoTile name={name} track={track} micOff={micOff} photoUrl={photoUrl} signal={signal} />
         </div>
       )}
     </div>
@@ -970,7 +1069,12 @@ export default function CallStub({
           >
             <ArrowLeft size={18} />
           </button>
-          {call.status === "joined" ? (
+          {call.status === "joined" && call.reconnecting ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-200">
+              <Loader2 size={12} className="animate-spin" />
+              Reconnecting…
+            </span>
+          ) : call.status === "joined" ? (
             <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Connected
@@ -1000,20 +1104,40 @@ export default function CallStub({
         <span className="font-mono text-sm">{formatElapsed(elapsed)}</span>
       </div>
 
+      {call.status === "joined" && call.reconnecting && (
+        <div
+          role="status"
+          className="mx-4 flex items-center justify-center gap-2 rounded-xl bg-amber-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm"
+        >
+          <Loader2 size={14} className="shrink-0 animate-spin" />
+          Your connection dropped — reconnecting. The call will resume on its own.
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
         <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
           {call.status === "error" ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white/5 p-6 text-center">
               <AlertTriangle size={28} className="text-red-400" />
               <p className="max-w-sm text-sm text-white/80">{call.error}</p>
-              <button
-                type="button"
-                onClick={onBack}
-                className="rounded-lg px-4 py-2 text-sm font-semibold"
-                style={{ background: Colors.teal }}
-              >
-                Back to waiting room
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={call.retry}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold"
+                  style={{ background: Colors.teal }}
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold"
+                  style={{ background: "rgba(255,255,255,0.12)" }}
+                >
+                  Back to waiting room
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -1024,12 +1148,14 @@ export default function CallStub({
                 track={call.remoteCameraOff ? null : call.remoteVideoTrack}
                 micOff={call.remoteMicOff}
                 photoUrl={otherPhoto}
+                signal={call.remoteSignal}
               />
               <LiveKitVideoTile
                 name={`${myName} (You)`}
                 track={call.cameraOn ? call.localVideoTrack : null}
                 micOff={!call.micOn}
                 photoUrl={myPhoto}
+                signal={call.status === "joined" ? call.localSignal : null}
               />
             </>
           )}
