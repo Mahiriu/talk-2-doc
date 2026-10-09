@@ -123,6 +123,21 @@ class RefundRequest(models.Model):
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
 
+    class CancelledBy(models.TextChoices):
+        PATIENT = "patient", "Patient"
+        DOCTOR = "doctor", "Doctor"
+        SYSTEM = "system", "System"
+
+    # What actually happened, set by the code path that created the request
+    # (never typed in by a user) — the free-text `reason` below is whatever
+    # the patient/doctor wrote.
+    class ReasonCode(models.TextChoices):
+        PATIENT_CANCELLED = "patient_cancelled", "Patient cancelled the appointment"
+        PATIENT_CANCELLATION_APPROVED = "patient_cancellation_approved", "Patient requested cancellation, approved by the doctor"
+        DOCTOR_CANCELLED = "doctor_cancelled", "Doctor cancelled the appointment"
+        DOCTOR_DECLINED = "doctor_declined", "Doctor declined the booking request"
+        BOOKING_EXPIRED = "booking_expired", "Doctor did not respond to the booking request in time"
+
     # One request per appointment, ever — this is what makes duplicate
     # refund requests impossible without any extra guard logic.
     appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="refund_request")
@@ -133,6 +148,9 @@ class RefundRequest(models.Model):
     amount = models.IntegerField()
     currency = models.CharField(max_length=10, default="PHP")
     reason = models.TextField()
+    # Blank on rows where it couldn't be determined.
+    cancelled_by = models.CharField(max_length=20, choices=CancelledBy.choices, blank=True)
+    reason_code = models.CharField(max_length=40, choices=ReasonCode.choices, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     staff_notes = models.TextField(blank=True)
     reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_refund_requests")

@@ -42,11 +42,13 @@ def record_earning(appointment):
     )
 
 
-def create_refund_request(appointment, reason):
+def create_refund_request(appointment, reason, cancelled_by="", reason_code=""):
     """Creates the RefundRequest for a cancelled, paid appointment in PENDING status
     and flips its Payment to REFUND_PENDING. Refunds require explicit admin approval
     before funds are released and marked refunded. Idempotent and returns None if
-    the appointment was never actually paid — nothing to refund."""
+    the appointment was never actually paid — nothing to refund.
+    `cancelled_by` / `reason_code` record who ended the appointment and why, as
+    determined by the calling code path (RefundRequest.CancelledBy / ReasonCode)."""
     if hasattr(appointment, "refund_request"):
         return appointment.refund_request
 
@@ -70,6 +72,8 @@ def create_refund_request(appointment, reason):
         amount=fee,
         currency=appointment.currency,
         reason=reason,
+        cancelled_by=cancelled_by,
+        reason_code=reason_code,
         status=RefundRequest.Status.PENDING,
     )
     payment.status = Payment.Status.REFUND_PENDING

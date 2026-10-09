@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, X, User, Stethoscope, Calendar, Banknote, MessageSquareText } from "lucide-react";
+import { Check, X, User, Stethoscope, Calendar, Banknote, Ban, MessageSquareText } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getRefundRequestDetail, reviewRefundRequest } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
@@ -37,6 +37,44 @@ function formatFee(amount, currency) {
   if (amount == null) return "—";
   const n = Number(amount).toLocaleString();
   return currency === "PHP" ? `₱${n}` : `${currency} ${n}`;
+}
+
+const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
+
+// Label for the note the patient/doctor wrote, by what happened. System
+// cancellations have no entry: nobody wrote anything, the stored text is
+// just the system reason again.
+const WRITTEN_REASON_LABELS = {
+  patient_cancelled: "Patient's cancellation reason",
+  patient_cancellation_approved: "Patient's cancellation reason",
+  doctor_cancelled: "Doctor's cancellation reason",
+  doctor_declined: "Doctor's reason for declining",
+};
+
+// The rows of the "Reasons Given" card for this refund.
+function reasonRows(r) {
+  const rows = [];
+  if (r.reason_label) rows.push({ label: "What happened", value: r.reason_label });
+
+  const cancellation = (r.cancellation_reason || "").trim();
+  const refund = (r.reason || "").trim();
+
+  // Older requests the system couldn't classify: show both as before.
+  if (!r.reason_code) {
+    rows.push({ label: "Cancellation reason", value: cancellation });
+    rows.push({ label: "Refund request reason", value: refund });
+    return rows;
+  }
+
+  const writtenLabel = WRITTEN_REASON_LABELS[r.reason_code];
+  if (!writtenLabel) return rows;
+
+  rows.push({ label: writtenLabel, value: cancellation || refund });
+  // Only a patient cancelling directly can write a separate refund reason.
+  if (r.reason_code === "patient_cancelled" && refund && refund !== cancellation) {
+    rows.push({ label: "Patient's refund request reason", value: refund });
+  }
+  return rows;
 }
 
 function InfoRow({ Icon, label, value }) {
@@ -141,20 +179,19 @@ export default function AdminRefundDetail() {
                 <InfoRow Icon={Stethoscope} label="Doctor" value={`Dr. ${r.doctor_name}`} />
                 <InfoRow Icon={Calendar} label="Scheduled for" value={formatDate(r.schedule_date)} />
                 <InfoRow Icon={Banknote} label="Refund amount" value={formatFee(r.amount, r.currency)} />
+                <InfoRow Icon={Ban} label="Cancelled by" value={CANCELLED_BY_LABELS[r.cancelled_by]} />
               </div>
             </div>
 
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Reasons Given</h3>
               <div className="space-y-3">
-                <div>
-                  <p className="text-xs" style={{ color: Colors.textMute }}>Cancellation reason</p>
-                  <p className="text-sm" style={{ color: Colors.textDark }}>{r.cancellation_reason || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-xs" style={{ color: Colors.textMute }}>Refund request reason</p>
-                  <p className="text-sm" style={{ color: Colors.textDark }}>{r.reason || "—"}</p>
-                </div>
+                {reasonRows(r).map((row) => (
+                  <div key={row.label}>
+                    <p className="text-xs" style={{ color: Colors.textMute }}>{row.label}</p>
+                    <p className="text-sm" style={{ color: Colors.textDark }}>{row.value || "—"}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

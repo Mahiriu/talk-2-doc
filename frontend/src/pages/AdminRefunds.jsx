@@ -22,6 +22,8 @@ const STATUS_OPTIONS = [
   { value: "rejected", label: "Rejected" },
 ];
 
+const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
+
 function formatDate(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -101,7 +103,7 @@ export default function AdminRefunds() {
           <div>
             <h1 className="text-xl font-bold sm:text-2xl">Refund Requests</h1>
             <p className="mt-1 text-sm" style={{ color: Colors.textMute }}>
-              Review refunds patients requested when cancelling paid appointments.
+              Review refunds for paid appointments that were cancelled, declined, or expired.
             </p>
           </div>
 
@@ -141,11 +143,12 @@ export default function AdminRefunds() {
         </div>
 
         <div className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[850px] text-left text-sm">
+          <table className="w-full min-w-[960px] text-left text-sm">
             <thead>
               <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
                 <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Doctor</th>
+                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Cancelled By</th>
                 <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Requested On</th>
                 <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Amount</th>
                 <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Status</th>
@@ -155,11 +158,11 @@ export default function AdminRefunds() {
             <tbody className="divide-y" style={{ borderColor: Colors.cardBorder }}>
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
+                  <td colSpan={7} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm" style={{ color: "#dc2626" }}>{error}</td>
+                  <td colSpan={7} className="py-12 text-center text-sm" style={{ color: "#dc2626" }}>{error}</td>
                 </tr>
               ) : rows.length ? (
                 rows.map((row) => (
@@ -173,6 +176,9 @@ export default function AdminRefunds() {
                       <span className="truncate block" title={`Dr. ${row.doctor_name}`}>
                         Dr. {row.doctor_name}
                       </span>
+                    </td>
+                    <td className="px-6 py-4 text-slate-600" title={row.reason_label}>
+                      {CANCELLED_BY_LABELS[row.cancelled_by] ?? "—"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500">{formatDate(row.requested_at)}</td>
                     <td className="px-6 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
@@ -190,7 +196,7 @@ export default function AdminRefunds() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={7} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
                     No refund requests found.
                   </td>
                 </tr>

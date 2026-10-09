@@ -117,6 +117,9 @@ class RefundRequestOutSchema(Schema):
     currency: str
     reason: str
     cancellation_reason: str
+    cancelled_by: str
+    reason_code: str
+    reason_label: str
     schedule_date: date
     status: str
     staff_notes: str
@@ -137,6 +140,10 @@ class RefundRequestOutSchema(Schema):
     @staticmethod
     def resolve_cancellation_reason(obj):
         return obj.appointment.cancellation_reason
+
+    @staticmethod
+    def resolve_reason_label(obj):
+        return obj.get_reason_code_display() if obj.reason_code else ""
 
     @staticmethod
     def resolve_schedule_date(obj):

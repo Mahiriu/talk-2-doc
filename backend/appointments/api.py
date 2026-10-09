@@ -484,7 +484,12 @@ def reject_appointment(request, id: int, data: RejectAppointmentSchema):
         status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
     ).exists()
     if appointment.is_paid or has_paid_payment:
-        refund_request = create_refund_request(appointment, reason=f"Doctor declined appointment: {reason}")
+        refund_request = create_refund_request(
+            appointment,
+            reason=f"Doctor declined appointment: {reason}",
+            cancelled_by=RefundRequest.CancelledBy.DOCTOR,
+            reason_code=RefundRequest.ReasonCode.DOCTOR_DECLINED,
+        )
 
     old_status = appointment.status
     appointment.status = Appointment.Status.CANCELLED
@@ -742,7 +747,17 @@ def void_payment(request, id: int, data: VoidPaymentSchema):
         status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
     ).exists()
     if appointment.is_paid or has_paid_payment:
-        refund_request = create_refund_request(appointment, reason=reason)
+        # Voiding from CONFIRMED (no patient request on file) is the doctor
+        # cancelling on their own; otherwise the patient asked first.
+        if appointment.status == Appointment.Status.CANCELLATION_REQUESTED:
+            cancelled_by = RefundRequest.CancelledBy.PATIENT
+            reason_code = RefundRequest.ReasonCode.PATIENT_CANCELLATION_APPROVED
+        else:
+            cancelled_by = RefundRequest.CancelledBy.DOCTOR
+            reason_code = RefundRequest.ReasonCode.DOCTOR_CANCELLED
+        refund_request = create_refund_request(
+            appointment, reason=reason, cancelled_by=cancelled_by, reason_code=reason_code
+        )
 
     old_status = appointment.status
     appointment.status = Appointment.Status.CANCELLED
@@ -898,7 +913,15 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     refund_request = None
     if is_cancelling_paid:
         refund_reason_text = data.refund_reason or data.reason or f"{request.user.role.capitalize()} cancelled appointment"
-        refund_request = create_refund_request(appointment, refund_reason_text)
+        if request.user.role == "patient":
+            cancelled_by = RefundRequest.CancelledBy.PATIENT
+            reason_code = RefundRequest.ReasonCode.PATIENT_CANCELLED
+        else:
+            cancelled_by = RefundRequest.CancelledBy.DOCTOR
+            reason_code = RefundRequest.ReasonCode.DOCTOR_CANCELLED
+        refund_request = create_refund_request(
+            appointment, refund_reason_text, cancelled_by=cancelled_by, reason_code=reason_code
+        )
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,

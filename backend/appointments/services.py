@@ -89,6 +89,7 @@ def expire_stale_pending_confirmation(doctor=None):
     is not confirmed by the doctor within 24 hours of creation OR its scheduled start time has passed:
     - Creates a pending refund request for admin review.
     - Status updates to CANCELLED."""
+    from payments.models import RefundRequest
     from payments.services import create_refund_request
     from accounts.models import User
 
@@ -117,7 +118,12 @@ def expire_stale_pending_confirmation(doctor=None):
                 status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
             ).exists()
             if appt.is_paid or has_paid_payment:
-                refund_request = create_refund_request(appt, reason=refund_reason)
+                refund_request = create_refund_request(
+                    appt,
+                    reason=refund_reason,
+                    cancelled_by=RefundRequest.CancelledBy.SYSTEM,
+                    reason_code=RefundRequest.ReasonCode.BOOKING_EXPIRED,
+                )
 
             appt.status = Appointment.Status.CANCELLED
             appt.cancellation_reason = refund_reason
