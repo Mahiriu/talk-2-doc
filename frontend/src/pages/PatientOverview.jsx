@@ -10,6 +10,7 @@ import {
   Check,
   X,
   Wifi,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -273,7 +274,8 @@ function Pagination({ page, totalPages, rangeStart, rangeEnd, total, onChange })
 //   allowGuest - true for the public page; false makes it patients-only
 //   pageSize   - doctors per page; omit to show the whole list
 //   showFooter - whether the site footer follows the list
-export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter = true }) {
+//   showBack   - a Back button in the top-left corner
+export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter = true, showBack = false }) {
   // A wrong-role logged-in user (e.g. staff) is always redirected away; a
   // guest only when this is the patients-only version.
   useRoleGuard(allowGuest ? ["patient", "doctor"] : ["patient"], "/login", { allowGuest });
@@ -289,6 +291,14 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const listTopRef = useRef(null);
+
+  // Back goes to wherever the patient came from (dashboard, profile, a
+  // doctor's page). Opened directly — a bookmark or a new tab — there is
+  // nothing to go back to, so it goes to the dashboard instead.
+  const handleBack = () => {
+    if (location.key !== "default") navigate(-1);
+    else navigate("/patient-dashboard");
+  };
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -482,9 +492,25 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
       <Navbar />
 
       <main className="flex-1 w-full mx-auto max-w-6xl px-4 pb-16 pt-6 md:px-6 md:pt-10">
-        <p className="text-center text-sm text-gray-500 md:text-lg">
-          Find Doctors and access care anywhere in the Philippines
-        </p>
+        {/* Patients-only version: a Back button in the top-left corner. On a
+            phone it sits on its own line above the heading; from md up it
+            shares the heading's row, and the heading stays centred on the
+            page (its side padding keeps the two from touching). */}
+        <div className="relative">
+          {showBack && (
+            <button
+              type="button"
+              onClick={handleBack}
+              className="mb-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 md:absolute md:left-0 md:top-1/2 md:mb-0 md:-translate-y-1/2"
+            >
+              <ArrowLeft size={16} />
+              Back
+            </button>
+          )}
+          <p className={`text-center text-sm text-gray-500 md:text-lg ${showBack ? "md:px-28" : ""}`}>
+            Find Doctors and access care anywhere in the Philippines
+          </p>
+        </div>
 
         {/* data-guide attributes mark what the User Guide tour points at
             (see constants/userGuide.js). */}
