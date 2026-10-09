@@ -505,7 +505,7 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
             <button
               type="button"
               onClick={handleBack}
-              className="mb-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 md:absolute md:left-0 md:top-1/2 md:mb-0 md:-translate-y-1/2"
+              className="mb-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition-all duration-300 hover:border-teal-400 hover:bg-teal-300 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 md:absolute md:left-0 md:top-1/2 md:mb-0 md:-translate-y-1/2"
             >
               <ArrowLeft size={16} />
               Back
@@ -550,18 +550,20 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
               }}
               aria-pressed={onlineOnly}
               title="Show only doctors who are online right now"
-              className={`flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
+              className={`group flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
                 onlineOnly
-                  ? "border-green-600 bg-green-600 text-white"
-                  : "border-gray-200 text-gray-600 hover:border-green-600 hover:bg-green-50 hover:text-green-700"
+                  ? "border-teal-400 bg-teal-300 text-white"
+                  : "border-gray-200 text-gray-600 hover:border-teal-400 hover:bg-teal-300 hover:text-white"
               }`}
             >
               <Wifi size={16} />
               Online now
               {!loading && (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none ${
-                    onlineOnly ? "bg-white/25 text-white" : "bg-green-100 text-green-700"
+                  className={`rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none transition-colors duration-300 ${
+                    onlineOnly
+                      ? "bg-white/25 text-white"
+                      : "bg-green-100 text-green-700 group-hover:bg-white/25 group-hover:text-white"
                   }`}
                 >
                   {onlineCount}
