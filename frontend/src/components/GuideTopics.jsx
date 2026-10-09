@@ -5,6 +5,8 @@ const Colors = {
   // Outlines inside the guide: the search box, each topic card and the line
   // under an open topic's heading.
   cardBorder: "#000000",
+  // The topic that is open: its outline turns the system green.
+  openBorder: "#16a34a",
   textDark: "#1f2731",
   textMute: "#5c6166",
   tealTint: "#ccfbf1",
@@ -108,7 +110,13 @@ export default function GuideTopics({ topics, onShow }) {
         const canShow = topic.steps.some((s) => s.target);
         const Icon = topic.Icon;
         return (
-          <li key={topic.key} className="rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+          <li
+            key={topic.key}
+            // An opened topic turns green and pulses twice (t2d-guide-topic-open
+            // in index.css), then stays green for as long as it is open.
+            className={`rounded-xl border transition-colors duration-300 ${open ? "t2d-guide-topic-open" : ""}`}
+            style={{ borderColor: open ? Colors.openBorder : Colors.cardBorder }}
+          >
             <button
               type="button"
               aria-expanded={open}
@@ -137,7 +145,7 @@ export default function GuideTopics({ topics, onShow }) {
             </button>
 
             {open && (
-              <div className="space-y-4 border-t px-4 pb-4 pt-3.5" style={{ borderColor: Colors.cardBorder }}>
+              <div className="space-y-4 border-t px-4 pb-4 pt-3.5" style={{ borderColor: Colors.openBorder }}>
                 {topic.steps.map((step) => (
                   <div key={step.title}>
                     {topic.steps.length > 1 && (

@@ -202,11 +202,30 @@ html {
   animation: t2d-guide-fade-in 0.2s ease-out 0.4s both;
 }
 
+/* User Guide topic list (components/GuideTopics.jsx): the topic that was
+   just opened. Its green outline gives off a soft glow that swells and fades
+   twice, to show which one was clicked, then settles — the green outline
+   itself stays for as long as the topic is open. */
+@keyframes t2d-guide-topic-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.3);
+  }
+}
+
+.t2d-guide-topic-open {
+  animation: t2d-guide-topic-flash 0.9s ease-in-out 2;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2d-page-transition,
   .animate-modal-in,
   .animate-toast-in,
   .t2d-guide-ring,
+  .t2d-guide-topic-open,
   .t2d-guide-searching {
     animation: none;
   }
