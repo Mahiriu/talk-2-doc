@@ -172,6 +172,9 @@ function useLiveKitCall(appointmentId) {
   const [reconnecting, setReconnecting] = useState(false);
   const [localQuality, setLocalQuality] = useState(null);
   const [remoteQuality, setRemoteQuality] = useState(null);
+  // Who LiveKit currently hears talking — drives the ring on each tile.
+  const [localSpeaking, setLocalSpeaking] = useState(false);
+  const [remoteSpeaking, setRemoteSpeaking] = useState(false);
   // Bumped by retry() to tear the room down and connect from scratch.
   const [attempt, setAttempt] = useState(0);
   const [micOn, setMicOn] = useState(false);
@@ -288,7 +291,16 @@ function useLiveKitCall(appointmentId) {
       if (participant.isLocal) setLocalQuality(quality);
       else setRemoteQuality(quality);
     };
-    const onParticipantDisconnected = () => setRemoteQuality(null);
+    const onParticipantDisconnected = () => {
+      setRemoteQuality(null);
+      setRemoteSpeaking(false);
+    };
+    // Fires with the full list of current speakers each time it changes, so
+    // an empty list is what clears the ring when everyone goes quiet.
+    const onActiveSpeakersChanged = (speakers) => {
+      setLocalSpeaking(speakers.some((p) => p.isLocal));
+      setRemoteSpeaking(speakers.some((p) => !p.isLocal));
+    };
     const onAudioPlaybackChanged = () => setAudioBlocked(!room.canPlaybackAudio);
     const onDataReceived = (payload) => {
       try {
@@ -318,6 +330,7 @@ function useLiveKitCall(appointmentId) {
     room.on(RoomEvent.Reconnected, onReconnected);
     room.on(RoomEvent.ConnectionQualityChanged, onConnectionQualityChanged);
     room.on(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+    room.on(RoomEvent.ActiveSpeakersChanged, onActiveSpeakersChanged);
     room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
     room.on(RoomEvent.DataReceived, onDataReceived);
 
@@ -363,6 +376,7 @@ function useLiveKitCall(appointmentId) {
       room.off(RoomEvent.Reconnected, onReconnected);
       room.off(RoomEvent.ConnectionQualityChanged, onConnectionQualityChanged);
       room.off(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+      room.off(RoomEvent.ActiveSpeakersChanged, onActiveSpeakersChanged);
       room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
       room.off(RoomEvent.DataReceived, onDataReceived);
       room.disconnect().catch(() => {});
@@ -378,6 +392,8 @@ function useLiveKitCall(appointmentId) {
     setReconnecting(false);
     setLocalQuality(null);
     setRemoteQuality(null);
+    setLocalSpeaking(false);
+    setRemoteSpeaking(false);
     setMicOn(false);
     setCameraOn(false);
     setLocalVideoTrack(null);
@@ -453,6 +469,8 @@ function useLiveKitCall(appointmentId) {
     // While reconnecting nothing is getting through, whatever was last measured.
     localSignal: reconnecting ? "lost" : signalLevel(localQuality),
     remoteSignal: signalLevel(remoteQuality),
+    localSpeaking: micOn && localSpeaking,
+    remoteSpeaking,
     micOn,
     cameraOn,
     micBusy,
@@ -764,7 +782,7 @@ function SignalBadge({ level }) {
 // initials avatar when the camera track is absent (camera off, or not yet
 // subscribed). `micOff` is passed in separately (rather than derived here)
 // since it comes from the audio track, not the video track this tile renders.
-function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null }) {
+function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null, speaking = false }) {
   const containerRef = useRef(null);
   const [imgError, setImgError] = useState(false);
 
@@ -786,9 +804,19 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null
 
   const showVideo = !!track;
   const cameraOff = !showVideo;
+  // Speaking indicator: a green ring around the avatar when the camera is
+  // off, or around the whole tile when it's showing video (where there's no
+  // avatar to put it on).
+  const avatarRing = `transition-shadow duration-150 ${
+    speaking ? "ring-4 ring-emerald-400 ring-offset-4 ring-offset-slate-800" : "ring-0 ring-transparent"
+  }`;
 
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6">
+    <div
+      className={`relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6 transition-shadow duration-150 ${
+        speaking && showVideo ? "ring-4 ring-emerald-400" : "ring-0 ring-transparent"
+      }`}
+    >
       {showVideo ? (
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
       ) : photoUrl && !imgError ? (
@@ -796,11 +824,11 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null
           src={photoUrl}
           alt={name}
           onError={() => setImgError(true)}
-          className="h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28"
+          className={`h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28 ${avatarRing}`}
         />
       ) : (
         <span
-          className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28"
+          className={`flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28 ${avatarRing}`}
           style={{ background: avatarColor(name || "?"), color: "#374151" }}
         >
           {nicknNames(name || "?")}
@@ -858,7 +886,7 @@ function RemoteAudioTrack({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, online, track, micOff, photoUrl, signal }) {
+function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, speaking }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -899,7 +927,14 @@ function PresenceTile({ name, present, online, track, micOff, photoUrl, signal }
             visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <LiveKitVideoTile name={name} track={track} micOff={micOff} photoUrl={photoUrl} signal={signal} />
+          <LiveKitVideoTile
+            name={name}
+            track={track}
+            micOff={micOff}
+            photoUrl={photoUrl}
+            signal={signal}
+            speaking={speaking}
+          />
         </div>
       )}
     </div>
@@ -1149,6 +1184,7 @@ export default function CallStub({
                 micOff={call.remoteMicOff}
                 photoUrl={otherPhoto}
                 signal={call.remoteSignal}
+                speaking={call.remoteSpeaking && !call.remoteMicOff}
               />
               <LiveKitVideoTile
                 name={`${myName} (You)`}
@@ -1156,6 +1192,7 @@ export default function CallStub({
                 micOff={!call.micOn}
                 photoUrl={myPhoto}
                 signal={call.status === "joined" ? call.localSignal : null}
+                speaking={call.localSpeaking}
               />
             </>
           )}
