@@ -33,6 +33,46 @@ html {
   }
 }
 
+/* Pointer cursor on everything clickable, app-wide. Tailwind leaves buttons
+   with the plain arrow cursor, so until now only the buttons that happened
+   to carry "cursor-pointer" showed the hand. Deciding it here, once, covers
+   every button, link, dropdown, checkbox, radio, file picker and menu item
+   on every page — including ones added later.
+
+   In the "base" layer, so a component can still say otherwise with a
+   utility (cursor-not-allowed, cursor-default, cursor-zoom-in, …) or an
+   inline style. Disabled controls are left out and keep the normal arrow. */
+@layer base {
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  input:is(
+      [type="checkbox"],
+      [type="radio"],
+      [type="file"],
+      [type="submit"],
+      [type="button"],
+      [type="reset"],
+      [type="range"],
+      [type="color"]
+    ):not(:disabled),
+  label:has(input:is([type="checkbox"], [type="radio"], [type="file"]):not(:disabled)),
+  /* A label tied to a control by id: clicking it ticks the checkbox (every
+     such label in the app belongs to a consent checkbox). */
+  label[for],
+  [role="button"]:not([aria-disabled="true"]),
+  [role="link"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]),
+  [role="checkbox"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
 @keyframes t2d-page-in {
   from {
     opacity: 0;
