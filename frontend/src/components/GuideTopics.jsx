@@ -2,7 +2,9 @@ import { useState } from "react";
 import { ChevronDown, Info, MapPin, Search, X } from "lucide-react";
 
 const Colors = {
-  cardBorder: "#eef0f2",
+  // Outlines inside the guide: the search box, each topic card and the line
+  // under an open topic's heading.
+  cardBorder: "#000000",
   textDark: "#1f2731",
   textMute: "#5c6166",
   tealTint: "#ccfbf1",

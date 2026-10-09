@@ -345,6 +345,76 @@ function DetailLine({ label, value }) {
   );
 }
 
+// Doctors' notes are usually written (or drafted by AI Scribe) as S.O.A.P.
+// notes: one run of text with "Subjective: … Objective: … Assessment: …
+// Plan: …" inside it. This splits that text at those four headings so each
+// part can be laid out on its own.
+//
+// Returns { intro, sections: [{ label, text }] }. `sections` is empty when
+// the notes aren't in that format (fewer than two headings found), and the
+// caller shows them as ordinary text.
+const SOAP_HEADING = /\b(Subjective|Objective|Assessment|Plan)\s*:/gi;
+
+const SOAP_ORDER = ["subjective", "objective", "assessment", "plan"];
+
+function parseSoapNotes(notes) {
+  // Only headings that come in S, O, A, P order count, so a stray "plan:"
+  // in the middle of a sentence doesn't start a section of its own.
+  const matches = [];
+  let nextRank = 0;
+  for (const m of notes.matchAll(SOAP_HEADING)) {
+    const rank = SOAP_ORDER.indexOf(m[1].toLowerCase());
+    if (rank >= nextRank) {
+      matches.push(m);
+      nextRank = rank + 1;
+    }
+  }
+  if (matches.length < 2) return { intro: notes.trim(), sections: [] };
+  return {
+    intro: notes.slice(0, matches[0].index).trim(),
+    sections: matches.map((m, i) => ({
+      label: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(),
+      text: notes.slice(m.index + m[0].length, matches[i + 1]?.index ?? notes.length).trim(),
+    })),
+  };
+}
+
+// The doctor's notes for one visit. S.O.A.P. notes get one block per part —
+// heading above, text below, room between them; anything else keeps its own
+// line breaks and gets the same comfortable line height.
+function NotesBlock({ notes }) {
+  if (!notes) return null;
+  const { intro, sections } = parseSoapNotes(notes);
+  const body = "whitespace-pre-line break-words text-xs leading-relaxed sm:text-sm sm:leading-relaxed";
+
+  return (
+    <div>
+      <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>
+        Notes
+      </p>
+      {intro && (
+        <p className={`mt-1 ${body}`} style={{ color: Colors.textDark }}>
+          {intro}
+        </p>
+      )}
+      {sections.length > 0 && (
+        <dl className="mt-2 space-y-3 border-l-2 pl-3 sm:pl-4" style={{ borderColor: Colors.cardBorder }}>
+          {sections.map((section, i) => (
+            <div key={`${section.label}-${i}`}>
+              <dt className="text-xs font-semibold uppercase tracking-wide" style={{ color: Colors.blue }}>
+                {section.label}
+              </dt>
+              <dd className={`mt-0.5 ${body}`} style={{ color: Colors.textDark }}>
+                {section.text || "—"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+
 // A clean, plain-language summary card per visit — shows only what the
 // patient needs from the record: what was diagnosed, the doctor's notes,
 // and what was prescribed (everything else the doctor captured stays
@@ -426,9 +496,9 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
         <p className="text-[11px]" style={{ color: "#dc2626" }}>{downloadError}</p>
       )}
 
-      <div className="mt-1 space-y-1.5">
+      <div className="mt-1 space-y-3">
         <DetailLine label="Diagnosis" value={record.diagnosis} />
-        <DetailLine label="Notes" value={record.notes} />
+        <NotesBlock notes={record.notes} />
       </div>
 
       {prescriptions.length > 0 && (
@@ -436,7 +506,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
           <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
             Prescriptions
           </p>
-          <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+          <div className="divide-y divide-slate-200">
             {prescriptions.map((rx) => (
               <div key={rx.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
                 <DetailLine label="Medicine Name" value={rx.medication_name} />

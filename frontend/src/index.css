@@ -94,11 +94,12 @@ html {
 
 /* Navigation bar tooltips. Any element with class "t2d-tip" and a
    data-tip="Label" attribute gets a small label under it on hover or
-   keyboard focus — used by the navbar icons (components/Navbar.jsx) and the
-   account avatar (components/ProfileMenu.jsx).
+   keyboard focus — used by the navbar for guests, patients and doctors
+   (components/Navbar.jsx, ExploreMenu.jsx, ProfileMenu.jsx).
 
-   Colors are the system's own: the deep teal used for primary buttons and
-   active states (#0f766e, Tailwind teal-700) with white text.
+   The look is the system's own card style in miniature: white background,
+   a teal border (#14b8a6, the brand teal) and the standard dark text
+   (#1f2731).
 
    Hover is limited to devices that really hover, so a tap on a phone or
    tablet doesn't leave a label stuck on screen. */
@@ -110,7 +111,6 @@ html {
 .t2d-tip[data-tip]::before {
   position: absolute;
   left: 50%;
-  z-index: 50;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease-out, transform 0.15s ease-out;
@@ -119,40 +119,56 @@ html {
 .t2d-tip[data-tip]::after {
   content: attr(data-tip);
   top: calc(100% + 9px);
+  z-index: 50;
   transform: translate(-50%, -3px);
   white-space: nowrap;
+  border: 1px solid #14b8a6;
   border-radius: 0.375rem;
-  background: #0f766e;
+  background: #ffffff;
   padding: 0.375rem 0.625rem;
-  color: #ffffff;
+  color: #1f2731;
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
-  box-shadow: 0 4px 10px rgba(15, 118, 110, 0.25);
+  box-shadow: 0 4px 10px rgba(15, 118, 110, 0.15);
 }
 
-/* The little pointer joining the label to its icon. */
+/* The little pointer joining the label to its icon: a white square turned
+   45 degrees with the teal border on its two upper edges only. It sits above
+   the label, so its white lower half covers the label's border where they
+   meet and the two read as one shape. */
 .t2d-tip[data-tip]::before {
   content: "";
-  top: calc(100% + 4px);
-  transform: translate(-50%, -3px);
-  border: 5px solid transparent;
-  border-top-width: 0;
-  border-bottom-color: #0f766e;
+  top: calc(100% + 5px);
+  z-index: 51;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -3px) rotate(45deg);
+  border-top: 1px solid #14b8a6;
+  border-left: 1px solid #14b8a6;
+  background: #ffffff;
 }
 
 @media (hover: hover) {
-  .t2d-tip[data-tip]:hover::after,
-  .t2d-tip[data-tip]:hover::before {
+  .t2d-tip[data-tip]:hover::after {
     opacity: 1;
     transform: translate(-50%, 0);
   }
+
+  .t2d-tip[data-tip]:hover::before {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(45deg);
+  }
 }
 
-.t2d-tip[data-tip]:focus-visible::after,
-.t2d-tip[data-tip]:focus-visible::before {
+.t2d-tip[data-tip]:focus-visible::after {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+.t2d-tip[data-tip]:focus-visible::before {
+  opacity: 1;
+  transform: translate(-50%, 0) rotate(45deg);
 }
 
 /* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever

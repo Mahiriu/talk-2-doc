@@ -31,7 +31,10 @@ export default function ExploreMenu({ onOpen }) {
         aria-label="Explore"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`flex items-center gap-1 rounded-full p-1.5 text-sm font-medium transition hover:bg-white/70 hover:text-teal-600 sm:px-3 ${
+        // Tooltip (see index.css) — dropped while the menu is open, where it
+        // would sit on top of the menu itself.
+        data-tip={open ? undefined : "Explore Talk2Doc"}
+        className={`t2d-tip flex items-center gap-1 rounded-full p-1.5 text-sm font-medium transition hover:bg-white/70 hover:text-teal-600 sm:px-3 ${
           open ? "bg-white/70 text-teal-600" : "text-slate-700"
         }`}
       >

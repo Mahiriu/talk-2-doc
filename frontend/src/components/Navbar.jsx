@@ -56,10 +56,12 @@ const PATIENT_NAV_ITEMS = [
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
 
+// `tip` is the tooltip: these links already show their name, so it says
+// where each one leads instead of repeating it.
 const GUEST_LINKS = [
-  { key: "login", label: "Log In", to: "/login" },
-  { key: "register", label: "Register", to: "/patient-register" },
-  { key: "doctor-register", label: "Are you a Doctor?", to: "/doctor-register", pill: true },
+  { key: "login", label: "Log In", to: "/login", tip: "Log in to your account" },
+  { key: "register", label: "Register", to: "/patient-register", tip: "Create a patient account" },
+  { key: "doctor-register", label: "Are you a Doctor?", to: "/doctor-register", pill: true, tip: "Register as a doctor" },
 ];
 
 function NavBadge({ count }) {
@@ -217,10 +219,11 @@ export default function Navbar({ active }) {
                   <Link
                     key={l.key}
                     to={l.to}
+                    data-tip={l.tip}
                     className={
                       l.pill
-                        ? "ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
-                        : "rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
+                        ? "t2d-tip ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
+                        : "t2d-tip rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
                     }
                   >
                     {l.label}
