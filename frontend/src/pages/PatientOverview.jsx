@@ -10,9 +10,11 @@ import {
   Check,
   X,
   Wifi,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
@@ -193,17 +195,100 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
   };
 }
 
-export default function PatientOverview() {
-  // Also reachable by logged-out visitors (Landing page's "Find a Doctor"),
-  // so a guest is left alone; only a wrong-role logged-in user (e.g. staff)
-  // gets redirected away.
-  useRoleGuard(["patient", "doctor"], "/login", { allowGuest: true });
+// Page-number buttons for the paginated list: every page when there are only
+// a few, otherwise the first, the last and the ones around the current page,
+// with "…" standing in for each gap.
+function pageNumbers(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push("gap-start");
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < total - 1) pages.push("gap-end");
+  pages.push(total);
+  return pages;
+}
+
+function Pagination({ page, totalPages, rangeStart, rangeEnd, total, onChange }) {
+  const arrow =
+    "flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <nav
+      aria-label="Doctor list pages"
+      className="mt-8 flex flex-col items-center justify-between gap-3 text-sm text-gray-500 sm:flex-row"
+    >
+      <span>
+        Showing {rangeStart}–{rangeEnd} of {total.toLocaleString()} doctors
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onChange(page - 1)} className={arrow}>
+          <ChevronLeft size={16} />
+        </button>
+        {/* Page numbers from sm up; a phone gets "Page 2 of 7" instead, so
+            the row never outgrows a narrow screen. */}
+        <div className="hidden items-center gap-1.5 sm:flex">
+          {pageNumbers(page, totalPages).map((p) =>
+            typeof p === "number" ? (
+              <button
+                key={p}
+                type="button"
+                aria-label={`Page ${p}`}
+                aria-current={p === page ? "page" : undefined}
+                onClick={() => onChange(p)}
+                className={`flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 font-medium transition ${
+                  p === page
+                    ? "border-teal-600 bg-teal-600 text-white"
+                    : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                {p}
+              </button>
+            ) : (
+              <span key={p} aria-hidden="true" className="px-1">
+                …
+              </span>
+            )
+          )}
+        </div>
+        <span className="px-2 font-medium text-gray-700 sm:hidden">
+          Page {page} of {totalPages}
+        </span>
+        <button type="button" aria-label="Next page" disabled={page >= totalPages} onClick={() => onChange(page + 1)} className={arrow}>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+// The doctor directory: search, filters and the list of doctor cards. It is
+// one UI with two homes —
+//   /patient-overview  guests (this file's default export): the whole list
+//                      on one page, with the site footer
+//   /find-doctors      logged-in patients (pages/PatientDoctors.jsx): the
+//                      same list `pageSize` doctors at a time, no footer
+// App.jsx sends each kind of visitor to the right one.
+//
+//   allowGuest - true for the public page; false makes it patients-only
+//   pageSize   - doctors per page; omit to show the whole list
+//   showFooter - whether the site footer follows the list
+export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter = true }) {
+  // A wrong-role logged-in user (e.g. staff) is always redirected away; a
+  // guest only when this is the patients-only version.
+  useRoleGuard(allowGuest ? ["patient", "doctor"] : ["patient"], "/login", { allowGuest });
   // Landing's own specialization/region dropdowns hand their picks over via
   // router state (arrays of labels — any number of each can be selected).
   const location = useLocation();
   const navigate = useNavigate();
+  // ?q= pre-fills the search box — how the patient dashboard's search bar
+  // hands over what was typed there.
+  const [searchParams] = useSearchParams();
+  const initialQuery = searchParams.get("q")?.trim() || "";
   // Search + results state (replaces the sampleDocs constant)
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
+  const [page, setPage] = useState(1);
+  const listTopRef = useRef(null);
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -261,7 +346,10 @@ export default function PatientOverview() {
   // fetched doctor instead.
   const runSearch = async (q, { silent = false } = {}) => {
     const requestId = ++requestIdRef.current;
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setPage(1);
+    }
     setError("");
 
     try {
@@ -303,7 +391,8 @@ export default function PatientOverview() {
 
   // Load every registered doctor on first render.
   useEffect(() => {
-    runSearch("");
+    runSearch(initialQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Re-fetch doctor schedules when returning to this tab so availability updates are immediate
@@ -336,12 +425,14 @@ export default function PatientOverview() {
   // Changing one filter also drops any pick in the other that no longer has
   // a doctor in combination with it, so the results can't end up empty.
   const changeSpecializations = (next) => {
+    setPage(1);
     setSpecializations(next);
     const stillOffered = available.narrow(next, []).regions;
     setRegions((prev) => prev.filter((r) => stillOffered.includes(r)));
   };
 
   const changeRegions = (next) => {
+    setPage(1);
     setRegions(next);
     const stillOffered = available.narrow([], next).specializations;
     setSpecializations((prev) => prev.filter((s) => stillOffered.includes(s)));
@@ -372,6 +463,19 @@ export default function PatientOverview() {
   const onlineCount = matchingDocs.filter((d) => d.isOnline).length;
   const visibleDocs = onlineOnly ? matchingDocs.filter((d) => d.isOnline) : matchingDocs;
   const activeFilterCount = specializations.length + regions.length;
+
+  // Paging happens here, on the already-filtered list, so "page 2" always
+  // means the next doctors of whatever the search and filters left.
+  const totalPages = pageSize ? Math.max(1, Math.ceil(visibleDocs.length / pageSize)) : 1;
+  const safePage = Math.min(page, totalPages);
+  const pageStart = pageSize ? (safePage - 1) * pageSize : 0;
+  const pagedDocs = pageSize ? visibleDocs.slice(pageStart, pageStart + pageSize) : visibleDocs;
+
+  const handlePageChange = (next) => {
+    setPage(Math.min(Math.max(1, next), totalPages));
+    // Start the new page from its first doctor rather than mid-list.
+    listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <div className="flex flex-col min-h-screen bg-white text-gray-800">
@@ -410,7 +514,10 @@ export default function PatientOverview() {
           <div className="flex flex-col gap-3 md:flex-row">
             <button
               type="button"
-              onClick={() => setOnlineOnly((v) => !v)}
+              onClick={() => {
+                setPage(1);
+                setOnlineOnly((v) => !v);
+              }}
               aria-pressed={onlineOnly}
               title="Show only doctors who are online right now"
               className={`flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border px-5 py-2.5 text-sm transition-all duration-300 cursor-pointer md:w-auto ${
@@ -579,7 +686,7 @@ export default function PatientOverview() {
           physicians available for online consultation.
         </p>
 
-        <div className="mt-6 flex flex-col gap-5">
+        <div ref={listTopRef} className="mt-6 flex scroll-mt-24 flex-col gap-5">
           {loading ? (
             <p className="py-10 text-center text-sm text-gray-500">Loading doctors…</p>
           ) : error ? (
@@ -587,7 +694,7 @@ export default function PatientOverview() {
               {error}
             </p>
           ) : visibleDocs.length ? (
-            visibleDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} onBook={handleBook} />)
+            pagedDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} onBook={handleBook} />)
           ) : onlineOnly && matchingDocs.length ? (
             <p className="py-10 text-center text-sm text-gray-500">
               None of these doctors are online right now. Turn off “Online now” to see everyone — you can still
@@ -599,6 +706,17 @@ export default function PatientOverview() {
             </p>
           )}
         </div>
+
+        {pageSize && !loading && !error && visibleDocs.length > pageSize && (
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            rangeStart={pageStart + 1}
+            rangeEnd={Math.min(pageStart + pageSize, visibleDocs.length)}
+            total={visibleDocs.length}
+            onChange={handlePageChange}
+          />
+        )}
       </main>
 
       <DeletionBlockedModal
@@ -607,7 +725,12 @@ export default function PatientOverview() {
         scheduledDate={deletionRequest?.scheduled_deletion_date}
       />
 
-      <Footer />
+      {showFooter && <Footer />}
     </div>
   );
+}
+
+// The public doctor search, for visitors who are not logged in.
+export default function PatientOverview() {
+  return <DoctorDirectory />;
 }

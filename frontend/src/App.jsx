@@ -27,6 +27,21 @@ function LandingRoute() {
     if (!user.is_verified) return <Navigate to="/login" replace />;
     return <Navigate to={user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard"} replace />;
 }
+
+// The doctor directory has two homes: guests get the public page, a
+// logged-in patient gets their own paginated version at /find-doctors.
+// Anyone logged in who lands on the public address (an old link, the footer,
+// browser Back) is passed along — a patient to their version, keeping any
+// filters handed over in route state; everyone else to their own dashboard.
+function PatientOverviewRoute() {
+    const location = useLocation();
+    const user = isAuthenticated() ? getCurrentUser() : null;
+    if (!user) return <PatientOverview/>;
+    if (user.role === "staff") return <Navigate to="/admin-dashboard" replace />;
+    if (!user.is_verified) return <Navigate to="/login" replace />;
+    if (user.role === "doctor") return <Navigate to="/doctor-dashboard" replace />;
+    return <Navigate to={`/find-doctors${location.search}`} state={location.state} replace />;
+}
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -47,6 +62,7 @@ import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
 import PatientOverview from "./pages/PatientOverview";
+import PatientDoctors from "./pages/PatientDoctors";
 import PatientDashboard from "./pages/PatientDashboard";
 import PatientProfile from "./pages/PatientProfile";
 import PatientBooking from "./pages/PatientBooking";
@@ -161,7 +177,8 @@ function App  () {
             <Route path="/payment/cancel" element={<PaymentCancel/>}/>
             <Route path="/invoice/:appointmentId" element={<Navigate to="/appointments" replace />} />
             <Route path="/notifications" element={<Notifications/>}/>
-            <Route path="/patient-overview" element={<PatientOverview/>}/>
+            <Route path="/patient-overview" element={<PatientOverviewRoute/>}/>
+            <Route path="/find-doctors" element={<PatientDoctors/>}/>
             <Route path="/settings" element={<Settings/>}/>
             <Route path="/contact-us" element={<ContactUs/>}/>
             <Route path="privacy-policy" element={<PrivacyPolicy/>}/>

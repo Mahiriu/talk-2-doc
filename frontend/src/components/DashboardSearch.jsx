@@ -39,7 +39,9 @@ function score(item, query, words) {
 //   role        - "patient" | "doctor"; decides the built-in entries
 //   items       - extra live entries: { label, hint, keywords, to, state, Icon, group }
 //   placeholder - hint text inside the box
-export default function DashboardSearch({ role, items = [], placeholder }) {
+//   fallback    - (query) => entry always offered last for whatever was
+//                 typed, e.g. "search all doctors for …" on another page
+export default function DashboardSearch({ role, items = [], placeholder, fallback }) {
   const navigate = useNavigate();
   const { topics, startTour } = useUserGuide();
   const [query, setQuery] = useState("");
@@ -89,8 +91,10 @@ export default function DashboardSearch({ role, items = [], placeholder }) {
     const groups = SEARCH_GROUP_ORDER.map((name) => ({ name, items: results.filter((r) => r.group === name) })).filter(
       (g) => g.items.length
     );
+    const typedQuery = query.trim();
+    if (fallback && typedQuery) groups.push({ name: "More", items: [{ ...fallback(typedQuery), group: "More" }] });
     return { groups, flat: groups.flatMap((g) => g.items) };
-  }, [results]);
+  }, [results, fallback, query]);
 
   const close = () => {
     setOpen(false);
@@ -227,6 +231,11 @@ export default function DashboardSearch({ role, items = [], placeholder }) {
           className="absolute inset-x-0 top-full z-40 mt-2 max-h-[min(26rem,60vh)] overflow-y-auto rounded-xl border bg-white p-1.5 shadow-lg"
           style={{ borderColor: Colors.cardBorder }}
         >
+          {results.length === 0 && typed && (
+            <p className="px-3 pb-1 pt-3 text-center text-sm" style={{ color: Colors.textMute }}>
+              Nothing here matches “{query.trim()}”.
+            </p>
+          )}
           {grouped.flat.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm" style={{ color: Colors.textMute }}>
               Nothing matches “{query.trim()}”. Try another word, such as “appointment” or “password”.

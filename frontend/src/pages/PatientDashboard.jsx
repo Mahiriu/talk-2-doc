@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -13,6 +13,7 @@ import {
   NotebookPen,
   Pill,
   ReceiptText,
+  Search,
   Star,
   Stethoscope,
 } from "lucide-react";
@@ -503,6 +504,18 @@ export default function PatientDashboard() {
     [doctors, active]
   );
 
+  // Whatever the patient typed can always be taken to the full doctor
+  // directory, which searches every doctor's name and specialization.
+  const searchAllDoctors = useCallback(
+    (typed) => ({
+      label: `Search all doctors for “${typed}”`,
+      hint: "Find a doctor › name or specialization",
+      to: `/find-doctors?q=${encodeURIComponent(typed)}`,
+      Icon: Search,
+    }),
+    []
+  );
+
   const nextDoctor = next ? doctorOf(next) : null;
   const nextStart = next ? appointmentDateTime(next) : null;
 
@@ -516,7 +529,7 @@ export default function PatientDashboard() {
             <span style={{ color: Colors.green }}>Welcome back</span>, {firstName}
           </h1>
           <button
-            onClick={() => navigate("/patient-overview")}
+            onClick={() => navigate("/find-doctors")}
             className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-95 sm:self-auto"
             style={{ background: Colors.teal }}
           >
@@ -526,7 +539,7 @@ export default function PatientDashboard() {
         </div>
 
         <div className="mb-5">
-          <DashboardSearch role="patient" items={searchItems} placeholder="Search doctors, appointments, prescriptions, settings…" />
+          <DashboardSearch role="patient" items={searchItems} fallback={searchAllDoctors} placeholder="Search doctors, appointments, prescriptions, settings…" />
         </div>
 
         {error && (
@@ -600,7 +613,7 @@ export default function PatientDashboard() {
                   : "You have no consultation scheduled. Find a doctor and book a time that suits you."}
               </p>
               <Link
-                to="/patient-overview"
+                to="/find-doctors"
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-teal-600 px-4 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50"
               >
                 <Stethoscope size={15} />
@@ -699,7 +712,7 @@ export default function PatientDashboard() {
             <section className={card} style={cardStyle}>
               <SectionHeader
                 title={doctorPreview.anyOnline ? "Doctors online now" : "Available doctors"}
-                to="/patient-overview"
+                to="/find-doctors"
               />
               {doctorsLoading ? (
                 <EmptyNote>Loading doctors…</EmptyNote>

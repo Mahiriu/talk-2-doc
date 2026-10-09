@@ -686,7 +686,7 @@ export default function PatientBooking() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
         <p className="text-slate-600">No doctor was selected for booking.</p>
-        <Link to="/patient-overview" className="text-sm font-semibold" style={{ color: Colors.green }}>
+        <Link to="/find-doctors" className="text-sm font-semibold" style={{ color: Colors.green }}>
           Browse doctors
         </Link>
       </div>

@@ -177,7 +177,7 @@ function EmptyPanelState({ message }) {
       <p className="max-w-xs text-sm" style={{ color: Colors.textDark }}>
         {message}
       </p>
-      <Link to="/patient-overview" className="text-sm font-medium" style={{ color: Colors.blue }}>
+      <Link to="/find-doctors" className="text-sm font-medium" style={{ color: Colors.blue }}>
         Find a doctor?
       </Link>
     </div>
@@ -985,7 +985,7 @@ export default function PatientProfile() {
             {/* Sidebar cards */}
             <div className="flex flex-col gap-3 lg:gap-4">
               <Link
-                to="/patient-overview"
+                to="/find-doctors"
                 className="flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-white shadow-sm transition hover:brightness-95"
                 style={{ background: Colors.blue }}
               >

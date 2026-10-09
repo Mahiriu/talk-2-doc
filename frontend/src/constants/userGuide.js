@@ -280,7 +280,7 @@ export const PATIENT_GUIDE = [
     summary: "Browse every verified doctor available for online consultation.",
     steps: [
       {
-        route: "/patient-overview",
+        route: "/find-doctors",
         target: "doctor-search",
         title: "Find a doctor",
         body: "Every verified doctor is listed on this page with their specialization, location, fee and the days they are available. Use these controls to narrow the list:",
@@ -288,6 +288,7 @@ export const PATIENT_GUIDE = [
           ["Search", "Type a doctor's name or a specialization."],
           ["Online now", "Shows only doctors with a green dot — they have Talk2Doc open right now."],
           ["Select Location / Filters", "Narrow the list by region or by specialization."],
+          ["Pages", "The list shows 15 doctors at a time. Use the page numbers under it to see more."],
         ],
       },
     ],
@@ -299,7 +300,7 @@ export const PATIENT_GUIDE = [
     summary: "Check a doctor's background before you book.",
     steps: [
       {
-        route: "/patient-overview",
+        route: "/find-doctors",
         target: ["view-info", "doctor-search"],
         title: "View a doctor's information",
         body: "View Info opens the doctor's full profile: experience, clinic, education, their calendar for the month, the consultation fee and reviews from other patients.",
@@ -314,7 +315,7 @@ export const PATIENT_GUIDE = [
     summary: "Reserve a time slot and pay online in four short steps.",
     steps: [
       {
-        route: "/patient-overview",
+        route: "/find-doctors",
         target: ["book-now", "doctor-search"],
         title: "Book and pay",
         body: "Book Now starts the booking steps:",
