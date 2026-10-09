@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronDown, Eye, X, Check, ShieldCheck, UserCheck, AlertTriangle, Ban, CheckCircle2 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { getVerifications } from "../api/verificationHandler";
 import { getPatientSubmittedIds, suspendUser, unsuspendUser } from "../api/adminHandler";
 import { resolveMediaUrl } from "../api/axios";
@@ -245,18 +246,30 @@ export default function AdminVerificationList() {
     setPatientFilter("all");
   }, [currentTab]);
 
+  // Picks up newly submitted licences and IDs without a manual reload.
+  const refreshTick = useAutoRefresh();
+  const lastTickRef = useRef(refreshTick);
+
   useEffect(() => {
+    // A change in refreshTick alone is a background refresh: keep the current
+    // rows on screen instead of flashing the loading state.
+    const silent = lastTickRef.current !== refreshTick;
+    lastTickRef.current = refreshTick;
+
     if (currentTab === "patients") {
       let active = true;
-      setPatientLoading(true);
-      setError("");
+      if (!silent) {
+        setPatientLoading(true);
+        setError("");
+      }
       getPatientSubmittedIds()
         .then((data) => {
           if (!active) return;
           setPatientRows(data || []);
+          setError("");
         })
         .catch((err) => {
-          if (active) setError(err.message);
+          if (active && !silent) setError(err.message);
         })
         .finally(() => {
           if (active) setPatientLoading(false);
@@ -266,17 +279,20 @@ export default function AdminVerificationList() {
       };
     } else {
       let active = true;
-      setLoading(true);
-      setError("");
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
 
       getVerifications({ page, search: appliedSearch, status })
         .then((data) => {
           if (!active) return;
           setRows(data.items ?? []);
           setCount(data.count ?? 0);
+          setError("");
         })
         .catch((err) => {
-          if (active) setError(err.message);
+          if (active && !silent) setError(err.message);
         })
         .finally(() => {
           if (active) setLoading(false);
@@ -286,7 +302,7 @@ export default function AdminVerificationList() {
         active = false;
       };
     }
-  }, [currentTab, page, appliedSearch, status]);
+  }, [currentTab, page, appliedSearch, status, refreshTick]);
 
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const rangeStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;

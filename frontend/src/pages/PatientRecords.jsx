@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import {
   Search,
@@ -10,6 +10,7 @@ import {
 import { listMyPatients } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import PatientDetailModal from "../components/PatientDetailModal";
 import Navbar from "../components/Navbar";
 
@@ -101,10 +102,20 @@ export default function PatientRecords() {
     setPage(1);
   }, [search, status]);
 
+  // Picks up newly booked patients without a manual reload.
+  const refreshTick = useAutoRefresh();
+  const lastTickRef = useRef(refreshTick);
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
+    // A change in refreshTick alone is a background refresh: keep the current
+    // rows on screen instead of flashing the loading state.
+    const silent = lastTickRef.current !== refreshTick;
+    lastTickRef.current = refreshTick;
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     const timer = setTimeout(async () => {
       try {
@@ -112,8 +123,9 @@ export default function PatientRecords() {
         if (!active) return;
         setPatients(data.items ?? []);
         setCount(data.count ?? 0);
+        setError("");
       } catch (err) {
-        if (active) setError(err.message);
+        if (active && !silent) setError(err.message);
       } finally {
         if (active) setLoading(false);
       }
@@ -123,7 +135,7 @@ export default function PatientRecords() {
       active = false;
       clearTimeout(timer);
     };
-  }, [search, status, page]);
+  }, [search, status, page, refreshTick]);
 
   const statusLabel = useMemo(
     () => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Patients",

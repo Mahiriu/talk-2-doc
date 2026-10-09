@@ -25,6 +25,7 @@ import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useOnlineDoctors } from "../hooks/usePresence";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import Navbar from "../components/Navbar";
 import DashboardSearch from "../components/DashboardSearch";
 import MeetingTimer from "../components/MeetingTimer";
@@ -303,6 +304,10 @@ export default function PatientDashboard() {
       .catch(() => {});
   }, []);
 
+  // Re-fetches the appointments below so a doctor's accept, reschedule or
+  // cancellation shows up without a manual reload.
+  const refreshTick = useAutoRefresh();
+
   // Appointments: the first page of each tab is plenty for a dashboard, and
   // `count` still gives the true totals.
   useEffect(() => {
@@ -321,13 +326,15 @@ export default function PatientDashboard() {
         setArchive(archived.items);
         setCancelled(cancelledPage.items);
         setCancellationStatus(cancellations);
+        setError("");
       })
-      .catch((err) => alive && setError(err.message))
+      // A failed background refresh keeps what's already on screen.
+      .catch((err) => alive && refreshTick === 0 && setError(err.message))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [refreshTick]);
 
   // What the patient's doctors have written for them. Independent of the
   // appointments above, so a failure here only empties this one card.

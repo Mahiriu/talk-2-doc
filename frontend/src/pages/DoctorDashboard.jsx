@@ -35,6 +35,7 @@ import { listMyPatients } from "../api/emrHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useAppointmentPresence } from "../hooks/usePresence";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { getVerificationSteps } from "../utils/verificationSteps";
 import { resolveMediaUrl } from "../api/axios";
 import Navbar from "../components/Navbar";
@@ -252,6 +253,10 @@ export default function DoctorDashboard() {
   // "Now" as of opening the dashboard — read once, so rendering stays pure.
   const [now] = useState(() => Date.now());
 
+  // Re-fetches today's numbers and the action queue so new bookings and
+  // patient requests show up without a manual reload.
+  const refreshTick = useAutoRefresh();
+
   useEffect(() => {
     let active = true; // guard against setting state after unmount
 
@@ -262,8 +267,10 @@ export default function DoctorDashboard() {
         setStats(data.stats ?? {});
         setWeekly(data.weekly_patients ?? []);
         setAppointments(data.appointments ?? []);
+        setError("");
       } catch (err) {
-        if (active) setError(err.message);
+        // A failed background refresh keeps what's already on screen.
+        if (active && refreshTick === 0) setError(err.message);
       } finally {
         if (active) setLoading(false);
       }
@@ -273,7 +280,7 @@ export default function DoctorDashboard() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshTick]);
 
   // The first page of each tab is plenty for a dashboard. Any of these can
   // fail on its own (e.g. for a doctor who isn't verified yet) without
@@ -294,7 +301,7 @@ export default function DoctorDashboard() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [refreshTick]);
 
   // Non-critical extras: rating, this month's earnings, and the patient list
   // the search bar can look through.

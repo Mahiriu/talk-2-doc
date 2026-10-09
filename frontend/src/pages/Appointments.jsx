@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Calendar,
@@ -34,6 +34,7 @@ import {
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useAppointmentPresence } from "../hooks/usePresence";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
@@ -357,10 +358,21 @@ export default function Appointments() {
     setPage(1);
   }, [view]);
 
+  // Picks up the other party's changes (new bookings, accepted or cancelled
+  // requests) without a manual reload.
+  const refreshTick = useAutoRefresh();
+  const lastTickRef = useRef(refreshTick);
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
+    // A change in refreshTick alone is a background refresh: keep the current
+    // rows on screen instead of flashing the loading state.
+    const silent = lastTickRef.current !== refreshTick;
+    lastTickRef.current = refreshTick;
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     const timer = setTimeout(async () => {
       try {
@@ -390,8 +402,9 @@ export default function Appointments() {
             });
           }
         }
+        if (active) setError("");
       } catch (err) {
-        if (active) setError(err.message);
+        if (active && !silent) setError(err.message);
       } finally {
         if (active) setLoading(false);
       }
@@ -402,7 +415,7 @@ export default function Appointments() {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDoctor, view, page, refreshKey]);
+  }, [isDoctor, view, page, refreshKey, refreshTick]);
 
   // When an appointment status changes, update in place if it still belongs to this
   // tab, or automatically transfer it out if it now belongs to a different tab (e.g.

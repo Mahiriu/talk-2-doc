@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { getAdminDashboard } from "../api/adminHandler";
 import AdminHeader from "../components/AdminHeader";
 
@@ -330,17 +331,28 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // `user` is parsed from localStorage on every render, so depend on the
+  // role check rather than the object — otherwise each setDashboard re-runs
+  // this effect and the page requests the dashboard in an endless loop.
+  const isStaff = user?.role === "staff";
+  const refreshTick = useAutoRefresh();
+
   useEffect(() => {
-    if (!user || user.role !== "staff") return;
+    if (!isStaff) return;
     let active = true;
 
     getAdminDashboard()
-      .then((data) => { if (active) setDashboard(data); })
-      .catch((err) => { if (active) setError(err.message); })
+      .then((data) => {
+        if (!active) return;
+        setDashboard(data);
+        setError("");
+      })
+      // A failed background refresh keeps what's already on screen.
+      .catch((err) => { if (active && refreshTick === 0) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
 
     return () => { active = false; };
-  }, [user]);
+  }, [isStaff, refreshTick]);
 
   if (!user || user.role !== "staff") return null;
 

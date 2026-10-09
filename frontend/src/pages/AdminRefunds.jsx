@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { SlidersHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { getRefundRequests } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
 import RefundStatusBadge from "../components/RefundStatusBadge";
@@ -73,19 +74,30 @@ export default function AdminRefunds() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Picks up newly filed refund requests without a manual reload.
+  const refreshTick = useAutoRefresh();
+  const lastTickRef = useRef(refreshTick);
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
+    // A change in refreshTick alone is a background refresh: keep the current
+    // rows on screen instead of flashing the loading state.
+    const silent = lastTickRef.current !== refreshTick;
+    lastTickRef.current = refreshTick;
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     getRefundRequests({ page, status })
       .then((data) => {
         if (!active) return;
         setRows(data.items ?? []);
         setCount(data.count ?? 0);
+        setError("");
       })
       .catch((err) => {
-        if (active) setError(err.message);
+        if (active && !silent) setError(err.message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -94,7 +106,7 @@ export default function AdminRefunds() {
     return () => {
       active = false;
     };
-  }, [page, status]);
+  }, [page, status, refreshTick]);
 
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const rangeStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
