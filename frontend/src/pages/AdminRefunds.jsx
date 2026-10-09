@@ -98,7 +98,7 @@ export default function AdminRefunds() {
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
       <AdminHeader active="refunds" />
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-bold sm:text-2xl">Refund Requests</h1>
@@ -143,47 +143,52 @@ export default function AdminRefunds() {
         </div>
 
         <div className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[960px] text-left text-sm">
+          <table className="w-full min-w-[1120px] text-left text-sm">
             <thead>
               <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Doctor</th>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Cancelled By</th>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Requested On</th>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Amount</th>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Status</th>
-                <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Action</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Doctor</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Cancelled By</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Requested On</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Amount</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Platform Fee</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Transfer Fee</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Status</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Action</th>
               </tr>
             </thead>
             <tbody className="divide-y" style={{ borderColor: Colors.cardBorder }}>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
+                  <td colSpan={9} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-sm" style={{ color: "#dc2626" }}>{error}</td>
+                  <td colSpan={9} className="py-12 text-center text-sm" style={{ color: "#dc2626" }}>{error}</td>
                 </tr>
               ) : rows.length ? (
                 rows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-slate-50/50">
-                    <td className="px-6 py-4 font-semibold text-slate-800 max-w-[220px]">
+                    <td className="px-4 py-4 font-semibold text-slate-800 max-w-[220px]">
                       <span className="truncate block" title={row.patient_name}>
                         {row.patient_name}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-slate-600 max-w-[180px]">
+                    <td className="px-4 py-4 text-slate-600 max-w-[180px]">
                       <span className="truncate block" title={`Dr. ${row.doctor_name}`}>
                         Dr. {row.doctor_name}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-slate-600" title={row.reason_label}>
+                    <td className="px-4 py-4 text-slate-600" title={row.reason_label}>
                       {CANCELLED_BY_LABELS[row.cancelled_by] ?? "—"}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500">{formatDate(row.requested_at)}</td>
-                    <td className="px-6 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
-                    <td className="px-6 py-4"><RefundStatusBadge status={row.status} /></td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4 whitespace-nowrap text-xs text-slate-500">{formatDate(row.requested_at)}</td>
+                    <td className="px-4 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
+                    {/* platform_fee isn't reported by the API yet (no rate set), so it shows a dash. */}
+                    <td className="px-4 py-4 text-slate-600">{formatFee(row.platform_fee, row.currency)}</td>
+                    <td className="px-4 py-4 text-slate-600">{formatFee(row.transfer_fee, row.currency)}</td>
+                    <td className="px-4 py-4"><RefundStatusBadge status={row.status} /></td>
+                    <td className="px-4 py-4">
                       <Link
                         to={`/admin-refunds/${row.id}`}
                         className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-50"
@@ -196,7 +201,7 @@ export default function AdminRefunds() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={9} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
                     No refund requests found.
                   </td>
                 </tr>

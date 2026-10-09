@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, X, User, Stethoscope, Calendar, Banknote, Ban, MessageSquareText } from "lucide-react";
+import { Check, X, User, Stethoscope, Calendar, Banknote, Ban, Landmark, CreditCard, MessageSquareText } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getRefundRequestDetail, reviewRefundRequest } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
@@ -180,6 +180,9 @@ export default function AdminRefundDetail() {
                 <InfoRow Icon={Calendar} label="Scheduled for" value={formatDate(r.schedule_date)} />
                 <InfoRow Icon={Banknote} label="Refund amount" value={formatFee(r.amount, r.currency)} />
                 <InfoRow Icon={Ban} label="Cancelled by" value={CANCELLED_BY_LABELS[r.cancelled_by]} />
+                {/* platform_fee isn't reported by the API yet (no rate set), so it shows a dash. */}
+                <InfoRow Icon={Landmark} label="Platform fee" value={formatFee(r.platform_fee, r.currency)} />
+                <InfoRow Icon={CreditCard} label="Transfer fee" value={formatFee(r.transfer_fee, r.currency)} />
               </div>
             </div>
 
