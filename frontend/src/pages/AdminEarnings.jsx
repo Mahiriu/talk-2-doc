@@ -89,17 +89,36 @@ function formatFeeAmount(amount, currency) {
   return amount == null ? "—" : formatMoney(amount, currency);
 }
 
-function formatDateTime(iso) {
-  if (!iso) return "—";
-  try {
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return "—";
-    const datePart = d.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
-    const timePart = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(" ", "").toLowerCase();
-    return `${datePart} ${timePart}`;
-  } catch {
-    return "—";
-  }
+// Date with the time on a second, smaller line — keeps the column narrow so
+// the wide fee tables fit without scrolling sideways.
+function DateTimeCell({ iso }) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d.getTime())) return "—";
+  const datePart = d.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
+  const timePart = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(" ", "").toLowerCase();
+  return (
+    <>
+      <p className="whitespace-nowrap">{datePart}</p>
+      <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>{timePart}</p>
+    </>
+  );
+}
+
+const MAX_SPECIALIZATIONS_SHOWN = 2;
+
+// "Neurology, Psychiatry +4 more" for doctors with a long comma-separated
+// specialization list; the full list is in the hover tooltip.
+function Specializations({ value, fallback = "" }) {
+  const all = (value || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!all.length) return fallback;
+  if (all.length <= MAX_SPECIALIZATIONS_SHOWN) return all.join(", ");
+  const extra = all.length - MAX_SPECIALIZATIONS_SHOWN;
+  return (
+    <span title={all.join(", ")}>
+      {all.slice(0, MAX_SPECIALIZATIONS_SHOWN).join(", ")}{" "}
+      <span className="whitespace-nowrap text-xs font-medium text-slate-400">+{extra} more</span>
+    </span>
+  );
 }
 
 function pageWindow(current, total) {
@@ -275,7 +294,7 @@ function ConfirmPayoutModal({ doctor, onClose, onConfirmed }) {
                 Dr. {doctor.doctor_name}
               </p>
               <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-                {doctor.specialization || "General Medicine"}
+                <Specializations value={doctor.specialization} fallback="General Medicine" />
               </p>
             </div>
           </div>
@@ -467,7 +486,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
               <p className="text-sm font-bold" style={{ color: Colors.textDark }}>
                 {detail ? `Dr. ${detail.doctor_name}` : "Loading…"}
               </p>
-              <p className="text-xs" style={{ color: Colors.textMute }}>{detail?.specialization || ""}</p>
+              <p className="text-xs" style={{ color: Colors.textMute }}><Specializations value={detail?.specialization} /></p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600">
@@ -590,7 +609,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                     pagedEarnings.map((e) => (
                       <tr key={e.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }} className="transition hover:bg-slate-50/60">
                         <td className="whitespace-nowrap px-4 py-3.5" style={{ color: Colors.textDark }}>
-                          {formatDateTime(e.created_at)}
+                          <DateTimeCell iso={e.created_at} />
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 font-semibold" style={{ color: Colors.textDark }}>
                           {formatMoney(e.gross_amount ?? e.amount ?? e.net_amount, e.currency)}
@@ -820,16 +839,16 @@ export default function AdminEarnings() {
           </div>
 
           <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-            <table className="w-full min-w-[900px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Specialization</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Total earned</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Specialization</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Total earned</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -853,7 +872,7 @@ export default function AdminEarnings() {
                       className="cursor-pointer transition hover:bg-slate-50/60"
                       style={{ borderTop: `1px solid ${Colors.cardBorder}` }}
                     >
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-4">
                         <div className="flex items-center gap-3">
                           <DoctorAvatar name={r.doctor_name} src={r.profile_picture} />
                           <span className="font-semibold" style={{ color: Colors.textDark }}>
@@ -861,22 +880,22 @@ export default function AdminEarnings() {
                           </span>
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
-                        {r.specialization || "General Medicine"}
+                      <td className="px-4 py-4 text-slate-600">
+                        <Specializations value={r.specialization} fallback="General Medicine" />
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-medium text-slate-700">
+                      <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
                         {r.appointment_count} consult{r.appointment_count === 1 ? "" : "s"}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-semibold text-emerald-700">
+                      <td className="whitespace-nowrap px-4 py-4 font-semibold text-emerald-700">
                         {formatMoney(r.total_earned, r.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
                         {formatFeeAmount(r.platform_fee, r.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
                         {formatFeeAmount(r.transfer_fee, r.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-right">
+                      <td className="whitespace-nowrap px-4 py-4 text-right">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -946,16 +965,16 @@ export default function AdminEarnings() {
 
           {/* Table Card */}
           <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-            <table className="w-full min-w-[920px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Current Balance</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment Method</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Current Balance</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment Method</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -978,7 +997,7 @@ export default function AdminEarnings() {
                       style={{ borderTop: `1px solid ${Colors.cardBorder}` }}
                       className="transition hover:bg-slate-50/60"
                     >
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-4">
                         <div className="flex items-center gap-3">
                           <DoctorAvatar name={doc.doctor_name} src={doc.profile_picture} />
                           <div>
@@ -986,24 +1005,24 @@ export default function AdminEarnings() {
                               Dr. {doc.doctor_name}
                             </p>
                             {doc.specialization && (
-                              <p className="text-xs text-slate-500">{doc.specialization}</p>
+                              <p className="text-xs text-slate-500"><Specializations value={doc.specialization} /></p>
                             )}
                           </div>
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-medium text-slate-700">
+                      <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
                         {doc.pending_count} consult{doc.pending_count === 1 ? "" : "s"}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-semibold text-emerald-700">
+                      <td className="whitespace-nowrap px-4 py-4 font-semibold text-emerald-700">
                         {formatMoney(doc.total_owed, doc.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
                         {formatFeeAmount(doc.platform_fee, doc.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
                         {formatFeeAmount(doc.transfer_fee, doc.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-4">
                         {doc.payout_method ? (
                           <span className="inline-block rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
                             {doc.payout_method}
@@ -1012,7 +1031,7 @@ export default function AdminEarnings() {
                           <span className="text-xs text-slate-400">Not configured</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-right">
+                      <td className="whitespace-nowrap px-4 py-4 text-right">
                         <button
                           type="button"
                           onClick={() => setPayoutTargetDoctor(doc)}
@@ -1093,17 +1112,17 @@ export default function AdminEarnings() {
 
           {/* Table Card */}
           <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-            <table className="w-full min-w-[1000px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead>
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Patient</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment method</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultation fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
-                  <th className="whitespace-nowrap px-6 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Patient</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment method</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultation fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -1122,29 +1141,29 @@ export default function AdminEarnings() {
                 ) : filteredLogs.length ? (
                   pagedLogs.map((log) => (
                     <tr key={log.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }} className="transition hover:bg-slate-50/60">
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-4">
                         <p className="font-semibold" style={{ color: Colors.textDark }}>{log.patient_name}</p>
                         <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>Appt #{log.appointment_id}</p>
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4" style={{ color: Colors.textDark }}>
-                        {formatDateTime(log.paid_at)}
+                      <td className="px-4 py-4" style={{ color: Colors.textDark }}>
+                        <DateTimeCell iso={log.paid_at} />
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4" style={{ color: Colors.textDark }}>
+                      <td className="px-4 py-4" style={{ color: Colors.textDark }}>
                         {log.payment_method}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-medium" style={{ color: Colors.textDark }}>
+                      <td className="whitespace-nowrap px-4 py-4 font-medium" style={{ color: Colors.textDark }}>
                         {formatMoney(log.amount, log.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-slate-600">
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
                         {formatFeeAmount(log.platform_fee, log.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 font-semibold text-amber-700">
+                      <td className="whitespace-nowrap px-4 py-4 font-semibold text-amber-700">
                         {formatMoney(log.transfer_fee, log.currency)}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4" style={{ color: Colors.textDark }}>
+                      <td className="px-4 py-4" style={{ color: Colors.textDark }}>
                         Dr. {log.doctor_name}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-4">
                         <span
                           className="rounded-full px-2.5 py-1 text-xs font-semibold capitalize"
                           style={
