@@ -24,12 +24,18 @@ const STATUS_OPTIONS = [
 
 const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
 
-function formatDate(iso) {
+// Date with the time on a second line, to keep the column narrow.
+function DateTimeCell({ iso }) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   const datePart = d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const timePart = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(" ", "").toLowerCase();
-  return `${datePart} ${timePart}`;
+  return (
+    <>
+      <p className="whitespace-nowrap">{datePart}</p>
+      <p className="mt-0.5">{timePart}</p>
+    </>
+  );
 }
 
 function formatFee(amount, currency) {
@@ -143,7 +149,7 @@ export default function AdminRefunds() {
         </div>
 
         <div className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[1120px] text-left text-sm">
+          <table className="w-full min-w-[980px] text-left text-sm">
             <thead>
               <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
@@ -182,7 +188,7 @@ export default function AdminRefunds() {
                     <td className="px-4 py-4 text-slate-600" title={row.reason_label}>
                       {CANCELLED_BY_LABELS[row.cancelled_by] ?? "—"}
                     </td>
-                    <td className="px-4 py-4 whitespace-nowrap text-xs text-slate-500">{formatDate(row.requested_at)}</td>
+                    <td className="px-4 py-4 text-xs text-slate-500"><DateTimeCell iso={row.requested_at} /></td>
                     <td className="px-4 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
                     {/* platform_fee isn't reported by the API yet (no rate set), so it shows a dash. */}
                     <td className="px-4 py-4 text-slate-600">{formatFee(row.platform_fee, row.currency)}</td>
