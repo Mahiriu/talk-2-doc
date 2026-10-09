@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { getMyEarningsSummary, getMyEarnings } from "../api/paymentHandler";
+import { getMyEarningsSummary, getMyEarnings, getMyRefunds } from "../api/paymentHandler";
+import RefundStatusBadge from "./RefundStatusBadge";
 
 const Colors = {
   cardBorder: "#eef0f2",
@@ -12,17 +13,27 @@ const Colors = {
   blue: "#2563eb",
 };
 
-const EARNING_STATUS_LABELS = { pending: "Pending Payout", paid: "Paid Out", void: "Void" };
+// "hold" isn't an API status: it's a pending earning whose refund is still
+// under admin review, so it's left out of payouts until that's decided.
+const EARNING_STATUS_LABELS = { pending: "Pending Payout", paid: "Paid Out", hold: "On Hold" };
 const EARNING_STATUS_STYLES = {
   pending: { background: "#fef3c7", color: "#b45309" },
   paid: { background: Colors.greenTint, color: Colors.green },
-  void: { background: "#fee2e2", color: Colors.danger },
+  hold: { background: "#e2e8f0", color: "#475569" },
 };
+const ON_HOLD_HINT = "A refund for this appointment is under review, so it's held back from payouts until it's decided.";
 
-// Kept small so the "Recent Earnings" table stays a glanceable widget on the
-// dashboard rather than growing into a full page — older rows are still one
-// "Next" click away via the pager below the table.
-const EARNINGS_PAGE_SIZE = 4;
+const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
+
+const TABS = [
+  { key: "earnings", label: "Earnings" },
+  { key: "refunds", label: "Refunds & Cancellations" },
+];
+
+// Kept small so the tables stay a glanceable widget on the dashboard rather
+// than growing into a full page — older rows are still one "Next" click away
+// via the pager below the table.
+const PAGE_SIZE = 4;
 
 function formatMoney(amount, currency = "PHP") {
   const symbol = currency === "PHP" ? "₱" : `${currency} `;
@@ -35,6 +46,25 @@ function formatFeeAmount(amount, currency) {
   return amount == null ? "—" : formatMoney(amount, currency);
 }
 
+function formatDate(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function paginate(rows, page) {
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * PAGE_SIZE;
+  return {
+    rows: rows.slice(start, start + PAGE_SIZE),
+    safePage,
+    totalPages,
+    rangeStart: rows.length ? start + 1 : 0,
+    rangeEnd: Math.min(start + PAGE_SIZE, rows.length),
+  };
+}
+
 function StatTile({ label, value, accent }) {
   return (
     <div className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
@@ -44,16 +74,57 @@ function StatTile({ label, value, accent }) {
   );
 }
 
+function Pager({ count, paged, onPageChange }) {
+  if (count === 0) return null;
+  const { safePage, totalPages, rangeStart, rangeEnd } = paged;
+  return (
+    <div className="mt-3 flex flex-col items-center justify-between gap-3 text-xs sm:flex-row" style={{ color: Colors.textMute }}>
+      <span>
+        Showing {rangeStart}–{rangeEnd} of {count}
+      </span>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onPageChange(Math.max(1, safePage - 1))}
+          disabled={safePage <= 1}
+          className="flex h-8 w-8 items-center justify-center rounded-lg border disabled:opacity-40"
+          style={{ borderColor: Colors.cardBorder }}
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <span className="px-1 font-medium" style={{ color: Colors.textDark }}>
+          Page {safePage} of {totalPages}
+        </span>
+        <button
+          type="button"
+          onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
+          disabled={safePage >= totalPages}
+          className="flex h-8 w-8 items-center justify-center rounded-lg border disabled:opacity-40"
+          style={{ borderColor: Colors.cardBorder }}
+        >
+          <ChevronRight size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // --------------------------------------------------------------------------
 // My Earnings (doctor dashboard) — totals from GET /payments/earnings/summary
-// and a recent earnings table from GET /payments/earnings, paginated
-// client-side 4 rows at a time. Preferred payment methods live in Settings
-// instead — see PaymentMethodsPanel in Settings.jsx.
+// and two tabs, each paginated client-side 4 rows at a time:
+//   Earnings                 GET /payments/earnings (voided rows left out —
+//                            those were refunded and show in the other tab)
+//   Refunds & Cancellations  GET /payments/earnings/refunds
+// Preferred payment methods live in Settings instead — see
+// PaymentMethodsPanel in Settings.jsx.
 // --------------------------------------------------------------------------
 export default function DoctorEarningsPanel() {
   const [summary, setSummary] = useState(null);
   const [earnings, setEarnings] = useState([]);
-  const [page, setPage] = useState(1);
+  const [refunds, setRefunds] = useState([]);
+  const [tab, setTab] = useState("earnings");
+  const [earningsPage, setEarningsPage] = useState(1);
+  const [refundsPage, setRefundsPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -61,11 +132,13 @@ export default function DoctorEarningsPanel() {
     let active = true;
     setLoading(true);
     setLoadError("");
-    Promise.all([getMyEarningsSummary(), getMyEarnings()])
-      .then(([summaryData, earningsData]) => {
+    // A failed refunds fetch shouldn't take the earnings down with it.
+    Promise.all([getMyEarningsSummary(), getMyEarnings(), getMyRefunds().catch(() => [])])
+      .then(([summaryData, earningsData, refundsData]) => {
         if (!active) return;
         setSummary(summaryData);
-        setEarnings(earningsData);
+        setEarnings((earningsData || []).filter((e) => e.status !== "void"));
+        setRefunds(refundsData || []);
       })
       .catch((err) => {
         if (active) setLoadError(err.message);
@@ -97,12 +170,8 @@ export default function DoctorEarningsPanel() {
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(earnings.length / EARNINGS_PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageStart = (safePage - 1) * EARNINGS_PAGE_SIZE;
-  const pagedEarnings = earnings.slice(pageStart, pageStart + EARNINGS_PAGE_SIZE);
-  const rangeStart = earnings.length ? pageStart + 1 : 0;
-  const rangeEnd = Math.min(pageStart + EARNINGS_PAGE_SIZE, earnings.length);
+  const pagedEarnings = paginate(earnings, earningsPage);
+  const pagedRefunds = paginate(refunds, refundsPage);
 
   return (
     <div className="mt-6 rounded-2xl bg-white p-4 sm:p-6 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
@@ -121,80 +190,120 @@ export default function DoctorEarningsPanel() {
         <StatTile label="Paid Out" value={formatMoney(summary?.paid_out, summary?.currency)} accent={Colors.blue} />
       </div>
 
-      <h3 className="mt-6 text-sm font-semibold" style={{ color: Colors.textDark }}>
-        Recent Earnings
-      </h3>
-      <div className="mt-3 overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
-        <table className="w-full min-w-[620px] text-left text-sm">
-          <thead>
-            <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
-              <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-              <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
-              <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pagedEarnings.length ? (
-              pagedEarnings.map((e) => (
-                <tr key={e.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
-                  <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
-                    {new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                  </td>
-                  <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.gross_amount ?? e.amount ?? e.net_amount, e.currency)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textMute }}>{formatFeeAmount(e.platform_fee, e.currency)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textMute }}>{formatFeeAmount(e.transfer_fee, e.currency)}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <span
-                      className="rounded-full px-2.5 py-1 text-xs font-semibold"
-                      style={EARNING_STATUS_STYLES[e.status] || EARNING_STATUS_STYLES.pending}
-                    >
-                      {EARNING_STATUS_LABELS[e.status] || e.status}
-                    </span>
-                  </td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={5} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
-                  No successful payments yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div className="mt-6 flex flex-wrap gap-1 border-b" style={{ borderColor: Colors.cardBorder }}>
+        {TABS.map((t) => {
+          const isActive = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className="-mb-px border-b-2 px-3 py-2 text-sm font-semibold transition"
+              style={{
+                borderColor: isActive ? Colors.blue : "transparent",
+                color: isActive ? Colors.blue : Colors.textMute,
+              }}
+            >
+              {t.label}
+              {t.key === "refunds" && refunds.length > 0 && (
+                <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                  {refunds.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {earnings.length > 0 && (
-        <div className="mt-3 flex flex-col items-center justify-between gap-3 text-xs sm:flex-row" style={{ color: Colors.textMute }}>
-          <span>
-            Showing {rangeStart}–{rangeEnd} of {earnings.length}
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={safePage <= 1}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border disabled:opacity-40"
-              style={{ borderColor: Colors.cardBorder }}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span className="px-1 font-medium" style={{ color: Colors.textDark }}>
-              Page {safePage} of {totalPages}
-            </span>
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={safePage >= totalPages}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border disabled:opacity-40"
-              style={{ borderColor: Colors.cardBorder }}
-            >
-              <ChevronRight size={16} />
-            </button>
+      {tab === "earnings" ? (
+        <>
+          <div className="mt-3 overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead>
+                <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                  <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Date</th>
+                  <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagedEarnings.rows.length ? (
+                  pagedEarnings.rows.map((e) => {
+                    const statusKey = e.on_hold ? "hold" : e.status;
+                    return (
+                      <tr key={e.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
+                        <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
+                          {formatDate(e.created_at)}
+                        </td>
+                        <td className="px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(e.gross_amount ?? e.amount ?? e.net_amount, e.currency)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textMute }}>{formatFeeAmount(e.platform_fee, e.currency)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textMute }}>{formatFeeAmount(e.transfer_fee, e.currency)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5">
+                          <span
+                            className="rounded-full px-2.5 py-1 text-xs font-semibold"
+                            style={EARNING_STATUS_STYLES[statusKey] || EARNING_STATUS_STYLES.pending}
+                            title={e.on_hold ? ON_HOLD_HINT : undefined}
+                          >
+                            {EARNING_STATUS_LABELS[statusKey] || e.status}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                      No successful payments yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
-        </div>
+          <Pager count={earnings.length} paged={pagedEarnings} onPageChange={setEarningsPage} />
+        </>
+      ) : (
+        <>
+          <div className="mt-3 overflow-x-auto rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead>
+                <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
+                  <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Patient</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Appointment date</th>
+                  <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Cancelled by</th>
+                  <th className="px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Reason</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 font-medium" style={{ color: Colors.textMute }}>Refund status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagedRefunds.rows.length ? (
+                  pagedRefunds.rows.map((r) => (
+                    <tr key={r.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
+                      <td className="px-4 py-2.5 font-medium" style={{ color: Colors.textDark }}>{r.patient_name}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
+                        {formatDate(`${r.schedule_date}T00:00:00`)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(r.amount, r.currency)}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>{CANCELLED_BY_LABELS[r.cancelled_by] ?? "—"}</td>
+                      <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{r.reason_label || "—"}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5"><RefundStatusBadge status={r.status} /></td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                      No refunds or cancellations on paid appointments.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <Pager count={refunds.length} paged={pagedRefunds} onPageChange={setRefundsPage} />
+        </>
       )}
     </div>
   );

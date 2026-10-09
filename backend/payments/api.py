@@ -36,7 +36,7 @@ from .schemas import (
     InvoiceOutSchema,
     CheckoutOutSchema, PaymentStatusOutSchema,
     PayoutMethodsInSchema, PayoutMethodSchema, DoctorPaymentMethodOutSchema,
-    EarningOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
+    EarningOutSchema, DoctorRefundOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
     OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
     RefundRequestOutSchema, RefundReviewInSchema,
     TransactionFeeLogOutSchema, TransactionFeeSummaryOutSchema,
@@ -511,7 +511,7 @@ def doctor_payout_details(request, doctor_id: int):
 @router.get("/earnings", response=list[EarningOutSchema])
 def my_earnings(request):
     _require_role(request, "doctor")
-    return DoctorEarning.objects.filter(doctor=request.user.doctor_profile).select_related("appointment")
+    return DoctorEarning.objects.filter(doctor=request.user.doctor_profile).select_related("appointment__refund_request")
 
 def _earnings_summary_for(doctor):
     rows = DoctorEarning.objects.filter(doctor=doctor).exclude(status=DoctorEarning.Status.VOID)
@@ -535,6 +535,14 @@ def _earnings_summary_for(doctor):
 def my_earnings_summary(request):
     _require_role(request, "doctor")
     return _earnings_summary_for(request.user.doctor_profile)
+
+# for doctors (refunds on their own cancelled/declined/expired paid appointments)
+@router.get("/earnings/refunds", response=list[DoctorRefundOutSchema])
+def my_refunds(request):
+    _require_role(request, "doctor")
+    return RefundRequest.objects.filter(doctor=request.user.doctor_profile).select_related(
+        "appointment", "patient__user"
+    )
 
 # for staff (see who is owed to pay them out, also for viewing of history)
 
@@ -607,7 +615,7 @@ def doctor_earnings(request, doctor_id: int):
     doctor = Doctor.objects.filter(id=doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
-    return DoctorEarning.objects.filter(doctor=doctor).select_related("appointment")
+    return DoctorEarning.objects.filter(doctor=doctor).select_related("appointment__refund_request")
 
 @router.post("/payouts", response=PayoutOutSchema)
 def create_payout(request, data: PayoutCreateSchema):
