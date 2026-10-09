@@ -2,9 +2,10 @@ import { useState } from "react";
 import { ChevronDown, Info, MapPin, Search, X } from "lucide-react";
 
 const Colors = {
-  // Outlines inside the guide: the search box, each topic card and the line
-  // under an open topic's heading.
-  cardBorder: "#000000",
+  // Outlines inside the guide (the search box and each closed topic card):
+  // black at 40% opacity, so they frame the content without competing with
+  // the full-strength green of the topic that is open.
+  cardBorder: "rgba(0, 0, 0, 0.4)",
   // The topic that is open: its outline turns the system green.
   openBorder: "#16a34a",
   textDark: "#1f2731",
