@@ -863,6 +863,7 @@ def _bookable_doctors():
     # and bookable by patients. distinct() guards against joins duplicating rows.
     return (
         Doctor.objects.select_related("user")
+        .prefetch_related("affiliations")
         .filter(
             verification_status=True,
             user__is_suspended=False,
@@ -892,8 +893,11 @@ def list_doctors(request, search: str = None, specialization: str = None):
             Q(user__first_name__icontains=search) |
             Q(user__last_name__icontains=search) |
             Q(practice_location__icontains=search) |
-            Q(specialization__icontains=search)
-        )
+            Q(specialization__icontains=search) |
+            # Any hospital the doctor practices at, not only the primary one.
+            Q(affiliations__hospital_name__icontains=search) |
+            Q(affiliations__location__icontains=search)
+        ).distinct()
     
     if specialization:
         qs = qs.filter(specialization__icontains=specialization)
@@ -908,21 +912,25 @@ def list_doctors(request, search: str = None, specialization: str = None):
 # /doctors/{id} so the literal path is never mistaken for an id.
 @router.get("/doctors/filter-options", response=DoctorFilterOptionsSchema)
 def doctor_filter_options(request):
-    rows = _bookable_doctors().order_by().values_list("specialization", "practice_location")
     specializations = set()
     locations = set()
     # The (specialization, location) pairs are kept together too, so picking
     # one filter can narrow the other to combinations a doctor actually has.
     combinations = set()
-    for specialization, practice_location in rows:
-        specialization = specialization.strip()
-        practice_location = practice_location.strip()
+    # A doctor counts for every region they have a hospital in, not only
+    # their primary one, so each affiliation's location is its own row.
+    for doctor in _bookable_doctors().order_by():
+        specialization = doctor.specialization.strip()
+        doctor_locations = {doctor.practice_location.strip()} | {
+            a.location.strip() for a in doctor.affiliations.all()
+        }
+        doctor_locations.discard("")
         if specialization:
             specializations.add(specialization)
-        if practice_location:
-            locations.add(practice_location)
-        if specialization or practice_location:
-            combinations.add((specialization, practice_location))
+        locations |= doctor_locations
+        for practice_location in doctor_locations or {""}:
+            if specialization or practice_location:
+                combinations.add((specialization, practice_location))
     return {
         "specializations": sorted(specializations),
         "locations": sorted(locations),

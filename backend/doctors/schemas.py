@@ -418,6 +418,21 @@ class VisitReasonItemSchema(Schema):
     reason: str
     count: int
 
+class DoctorAffiliationOutSchema(Schema):
+    id: int
+    hospital_name: str
+    location: str
+    role: str
+    is_primary: bool
+
+# One hospital in the list a doctor saves. The list is saved as a whole
+# (PUT /me/affiliations), so there is no id to send.
+class DoctorAffiliationInSchema(Schema):
+    hospital_name: str = Field(..., max_length=255)
+    location: str = Field(..., max_length=255)
+    role: str = Field("", max_length=120)
+    is_primary: bool = False
+
 class DoctorProfileOutSchema(Schema):
     id: int
     user_id: int
@@ -432,6 +447,7 @@ class DoctorProfileOutSchema(Schema):
     license_number: str | None
     practice_location: str
     hospital_name: str
+    affiliations: list[DoctorAffiliationOutSchema]
     profile_picture: str | None
     verification_status: bool
     member_since: date
@@ -443,6 +459,10 @@ class DoctorProfileOutSchema(Schema):
     @staticmethod
     def resolve_user_id(obj):
         return obj.user_id
+
+    @staticmethod
+    def resolve_affiliations(obj):
+        return list(obj.affiliations.all())
 
     @staticmethod
     def resolve_first_name(obj):

@@ -33,6 +33,29 @@ export const updateMyDoctorProfile = async (payload) => {
   }
 };
 
+// PUT the full list of hospitals the logged-in doctor practices at, in
+// display order: [{ hospital_name, location, role, is_primary }]. The list is
+// saved as a whole (an empty list removes them all). Returns the updated profile.
+export const saveMyAffiliations = async (affiliations) => {
+  try {
+    const { data } = await api.put("/doctors/me/affiliations", affiliations);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET hospital names already entered on Talk2Doc, offered as suggestions so
+// doctors at the same hospital end up with the same spelling.
+export const getHospitalSuggestions = async () => {
+  try {
+    const { data } = await api.get("/doctors/hospital-suggestions");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // POST a new profile photo (multipart) for the logged-in doctor.
 export const uploadMyDoctorPhoto = async (file) => {
   try {

@@ -278,6 +278,13 @@ class DoctorFilterOptionsSchema(Schema):
     locations: list[str]
     combinations: list[DoctorFilterCombinationSchema]
 
+class DoctorAffiliationOutSchema(Schema):
+    id: int
+    hospital_name: str
+    location: str
+    role: str
+    is_primary: bool
+
 class DoctorOutSchema(Schema):
     id: int
     first_name: str
@@ -289,6 +296,8 @@ class DoctorOutSchema(Schema):
     education: str
     practice_location: str
     hospital_name: str
+    # Every hospital the doctor practices at, primary first.
+    affiliations: list[DoctorAffiliationOutSchema]
     profile_picture: str | None
     review_average: float | None
     review_count: int
@@ -298,6 +307,10 @@ class DoctorOutSchema(Schema):
     @staticmethod
     def resolve_is_online(obj):
         return obj.user.is_online
+
+    @staticmethod
+    def resolve_affiliations(obj):
+        return list(obj.affiliations.all())
 
     @staticmethod
     def resolve_first_name(obj):

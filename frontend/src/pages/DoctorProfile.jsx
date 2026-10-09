@@ -12,6 +12,8 @@ import {
   FileText,
   ChevronDown,
   Check,
+  Plus,
+  Trash2,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -19,10 +21,13 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus, isValidLicenseNumber } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
+import { getAffiliations, MAX_AFFILIATIONS } from "../utils/affiliations";
 import { TELEHEALTH_SPECIALIZATIONS, parseSpecializations, joinSpecializations } from "../utils/specializations";
 import {
   getMyDoctorProfile,
   updateMyDoctorProfile,
+  saveMyAffiliations,
+  getHospitalSuggestions,
   uploadMyDoctorPhoto,
   getMyAvailability,
   getMyLicenses,
@@ -38,6 +43,7 @@ import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
 import ImageLightboxModal from "../components/ImageLightboxModal";
 import VerificationStepsCard from "../components/VerificationStepsCard";
 import SubmittedToast from "../components/SubmittedToast";
+import { AffiliationList } from "../components/HospitalAffiliations";
 import { ID_DOCUMENT_TYPES } from "../constants/verification";
 import { getVerificationSteps } from "../utils/verificationSteps";
 
@@ -209,7 +215,150 @@ function TopVisitReasonsChart({ reasons }) {
   );
 }
 
+// Rows need a stable key of their own: they have no id until saved, and the
+// name can't be the key while it is being typed.
+let affiliationRowSeq = 0;
+const newAffiliationRow = (values = {}) => ({
+  key: `row-${++affiliationRowSeq}`,
+  hospital_name: "",
+  location: "",
+  role: "",
+  is_primary: false,
+  ...values,
+});
+
+// The "Hospital affiliations" part of the Edit Profile form: one small card
+// per hospital (name, region, optional role), a radio to pick the primary
+// one, and an Add button up to MAX_AFFILIATIONS. Controlled — the modal owns
+// the rows and saves them with everything else.
+function AffiliationsEditor({ rows, onChange, suggestions, inputClass, labelClass }) {
+  const listId = "hospital-name-suggestions";
+  const update = (key, changes) => onChange(rows.map((r) => (r.key === key ? { ...r, ...changes } : r)));
+  const makePrimary = (key) => onChange(rows.map((r) => ({ ...r, is_primary: r.key === key })));
+  const remove = (key) => {
+    const next = rows.filter((r) => r.key !== key);
+    // Removing the primary hands the role to the next hospital in the list.
+    if (next.length && !next.some((r) => r.is_primary)) next[0] = { ...next[0], is_primary: true };
+    onChange(next);
+  };
+  const add = () => onChange([...rows, newAffiliationRow({ is_primary: rows.length === 0 })]);
+
+  return (
+    <div className="sm:col-span-2">
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <span className={`${labelClass} mb-0`}>Hospital affiliations</span>
+        <span className="text-xs" style={{ color: DocDash.textMute }}>
+          {rows.length} of {MAX_AFFILIATIONS}
+        </span>
+      </div>
+      <p className="mb-2.5 text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
+        List the hospitals or clinics you practice at. Patients see the primary one first, and your region comes from it.
+      </p>
+
+      <datalist id={listId}>
+        {suggestions.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+
+      <div className="space-y-2.5">
+        {rows.map((row, i) => (
+          <div
+            key={row.key}
+            className={`rounded-lg border p-3 ${row.is_primary ? "border-teal-300 bg-teal-50/40" : "border-gray-200"}`}
+          >
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <input
+                className={`${inputClass} bg-white sm:col-span-2`}
+                value={row.hospital_name}
+                onChange={(e) => update(row.key, { hospital_name: e.target.value })}
+                list={listId}
+                maxLength={255}
+                aria-label={`Hospital ${i + 1} name`}
+                placeholder="Hospital or clinic name"
+              />
+              <div className="relative">
+                <select
+                  className={`${inputClass} appearance-none bg-white pr-8`}
+                  value={row.location}
+                  onChange={(e) => update(row.key, { location: e.target.value })}
+                  aria-label={`Hospital ${i + 1} region`}
+                >
+                  <option value="">Select its region</option>
+                  {/* A region saved before the list was standardized stays selectable. */}
+                  {row.location && !PH_REGIONS.some((r) => r.label === row.location) && (
+                    <option value={row.location}>{row.location}</option>
+                  )}
+                  {PH_REGIONS.map((r) => (
+                    <option key={r.label} value={r.label}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              </div>
+              <input
+                className={`${inputClass} bg-white`}
+                value={row.role}
+                onChange={(e) => update(row.key, { role: e.target.value })}
+                maxLength={120}
+                aria-label={`Hospital ${i + 1} role or department`}
+                placeholder="Role or department (optional)"
+              />
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700">
+                <input
+                  type="radio"
+                  name="primary-hospital"
+                  checked={row.is_primary}
+                  onChange={() => makePrimary(row.key)}
+                  className="h-3.5 w-3.5 accent-teal-600"
+                />
+                Primary hospital
+              </label>
+              <button
+                type="button"
+                onClick={() => remove(row.key)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
+              >
+                <Trash2 size={13} />
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {rows.length < MAX_AFFILIATIONS && (
+        <button
+          type="button"
+          onClick={add}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 px-3 py-2.5 text-sm font-medium text-teal-700 transition hover:border-teal-400 hover:bg-teal-50/50 ${
+            rows.length ? "mt-2.5" : ""
+          }`}
+        >
+          <Plus size={15} />
+          {rows.length ? "Add another hospital" : "Add a hospital"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function EditProfileModal({ profile, onClose, onSaved }) {
+  const [affiliations, setAffiliations] = useState(() =>
+    getAffiliations(profile).map((a) =>
+      newAffiliationRow({ hospital_name: a.name, location: a.location, role: a.role, is_primary: a.isPrimary })
+    )
+  );
+  const [hospitalSuggestions, setHospitalSuggestions] = useState([]);
+  useEffect(() => {
+    getHospitalSuggestions()
+      .then(setHospitalSuggestions)
+      .catch(() => {});
+  }, []);
+
   const [form, setForm] = useState({
     first_name: profile.first_name || "",
     last_name: profile.last_name || "",
@@ -264,12 +413,37 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       setError("PRC License number must be numbers with a maximum of 7 digits.");
       return;
     }
+    // A row left completely blank is just an unused "Add a hospital".
+    const hospitals = affiliations
+      .map((r) => ({ ...r, hospital_name: r.hospital_name.trim(), role: r.role.trim() }))
+      .filter((r) => r.hospital_name || r.location || r.role);
+    const unnamed = hospitals.find((r) => !r.hospital_name);
+    if (unnamed) {
+      setError("Enter a name for each hospital, or remove the ones you don't need.");
+      return;
+    }
+    const noRegion = hospitals.find((r) => !r.location);
+    if (noRegion) {
+      setError(`Select the region for ${noRegion.hospital_name}.`);
+      return;
+    }
+    const names = hospitals.map((r) => r.hospital_name.toLowerCase());
+    if (new Set(names).size !== names.length) {
+      setError("The same hospital is listed more than once.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       if (photoFile) {
         await uploadMyDoctorPhoto(photoFile);
       }
+      // Hospitals are saved as a whole list. With at least one, the doctor's
+      // region and hospital name follow the primary one (the server keeps
+      // them in step), so the profile call below leaves both alone.
+      await saveMyAffiliations(
+        hospitals.map(({ hospital_name, location, role, is_primary }) => ({ hospital_name, location, role, is_primary }))
+      );
       // Name is deliberately omitted — doctors can't change it once
       // registered, so there's nothing for this call to send for it.
       const updated = await updateMyDoctorProfile({
@@ -280,8 +454,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
         work_experience_years: form.work_experience_years === "" ? null : Number(form.work_experience_years),
         education: form.education,
         license_number: form.license_number.trim() || null,
-        practice_location: form.practice_location,
-        hospital_name: form.hospital_name,
+        practice_location: hospitals.length ? undefined : form.practice_location,
       });
       saveUser({
         ...getCurrentUser(),
@@ -452,33 +625,35 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Education</label>
             <input className={inputClass} value={form.education} onChange={set("education")} />
           </div>
-          <div>
-            <label className={labelClass}>Region</label>
-            <div className="relative">
-              <select
-                className={`${inputClass} appearance-none pr-8`}
-                value={form.practice_location}
-                onChange={set("practice_location")}
-              >
-                <option value="">Select your region</option>
-                {PH_REGIONS.map((r) => (
-                  <option key={r.label} value={r.label}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <AffiliationsEditor
+            rows={affiliations}
+            onChange={setAffiliations}
+            suggestions={hospitalSuggestions}
+            inputClass={inputClass}
+            labelClass={labelClass}
+          />
+          {/* With no hospital listed there is nothing to take the region
+              from, so it is asked for directly. */}
+          {affiliations.length === 0 && (
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Region</label>
+              <div className="relative">
+                <select
+                  className={`${inputClass} appearance-none pr-8`}
+                  value={form.practice_location}
+                  onChange={set("practice_location")}
+                >
+                  <option value="">Select your region</option>
+                  {PH_REGIONS.map((r) => (
+                    <option key={r.label} value={r.label}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              </div>
             </div>
-          </div>
-          <div>
-            <label className={labelClass}>Hospital / Clinic Name</label>
-            <input
-              className={inputClass}
-              value={form.hospital_name}
-              onChange={set("hospital_name")}
-              placeholder="e.g. St. Luke's Medical Center"
-            />
-          </div>
+          )}
           <div className="sm:col-span-2">
             <label className={labelClass}>PRC License Number</label>
             <input
@@ -1044,8 +1219,21 @@ export default function DoctorProfile() {
                   <FieldRow label="Specialization" value={profile.specialization} />
                   <FieldRow label="Email" value={profile.email} />
                   <FieldRow label="Region" value={profile.practice_location} />
-                  <FieldRow label="Hospital / Clinic" value={profile.hospital_name} />
                   <FieldRow label="Schedule" value={scheduleSummary} />
+                  <div className="sm:col-span-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: DocDash.textMute }}>
+                      Hospital affiliations
+                    </p>
+                    {getAffiliations(profile).length ? (
+                      <div className="mt-1.5" style={{ color: DocDash.textDark }}>
+                        <AffiliationList affiliations={getAffiliations(profile)} mutedColor={DocDash.textMute} />
+                      </div>
+                    ) : (
+                      <p className="mt-0.5 text-sm font-medium" style={{ color: DocDash.textDark }}>
+                        Not provided yet
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 

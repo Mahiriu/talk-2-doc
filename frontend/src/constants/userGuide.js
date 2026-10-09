@@ -303,7 +303,7 @@ export const PATIENT_GUIDE = [
         route: "/find-doctors",
         target: ["view-info", "doctor-search"],
         title: "View a doctor's information",
-        body: "View Info opens the doctor's full profile: experience, clinic, education, their calendar for the month, the consultation fee and reviews from other patients.",
+        body: "View Info opens the doctor's full profile: experience, every hospital they practice at, education, their calendar for the month, the consultation fee and reviews from other patients. On the list itself, a doctor with several hospitals shows the primary one with a “+ more” button for the rest.",
         missing: "No doctors are listed right now, so there is no card to point at. When doctors appear, each one has a View Info button.",
       },
     ],

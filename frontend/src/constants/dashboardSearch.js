@@ -34,6 +34,7 @@ import {
   DoorOpen,
   Banknote,
   Star,
+  Hospital,
 } from "lucide-react";
 
 const PATIENT_ITEMS = [
@@ -302,6 +303,14 @@ const DOCTOR_ITEMS = [
     keywords: "bio specialization clinic education experience picture edit",
     to: "/doctor-profile",
     Icon: UserRound,
+    group: "Pages",
+  },
+  {
+    label: "Hospital affiliations",
+    hint: "Profile › Edit Profile",
+    keywords: "hospital clinic affiliation where i practice workplace region primary add",
+    to: "/doctor-profile",
+    Icon: Hospital,
     group: "Pages",
   },
   {

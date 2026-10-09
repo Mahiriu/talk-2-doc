@@ -276,3 +276,127 @@ class UserGuideCompletionTests(TestCase):
         resp = self.client.post("/api/accounts/me/guide-complete")
         self.assertEqual(resp.status_code, 401)
 
+
+# Hospital affiliations: a doctor lists the hospitals they practice at (one
+# primary), and patients see them on the doctor search and the doctor's page.
+class DoctorAffiliationTests(TestCase):
+    URL = "/api/doctors/me/affiliations"
+
+    def setUp(self):
+        from accounts.models import Doctor, User
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+
+        self.doctor_user = User.objects.create_user(
+            username="aff_doc@test.com", email="aff_doc@test.com", password="Password123!",
+            first_name="Meredith", last_name="Grey", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(
+            user=self.doctor_user, verification_status=True, specialization="Cardiology",
+            practice_location="National Capital Region (NCR)",
+        )
+        # Everything a doctor needs to be publicly listed (see list_doctors).
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=1000, duration_minutes=30)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="08:00:00", end_time="18:00:00", is_active=True,
+        )
+
+    def _save(self, items, user=None):
+        return self.client.put(
+            self.URL, data=items, content_type="application/json", **_auth_header(user or self.doctor_user)
+        )
+
+    def test_saving_lists_primary_first_and_mirrors_it_onto_the_doctor(self):
+        resp = self._save([
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+            {"hospital_name": "  St.  Luke's Medical Center ", "location": "National Capital Region (NCR)",
+             "role": "Consultant", "is_primary": True},
+        ])
+        self.assertEqual(resp.status_code, 200)
+        affiliations = resp.json()["affiliations"]
+        self.assertEqual([a["hospital_name"] for a in affiliations],
+                         ["St. Luke's Medical Center", "Mexico Community Hospital"])
+        self.assertEqual([a["is_primary"] for a in affiliations], [True, False])
+        self.assertEqual(affiliations[0]["role"], "Consultant")
+
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.hospital_name, "St. Luke's Medical Center")
+        self.assertEqual(self.doctor.practice_location, "National Capital Region (NCR)")
+
+    def test_first_hospital_is_primary_when_none_is_marked(self):
+        resp = self._save([
+            {"hospital_name": "A Hospital", "location": "Region I – Ilocos Region"},
+            {"hospital_name": "B Hospital", "location": "Region II – Cagayan Valley"},
+        ])
+        self.assertEqual([a["is_primary"] for a in resp.json()["affiliations"]], [True, False])
+
+    def test_saving_replaces_the_previous_list(self):
+        self._save([{"hospital_name": "Old Hospital", "location": "Region I – Ilocos Region"}])
+        resp = self._save([{"hospital_name": "New Hospital", "location": "Region II – Cagayan Valley"}])
+        self.assertEqual([a["hospital_name"] for a in resp.json()["affiliations"]], ["New Hospital"])
+        self.assertEqual(self.doctor.affiliations.count(), 1)
+
+    def test_removing_every_hospital_clears_the_name_but_keeps_the_region(self):
+        self._save([{"hospital_name": "Only Hospital", "location": "Region III – Central Luzon"}])
+        resp = self._save([])
+        self.assertEqual(resp.status_code, 200)
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.hospital_name, "")
+        self.assertEqual(self.doctor.practice_location, "Region III – Central Luzon")
+
+    def test_invalid_lists_are_rejected(self):
+        region = "Region III – Central Luzon"
+        too_many = [{"hospital_name": f"Hospital {i}", "location": region} for i in range(6)]
+        self.assertEqual(self._save(too_many).status_code, 400)
+        duplicate = [{"hospital_name": "Same", "location": region}, {"hospital_name": "same ", "location": region}]
+        self.assertEqual(self._save(duplicate).status_code, 400)
+        self.assertEqual(self._save([{"hospital_name": "No Region", "location": " "}]).status_code, 400)
+        self.assertEqual(self._save([{"hospital_name": "   ", "location": region}]).status_code, 400)
+        # Nothing was saved by any of the rejected attempts.
+        self.assertEqual(self.doctor.affiliations.count(), 0)
+
+    def test_only_doctors_can_save_affiliations(self):
+        from accounts.models import Patient, User
+
+        patient_user = User.objects.create_user(
+            username="aff_pat@test.com", email="aff_pat@test.com", password="Password123!",
+            first_name="Pat", last_name="Ient", role=User.Role.PATIENT,
+        )
+        Patient.objects.create(user=patient_user)
+        resp = self._save([{"hospital_name": "X", "location": "Y"}], user=patient_user)
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(self.client.put(self.URL, data=[], content_type="application/json").status_code, 401)
+
+    def test_patients_see_every_hospital_and_can_search_by_any_of_them(self):
+        self._save([
+            {"hospital_name": "St. Luke's Medical Center", "location": "National Capital Region (NCR)"},
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+        ])
+        detail = self.client.get(f"/api/accounts/doctors/{self.doctor.id}").json()
+        self.assertEqual([a["hospital_name"] for a in detail["affiliations"]],
+                         ["St. Luke's Medical Center", "Mexico Community Hospital"])
+
+        # The second hospital is not the primary one, but still finds the doctor.
+        found = self.client.get("/api/accounts/doctors?search=Mexico Community").json()["items"]
+        self.assertEqual([d["id"] for d in found], [self.doctor.id])
+        self.assertEqual(self.client.get("/api/accounts/doctors?search=Nowhere Clinic").json()["items"], [])
+
+    def test_region_filter_options_cover_every_hospital(self):
+        self._save([
+            {"hospital_name": "St. Luke's Medical Center", "location": "National Capital Region (NCR)"},
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+        ])
+        options = self.client.get("/api/accounts/doctors/filter-options").json()
+        self.assertIn("Region III – Central Luzon", options["locations"])
+        self.assertIn({"specialization": "Cardiology", "location": "Region III – Central Luzon"},
+                      options["combinations"])
+
+    def test_hospital_suggestions_are_distinct_and_doctors_only(self):
+        self._save([
+            {"hospital_name": "St. Luke's Medical Center", "location": "National Capital Region (NCR)"},
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+        ])
+        resp = self.client.get("/api/doctors/hospital-suggestions", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.json(), ["Mexico Community Hospital", "St. Luke's Medical Center"])
+        self.assertEqual(self.client.get("/api/doctors/hospital-suggestions").status_code, 401)

@@ -65,10 +65,49 @@ class Doctor(models.Model):
     work_experience_years = models.IntegerField(null=True, blank=True)
     bio = models.TextField(blank=True)
     education = models.CharField(max_length=100, blank=True)
+    # practice_location / hospital_name mirror the doctor's PRIMARY hospital
+    # affiliation (see DoctorAffiliation.sync_primary), so everything that
+    # already reads these two keeps working. A doctor with no affiliations
+    # can still set practice_location on its own.
     practice_location = models.CharField(max_length=255, blank=True)
     hospital_name = models.CharField(max_length=255, blank=True)
     verification_status = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+# A hospital or clinic a doctor practices at. A doctor can list several
+# (up to MAX_PER_DOCTOR); exactly one is the primary, shown first everywhere
+# and mirrored onto Doctor.hospital_name / Doctor.practice_location.
+class DoctorAffiliation(models.Model):
+    MAX_PER_DOCTOR = 5
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="affiliations")
+    hospital_name = models.CharField(max_length=255)
+    # A region label from the frontend's PH_REGIONS list, same as
+    # Doctor.practice_location.
+    location = models.CharField(max_length=255)
+    role = models.CharField(max_length=120, blank=True)
+    is_primary = models.BooleanField(default=False)
+    position = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "position", "id"]
+
+    def __str__(self):
+        return f"{self.hospital_name} ({self.location})"
+
+    @staticmethod
+    def sync_primary(doctor):
+        primary = doctor.affiliations.filter(is_primary=True).first()
+        if primary is None:
+            # No affiliations left: there is no hospital to show. The region
+            # is left as it was, since a doctor may practice without one.
+            doctor.hospital_name = ""
+        else:
+            doctor.hospital_name = primary.hospital_name
+            doctor.practice_location = primary.location
+        doctor.save(update_fields=["hospital_name", "practice_location", "updated_at"])
 
 
 class Patient(models.Model):

@@ -29,6 +29,7 @@ import StatusModal from "../components/StatusModal";
 import Navbar from "../components/Navbar";
 import DatePicker from "../components/DatePicker";
 import { PresenceLabel } from "../components/PresenceBadge";
+import { getAffiliations } from "../utils/affiliations";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -217,6 +218,15 @@ function DoctorCard({ doctor }) {
           <div className="col-span-2">
             <p className="font-semibold">Subspecialty</p>
             <p className="text-slate-400">{doctor.subspecialty}</p>
+          </div>
+        )}
+        {doctor.affiliations?.length > 0 && (
+          <div className="col-span-2">
+            <p className="font-semibold">Hospital</p>
+            <p className="text-slate-400">
+              {[doctor.affiliations[0].name, doctor.affiliations[0].location].filter(Boolean).join(" · ")}
+              {doctor.affiliations.length > 1 && ` (+${doctor.affiliations.length - 1} more)`}
+            </p>
           </div>
         )}
       </div>
@@ -459,6 +469,7 @@ export default function PatientBooking() {
       specialty: doctorDetail?.specialization || passedDoctor?.specialty || "General Medicine",
       subspecialty: passedDoctor?.subspecialty || "",
       experience: doctorDetail?.work_experience_years ?? passedDoctor?.experience ?? null,
+      affiliations: getAffiliations(doctorDetail),
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",

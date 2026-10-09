@@ -6,7 +6,7 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Avg, Count, OuterRef, Subquery
 from django.utils import timezone
-from accounts.models import Doctor, User
+from accounts.models import Doctor, DoctorAffiliation, User
 from appointments.models import Appointment
 from notifications.models import Notification
 from notifications.services import notify
@@ -18,6 +18,7 @@ from django.db.models import Q
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
 from .requirements import REQUIREMENT_CHOICES, REQUIREMENT_LABELS, VALID_REQUIREMENT_CODES
 from .schemas import (
+    DoctorAffiliationInSchema,
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
     IdentityVerificationCreateSchema, IdentityVerificationOutSchema, IdentityVerificationReviewSchema,
     AvailabilityCreateSchema, AvailabilityOutSchema,
@@ -60,6 +61,8 @@ DELETE /me/rates/{id}               - doctor deletes a consultation rate
 
 GET    /me/profile                  - doctor views own full profile (fields + stats + chart data)
 PATCH  /me/profile                  - doctor updates own editable fields
+PUT    /me/affiliations             - doctor saves the full list of hospitals they practice at
+GET    /hospital-suggestions        - hospital names other doctors have entered (for consistent spelling)
 POST   /me/profile/photo            - doctor uploads/replaces profile picture
 
 GET    /me/dashboard                - doctor views dashboard stats, weekly patient chart, and today's appointments
@@ -614,6 +617,58 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
 
     log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
     return doctor
+
+# Hospital affiliations are saved as one list, in the order given: simpler
+# and safer than add/edit/remove calls, since "exactly one primary" and the
+# cap are checked against the whole list at once.
+@router.put("/me/affiliations", response=DoctorProfileOutSchema)
+def save_my_affiliations(request, data: list[DoctorAffiliationInSchema]):
+    doctor = _require_doctor(request)
+    if len(data) > DoctorAffiliation.MAX_PER_DOCTOR:
+        raise HttpError(400, f"You can list up to {DoctorAffiliation.MAX_PER_DOCTOR} hospitals.")
+
+    cleaned = []
+    seen = set()
+    for item in data:
+        name = " ".join(item.hospital_name.split())
+        location = item.location.strip()
+        if not name:
+            raise HttpError(400, "Each hospital needs a name.")
+        if not location:
+            raise HttpError(400, f"Choose a region for {name}.")
+        if name.lower() in seen:
+            raise HttpError(400, f"{name} is listed more than once.")
+        seen.add(name.lower())
+        cleaned.append({"hospital_name": name, "location": location, "role": item.role.strip(), "is_primary": item.is_primary})
+
+    # Exactly one primary: the first one marked, or the first in the list.
+    primary_index = next((i for i, c in enumerate(cleaned) if c["is_primary"]), 0)
+
+    with transaction.atomic():
+        doctor.affiliations.all().delete()
+        DoctorAffiliation.objects.bulk_create([
+            DoctorAffiliation(
+                doctor=doctor,
+                hospital_name=c["hospital_name"],
+                location=c["location"],
+                role=c["role"],
+                is_primary=(i == primary_index),
+                position=i,
+            )
+            for i, c in enumerate(cleaned)
+        ])
+        DoctorAffiliation.sync_primary(doctor)
+
+    log_activity(doctor.user, ActivityLog.Action.UPDATED_PROFILE, "Updated hospital affiliations", ActivityLog.Status.WARNING)
+    return Doctor.objects.get(pk=doctor.pk)
+
+# Names already on Talk2Doc, so two doctors at the same hospital end up with
+# the same spelling. Doctors only; never tied back to who entered them.
+@router.get("/hospital-suggestions", response=list[str])
+def hospital_suggestions(request):
+    _require_doctor(request)
+    names = DoctorAffiliation.objects.values_list("hospital_name", flat=True).distinct().order_by("hospital_name")
+    return list(names[:200])
 
 @router.post("/me/profile/photo", response=DoctorProfileOutSchema)
 def upload_profile_photo(request, file: UploadedFile = File(...)):

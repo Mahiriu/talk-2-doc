@@ -22,6 +22,8 @@ import { useOnlineDoctors } from "../hooks/usePresence";
 import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceLabel } from "../components/PresenceBadge";
+import { AffiliationList } from "../components/HospitalAffiliations";
+import { getAffiliations } from "../utils/affiliations";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -299,6 +301,7 @@ export default function DoctorInfo() {
       education: doctorDetail?.education || "",
       practiceLocation: doctorDetail?.practice_location || "",
       hospitalName: doctorDetail?.hospital_name || "",
+      affiliations: getAffiliations(doctorDetail),
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",
@@ -513,13 +516,16 @@ export default function DoctorInfo() {
                 </p>
               </div>
 
-              {doctor.hospitalName && (
+              {/* Every hospital the doctor practices at, primary first. */}
+              {doctor.affiliations.length > 0 && (
                 <div className="flex items-start gap-2 text-sm">
                   <Hospital size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
-                  <p>
-                    <span className="font-semibold">Hospital / Clinic:</span>{" "}
-                    <span style={{ color: Colors.muted }}>{doctor.hospitalName}</span>
-                  </p>
+                  <div className="min-w-0">
+                    <p className="mb-2 font-semibold">
+                      {doctor.affiliations.length > 1 ? "Hospital affiliations:" : "Hospital / Clinic:"}
+                    </p>
+                    <AffiliationList affiliations={doctor.affiliations} mutedColor={Colors.muted} />
+                  </div>
                 </div>
               )}
 

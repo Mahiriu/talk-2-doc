@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import {
   Search,
-  MapPin,
   UserPen,
   MapPinned,
   Stethoscope,
@@ -29,6 +28,8 @@ import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
+import { AffiliationSummary } from "../components/HospitalAffiliations";
+import { getAffiliations, getPracticeLocations } from "../utils/affiliations";
 
 const blue_book = "#7c8ae0";
 
@@ -76,10 +77,8 @@ function DoctorInfo({ doctors }) {
         </div>
         <PresenceLabel online={doctors.isOnline} />
       </div>
-      <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
-        <MapPin size={14} className="shrink-0 text-gray-400" />
-        {[doctors.hospital, doctors.location].filter(Boolean).join(" · ") || "Location not provided"}
-      </p>
+      {/* Primary hospital, with the rest behind a "+N more" toggle. */}
+      <AffiliationSummary affiliations={doctors.affiliations} fallback={doctors.location} />
       <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
         <Stethoscope size={14} className="shrink-0 text-gray-400" />
         {doctors.specialty}
@@ -183,6 +182,9 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     credentials: doctor.credentials,
     location: doctor.practice_location,
     hospital: doctor.hospital_name,
+    affiliations: getAffiliations(doctor),
+    // Every region the doctor has a hospital in — what the region filter checks.
+    locations: getPracticeLocations(doctor),
     specialty: doctor.specialization,
     experience: doctor.work_experience_years,
     bio: doctor.bio,
@@ -468,7 +470,9 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const regionObjs = PH_REGIONS.filter((r) => regions.includes(r.label));
   const specObjs = SPECIALIZATIONS.filter((s) => specializations.includes(s.label));
   const matchingDocs = liveDocs
-    .filter((d) => !regionObjs.length || regionObjs.some((r) => locationMatchesRegion(d.location, r)))
+    .filter(
+      (d) => !regionObjs.length || regionObjs.some((r) => d.locations.some((loc) => locationMatchesRegion(loc, r)))
+    )
     .filter((d) => !specObjs.length || specObjs.some((s) => specialtyMatchesSpecialization(d.specialty, s)));
   const onlineCount = matchingDocs.filter((d) => d.isOnline).length;
   const visibleDocs = onlineOnly ? matchingDocs.filter((d) => d.isOnline) : matchingDocs;
