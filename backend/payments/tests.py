@@ -313,6 +313,81 @@ class RefundReviewTests(TestCase):
         self.assertEqual(earning.status, DoctorEarning.Status.VOID)
 
 
+class DoctorRefundsViewTests(TestCase):
+    def setUp(self):
+        self.doctor = Doctor.objects.create(user=_make_user("doc5@test.com", "doctor"))
+        self.other_doctor = Doctor.objects.create(user=_make_user("doc6@test.com", "doctor"))
+        self.patient = Patient.objects.create(user=_make_user("pat5@test.com", "patient"))
+
+    def _auth_header(self, user):
+        token = RefreshToken.for_user(user).access_token
+        return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+    def _make_paid_appointment(self, doctor):
+        appointment = Appointment.objects.create(
+            doctor=doctor,
+            patient=self.patient,
+            consultation_type="video",
+            schedule_date=date(2026, 1, 1),
+            schedule_time=time(9, 0),
+            consultation_fee=500,
+            status=Appointment.Status.CANCELLED,
+            is_paid=True,
+        )
+        Payment.objects.create(appointment=appointment, amount=50000, status=Payment.Status.PAID)
+        DoctorEarning.objects.create(
+            appointment=appointment,
+            doctor=doctor,
+            gross_amount=Decimal("500.00"),
+            platform_fee=Decimal("0.00"),
+            net_amount=Decimal("500.00"),
+        )
+        return appointment
+
+    def test_earning_is_on_hold_only_while_refund_is_pending(self):
+        held = self._make_paid_appointment(self.doctor)
+        self._make_paid_appointment(self.doctor)
+        refund = create_refund_request(held, "Patient cancellation")
+
+        resp = self.client.get("/api/payments/earnings", **self._auth_header(self.doctor.user))
+        self.assertEqual(resp.status_code, 200)
+        held_earning_id = DoctorEarning.objects.get(appointment=held).id
+        on_hold = {row["id"]: row["on_hold"] for row in resp.json()}
+        self.assertEqual(sum(on_hold.values()), 1)
+        self.assertTrue(on_hold[held_earning_id])
+
+        refund.status = RefundRequest.Status.REJECTED
+        refund.save()
+        resp = self.client.get("/api/payments/earnings", **self._auth_header(self.doctor.user))
+        self.assertFalse(any(row["on_hold"] for row in resp.json()))
+
+    def test_doctor_sees_only_their_own_refunds(self):
+        mine = self._make_paid_appointment(self.doctor)
+        theirs = self._make_paid_appointment(self.other_doctor)
+        create_refund_request(
+            mine,
+            "Family emergency",
+            cancelled_by=RefundRequest.CancelledBy.PATIENT,
+            reason_code=RefundRequest.ReasonCode.PATIENT_CANCELLED,
+        )
+        create_refund_request(theirs, "Other")
+
+        resp = self.client.get("/api/payments/earnings/refunds", **self._auth_header(self.doctor.user))
+        self.assertEqual(resp.status_code, 200)
+        rows = resp.json()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["appointment_id"], mine.id)
+        self.assertEqual(rows[0]["cancelled_by"], "patient")
+        self.assertEqual(rows[0]["reason_label"], "Patient cancelled the appointment")
+        self.assertEqual(rows[0]["status"], "pending")
+        # The patient's own wording is not exposed to the doctor here.
+        self.assertNotIn("reason", rows[0])
+
+    def test_refunds_endpoint_is_doctor_only(self):
+        resp = self.client.get("/api/payments/earnings/refunds", **self._auth_header(self.patient.user))
+        self.assertEqual(resp.status_code, 403)
+
+
 class PaymongoPaymentIdResolutionTests(TestCase):
     @patch("payments.paymongo.retrieve_checkout_session")
     def test_get_payment_id_prefers_paid(self, mock_retrieve):

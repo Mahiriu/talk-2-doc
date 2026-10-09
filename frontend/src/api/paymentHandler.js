@@ -88,6 +88,16 @@ export const getMyEarnings = async () => {
   }
 };
 
+// GET refunds on the doctor's own cancelled/declined/expired paid appointments.
+export const getMyRefunds = async () => {
+  try {
+    const { data } = await api.get("/payments/earnings/refunds");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // -- Patient: which payment methods a doctor accepts -----------------------
 
 // GET which of the 3 methods this doctor has enabled, for gating

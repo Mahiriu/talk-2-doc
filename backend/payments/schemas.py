@@ -62,11 +62,51 @@ class EarningOutSchema(Schema):
     net_amount: Decimal
     currency: str
     status: str
+    # True while a refund for this appointment is awaiting admin review —
+    # the earning is held back from payouts until it's decided.
+    on_hold: bool = False
     created_at: datetime
 
     @staticmethod
     def resolve_amount(obj):
         return obj.gross_amount
+
+    @staticmethod
+    def resolve_on_hold(obj):
+        refund_request = getattr(obj.appointment, "refund_request", None)
+        return (
+            obj.status == "pending"
+            and refund_request is not None
+            and refund_request.status == "pending"
+        )
+
+# A doctor's view of a refund on one of their appointments. Deliberately
+# leaves out the patient's free-text reason and the admin's notes.
+class DoctorRefundOutSchema(Schema):
+    id: int
+    appointment_id: int
+    patient_name: str
+    schedule_date: date
+    amount: int
+    currency: str
+    cancelled_by: str
+    reason_code: str
+    reason_label: str
+    status: str
+    requested_at: datetime
+    reviewed_at: Optional[datetime] = None
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        return obj.patient.user.get_full_name()
+
+    @staticmethod
+    def resolve_schedule_date(obj):
+        return obj.appointment.schedule_date
+
+    @staticmethod
+    def resolve_reason_label(obj):
+        return obj.get_reason_code_display() if obj.reason_code else ""
 
 class OwedDoctorSchema(Schema):
     doctor_id: int
