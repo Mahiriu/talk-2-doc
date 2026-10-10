@@ -73,10 +73,10 @@ function DoctorStatCard({ label, value, sub, verified, unverified }) {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
     };
     const onKeyDown = (e) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", onClickOutside);
+    document.addEventListener("pointerdown", onClickOutside);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onClickOutside);
+      document.removeEventListener("pointerdown", onClickOutside);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);

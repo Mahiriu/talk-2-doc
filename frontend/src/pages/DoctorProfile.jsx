@@ -396,8 +396,8 @@ function EditProfileModal({ profile, onClose, onSaved }) {
     function handleOutsideClick(e) {
       if (specRef.current && !specRef.current.contains(e.target)) setSpecOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   const toggleSpecialization = (spec) =>

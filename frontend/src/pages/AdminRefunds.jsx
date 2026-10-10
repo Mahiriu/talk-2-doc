@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { SlidersHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useAutoRefresh } from "../hooks/useAutoRefresh";
+import { useClickOutside } from "../hooks/useClickOutside";
 import { getRefundRequests } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
 import RefundStatusBadge from "../components/RefundStatusBadge";
@@ -67,6 +68,8 @@ export default function AdminRefunds() {
 
   const [status, setStatus] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRef = useRef(null);
+  useClickOutside(filtersRef, () => setFiltersOpen(false), filtersOpen);
   const [page, setPage] = useState(1);
 
   const [rows, setRows] = useState([]);
@@ -125,7 +128,7 @@ export default function AdminRefunds() {
             </p>
           </div>
 
-          <div className="relative self-start sm:self-auto">
+          <div ref={filtersRef} className="relative self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}

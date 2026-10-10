@@ -117,11 +117,9 @@ export default function DashboardSearch({ role, items = [], placeholder, fallbac
     const handlePointerDown = (e) => {
       if (rootRef.current && !rootRef.current.contains(e.target)) close();
     };
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("touchstart", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("touchstart", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
     };
   }, [open]);
 

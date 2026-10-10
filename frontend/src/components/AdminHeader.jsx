@@ -113,8 +113,8 @@ export default function AdminHeader({ active }) {
     function handleOutsideClick(e) {
       if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   useEffect(() => {

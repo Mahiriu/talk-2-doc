@@ -345,8 +345,8 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
       if (filtersRef.current && !filtersRef.current.contains(e.target)) setFiltersOpen(false);
       if (locationRef.current && !locationRef.current.contains(e.target)) setLocationOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   // `location` is sent to the backend as its `search` param, which matches

@@ -160,10 +160,12 @@ export default function Navbar({ active }) {
 
   useEffect(() => {
     function handleOutsideClick(e) {
-      if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
+      // Only the menu itself and the button that toggles it count as
+      // "inside" — anywhere else, the rest of the navbar included, closes it.
+      if (!e.target.closest?.("[data-nav-menu]")) setMenuOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   useEffect(() => {
@@ -253,6 +255,7 @@ export default function Navbar({ active }) {
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
               data-guide="nav-menu"
+              data-nav-menu
               className="text-slate-700 sm:hidden"
             >
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
@@ -263,7 +266,10 @@ export default function Navbar({ active }) {
 
       {/* Mobile dropdown */}
       {menuOpen && (
-        <div className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden">
+        <div
+          data-nav-menu
+          className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden"
+        >
           {authed
             ? navItems.map(({ key, label, Icon, to }) => (
                 <MobileItem

@@ -48,8 +48,8 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
     function handleOutsideClick(e) {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   return (

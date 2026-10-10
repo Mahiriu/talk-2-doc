@@ -16,8 +16,8 @@ export default function ExploreMenu({ onOpen }) {
     function handleOutsideClick(e) {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   return (

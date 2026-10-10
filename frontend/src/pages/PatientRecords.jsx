@@ -10,6 +10,7 @@ import {
 import { listMyPatients } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useClickOutside } from "../hooks/useClickOutside";
 import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import PatientDetailModal from "../components/PatientDetailModal";
 import Navbar from "../components/Navbar";
@@ -79,6 +80,8 @@ export default function PatientRecords() {
   // at all for anyone else, matching the same fix applied elsewhere.
   useRoleGuard(["doctor"]);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRef = useRef(null);
+  useClickOutside(filtersRef, () => setFiltersOpen(false), filtersOpen);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -161,7 +164,7 @@ export default function PatientRecords() {
             />
           </div>
 
-          <div className="relative shrink-0">
+          <div ref={filtersRef} className="relative shrink-0">
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}
