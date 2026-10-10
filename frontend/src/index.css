@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./dark-theme.css";
 
 /* Smooth, app-wide motion. Kept centralized here (rather than per-page)
    so every screen — staff, doctor, and patient alike — gets the same feel

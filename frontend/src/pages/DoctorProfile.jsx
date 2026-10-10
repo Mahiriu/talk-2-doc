@@ -44,6 +44,7 @@ import ImageLightboxModal from "../components/ImageLightboxModal";
 import VerificationStepsCard from "../components/VerificationStepsCard";
 import SubmittedToast from "../components/SubmittedToast";
 import { AffiliationList } from "../components/HospitalAffiliations";
+import { useTheme } from "../hooks/useTheme";
 import { ID_DOCUMENT_TYPES } from "../constants/verification";
 import { getVerificationSteps } from "../utils/verificationSteps";
 
@@ -67,6 +68,12 @@ const DocDash = {
 // "Others" always takes the neutral gray, never a generated hue.
 const REASON_COLORS = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7"];
 const OTHERS_COLOR = "#c3c2b7";
+// The same chart in dark mode: one hue, magenta, stepped from bright to deep
+// so the biggest reason is the brightest (the list beside it names each one,
+// so identity never rests on the shade alone). Sits on the gray chart
+// container, t2d-chart-card.
+const REASON_COLORS_DARK = ["#fcc2e3", "#f799cf", "#f06fb9", "#e545a3", "#d1338f"];
+const OTHERS_COLOR_DARK = "#8a94a6";
 
 function nicknNames(name) {
   return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
@@ -160,6 +167,9 @@ function FieldRow({ label, value }) {
 // identity never depends on color alone. See the dataviz skill for the
 // palette/spec this follows.
 function TopVisitReasonsChart({ reasons }) {
+  const dark = useTheme() === "dark";
+  const reasonColors = dark ? REASON_COLORS_DARK : REASON_COLORS;
+  const othersColor = dark ? OTHERS_COLOR_DARK : OTHERS_COLOR;
   if (!reasons.length) {
     return (
       <p className="py-6 text-center text-xs" style={{ color: DocDash.textMute }}>
@@ -172,7 +182,7 @@ function TopVisitReasonsChart({ reasons }) {
   const items = reasons.map((r, i) => ({
     ...r,
     pct: total ? (r.count / total) * 100 : 0,
-    color: r.reason === "Others" ? OTHERS_COLOR : REASON_COLORS[i % REASON_COLORS.length],
+    color: r.reason === "Others" ? othersColor : reasonColors[i % reasonColors.length],
   }));
 
   return (
@@ -1268,7 +1278,7 @@ export default function DoctorProfile() {
                 <StatTile label="Account age" value={accountAgeLabel(profile.member_since)} sub={`Member since ${profile.member_since}`} icon={<Hourglass size={18} />} />
               </div>
 
-              <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
+              <div className="t2d-chart-card rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${DocDash.cardBorder}` }}>
                 <h3 className="mb-4 text-sm font-semibold" style={{ color: DocDash.textDark }}>
                   Top Patient Visit Reasons
                 </h3>

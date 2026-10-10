@@ -44,6 +44,7 @@ import DoctorEarningsPanel from "../components/DoctorEarningsPanel";
 import MeetingTimer from "../components/MeetingTimer";
 import VerificationStepsSummary from "../components/VerificationStepsSummary";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
+import { useTheme } from "../hooks/useTheme";
 
 const DocDash = {
   green: "#16a34a",
@@ -64,6 +65,15 @@ const DocDash = {
 };
 
 const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
+
+// Weekly patients chart, by mode. Chart libraries take colors as values, so
+// dark mode is decided here rather than in dark-theme.css: magenta bars on
+// the gray chart container (t2d-chart-card). The magenta was checked against
+// that gray with the dataviz palette validator.
+const CHART_COLORS = {
+  light: { bar: DocDash.greenSoft, tick: DocDash.teal, cursor: "rgba(52,211,153,0.08)" },
+  dark: { bar: "#e0399b", tick: "#c3cfe6", cursor: "rgba(224,57,155,0.12)" },
+};
 const cardStyle = { border: `1px solid ${DocDash.cardBorder}` };
 
 // How many waiting items the dashboard lists before pointing at Appointments.
@@ -252,6 +262,7 @@ export default function DoctorDashboard() {
   const [patients, setPatients] = useState([]);
   // "Now" as of opening the dashboard — read once, so rendering stays pure.
   const [now] = useState(() => Date.now());
+  const chart = CHART_COLORS[useTheme()];
 
   // Re-fetches today's numbers and the action queue so new bookings and
   // patient requests show up without a manual reload.
@@ -724,7 +735,7 @@ export default function DoctorDashboard() {
           </section>
 
           {/* Weekly patients chart */}
-          <section className={card} style={cardStyle}>
+          <section className={`${card} t2d-chart-card`} style={cardStyle}>
             <SectionHeader title="Weekly patients" />
             <div className="h-40 w-full sm:h-44">
               {loading ? (
@@ -732,11 +743,11 @@ export default function DoctorDashboard() {
               ) : weekly.length ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={weekly} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
-                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: DocDash.teal, fontSize: 10 }} />
-                    <Tooltip cursor={{ fill: "rgba(52,211,153,0.08)" }} content={<ToolTips unit="pts" />} />
+                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: chart.tick, fontSize: 10 }} />
+                    <Tooltip cursor={{ fill: chart.cursor }} content={<ToolTips unit="pts" />} />
                     <Bar dataKey="patients" radius={[4, 4, 0, 0]} animationDuration={500}>
                       {weekly.map((_, i) => (
-                        <Cell key={i} fill={DocDash.greenSoft} />
+                        <Cell key={i} fill={chart.bar} />
                       ))}
                     </Bar>
                   </BarChart>

@@ -3,6 +3,7 @@ import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "reac
 import { logout, getCurrentUser, isAuthenticated } from "./api/authService";
 import { usePresenceHeartbeat } from "./hooks/usePresence";
 import { useTextSize } from "./hooks/useTextSize";
+import { useThemeSync } from "./hooks/useTheme";
 
 function LegacyParamRedirect({ toPrefix }) {
     const { id } = useParams();
@@ -131,6 +132,7 @@ function App  () {
     useInactivityTimer();
     usePresenceHeartbeat();
     useTextSize();
+    useThemeSync();
     return (
         // Wraps every route (rather than living inside one page) because the
         // guided tour keeps running while it moves the user between pages.
