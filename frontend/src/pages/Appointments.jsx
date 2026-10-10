@@ -716,7 +716,7 @@ export default function Appointments() {
                     {(() => {
                       const { isStarting, isLive } = checkStartingSoonOrLive(a);
                       const liveBadge = isStarting && (
-                        <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-[10px] font-bold leading-none animate-pulse">
+                        <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-[0.625rem] font-bold leading-none animate-pulse">
                           {isLive ? "Live" : "Ready"}
                         </span>
                       );
@@ -826,7 +826,7 @@ export default function Appointments() {
                     <div data-guide="appointment-request" className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
-                        <p className="text-amber-700 text-[11px] mt-0.5">Unreviewed requests automatically expire after 24 hours (refund pending admin review).</p>
+                        <p className="text-amber-700 text-[0.6875rem] mt-0.5">Unreviewed requests automatically expire after 24 hours (refund pending admin review).</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -859,7 +859,7 @@ export default function Appointments() {
                         placeholder="e.g. Schedule full, doctor unavailable..."
                         className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-400"
                       />
-                      <p className="text-[11px] text-red-700 mt-1">Declining creates a refund request for admin review.</p>
+                      <p className="text-[0.6875rem] text-red-700 mt-1">Declining creates a refund request for admin review.</p>
                       <div className="mt-2.5 flex justify-end gap-2">
                         <button type="button" onClick={() => { setRejectId(null); setRejectReason(""); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600">
                           Cancel
@@ -885,11 +885,11 @@ export default function Appointments() {
                         <div>
                           <span className="font-semibold text-amber-900">Reschedule Requested:</span> Patient requested to move session to{" "}
                           <strong>{formatShortDate(a.reschedule_date)} at {formatTime(a.reschedule_time)}</strong>
-                          <span className="text-slate-600 text-[11px] block mt-0.5">
+                          <span className="text-slate-600 text-[0.6875rem] block mt-0.5">
                             Original slot: {formatShortDate(a.schedule_date)} at {formatTime(a.schedule_time)}
                           </span>
                           {a.reschedule_reason && (
-                            <p className="text-slate-700 italic text-[11px] mt-1">
+                            <p className="text-slate-700 italic text-[0.6875rem] mt-1">
                               Reason: "{a.reschedule_reason}"
                             </p>
                           )}
@@ -914,7 +914,7 @@ export default function Appointments() {
                       </div>
                       {rescheduleReviewId === a.id && (
                         <div className="pt-2 border-t border-amber-200/60 mt-2">
-                          <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                          <label className="block text-[0.6875rem] font-medium text-slate-700 mb-1">
                             Decline reason (optional — consultation will remain at original slot):
                           </label>
                           <div className="flex gap-2">
@@ -954,7 +954,7 @@ export default function Appointments() {
                         <div>
                           <span className="font-semibold text-red-900">Cancellation Requested:</span> Patient requested to cancel this consultation.
                           {a.cancellation_reason && (
-                            <p className="text-slate-700 italic text-[11px] mt-0.5">
+                            <p className="text-slate-700 italic text-[0.6875rem] mt-0.5">
                               Reason: "{a.cancellation_reason}"
                             </p>
                           )}
@@ -979,7 +979,7 @@ export default function Appointments() {
                       </div>
                       {declineCancelId === a.id && (
                         <div className="pt-2 border-t border-red-200/60 mt-2">
-                          <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                          <label className="block text-[0.6875rem] font-medium text-slate-700 mb-1">
                             Decline reason (optional — consultation will stay confirmed):
                           </label>
                           <div className="flex gap-2">
@@ -1024,7 +1024,7 @@ export default function Appointments() {
                         ? "This appointment was cancelled. Refund request was declined by admin."
                         : "This appointment was cancelled."}
                       {a.cancellation_reason && (
-                        <span className="block text-[11px] text-slate-500 mt-0.5">Reason: {a.cancellation_reason}</span>
+                        <span className="block text-[0.6875rem] text-slate-500 mt-0.5">Reason: {a.cancellation_reason}</span>
                       )}
                     </div>
                   )}
@@ -1046,7 +1046,7 @@ export default function Appointments() {
                         placeholder="e.g. Patient schedule conflict, personal emergency"
                       />
                       {!isDoctor && a.status === "confirmed" && (
-                        <p className="mt-1 text-[11px] text-slate-500">
+                        <p className="mt-1 text-[0.6875rem] text-slate-500">
                           Submitting this request will send it to the doctor to approve cancellation and submit a refund request for admin review.
                         </p>
                       )}

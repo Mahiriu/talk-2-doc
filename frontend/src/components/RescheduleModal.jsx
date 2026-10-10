@@ -412,7 +412,7 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) 
                             <span className="font-medium text-slate-800">{slot.label}</span>
                           </span>
                           <span
-                            className={`text-[11px] font-medium ${
+                            className={`text-[0.6875rem] font-medium ${
                               isDisabled ? "text-red-500" : "text-[#2bb673]"
                             }`}
                           >

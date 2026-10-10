@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
 import { logout, getCurrentUser, isAuthenticated } from "./api/authService";
 import { usePresenceHeartbeat } from "./hooks/usePresence";
+import { useTextSize } from "./hooks/useTextSize";
 
 function LegacyParamRedirect({ toPrefix }) {
     const { id } = useParams();
@@ -129,6 +130,7 @@ function PageTransition({ children }) {
 function App  () {
     useInactivityTimer();
     usePresenceHeartbeat();
+    useTextSize();
     return (
         // Wraps every route (rather than living inside one page) because the
         // guided tour keeps running while it moves the user between pages.

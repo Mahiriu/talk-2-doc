@@ -94,7 +94,7 @@ function DoctorInfo({ doctors }) {
 function Availability({ slot }) {
   return (
     <div
-      className={`flex flex-col items-center justify-center rounded-md px-2.5 py-1 text-center text-[10px] leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-[11px] ${
+      className={`flex flex-col items-center justify-center rounded-md px-2.5 py-1 text-center text-[0.625rem] leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-[0.6875rem] ${
         slot.available
           ? "bg-green-100 font-medium text-green-700"
           : "bg-gray-100 text-gray-400"

@@ -4,6 +4,10 @@ import {BrowserRouter} from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import './index.css'
 import App from './App.jsx'
+import { applyStoredTextSize } from './utils/textSize'
+
+// Before the first paint, so a saved text size never flashes in at the default.
+applyStoredTextSize()
 
 // Empty string is a safe default when VITE_GOOGLE_CLIENT_ID isn't configured
 // yet — the provider just won't be able to complete a Google sign-in until

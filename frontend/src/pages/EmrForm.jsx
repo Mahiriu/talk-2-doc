@@ -385,7 +385,7 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
 function SignatureBlock({ label, emr }) {
   return (
     <div className="rounded-xl border p-3" style={{ borderColor: Colors.cardBorder }}>
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+      <p className="mb-2 text-[0.6875rem] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
         {label}
       </p>
       <div className="flex h-16 items-end border-b" style={{ borderColor: Colors.cardBorder }}>
@@ -397,7 +397,7 @@ function SignatureBlock({ label, emr }) {
         {emr.signed_by_name}
         {emr.signed_by_license ? ` · Lic. ${emr.signed_by_license}` : ""}
       </p>
-      <p className="text-[11px]" style={{ color: Colors.textMute }}>
+      <p className="text-[0.6875rem]" style={{ color: Colors.textMute }}>
         Signed {new Date(emr.signed_at).toLocaleString()}
       </p>
     </div>

@@ -447,7 +447,7 @@ export default function AdminVerificationList() {
                 >
                   <span>{tab.label}</span>
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                    className={`rounded-full px-1.5 py-0.2 text-[0.625rem] ${
                       active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
                     }`}
                   >
@@ -689,7 +689,7 @@ export default function AdminVerificationList() {
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-semibold truncate block" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
                               {row.is_suspended && (
-                                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
+                                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[0.625rem] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
                                   Suspended
                                 </span>
                               )}
@@ -702,7 +702,7 @@ export default function AdminVerificationList() {
                           <span>{row.license_number || "—"}</span>
                           {row.license_status && (
                             <span
-                              className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                              className="inline-flex items-center rounded-full px-2 py-0.5 text-[0.625rem] font-semibold"
                               style={{
                                 background:
                                   row.license_status === "Active"
@@ -905,7 +905,7 @@ export default function AdminVerificationList() {
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {selectedPatient.id_front && (
                         <div className="flex flex-col items-center gap-1.5 p-2 rounded-lg border border-slate-200 bg-slate-50">
-                          <span className="text-[11px] font-semibold text-slate-600">Front ID</span>
+                          <span className="text-[0.6875rem] font-semibold text-slate-600">Front ID</span>
                           <img
                             src={resolveMediaUrl(selectedPatient.id_front)}
                             alt="Front ID"
@@ -915,7 +915,7 @@ export default function AdminVerificationList() {
                           <button
                             type="button"
                             onClick={() => setLightbox({ open: true, src: resolveMediaUrl(selectedPatient.id_front), title: `${selectedPatient.patient_name} - Front ID` })}
-                            className="text-[11px] text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
+                            className="text-[0.6875rem] text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
                           >
                             <Eye size={11} /> Enlarge
                           </button>
@@ -923,7 +923,7 @@ export default function AdminVerificationList() {
                       )}
                       {selectedPatient.id_back && (
                         <div className="flex flex-col items-center gap-1.5 p-2 rounded-lg border border-slate-200 bg-slate-50">
-                          <span className="text-[11px] font-semibold text-slate-600">Back ID</span>
+                          <span className="text-[0.6875rem] font-semibold text-slate-600">Back ID</span>
                           <img
                             src={resolveMediaUrl(selectedPatient.id_back)}
                             alt="Back ID"
@@ -933,7 +933,7 @@ export default function AdminVerificationList() {
                           <button
                             type="button"
                             onClick={() => setLightbox({ open: true, src: resolveMediaUrl(selectedPatient.id_back), title: `${selectedPatient.patient_name} - Back ID` })}
-                            className="text-[11px] text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
+                            className="text-[0.6875rem] text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
                           >
                             <Eye size={11} /> Enlarge
                           </button>
@@ -941,7 +941,7 @@ export default function AdminVerificationList() {
                       )}
                       {selectedPatient.guardian_id_front && selectedPatient.guardian_id_front !== selectedPatient.id_front && (
                         <div className="flex flex-col items-center gap-1.5 p-2 rounded-lg border border-purple-200 bg-purple-50/50">
-                          <span className="text-[11px] font-semibold text-purple-700">Guardian Front</span>
+                          <span className="text-[0.6875rem] font-semibold text-purple-700">Guardian Front</span>
                           <img
                             src={resolveMediaUrl(selectedPatient.guardian_id_front)}
                             alt="Guardian ID Front"
@@ -951,7 +951,7 @@ export default function AdminVerificationList() {
                           <button
                             type="button"
                             onClick={() => setLightbox({ open: true, src: resolveMediaUrl(selectedPatient.guardian_id_front), title: `${selectedPatient.patient_name} - Guardian ID Front` })}
-                            className="text-[11px] text-purple-700 font-semibold hover:underline inline-flex items-center gap-1"
+                            className="text-[0.6875rem] text-purple-700 font-semibold hover:underline inline-flex items-center gap-1"
                           >
                             <Eye size={11} /> Enlarge
                           </button>
@@ -959,7 +959,7 @@ export default function AdminVerificationList() {
                       )}
                       {selectedPatient.guardian_id_back && selectedPatient.guardian_id_back !== selectedPatient.id_back && (
                         <div className="flex flex-col items-center gap-1.5 p-2 rounded-lg border border-purple-200 bg-purple-50/50">
-                          <span className="text-[11px] font-semibold text-purple-700">Guardian Back</span>
+                          <span className="text-[0.6875rem] font-semibold text-purple-700">Guardian Back</span>
                           <img
                             src={resolveMediaUrl(selectedPatient.guardian_id_back)}
                             alt="Guardian ID Back"
@@ -969,7 +969,7 @@ export default function AdminVerificationList() {
                           <button
                             type="button"
                             onClick={() => setLightbox({ open: true, src: resolveMediaUrl(selectedPatient.guardian_id_back), title: `${selectedPatient.patient_name} - Guardian ID Back` })}
-                            className="text-[11px] text-purple-700 font-semibold hover:underline inline-flex items-center gap-1"
+                            className="text-[0.6875rem] text-purple-700 font-semibold hover:underline inline-flex items-center gap-1"
                           >
                             <Eye size={11} /> Enlarge
                           </button>

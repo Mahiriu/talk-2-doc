@@ -202,7 +202,7 @@ function EarningsStatTile({ label, value, accent, subtext, icon: Icon }) {
       <p className="mt-2 text-xl font-extrabold sm:text-2xl" style={{ color: accent || Colors.textDark }}>
         {value}
       </p>
-      {subtext && <p className="mt-1 text-[11px] text-slate-400">{subtext}</p>}
+      {subtext && <p className="mt-1 text-[0.6875rem] text-slate-400">{subtext}</p>}
     </div>
   );
 }
@@ -307,7 +307,7 @@ function ConfirmPayoutModal({ doctor, onClose, onConfirmed }) {
             <p className="mt-1 text-2xl font-black text-emerald-600">
               {formatMoney(doctor.total_owed, doctor.currency)}
             </p>
-            <p className="mt-0.5 text-[11px] text-emerald-700">
+            <p className="mt-0.5 text-[0.6875rem] text-emerald-700">
               For {doctor.pending_count} completed consultation{doctor.pending_count === 1 ? "" : "s"}
             </p>
           </div>
@@ -319,7 +319,7 @@ function ConfirmPayoutModal({ doctor, onClose, onConfirmed }) {
                 Selected Payment Method
               </p>
               {doctorMethods.length > 1 && (
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[0.6875rem] text-slate-500">
                   {doctorMethods.length} enabled
                 </span>
               )}
@@ -543,7 +543,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                             </span>
                           </div>
                           <span
-                            className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            className="rounded-full px-2 py-0.5 text-[0.625rem] font-semibold"
                             style={{ background: "#dcfce7", color: "#16a34a" }}
                           >
                             Selected

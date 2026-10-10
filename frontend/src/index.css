@@ -132,6 +132,64 @@ html {
   display: none;
 }
 
+/* Slider used by the Text Size setting (components/TextSizeSetting.jsx).
+   The filled part of the track follows --t2d-range-fill (0% to 100%), set
+   inline by the component. Thumb is 1.25rem; the component relies on that
+   to line its stop labels up under the track. */
+.t2d-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.t2d-range::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, #0d9488 var(--t2d-range-fill, 0%), #e2e8f0 var(--t2d-range-fill, 0%));
+}
+
+.t2d-range::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, #0d9488 var(--t2d-range-fill, 0%), #e2e8f0 var(--t2d-range-fill, 0%));
+}
+
+.t2d-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -0.4375rem;
+  border: 2px solid #ffffff;
+  border-radius: 9999px;
+  background: #0d9488;
+  box-shadow: 0 1px 4px rgba(15, 118, 110, 0.4);
+}
+
+.t2d-range::-moz-range-thumb {
+  width: 1.25rem;
+  height: 1.25rem;
+  box-sizing: border-box;
+  border: 2px solid #ffffff;
+  border-radius: 9999px;
+  background: #0d9488;
+  box-shadow: 0 1px 4px rgba(15, 118, 110, 0.4);
+}
+
+.t2d-range:focus-visible {
+  outline: none;
+}
+
+.t2d-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.25);
+}
+
+.t2d-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.25);
+}
+
 /* Navigation bar tooltips. Any element with class "t2d-tip" and a
    data-tip="Label" attribute gets a small label under it on hover or
    keyboard focus — used by the navbar for guests, patients and doctors

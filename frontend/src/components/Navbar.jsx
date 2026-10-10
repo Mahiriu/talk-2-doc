@@ -68,7 +68,7 @@ function NavBadge({ count }) {
   if (!count) return null;
   return (
     <span
-      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
       style={{ background: "#dc2626" }}
     >
       {count > 9 ? "9+" : count}
@@ -114,7 +114,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
       {label}
       {badge > 0 && (
         <span
-          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
           style={{ background: "#dc2626" }}
         >
           {badge > 9 ? "9+" : badge}

@@ -341,7 +341,7 @@ export default function PatientDetailModal({ patientId, onClose }) {
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <span
-                            className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            className="shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold"
                             style={
                               enc.signed_at
                                 ? { background: Colors.greenTint, color: Colors.green }

@@ -457,7 +457,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
         <div className="flex shrink-0 items-center gap-2">
           {record.signed_at ? (
             <span
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold"
               style={{ background: Colors.greenTint, color: Colors.green }}
             >
               <BadgeCheck size={12} />
@@ -466,7 +466,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
             </span>
           ) : (
             <span
-              className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              className="rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold"
               style={{ background: "#fef9c3", color: "#a16207" }}
             >
               Draft
@@ -493,7 +493,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
       </div>
 
       {downloadError && (
-        <p className="text-[11px]" style={{ color: "#dc2626" }}>{downloadError}</p>
+        <p className="text-[0.6875rem]" style={{ color: "#dc2626" }}>{downloadError}</p>
       )}
 
       <div className="mt-1 space-y-3">
@@ -503,7 +503,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
 
       {prescriptions.length > 0 && (
         <div className="mt-2 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+          <p className="mb-2 text-[0.6875rem] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
             Prescriptions
           </p>
           <div className="divide-y divide-slate-200">

@@ -111,7 +111,7 @@ function StatCard({ filter, count, active, onClick }) {
         <Icon size={16} />
       </span>
       <div className="min-w-0">
-        <p className="truncate text-[11px] sm:text-xs" style={{ color: Colors.textMute }}>{label}</p>
+        <p className="truncate text-[0.6875rem] sm:text-xs" style={{ color: Colors.textMute }}>{label}</p>
         <p className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>{count}</p>
       </div>
     </button>
@@ -142,7 +142,7 @@ function NotificationRow({ n, onMarkRead, onView }) {
           {n.body && (
             <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>{n.body}</p>
           )}
-          <p className="mt-1 text-[11px]" style={{ color: Colors.textMute }}>{formatRelativeTime(n.created_at)}</p>
+          <p className="mt-1 text-[0.6875rem]" style={{ color: Colors.textMute }}>{formatRelativeTime(n.created_at)}</p>
         </div>
       </div>
       <div

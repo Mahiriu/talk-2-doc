@@ -29,6 +29,7 @@ import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import LogoutConfirmModal from "../components/LogoutConfirmModal";
 import DatePicker from "../components/DatePicker";
+import TextSizeSetting from "../components/TextSizeSetting";
 
 // Styled to match the portal's primary palette: shades of teal, green, and white.
 const Colors = {
@@ -52,6 +53,7 @@ const Colors = {
 const SECTIONS = [
   { key: "account", label: "Account information" },
   { key: "password", label: "Password" },
+  { key: "display", label: "Text Size" },
   { key: "deletion_requests", label: "Deletion Requests" },
   { key: "support_queries", label: "Support Queries" },
   { key: "activity", label: "Activity Log" },
@@ -175,13 +177,13 @@ function AccountPanel({ user, onSaved }) {
         <SettingsRow label="Name">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+              <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                 First name
               </label>
               <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.firstName} onChange={set("firstName")} />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+              <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                 Last name
               </label>
               <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.lastName} onChange={set("lastName")} />
@@ -503,8 +505,8 @@ function StaffDeletionRequestsPanel() {
                   <tr key={r.id} className="hover:bg-slate-50/60 transition">
                     <td className="px-4 py-3.5">
                       <p className="font-semibold text-slate-800">{userName}</p>
-                      <p className="text-[11px] text-slate-400">{userEmail}</p>
-                      <span className="mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize bg-slate-100 text-slate-600">
+                      <p className="text-[0.6875rem] text-slate-400">{userEmail}</p>
+                      <span className="mt-0.5 inline-block rounded px-1.5 py-0.5 text-[0.625rem] font-bold capitalize bg-slate-100 text-slate-600">
                         {userRole}
                       </span>
                     </td>
@@ -518,7 +520,7 @@ function StaffDeletionRequestsPanel() {
                       <p className="line-clamp-2 text-slate-700 italic" title={r.reason}>"{r.reason}"</p>
                     </td>
                     <td className="px-4 py-3.5 max-w-[220px]">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[0.625rem] font-bold uppercase ${
                         r.status === "approved" ? "bg-green-100 text-green-800" :
                         r.status === "rejected" ? "bg-red-100 text-red-800" :
                         r.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-800"
@@ -526,12 +528,12 @@ function StaffDeletionRequestsPanel() {
                         {r.status}
                       </span>
                       {r.status === "cancelled" && r.cancellation_reason && (
-                        <p className="mt-1 text-[11px] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
+                        <p className="mt-1 text-[0.6875rem] text-slate-600 line-clamp-2" title={r.cancellation_reason}>
                           <strong>User Cancelled:</strong> "{r.cancellation_reason}"
                         </p>
                       )}
                       {staffNotes && (
-                        <p className="mt-1 text-[11px] text-slate-500 line-clamp-2" title={staffNotes}>
+                        <p className="mt-1 text-[0.6875rem] text-slate-500 line-clamp-2" title={staffNotes}>
                           <strong>Staff Notes:</strong> "{staffNotes}"
                         </p>
                       )}
@@ -542,20 +544,20 @@ function StaffDeletionRequestsPanel() {
                           <button
                             type="button"
                             onClick={() => handleOpenReview(r, "approved")}
-                            className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
+                            className="rounded-md border border-green-300 bg-green-50 px-2.5 py-1 text-[0.6875rem] font-semibold text-green-700 hover:bg-green-100 transition cursor-pointer"
                           >
                             Approve
                           </button>
                           <button
                             type="button"
                             onClick={() => handleOpenReview(r, "rejected")}
-                            className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer"
+                            className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[0.6875rem] font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer"
                           >
                             Reject
                           </button>
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-400 capitalize">
+                        <span className="text-[0.6875rem] text-slate-400 capitalize">
                           {r.status}
                         </span>
                       )}
@@ -792,9 +794,9 @@ function StaffSupportQueriesPanel() {
                   </td>
                   <td className="px-4 py-3.5">
                     <p className="font-semibold text-slate-800">{t.user_name}</p>
-                    <p className="text-[11px] text-slate-500">{t.user_email}</p>
-                    {t.phone && <p className="text-[11px] text-slate-400">Tel: {t.phone}</p>}
-                    <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold capitalize ${
+                    <p className="text-[0.6875rem] text-slate-500">{t.user_email}</p>
+                    {t.phone && <p className="text-[0.6875rem] text-slate-400">Tel: {t.phone}</p>}
+                    <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[0.625rem] font-bold capitalize ${
                       t.user_role === "doctor" ? "bg-teal-100 text-teal-800" :
                       t.user_role === "patient" ? "bg-blue-100 text-blue-800" :
                       "bg-purple-100 text-purple-800"
@@ -806,7 +808,7 @@ function StaffSupportQueriesPanel() {
                     <p className="font-semibold text-slate-800 truncate" title={t.subject}>{t.subject}</p>
                     <p className="text-slate-600 line-clamp-2 mt-0.5" title={t.message}>{t.message}</p>
                     {t.admin_response && (
-                      <p className="text-[10px] text-teal-700 mt-1 line-clamp-1">
+                      <p className="text-[0.625rem] text-teal-700 mt-1 line-clamp-1">
                         <strong>Reply:</strong> {t.admin_response}
                       </p>
                     )}
@@ -815,7 +817,7 @@ function StaffSupportQueriesPanel() {
                     {t.created_at ? new Date(t.created_at).toLocaleDateString() : "—"}
                   </td>
                   <td className="px-4 py-3.5 whitespace-nowrap">
-                    <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                    <span className={`inline-block rounded-full px-2.5 py-0.5 text-[0.625rem] font-bold uppercase ${
                       t.status === "resolved" ? "bg-green-100 text-green-800" :
                       t.status === "in_progress" ? "bg-blue-100 text-blue-800" :
                       t.status === "closed" ? "bg-slate-100 text-slate-700" :
@@ -828,7 +830,7 @@ function StaffSupportQueriesPanel() {
                     <button
                       type="button"
                       onClick={() => handleOpenAction(t)}
-                      className="rounded-md border border-teal-300 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 transition cursor-pointer"
+                      className="rounded-md border border-teal-300 bg-teal-50 px-3 py-1 text-[0.6875rem] font-semibold text-teal-800 hover:bg-teal-100 transition cursor-pointer"
                     >
                       Reply / Review
                     </button>
@@ -857,7 +859,7 @@ function StaffSupportQueriesPanel() {
                   From: {actionModal.ticket?.user_name} ({actionModal.ticket?.user_email}) {actionModal.ticket?.phone ? `• ${actionModal.ticket?.phone}` : ""} — <span className="capitalize font-semibold">{actionModal.ticket?.user_role}</span>
                 </p>
               </div>
-              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+              <span className={`rounded-full px-2.5 py-0.5 text-[0.625rem] font-bold uppercase ${
                 actionModal.ticket?.status === "resolved" ? "bg-green-100 text-green-800" :
                 actionModal.ticket?.status === "in_progress" ? "bg-blue-100 text-blue-800" :
                 actionModal.ticket?.status === "closed" ? "bg-slate-100 text-slate-700" :
@@ -904,7 +906,7 @@ function StaffSupportQueriesPanel() {
                   placeholder="Enter your reply to the user. This will notify them in-app and send an email alert..."
                   className="w-full rounded-lg border border-slate-200 bg-white p-3 text-xs outline-none focus:border-teal-500"
                 />
-                <p className="mt-1 text-[11px] text-teal-700">
+                <p className="mt-1 text-[0.6875rem] text-teal-700">
                   Replying automatically sends an in-app notification and email response to the sender.
                 </p>
               </div>
@@ -1328,6 +1330,7 @@ export default function AdminSettings() {
 
             {section === "account" && <AccountPanel user={user} onSaved={setUser} />}
             {section === "password" && <PasswordPanel />}
+            {section === "display" && <TextSizeSetting />}
             {section === "deletion_requests" && <StaffDeletionRequestsPanel />}
             {(section === "support_queries" || section === "support_tickets") && <StaffSupportQueriesPanel />}
           </div>

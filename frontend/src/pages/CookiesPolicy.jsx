@@ -95,13 +95,13 @@ export default function CookiesPolicy() {
             </div>
 
             <div className="mt-4 space-y-4">
-              <p className="text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+              <p className="text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
                 Cookies are small text files that a website stores on your device when you visit.
                 They were invented in 1994 and have since become a foundational part of how the
                 web works — enabling everything from staying logged in to personalizing your
                 experience.
               </p>
-              <p className="text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+              <p className="text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
                 When you return to a site, your browser sends the cookie back to the server,
                 allowing the website to recognize you and recall information from your previous
                 visit. Cookies are not programs and cannot run code — they simply store small
@@ -130,7 +130,7 @@ export default function CookiesPolicy() {
               <h2 className="text-2xl font-bold text-slate-800 sm:text-3xl">How Do We Use Cookies</h2>
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+            <p className="mt-4 text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
               We use cookies for specific, lawful purposes. We do not sell cookie data to third
               parties, and we do not use cookies to build advertising profiles. Here is a
               plain-language summary of why we use them:

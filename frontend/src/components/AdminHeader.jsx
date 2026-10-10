@@ -34,7 +34,7 @@ function HeaderBadge({ count }) {
   if (!count) return null;
   return (
     <span
-      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
       style={{ background: "#dc2626" }}
     >
       {count > 9 ? "9+" : count}
@@ -89,7 +89,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
       {label}
       {badge > 0 && (
         <span
-          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
           style={{ background: "#dc2626" }}
         >
           {badge > 9 ? "9+" : badge}
@@ -155,7 +155,7 @@ export default function AdminHeader({ active }) {
         <Link to="/admin-dashboard" className="flex shrink-0 items-center gap-2" onClick={() => setMenuOpen(false)}>
           <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
           <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
-          <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: Colors.blue }}>
+          <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[0.6875rem] font-semibold" style={{ color: Colors.blue }}>
             Admin Portal
           </span>
         </Link>

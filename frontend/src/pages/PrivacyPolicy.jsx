@@ -85,7 +85,7 @@ export default function PrivacyPolicy() {
                             <h2 className="text-2xl font-bold text-slate-800 sm:text-3xl">{section.title}</h2>
                             <div className="mt-4 space-y-4">
                                 {section.body.split("\n\n").map((paragraph, i)=> (
-                                    <p key={i} className="text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+                                    <p key={i} className="text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
                                     {paragraph}
                                     </p>
                                 ))}

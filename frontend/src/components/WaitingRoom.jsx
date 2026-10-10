@@ -124,7 +124,7 @@ function DetailRow({ icon: Icon, label, value }) {
         <Icon size={15} />
       </span>
       <div className="min-w-0 flex-1 max-w-full">
-        <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: Colors.textMute }}>
+        <p className="text-[0.6875rem] font-semibold uppercase tracking-wider" style={{ color: Colors.textMute }}>
           {label}
         </p>
         <p
@@ -554,7 +554,7 @@ export default function WaitingRoom({
                   <div key={m.id}>
                     {showDateDivider && (
                       <div className="my-4 text-center">
-                        <span className="text-[10px] font-medium text-gray-400">
+                        <span className="text-[0.625rem] font-medium text-gray-400">
                           {formatMessageDateDivider(m.sent_at)}
                         </span>
                       </div>
@@ -566,7 +566,7 @@ export default function WaitingRoom({
                       >
                         <p>{m.message_text}</p>
                       </div>
-                      <div className="mt-1 flex items-center gap-1 px-1 text-[10px] text-gray-400">
+                      <div className="mt-1 flex items-center gap-1 px-1 text-[0.625rem] text-gray-400">
                         <span>{formatMessageTime(m.sent_at)}</span>
                         {mine && (
                           <>

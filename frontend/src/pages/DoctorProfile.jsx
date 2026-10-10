@@ -207,7 +207,7 @@ function TopVisitReasonsChart({ reasons }) {
           />
         ))}
       </div>
-      <div className="mt-2 flex justify-between text-[11px]" style={{ color: DocDash.textMute }}>
+      <div className="mt-2 flex justify-between text-[0.6875rem]" style={{ color: DocDash.textMute }}>
         <span>{items[0]?.pct.toFixed(0)}%</span>
         <span>{items[items.length - 1]?.pct.toFixed(0)}%</span>
       </div>
@@ -828,7 +828,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
             <p className="text-sm font-medium" style={{ color: DocDash.textDark }}>Medical License</p>
             {licenseStatus && (
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${
                   licenseStatus === "Active"
                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                     : licenseStatus === "Expiring"

@@ -60,7 +60,7 @@ function DocumentUploadBox({ label, file, onSelect }) {
             <span className="text-xs font-semibold" style={{ color: TEAL }}>
               Click to upload
             </span>
-            <span className="text-[11px] text-gray-400">Max file size: 10 MB</span>
+            <span className="text-[0.6875rem] text-gray-400">Max file size: 10 MB</span>
           </>
         )}
       </button>

@@ -35,6 +35,7 @@ import {
   Banknote,
   Star,
   Hospital,
+  ALargeSmall,
 } from "lucide-react";
 
 const PATIENT_ITEMS = [
@@ -152,6 +153,14 @@ const PATIENT_ITEMS = [
     keywords: "email google link settings",
     to: "/settings?section=account",
     Icon: ShieldCheck,
+    group: "Settings",
+  },
+  {
+    label: "Text size",
+    hint: "Settings › Text Size",
+    keywords: "font bigger larger smaller zoom readable display accessibility",
+    to: "/settings?section=display",
+    Icon: ALargeSmall,
     group: "Settings",
   },
   {
@@ -343,6 +352,14 @@ const DOCTOR_ITEMS = [
     keywords: "email google link settings",
     to: "/settings?section=account",
     Icon: ShieldCheck,
+    group: "Settings",
+  },
+  {
+    label: "Text size",
+    hint: "Settings › Text Size",
+    keywords: "font bigger larger smaller zoom readable display accessibility",
+    to: "/settings?section=display",
+    Icon: ALargeSmall,
     group: "Settings",
   },
   {

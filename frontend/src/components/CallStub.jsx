@@ -127,7 +127,7 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
                   style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
                 >
                   <p>{m.message_text}</p>
-                  <p className="mt-0.5 text-[10px] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                  <p className="mt-0.5 text-[0.625rem] opacity-70">{formatMessageTime(m.sent_at)}</p>
                 </div>
               </div>
             );
@@ -683,7 +683,7 @@ function ScribePanel({ onClose, recording, supported, onTogglePause }) {
         </div>
         <div className="flex items-center gap-2">
           {recording && (
-            <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-600">
+            <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-1 text-[0.625rem] font-semibold text-red-600">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
               REC
             </span>
@@ -711,7 +711,7 @@ function ScribePanel({ onClose, recording, supported, onTogglePause }) {
             <p className="text-xs" style={{ color: Colors.textMute }}>
               {recording ? "Listening to the conversation…" : "Recording paused."}
             </p>
-            <p className="mt-1 max-w-[220px] text-[11px]" style={{ color: Colors.textMute }}>
+            <p className="mt-1 max-w-[220px] text-[0.6875rem]" style={{ color: Colors.textMute }}>
               Notes are transcribed and drafted automatically once you end the meeting.
             </p>
           </>
@@ -764,7 +764,7 @@ function SignalBadge({ level }) {
   const Icon = style.icon;
   return (
     <span
-      className="absolute bottom-3 left-3 flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium"
+      className="absolute bottom-3 left-3 flex items-center gap-1 rounded-full px-2 py-1 text-[0.6875rem] font-medium"
       style={{ background: "rgba(0,0,0,0.45)", color: style.color }}
       title={`Connection: ${style.label.toLowerCase()}`}
     >
@@ -1255,7 +1255,7 @@ export default function CallStub({
           <MessageSquare size={20} />
           {unreadCount > 0 && (
             <span
-              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold"
+              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold"
               style={{ background: Colors.danger }}
             >
               {unreadCount > 9 ? "9+" : unreadCount}

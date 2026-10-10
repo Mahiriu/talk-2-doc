@@ -248,7 +248,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
       {!value.is_specific ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+            <span className="mb-1 block text-[0.6875rem] font-semibold text-slate-500 uppercase tracking-wider">
               Start Time
             </span>
             <input
@@ -260,7 +260,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+            <span className="mb-1 block text-[0.6875rem] font-semibold text-slate-500 uppercase tracking-wider">
               End Time
             </span>
             <input
@@ -272,7 +272,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+            <span className="mb-1 block text-[0.6875rem] font-semibold text-slate-500 uppercase tracking-wider">
               Session Length
             </span>
             <select
@@ -296,7 +296,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
               Active Time Ranges ({value.specific_times?.length || 0})
             </span>
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-500">Session:</span>
+              <span className="text-[0.6875rem] font-medium text-slate-500">Session:</span>
               <select
                 className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-teal-400"
                 value={value.session_length_minutes}
@@ -569,7 +569,7 @@ export default function DoctorSchedule() {
               <h1 className="text-lg sm:text-xl font-bold tracking-tight">
                 Doctor <span style={{ color: DocDash.green }}>Schedule</span>
               </h1>
-              <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-700 tracking-wider">
+              <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[0.625rem] font-bold text-slate-700 tracking-wider">
                 HOURS & RATES
               </span>
             </div>
@@ -581,7 +581,7 @@ export default function DoctorSchedule() {
           {/* Operational Status Pill (Hypergryph style status badge) */}
           {schedule && (
             <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs self-start sm:self-auto">
-              <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <div className="flex items-center gap-1 text-[0.6875rem] font-semibold text-slate-600">
                 <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
                 <span>{activeDaysCount}/7 Days Active</span>
               </div>
@@ -593,7 +593,7 @@ export default function DoctorSchedule() {
                     <span
                       key={d.key}
                       title={`${d.label}: ${isActive ? "Active" : "Unavailable"}`}
-                      className={`h-5 w-5 rounded-md text-[10px] font-bold flex items-center justify-center transition ${
+                      className={`h-5 w-5 rounded-md text-[0.625rem] font-bold flex items-center justify-center transition ${
                         isActive
                           ? "bg-teal-600 text-white"
                           : "bg-slate-100 text-slate-400"
@@ -641,7 +641,7 @@ export default function DoctorSchedule() {
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-bold text-slate-900">Consultation Rate</h2>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-400">
+                <span className="text-[0.6875rem] font-semibold text-slate-400">
                   Philippine Teleconsultation (PHP)
                 </span>
               </div>
@@ -688,7 +688,7 @@ export default function DoctorSchedule() {
 
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600 space-y-1.5">
                   <p className="font-semibold text-slate-800">Rate Guidance</p>
-                  <p className="text-[11px] leading-relaxed">
+                  <p className="text-[0.6875rem] leading-relaxed">
                     Standard Philippine teleconsultations typically range from ₱300 to ₱3,000. You have full autonomy to establish your rate according to your clinical specialty and credentials.
                   </p>
 
@@ -696,7 +696,7 @@ export default function DoctorSchedule() {
                     <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
                       <div>
                         <p className="font-bold text-amber-900">Benchmark Notice</p>
-                        <p className="text-[11px] text-amber-800 leading-snug">{feeAdvisory}</p>
+                        <p className="text-[0.6875rem] text-amber-800 leading-snug">{feeAdvisory}</p>
                       </div>
                     </div>
                   )}
@@ -712,7 +712,7 @@ export default function DoctorSchedule() {
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-bold text-slate-900">Weekly Availability Timetable</h2>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-400">
+                <span className="text-[0.6875rem] font-semibold text-slate-400">
                   {activeDaysCount} of 7 days scheduled
                 </span>
               </div>
@@ -744,7 +744,7 @@ export default function DoctorSchedule() {
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="hidden sm:inline text-[11px] text-slate-400 group-hover:text-teal-600 transition font-medium">
+                          <span className="hidden sm:inline text-[0.6875rem] text-slate-400 group-hover:text-teal-600 transition font-medium">
                             Click to activate
                           </span>
                         </div>
@@ -784,7 +784,7 @@ export default function DoctorSchedule() {
                           <button
                             type="button"
                             onClick={() => copyDayHoursToAllActive(d.key)}
-                            className="inline-flex items-center text-[11px] font-semibold text-slate-500 hover:text-teal-700 transition cursor-pointer"
+                            className="inline-flex items-center text-[0.6875rem] font-semibold text-slate-500 hover:text-teal-700 transition cursor-pointer"
                             title="Copy this day's hours to all other enabled days"
                           >
                             <span>Copy to all active days</span>
@@ -822,7 +822,7 @@ export default function DoctorSchedule() {
                   <p className="text-xs font-bold text-slate-900">
                     {activeDaysCount} {activeDaysCount === 1 ? "day" : "days"} configured • {fee ? `₱${Number(fee).toLocaleString()}` : "₱0"} fee
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[0.6875rem] text-slate-500">
                     {!verified
                       ? "Account verification required before saving schedule."
                       : activeDaysCount === 0

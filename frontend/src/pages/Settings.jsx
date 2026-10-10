@@ -42,6 +42,7 @@ import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 import GuideTopics from "../components/GuideTopics";
+import TextSizeSetting from "../components/TextSizeSetting";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -86,6 +87,7 @@ function getSections(role) {
     sections.push({ key: "support", label: "Support Center" });
   }
   sections.push(
+    { key: "display", label: "Text Size" },
     { key: "guide", label: "User Guide" },
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
@@ -261,13 +263,13 @@ function AccountPanel({ user, role, onSaved }) {
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                   First name
                 </label>
                 <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.firstName} onChange={set("firstName")} />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                   Last name
                 </label>
                 <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.lastName} onChange={set("lastName")} />
@@ -337,7 +339,7 @@ function AccountPanel({ user, role, onSaved }) {
         {role === "patient" && (
           <SettingsRow label="Quick Log In">
             <div>
-              <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
+              <p className="mb-1.5 text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                 Link Google
               </p>
               {user?.auth_provider === "google" ? (
@@ -746,7 +748,7 @@ function PaymentMethodsPanel() {
                   style={{ borderColor: Colors.cardBorder }}
                 >
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                    <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                       Account name
                     </label>
                     <input
@@ -757,7 +759,7 @@ function PaymentMethodsPanel() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                    <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                       Account number
                     </label>
                     <input
@@ -775,7 +777,7 @@ function PaymentMethodsPanel() {
                   </div>
                   {m.method === "bank" && (
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
+                      <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
                         Bank name
                       </label>
                       <input
@@ -940,7 +942,7 @@ function SupportPanel() {
                 {FAQ_ITEMS.map((item, idx) => (
                   <div key={idx} className="rounded-xl bg-slate-50 p-4 border border-slate-200/70 transition hover:bg-slate-100/60">
                     <p className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 font-bold text-[10px]">Q</span>
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 font-bold text-[0.625rem]">Q</span>
                       {item.q}
                     </p>
                     <p className="mt-2 text-xs leading-relaxed text-slate-600 pl-7">
@@ -1123,7 +1125,7 @@ function AccountDeletionPanel({ user }) {
             </div>
 
             <div className="mt-4">
-              <p className="text-[11px] font-semibold text-black uppercase tracking-wider">Your Submitted Reason</p>
+              <p className="text-[0.6875rem] font-semibold text-black uppercase tracking-wider">Your Submitted Reason</p>
               <p className="mt-1 text-xs text-black italic">"{activeRequest.reason}"</p>
             </div>
 
@@ -1137,7 +1139,7 @@ function AccountDeletionPanel({ user }) {
                   ? "• You cannot accept any appointments and your profile is hidden from patients."
                   : "• You cannot book appointments with any doctors across the platform."}
               </p>
-              <p className="text-[11px] text-black pt-1">
+              <p className="text-[0.6875rem] text-black pt-1">
                 <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
               </p>
             </div>
@@ -1646,6 +1648,7 @@ export default function Settings() {
             {section === "backup" && <BackupPanel />}
             {section === "deletion" && <AccountDeletionPanel user={user} />}
             {section === "support" && role === "patient" && <SupportPanel />}
+            {section === "display" && <TextSizeSetting />}
             {section === "guide" && <UserGuidePanel />}
           </div>
         </div>

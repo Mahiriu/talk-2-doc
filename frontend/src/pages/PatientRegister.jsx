@@ -32,7 +32,7 @@ function DocumentUploadBox({ label, file, onSelect }) {
 
   return (
     <div>
-      <p className="mb-1.5 text-[13px] font-semibold text-gray-800">
+      <p className="mb-1.5 text-[0.8125rem] font-semibold text-gray-800">
         {label}
       </p>
       <button
@@ -83,7 +83,7 @@ function LogoDisplay() {
 function Field({ label, required = false, className = "", children }) {
     return (
         <div className={className}>
-            <label className="mb-1 block text-[13px] font-semibold text-gray-800">
+            <label className="mb-1 block text-[0.8125rem] font-semibold text-gray-800">
                 {label}
                 {required && <span className="text-red-500 ml-0.5">*</span>}
             </label>
@@ -348,7 +348,7 @@ export default function PatientRegister() {
       <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">
         <div className="w-full max-w-2xl rounded-2xl bg-white px-7 py-8 shadow-xl ring-1 ring-black/5 sm:px-9">
         <h1 className="text-center text-2xl font-bold text-gray-900">Register</h1>
-        <p className="mt-1 text-center text-[13px] text-gray-500">
+        <p className="mt-1 text-center text-[0.8125rem] text-gray-500">
         Please fill in the details below to create your account
         </p>
 
@@ -363,7 +363,7 @@ export default function PatientRegister() {
 
                 <div className="my-5 mt-4 flex items-center gap-3">
                   <span className="h-px flex-1 bg-gray-200" />
-                  <span className="text-[11px] text-gray-400">Or Sign Up with email</span>
+                  <span className="text-[0.6875rem] text-gray-400">Or Sign Up with email</span>
                   <span className="h-px flex-1 bg-gray-200" />
                 </div>
 
@@ -433,14 +433,14 @@ export default function PatientRegister() {
                             className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
                             style={{ accentColor: accent }}
                         />
-                        <label htmlFor="idConsent" className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none">
+                        <label htmlFor="idConsent" className="text-[0.6875rem] leading-relaxed text-gray-500 cursor-pointer select-none">
                             I consent to the collection and use of my valid ID for medical verification purposes. 
                             <button type="button" onClick={(e) => { e.preventDefault(); setShowIdModal(true); }} className="ml-1 underline font-medium" style={{ color: accent }}>Learn More</button>
                         </label>
                     </div>
                 </div>
 
-                <p className="mt-5 text-center text-[12px] text-gray-500">
+                <p className="mt-5 text-center text-[0.75rem] text-gray-500">
                   Already have an account?{" "}
                   <Link to="/login" className="font-medium underline" style={{ color: accent }}>
                     Log In
@@ -448,7 +448,7 @@ export default function PatientRegister() {
                 </p>
 
                 {error && (
-                    <p className="mt-4 text-center text-[12px] text-red-500">{error}</p>
+                    <p className="mt-4 text-center text-[0.75rem] text-red-500">{error}</p>
                 )}
 
                 <div className="mt-5 flex justify-end">
@@ -465,7 +465,7 @@ export default function PatientRegister() {
                     <h2 className="text-xl font-bold text-gray-900">Create Password</h2>
 
                     <div className="mt-5">
-                        <label className="mb-1 block text-[13px] font-semibold text-gray-800">
+                        <label className="mb-1 block text-[0.8125rem] font-semibold text-gray-800">
                             Password <span className="text-red-500 ml-0.5">*</span>
                         </label>
                         <div className="relative">
@@ -487,8 +487,8 @@ export default function PatientRegister() {
                         </div>
                     </div>
 
-                    <p className="mt-2 text-[12px] font-semibold text-gray-700">Set up a strong password with at least</p>
-                    <ul className="mt-1 space-y-0.5 pl-5 text-[12px]">
+                    <p className="mt-2 text-[0.75rem] font-semibold text-gray-700">Set up a strong password with at least</p>
+                    <ul className="mt-1 space-y-0.5 pl-5 text-[0.75rem]">
                         {rules.map((r)=>(
                             <li key={r.label} className="list-disc transition-colors" style={{ color: r.ok ? "#059669" : "#6b7280" }}>
                                 {r.label}
@@ -497,7 +497,7 @@ export default function PatientRegister() {
                     </ul>
 
                     <div className="mt-5">
-                        <label className="mb-1 block text-[13px] font-semibold text-gray-800">
+                        <label className="mb-1 block text-[0.8125rem] font-semibold text-gray-800">
                             Confirm Password <span className="text-red-500 ml-0.5">*</span>
                         </label>
                         <div className="relative">
@@ -517,7 +517,7 @@ export default function PatientRegister() {
                                 </button>
                         </div>
                         {confirm && confirm !== pass && (
-                            <p className="mt-1 text-[11px] text-red-500">Passwords don't match</p>
+                            <p className="mt-1 text-[0.6875rem] text-red-500">Passwords don't match</p>
                         )}
                     </div>
 
@@ -533,7 +533,7 @@ export default function PatientRegister() {
                         />
                         <label
                             htmlFor="agreeToTerms"
-                            className="text-[11px] leading-relaxed text-gray-500 cursor-pointer select-none"
+                            className="text-[0.6875rem] leading-relaxed text-gray-500 cursor-pointer select-none"
                         >
                             By clicking Register, you confirm that you have read, understood and accepted our{" "}
                             <a href="/ToS" target="_blank" className="underline" style={{ color: accent }}>Terms and Conditions</a> and{" "}
@@ -542,7 +542,7 @@ export default function PatientRegister() {
                     </div>
 
                     {error && (
-                        <p className="mt-4 text-center text-[12px] text-red-500">{error}</p>
+                        <p className="mt-4 text-center text-[0.75rem] text-red-500">{error}</p>
                     )}
 
                     <div className="mt-6 flex justify-between">

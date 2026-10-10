@@ -11,7 +11,7 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
   return (
     <div ref={ref} className="bg-white text-sm" style={{ color: Colors.ink }}>
       {/* PAID WATERMARK */}
-      <div className="absolute top-16 right-12 opacity-10 pointer-events-none transform rotate-[-15deg] select-none text-[80px] font-black tracking-widest border-[6px] border-green-500 text-green-500 rounded-lg px-8 py-2">
+      <div className="absolute top-16 right-12 opacity-10 pointer-events-none transform rotate-[-15deg] select-none text-[5rem] font-black tracking-widest border-[6px] border-green-500 text-green-500 rounded-lg px-8 py-2">
         PAID
       </div>
       
@@ -94,7 +94,7 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
         <div className="flex-1 bg-slate-50 p-4 rounded-lg border" style={{ borderColor: "#e5e7eb" }}>
           <div className="flex justify-between items-start mb-4">
             <p className="text-xs font-bold tracking-wider" style={{ color: Colors.mute }}>PAYMENT<br/>BREAKDOWN</p>
-            <div className="text-[10px] font-bold px-2 py-1 rounded" style={{ backgroundColor: "#dcfce7", color: Colors.green }}>PAID VIA<br/>{invoice.payment_provider.split(" ")[0].toUpperCase()}</div>
+            <div className="text-[0.625rem] font-bold px-2 py-1 rounded" style={{ backgroundColor: "#dcfce7", color: Colors.green }}>PAID VIA<br/>{invoice.payment_provider.split(" ")[0].toUpperCase()}</div>
           </div>
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between"><span style={{ color: Colors.mute }}>Payment Method:</span> <strong className="text-right">{invoice.payment_method}</strong></div>
@@ -121,12 +121,12 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
       <div className="flex justify-between items-end mt-12 pt-6 border-t" style={{ borderColor: "#e5e7eb" }}>
         <div className="max-w-md">
           <p className="text-xs font-bold mb-1">Notice to Patient:</p>
-          <p className="text-[10px]" style={{ color: Colors.mute }}>This is a system-generated electronic consultation invoice issued by Talk2Doc Telehealth Platform.</p>
-          <p className="text-[10px] mt-1" style={{ color: Colors.mute }}>Thank you for trusting Talk2Doc for your telehealth care.</p>
+          <p className="text-[0.625rem]" style={{ color: Colors.mute }}>This is a system-generated electronic consultation invoice issued by Talk2Doc Telehealth Platform.</p>
+          <p className="text-[0.625rem] mt-1" style={{ color: Colors.mute }}>Thank you for trusting Talk2Doc for your telehealth care.</p>
         </div>
         <div className="text-center">
           <p className="font-serif italic font-bold text-lg" style={{ color: Colors.ink }}>{invoice.doctor_name.split(' ').map(n => n[0]+'.').join('')} {invoice.doctor_name.split(' ').slice(-1)}</p>
-          <div className="border-t border-slate-400 mt-1 pt-1 w-48 text-[10px]" style={{ color: Colors.mute }}>Physician's Signature</div>
+          <div className="border-t border-slate-400 mt-1 pt-1 w-48 text-[0.625rem]" style={{ color: Colors.mute }}>Physician's Signature</div>
         </div>
       </div>
       
