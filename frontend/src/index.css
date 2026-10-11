@@ -133,6 +133,27 @@ html {
   display: none;
 }
 
+/* A list that scrolls inside its own card (the patient dashboard's
+   "Available doctors"): a thin green scrollbar instead of the browser's
+   wide gray one. */
+.t2d-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #16a34a transparent;
+}
+
+.t2d-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.t2d-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.t2d-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: #16a34a;
+}
+
 /* Slider used by the Text Size setting (components/TextSizeSetting.jsx).
    The filled part of the track follows --t2d-range-fill (0% to 100%), set
    inline by the component. Thumb is 1.25rem; the component relies on that

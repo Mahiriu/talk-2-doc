@@ -30,6 +30,30 @@ function score(item, query, words) {
   return 1;
 }
 
+// A person's photo in a result row; their initials when there is no photo
+// or it fails to load.
+function ResultAvatar({ avatar }) {
+  const [failedUrl, setFailedUrl] = useState(null);
+  if (avatar.photoUrl && failedUrl !== avatar.photoUrl) {
+    return (
+      <img
+        src={avatar.photoUrl}
+        alt=""
+        onError={() => setFailedUrl(avatar.photoUrl)}
+        className="h-8 w-8 shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <span
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+      style={{ background: avatar.color, color: "#374151" }}
+    >
+      {avatar.initials}
+    </span>
+  );
+}
+
 // Search bar at the top of the patient and doctor dashboards. It finds what
 // the logged-in role can do or open — actions, pages, settings, User Guide
 // topics — plus the live `items` each dashboard passes in (the user's own
@@ -39,9 +63,16 @@ function score(item, query, words) {
 //   role        - "patient" | "doctor"; decides the built-in entries
 //   items       - extra live entries: { label, hint, keywords, to, state, Icon, group }
 //   placeholder - hint text inside the box
+//                 An item with `avatar: { photoUrl, initials, color }` shows
+//                 that person's photo (or their initials) instead of an icon.
 //   fallback    - (query) => entry always offered last for whatever was
 //                 typed, e.g. "search all doctors for …" on another page
-export default function DashboardSearch({ role, items = [], placeholder, fallback }) {
+//   builtIn     - false leaves out the role's built-in entries and the User
+//                 Guide topics, so the box searches `items` only (the
+//                 patient dashboard: doctors, nothing else)
+//   idleHint    - shown when the box is open with nothing typed and there
+//                 are no suggestions to offer
+export default function DashboardSearch({ role, items = [], placeholder, fallback, builtIn = true, idleHint }) {
   const navigate = useNavigate();
   const { topics, startTour } = useUserGuide();
   const [query, setQuery] = useState("");
@@ -52,6 +83,7 @@ export default function DashboardSearch({ role, items = [], placeholder, fallbac
   const listId = useId();
 
   const allItems = useMemo(() => {
+    if (!builtIn) return items;
     // Guide topics double as "how do I…" answers: choosing one starts the
     // guided tour at that topic, on the real page.
     const guideItems = topics.map((topic) => ({
@@ -63,7 +95,7 @@ export default function DashboardSearch({ role, items = [], placeholder, fallbac
       group: "User Guide",
     }));
     return [...items, ...getSearchItems(role), ...guideItems];
-  }, [items, role, topics]);
+  }, [items, role, topics, builtIn]);
 
   const results = useMemo(() => {
     const q = normalize(query).trim();
@@ -236,7 +268,9 @@ export default function DashboardSearch({ role, items = [], placeholder, fallbac
           )}
           {grouped.flat.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm" style={{ color: Colors.textMute }}>
-              Nothing matches “{query.trim()}”. Try another word, such as “appointment” or “password”.
+              {typed
+                ? `Nothing matches “${query.trim()}”. ${builtIn ? "Try another word, such as “appointment” or “password”." : "Try another name or specialization."}`
+                : idleHint || "Start typing to search."}
             </p>
           ) : (
             grouped.groups.map((group) => (
@@ -266,12 +300,16 @@ export default function DashboardSearch({ role, items = [], placeholder, fallbac
                         active ? "bg-teal-50" : ""
                       }`}
                     >
-                      <span
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                        style={{ background: Colors.tealTint, color: Colors.tealDeep }}
-                      >
-                        <Icon size={16} />
-                      </span>
+                      {item.avatar ? (
+                        <ResultAvatar avatar={item.avatar} />
+                      ) : (
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                          style={{ background: Colors.tealTint, color: Colors.tealDeep }}
+                        >
+                          <Icon size={16} />
+                        </span>
+                      )}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium" style={{ color: Colors.textDark }}>
                           {item.label}
