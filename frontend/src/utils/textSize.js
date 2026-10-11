@@ -16,13 +16,21 @@ import { getCurrentUser, isAuthenticated } from "../api/authService";
 
 // `scale` is the root font size as a percentage of the browser's own setting,
 // so a reader's browser-level font size still applies on top.
+//
+// Five stops with Default in the middle: two smaller, two larger. The steps
+// up are bigger than the steps down on purpose — there is far more room to
+// grow text than to shrink it before the small print stops being readable.
 export const TEXT_SIZES = [
-  { key: "small", label: "Small", scale: 90 },
+  { key: "smaller", label: "Smaller", scale: 88 },
+  { key: "small", label: "Small", scale: 94 },
   { key: "default", label: "Default", scale: 100 },
-  { key: "large", label: "Large", scale: 110 },
-  { key: "larger", label: "Larger", scale: 120 },
-  { key: "largest", label: "Largest", scale: 130 },
+  { key: "large", label: "Large", scale: 115 },
+  { key: "larger", label: "Larger", scale: 130 },
 ];
+
+// A choice saved under a name from the earlier scale (which ran Small to
+// Largest, with Default second) maps onto its nearest stop here.
+const LEGACY_KEYS = { largest: "larger" };
 
 export const DEFAULT_TEXT_SIZE = "default";
 
@@ -34,7 +42,8 @@ const storageKey = (userId) => `t2d:text-size:${userId}`;
 const currentUserId = () => (isAuthenticated() ? getCurrentUser()?.id ?? null : null);
 
 export function getTextSize(key) {
-  return TEXT_SIZES.find((size) => size.key === key) ?? TEXT_SIZES.find((size) => size.key === DEFAULT_TEXT_SIZE);
+  const current = LEGACY_KEYS[key] ?? key;
+  return TEXT_SIZES.find((size) => size.key === current) ?? TEXT_SIZES.find((size) => size.key === DEFAULT_TEXT_SIZE);
 }
 
 // The logged-in user's saved choice (its key), or the default — also for
