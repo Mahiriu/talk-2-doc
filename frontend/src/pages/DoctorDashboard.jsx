@@ -12,7 +12,6 @@ import {
   Inbox,
   Loader2,
   Star,
-  UserRound,
   Wallet,
 } from "lucide-react";
 import {
@@ -470,15 +469,24 @@ export default function DoctorDashboard() {
   // doctor's own patients and everything on their schedule.
   const searchItems = useMemo(
     () => [
-      ...patients.map((p) => ({
-        label: `${p.first_name} ${p.last_name}`.trim(),
-        hint: `Patient record${p.ref ? ` · ${p.ref}` : ""}`,
-        keywords: "patient record emr history prescription",
-        to: "/patient-records",
-        state: { patientId: p.id },
-        Icon: UserRound,
-        group: "Patients",
-      })),
+      // Each patient shows their profile picture, or their initials when
+      // they have none (or it fails to load).
+      ...patients.map((p) => {
+        const name = `${p.first_name} ${p.last_name}`.trim();
+        return {
+          label: name,
+          hint: `Patient record${p.ref ? ` · ${p.ref}` : ""}`,
+          keywords: "patient record emr history prescription",
+          to: "/patient-records",
+          state: { patientId: p.id },
+          avatar: {
+            photoUrl: p.profile_picture ? resolveMediaUrl(p.profile_picture) : "",
+            initials: nicknNames(name),
+            color: avatarColor(name || "?"),
+          },
+          group: "Patients",
+        };
+      }),
       ...active.map((a) => ({
         label: `Appointment with ${patientName(a)}`,
         hint: `${formatSlot(a.schedule_date, a.schedule_time)} · ${a.consultation_type || "Consultation"}`,

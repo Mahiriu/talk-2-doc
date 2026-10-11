@@ -239,7 +239,14 @@ class PatientListOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        if not obj.user.profile_picture:
+            return None
+        # A Google sign-in stores the photo as a full URL, not an uploaded
+        # file — same handling as the other profile-picture resolvers.
+        val = str(obj.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.user.profile_picture.url
 
     @staticmethod
     def resolve_status(obj):
