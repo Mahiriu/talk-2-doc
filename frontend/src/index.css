@@ -160,6 +160,42 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
   display: none;
 }
 
+/* An option in a dropdown list that glows a soft light green while the
+   pointer (or keyboard focus) is on it — the languages dropdown in the
+   doctor's Edit Profile. The glow is drawn inside the option (background
+   plus an inset ring), so the scrolling list never clips it. The two shades
+   are variables so dark mode can swap in versions that suit a dark surface. */
+:root {
+  --t2d-pulse-rest: #f0fdf4;
+  --t2d-pulse-peak: #dcfce7;
+  --t2d-pulse-ring: rgba(74, 222, 128, 0.55);
+}
+
+html[data-theme="dark"] {
+  --t2d-pulse-rest: rgba(34, 197, 94, 0.1);
+  --t2d-pulse-peak: rgba(34, 197, 94, 0.24);
+  --t2d-pulse-ring: rgba(74, 222, 128, 0.5);
+}
+
+@keyframes t2d-option-pulse {
+  0%,
+  100% {
+    background-color: var(--t2d-pulse-rest);
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+  50% {
+    background-color: var(--t2d-pulse-peak);
+    box-shadow: inset 0 0 0 1px var(--t2d-pulse-ring);
+  }
+}
+
+.t2d-option-pulse:hover,
+.t2d-option-pulse:focus-visible {
+  outline: none;
+  background-color: var(--t2d-pulse-rest);
+  animation: t2d-option-pulse 1.4s ease-in-out infinite;
+}
+
 /* A list that scrolls inside its own card (the patient dashboard's
    "Available doctors"): a thin green scrollbar instead of the browser's
    wide gray one. */
@@ -373,6 +409,8 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
   .animate-toast-in,
   .t2d-guide-ring,
   .t2d-guide-topic-open,
+  .t2d-option-pulse:hover,
+  .t2d-option-pulse:focus-visible,
   .t2d-guide-searching {
     animation: none;
   }

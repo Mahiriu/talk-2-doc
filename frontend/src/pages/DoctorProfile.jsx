@@ -46,6 +46,7 @@ import VerificationStepsCard from "../components/VerificationStepsCard";
 import SubmittedToast from "../components/SubmittedToast";
 import { AffiliationList } from "../components/HospitalAffiliations";
 import { useTheme } from "../hooks/useTheme";
+import { useClickOutside } from "../hooks/useClickOutside";
 import { ID_DOCUMENT_TYPES } from "../constants/verification";
 import { getVerificationSteps } from "../utils/verificationSteps";
 
@@ -397,6 +398,10 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   // are toggled and closes on an outside click.
   const [specOpen, setSpecOpen] = useState(false);
   const specRef = useRef(null);
+  // Languages: the same kind of multi-select dropdown.
+  const [langOpen, setLangOpen] = useState(false);
+  const langRef = useRef(null);
+  useClickOutside(langRef, () => setLangOpen(false), langOpen);
   // A previously saved value that isn't one of the standard options (older
   // free-text entries) stays listed so it isn't silently dropped on save.
   const [specializationOptions] = useState(() => [
@@ -646,33 +651,84 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Education</label>
             <input className={inputClass} value={form.education} onChange={set("education")} />
           </div>
-          {/* Languages the doctor can consult in. Any number can be ticked;
-              patients see them on the doctor list, the doctor's page and
-              while booking. */}
-          <fieldset className="sm:col-span-2">
+          {/* Languages the doctor can consult in, as a multi-select dropdown
+              (same pattern as Specialization above): it stays open while
+              languages are ticked and closes on a press anywhere else.
+              Patients see the choices on the doctor list, the doctor's page
+              and while booking. Each option glows a soft light green while
+              the pointer is on it (t2d-option-pulse in index.css). */}
+          <div className="sm:col-span-2">
             <div className="mb-1 flex items-center justify-between gap-3">
-              <legend className={`${labelClass} mb-0`}>Experienced Languages</legend>
+              <label className={`${labelClass} mb-0`} id="doctor-languages-label">
+                Experienced Languages
+              </label>
               <span className="text-xs" style={{ color: DocDash.textMute }}>
                 {form.languages.length} selected
               </span>
             </div>
-            <p className="mb-2.5 text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
-              Tick every language you can hold a consultation in.
-            </p>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-gray-200 p-3 sm:grid-cols-3">
-              {LANGUAGES.map((language) => (
-                <label key={language} className="flex min-w-0 items-start gap-2 text-sm text-gray-700">
-                  <input
-                    type="checkbox"
-                    checked={form.languages.includes(language)}
-                    onChange={() => toggleLanguage(language)}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
-                  />
-                  <span className="min-w-0 break-words leading-snug">{language}</span>
-                </label>
-              ))}
+            <div className="relative" ref={langRef}>
+              <button
+                type="button"
+                onClick={() => setLangOpen((open) => !open)}
+                aria-haspopup="listbox"
+                aria-expanded={langOpen}
+                aria-labelledby="doctor-languages-label"
+                title={joinLanguages(form.languages)}
+                className={`${inputClass} pr-8 text-left`}
+              >
+                <span className={`block truncate ${form.languages.length ? "" : "text-gray-400"}`}>
+                  {form.languages.length > 1
+                    ? `${joinLanguages(form.languages).split(", ")[0]} +${form.languages.length - 1}`
+                    : form.languages[0] || "Select the languages you consult in"}
+                </span>
+              </button>
+              <ChevronDown
+                size={15}
+                className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition-transform duration-200 ${
+                  langOpen ? "rotate-180" : ""
+                }`}
+              />
+
+              {langOpen && (
+                <div
+                  role="listbox"
+                  aria-multiselectable="true"
+                  aria-labelledby="doctor-languages-label"
+                  className="absolute left-0 top-full z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-lg"
+                >
+                  {LANGUAGES.map((language) => {
+                    const isSelected = form.languages.includes(language);
+                    return (
+                      <button
+                        key={language}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => toggleLanguage(language)}
+                        className={`t2d-option-pulse flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
+                          isSelected ? "font-medium text-teal-700" : "text-gray-700"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            isSelected ? "border-teal-500 bg-teal-500" : "border-gray-300 bg-white"
+                          }`}
+                        >
+                          {isSelected && <Check size={12} className="text-white" />}
+                        </span>
+                        <span className="truncate">{language}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </fieldset>
+            {form.languages.length > 1 && (
+              <p className="mt-1 text-xs" style={{ color: DocDash.textMute }}>
+                {joinLanguages(form.languages)}
+              </p>
+            )}
+          </div>
           <AffiliationsEditor
             rows={affiliations}
             onChange={setAffiliations}
