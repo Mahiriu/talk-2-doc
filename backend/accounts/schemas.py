@@ -291,6 +291,8 @@ class DoctorOutSchema(Schema):
     last_name: str
     credentials: str
     specialization: str
+    # Languages the doctor consults in, comma-separated.
+    languages: str
     work_experience_years: int | None
     bio: str
     education: str

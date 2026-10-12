@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET the logged-in patient's booked appointments (optionally filtered by
 // status, tab, search, and paginated by page).

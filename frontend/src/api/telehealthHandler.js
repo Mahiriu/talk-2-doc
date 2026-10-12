@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // POST get a LiveKit access token (livekit_url/room_name/token/identity/
 // is_owner) to join this appointment's call. Appointment must be in_progress

@@ -5,6 +5,7 @@ import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import { submitSupportTicket } from "../api/adminHandler";
+import { isValidPhone } from "../utils/validators";
 
 const colors = {
     iconColor: "#0f857a",
@@ -43,6 +44,10 @@ function ContactForm() {
     const submitHandler = async () => {
         if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
             setStatusModal({ status: "error", title: "Invalid Email", message: "Please provide a valid email address." });
+            return;
+        }
+        if (form.phone.trim() && !isValidPhone(form.phone)) {
+            setStatusModal({ status: "error", title: "Invalid Phone Number", message: "Enter a valid mobile number: 11 digits starting with 09." });
             return;
         }
         if (!form.message.trim()) {

@@ -35,6 +35,7 @@ import { downloadEmrPdf } from "../utils/emrPdf";
 import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import DatePicker from "../components/DatePicker";
+import { isValidPhone } from "../utils/validators";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -547,6 +548,13 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       setError("First name and last name are required.");
       return;
     }
+    // Checked here so the patient gets a clear message straight away. The
+    // number may be left blank (a Google sign-up has none yet), but a number
+    // that is typed has to be a real one.
+    if (form.phone && !isValidPhone(form.phone)) {
+      setError("Enter a valid mobile number: 11 digits starting with 09.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -559,7 +567,9 @@ function EditProfileModal({ profile, onClose, onSaved }) {
         email: form.email?.trim() || undefined,
         gender: form.gender,
         address: form.address,
-        phone: form.phone,
+        // Left out when blank: the server only accepts a complete number,
+        // and "no change" is what an empty box should mean.
+        phone: form.phone || undefined,
         date_of_birth: form.date_of_birth || null,
       });
       onSaved(updated);
@@ -669,7 +679,16 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           </div>
           <div>
             <label className={labelClass}>Mobile Number</label>
-            <input className={inputClass} maxLength={11} value={form.phone} onChange={set("phone")} />
+            <input
+              className={inputClass}
+              type="tel"
+              inputMode="numeric"
+              maxLength={11}
+              placeholder="09XXXXXXXXX"
+              value={form.phone}
+              // Digits only, so letters and spaces can never be typed in.
+              onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 11) }))}
+            />
           </div>
         </div>
 

@@ -6,7 +6,7 @@ from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Avg, Count, OuterRef, Subquery
 from django.utils import timezone
-from accounts.models import Doctor, DoctorAffiliation, User
+from accounts.models import Doctor, DoctorAffiliation, User, clean_languages
 from appointments.models import Appointment
 from notifications.models import Notification
 from notifications.services import notify
@@ -585,6 +585,11 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
 
     if data.specialization is not None:
         doctor.specialization = data.specialization
+    if data.languages is not None:
+        try:
+            doctor.languages = clean_languages(data.languages)
+        except ValueError as exc:
+            raise HttpError(400, str(exc))
     if data.work_experience_years is not None:
         doctor.work_experience_years = data.work_experience_years
     if data.education is not None:

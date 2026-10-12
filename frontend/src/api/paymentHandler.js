@@ -1,16 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) => {
-  const detail = error.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && detail.length > 0) {
-    return detail.map((d) => d.msg || d.detail || (typeof d === "string" ? d : JSON.stringify(d))).join(", ");
-  }
-  if (typeof error.response?.data?.message === "string") {
-    return error.response.data.message;
-  }
-  return error.message || "Something went wrong. Please try again.";
-};
+import { extractError } from "./extractError";
 
 // Fired whenever a refund request is approved/rejected, so the staff header's
 // refund badge can re-poll immediately instead of waiting out its normal

@@ -400,3 +400,57 @@ class DoctorAffiliationTests(TestCase):
         resp = self.client.get("/api/doctors/hospital-suggestions", **_auth_header(self.doctor_user))
         self.assertEqual(resp.json(), ["Mexico Community Hospital", "St. Luke's Medical Center"])
         self.assertEqual(self.client.get("/api/doctors/hospital-suggestions").status_code, 401)
+
+
+# Languages a doctor consults in: picked on their profile, shown to patients.
+class DoctorLanguagesTests(TestCase):
+    URL = "/api/doctors/me/profile"
+
+    def setUp(self):
+        from accounts.models import Doctor, User
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+
+        self.doctor_user = User.objects.create_user(
+            username="lang_doc@test.com", email="lang_doc@test.com", password="Password123!",
+            first_name="Cristina", last_name="Yang", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        # Everything a doctor needs to be publicly listed (see list_doctors).
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=1000, duration_minutes=30)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="08:00:00", end_time="18:00:00", is_active=True,
+        )
+
+    def _save(self, languages):
+        return self.client.patch(
+            self.URL, data={"languages": languages}, content_type="application/json", **_auth_header(self.doctor_user)
+        )
+
+    def test_languages_are_saved_in_standard_order_without_duplicates(self):
+        resp = self._save("Kapampangan, English,  Filipino (Tagalog), English")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["languages"], "English, Filipino (Tagalog), Kapampangan")
+
+    def test_an_unknown_language_is_rejected(self):
+        self._save("English")
+        resp = self._save("English, Klingon")
+        self.assertEqual(resp.status_code, 400)
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.languages, "English")
+
+    def test_languages_can_be_cleared_and_are_untouched_when_not_sent(self):
+        self._save("English, Ilocano")
+        other = self.client.patch(
+            self.URL, data={"education": "UP Manila"}, content_type="application/json", **_auth_header(self.doctor_user)
+        )
+        self.assertEqual(other.json()["languages"], "English, Ilocano")
+        self.assertEqual(self._save("").json()["languages"], "")
+
+    def test_patients_see_the_doctors_languages(self):
+        self._save("English, Cebuano (Bisaya)")
+        detail = self.client.get(f"/api/accounts/doctors/{self.doctor.id}").json()
+        self.assertEqual(detail["languages"], "English, Cebuano (Bisaya)")
+        listed = self.client.get("/api/accounts/doctors").json()["items"]
+        self.assertEqual(listed[0]["languages"], "English, Cebuano (Bisaya)")

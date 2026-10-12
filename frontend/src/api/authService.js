@@ -50,22 +50,8 @@ export function getCurrentUser() {
 // Django REST returns errors in a few shapes. This turns any of them into one
 // readable sentence so the component can just do: setError(extractError(err)).
 
-export function extractError(err) {
-  const data = err.response?.data;
-  if (!data) {
-    // No response at all usually means the request never reached the server
-    // (often a CORS problem or the backend being offline).
-    return "Could not reach the server. Please try again.";
-  }
-  if (typeof data === "string") return data;
-  if (typeof data.detail === "string") return data.detail; // common for auth failures
-  if (Array.isArray(data.detail)) {
-    // Django Ninja validation errors: [{ type, loc, msg }, ...]
-    return data.detail.map((e) => e.msg || JSON.stringify(e)).join(" ");
-  }
-  // Field errors like { email: ["already exists"], password: ["too short"] }
-  return Object.values(data).flat().join(" ");
-}
+// The implementation is shared by every API handler — see ./extractError.js.
+export { extractError } from "./extractError";
 
 // --- Auth actions ----------------------------------------------------------
 

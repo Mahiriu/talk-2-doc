@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET everything the staff/admin dashboard needs in one round-trip: stats,
 // appointment trend, specialization breakdown, user overview, system

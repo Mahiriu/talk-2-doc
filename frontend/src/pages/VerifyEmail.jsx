@@ -37,7 +37,11 @@ export default function VerifyEmail() {
       })
       .catch((err) => {
         setStatus("error");
-        setMessage(err.response?.data?.detail || "Verification failed. The link might be expired or invalid.");
+        setMessage(
+          typeof err.response?.data?.detail === "string"
+            ? err.response.data.detail
+            : "Verification failed. The link might be expired or invalid."
+        );
       });
   }, [token, navigate]);
 

@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET everything the doctor dashboard needs in one round-trip:
 // stats, weekly patient counts, revenue trend, and today's appointments.

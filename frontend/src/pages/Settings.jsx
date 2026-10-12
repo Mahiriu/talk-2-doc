@@ -43,6 +43,7 @@ import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 import GuideTopics from "../components/GuideTopics";
 import TextSizeSetting from "../components/TextSizeSetting";
+import { isValidPhone } from "../utils/validators";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -203,6 +204,11 @@ function AccountPanel({ user, role, onSaved }) {
       setModal({ open: true, status: "error", title: "Invalid email", message: "Enter a valid email address." });
       return;
     }
+    // Optional, but a number that is typed has to be a real one.
+    if (form.phone.trim() && !isValidPhone(form.phone)) {
+      setModal({ open: true, status: "error", title: "Invalid phone number", message: "Enter a valid mobile number: 11 digits starting with 09." });
+      return;
+    }
 
     setModal({ open: true, status: "loading", title: "Saving changes…" });
     try {
@@ -225,7 +231,8 @@ function AccountPanel({ user, role, onSaved }) {
           first_name: form.firstName.trim(),
           last_name: form.lastName.trim(),
           email: form.email.trim(),
-          phone: form.phone.trim(),
+          // Left out when blank: the server only accepts a complete number.
+          phone: form.phone.trim() || undefined,
           gender: form.gender,
         });
         updatedUser = {
@@ -306,7 +313,7 @@ function AccountPanel({ user, role, onSaved }) {
         <SettingsRow label="Phone number">
           <div className="relative">
             <Phone size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} onChange={set("phone")} placeholder="Add a phone number" />
+            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} inputMode="numeric" onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 11) }))} placeholder="Add a phone number" />
           </div>
           {form.phone && (
             <p className="mt-1 text-xs font-medium" style={{ color: Colors.green }}>

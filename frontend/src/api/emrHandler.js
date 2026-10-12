@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET a paginated, filterable list of the patients the logged-in doctor treats.
 // Returns the raw ninja-pagination shape: { items: [...], count: <number> }.

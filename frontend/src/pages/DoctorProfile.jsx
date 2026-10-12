@@ -22,6 +22,7 @@ import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus, isValidLicenseNumber } from "../utils/validators";
 import { PH_REGIONS } from "../utils/phRegions";
 import { getAffiliations, MAX_AFFILIATIONS } from "../utils/affiliations";
+import { LANGUAGES, parseLanguages, joinLanguages } from "../constants/languages";
 import { TELEHEALTH_SPECIALIZATIONS, parseSpecializations, joinSpecializations } from "../utils/specializations";
 import {
   getMyDoctorProfile,
@@ -376,6 +377,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
     gender: profile.gender || "",
     address: profile.address || "",
     specializations: parseSpecializations(profile.specialization),
+    languages: parseLanguages(profile.languages),
     work_experience_years: profile.work_experience_years ?? "",
     education: profile.education || "",
     license_number: profile.license_number || "",
@@ -416,6 +418,14 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       specializations: f.specializations.includes(spec)
         ? f.specializations.filter((s) => s !== spec)
         : [...f.specializations, spec],
+    }));
+
+  const toggleLanguage = (language) =>
+    setForm((f) => ({
+      ...f,
+      languages: f.languages.includes(language)
+        ? f.languages.filter((l) => l !== language)
+        : [...f.languages, language],
     }));
 
   const handleSave = async () => {
@@ -461,6 +471,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
         gender: form.gender,
         address: form.address,
         specialization: joinSpecializations(form.specializations),
+        languages: joinLanguages(form.languages),
         work_experience_years: form.work_experience_years === "" ? null : Number(form.work_experience_years),
         education: form.education,
         license_number: form.license_number.trim() || null,
@@ -635,6 +646,33 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Education</label>
             <input className={inputClass} value={form.education} onChange={set("education")} />
           </div>
+          {/* Languages the doctor can consult in. Any number can be ticked;
+              patients see them on the doctor list, the doctor's page and
+              while booking. */}
+          <fieldset className="sm:col-span-2">
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <legend className={`${labelClass} mb-0`}>Experienced Languages</legend>
+              <span className="text-xs" style={{ color: DocDash.textMute }}>
+                {form.languages.length} selected
+              </span>
+            </div>
+            <p className="mb-2.5 text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
+              Tick every language you can hold a consultation in.
+            </p>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-gray-200 p-3 sm:grid-cols-3">
+              {LANGUAGES.map((language) => (
+                <label key={language} className="flex min-w-0 items-start gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={form.languages.includes(language)}
+                    onChange={() => toggleLanguage(language)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
+                  />
+                  <span className="min-w-0 break-words leading-snug">{language}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <AffiliationsEditor
             rows={affiliations}
             onChange={setAffiliations}
@@ -1230,6 +1268,9 @@ export default function DoctorProfile() {
                   <FieldRow label="Email" value={profile.email} />
                   <FieldRow label="Region" value={profile.practice_location} />
                   <FieldRow label="Schedule" value={scheduleSummary} />
+                  <div className="sm:col-span-2">
+                    <FieldRow label="Experienced languages" value={profile.languages} />
+                  </div>
                   <div className="sm:col-span-2">
                     <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: DocDash.textMute }}>
                       Hospital affiliations

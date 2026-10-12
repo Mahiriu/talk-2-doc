@@ -442,6 +442,7 @@ class DoctorProfileOutSchema(Schema):
     gender: str
     address: str
     specialization: str
+    languages: str
     work_experience_years: int | None
     education: str
     license_number: str | None
@@ -540,6 +541,8 @@ class DoctorProfileUpdateSchema(Schema):
     gender: str | None = None
     address: str | None = None
     specialization: str | None = Field(None, max_length=500)
+    # Comma-separated; every entry must be one of accounts.models.LANGUAGE_CHOICES.
+    languages: str | None = Field(None, max_length=300)
     work_experience_years: int | None = None
     education: str | None = None
     license_number: str | None = Field(None, max_length=7, pattern=r"^\d{0,7}$")

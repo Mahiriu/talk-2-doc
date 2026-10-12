@@ -229,6 +229,12 @@ function DoctorCard({ doctor }) {
             </p>
           </div>
         )}
+        {doctor.languages && (
+          <div className="col-span-2">
+            <p className="font-semibold">Languages</p>
+            <p className="text-slate-400">{doctor.languages}</p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -470,6 +476,7 @@ export default function PatientBooking() {
       subspecialty: passedDoctor?.subspecialty || "",
       experience: doctorDetail?.work_experience_years ?? passedDoctor?.experience ?? null,
       affiliations: getAffiliations(doctorDetail),
+      languages: doctorDetail?.languages || "",
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",

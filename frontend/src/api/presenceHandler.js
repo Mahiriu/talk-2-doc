@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // Activity status ("online" dot). An account counts as online for 2 minutes
 // after its last heartbeat (ONLINE_WINDOW in backend/accounts/models.py), and

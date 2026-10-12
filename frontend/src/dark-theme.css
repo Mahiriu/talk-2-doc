@@ -806,6 +806,37 @@ html[data-theme="dark"] .t2d-range::-moz-range-thumb {
   background: #2dd4bf;
 }
 
+/* The footer (components/Footer.jsx) wears the same night sky as the
+   navigation bar above it, so the page is framed by one color top and
+   bottom. Its link text is a pale teal tint, which the tint rules above
+   would darken into the background — it stays pale here. */
+html[data-theme="dark"] footer.bg-teal-800 {
+  background-color: var(--sn-navy);
+  background-image: linear-gradient(90deg, var(--sn-black), var(--sn-prussian) 55%, #17406f);
+}
+
+html[data-theme="dark"] footer .text-teal-100,
+html[data-theme="dark"] footer .text-teal-100\/80 {
+  color: var(--sn-text-muted);
+}
+
+html[data-theme="dark"] footer .hover\:text-white:hover {
+  color: var(--sn-text);
+}
+
+/* The decorative lines and the Back to Top outline, in the sky's pale blue. */
+html[data-theme="dark"] footer .text-teal-400\/30 {
+  color: rgba(143, 188, 230, 0.22);
+}
+
+html[data-theme="dark"] footer .border-teal-500\/60 {
+  border-color: rgba(143, 188, 230, 0.5);
+}
+
+html[data-theme="dark"] footer .hover\:bg-teal-700:hover {
+  background-color: rgba(143, 188, 230, 0.16);
+}
+
 /* The doctor's charts sit in a gray container so the magenta marks stand
    out (the marks themselves are colored in the components, through
    hooks/useTheme.js). */

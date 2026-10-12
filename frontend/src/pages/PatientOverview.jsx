@@ -4,6 +4,7 @@ import {
   UserPen,
   MapPinned,
   Stethoscope,
+  Languages,
   SlidersHorizontal,
   Banknote,
   Check,
@@ -83,6 +84,13 @@ function DoctorInfo({ doctors }) {
         <Stethoscope size={14} className="shrink-0 text-gray-400" />
         {doctors.specialty}
       </p>
+      {/* Languages the doctor consults in — only shown once they have listed any. */}
+      {doctors.languages && (
+        <p className="mt-1 flex items-start gap-1.5 text-xs text-gray-500">
+          <Languages size={14} className="mt-px shrink-0 text-gray-400" />
+          <span className="min-w-0">{doctors.languages}</span>
+        </p>
+      )}
       <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-teal-700">
         <Banknote size={14} className="shrink-0 text-teal-500" />
         {fee ? `${fee} per consultation` : "Fee not set"}
@@ -186,6 +194,7 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     // Every region the doctor has a hospital in — what the region filter checks.
     locations: getPracticeLocations(doctor),
     specialty: doctor.specialization,
+    languages: doctor.languages || "",
     experience: doctor.work_experience_years,
     bio: doctor.bio,
     fee: cheapestFee,

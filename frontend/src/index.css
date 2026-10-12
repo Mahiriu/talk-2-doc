@@ -34,6 +34,33 @@ html {
   }
 }
 
+/* Page background, light mode: one color for the whole system, #F8F9FA.
+   Pages used to pick their own (a near-white, plain white, a slate tint, or
+   a faint white-to-teal gradient), so the backdrop shifted from page to
+   page. Every full-page wrapper (min-h-screen) is set here instead.
+
+   Not touched: the log in and register screens, which have their own teal
+   brand backdrop, and everything inside a page (cards, panels, fields).
+   Dark mode has its own page background in dark-theme.css. */
+html:not([data-theme="dark"]) body {
+  background-color: #f8f9fa;
+}
+
+html:not([data-theme="dark"]) .min-h-screen.bg-white,
+html:not([data-theme="dark"]) .min-h-screen.bg-slate-50,
+html:not([data-theme="dark"]) .min-h-screen.bg-slate-100,
+html:not([data-theme="dark"]) .min-h-screen[class*="bg-gradient-to"],
+html:not([data-theme="dark"]) .min-h-screen[class*="bg-linear-to"] {
+  background-color: #f8f9fa;
+  background-image: none;
+}
+
+/* Pages that set the old near-white (#f7f9fb) inline. */
+html:not([data-theme="dark"]) .min-h-screen[style*="background: rgb(247, 249, 251)"],
+html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 249, 251)"] {
+  background-color: #f8f9fa !important;
+}
+
 /* Pointer cursor on everything clickable, app-wide. Tailwind leaves buttons
    with the plain arrow cursor, so until now only the buttons that happened
    to carry "cursor-pointer" showed the hand. Deciding it here, once, covers

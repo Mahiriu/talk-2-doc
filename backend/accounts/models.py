@@ -56,12 +56,48 @@ class User(AbstractUser):
         return bool(self.last_seen_at and self.last_seen_at >= online_cutoff())
 
 
+# Languages a doctor can list on their profile: English plus the major
+# languages of the Philippines. Mirrored in the frontend's
+# constants/languages.js — keep the two lists the same.
+LANGUAGE_CHOICES = [
+    "English",
+    "Filipino (Tagalog)",
+    "Cebuano (Bisaya)",
+    "Ilocano",
+    "Hiligaynon (Ilonggo)",
+    "Bikol",
+    "Waray",
+    "Kapampangan",
+    "Pangasinan",
+    "Kinaray-a",
+    "Chavacano",
+    "Maranao",
+    "Maguindanaon",
+    "Tausug",
+]
+
+
+def clean_languages(value):
+    """Normalizes a comma-separated language string: known languages only,
+    no duplicates, in the standard order. Raises ValueError naming anything
+    that is not on the list."""
+    picked = [part.strip() for part in (value or "").split(",") if part.strip()]
+    unknown = [p for p in picked if p not in LANGUAGE_CHOICES]
+    if unknown:
+        raise ValueError(f"Unknown language: {', '.join(unknown)}")
+    return ", ".join(lang for lang in LANGUAGE_CHOICES if lang in picked)
+
+
 class Doctor(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="doctor_profile")
     credentials = models.CharField(max_length=100, blank=True)
     # One or more specializations, stored comma-separated (e.g.
     # "Cardiology, Internal Medicine") — sized to hold every option at once.
     specialization = models.CharField(max_length=500, blank=True)
+    # Languages the doctor can hold a consultation in, stored comma-separated
+    # like specialization (e.g. "English, Filipino, Kapampangan"). The choices
+    # offered are LANGUAGE_CHOICES below.
+    languages = models.CharField(max_length=300, blank=True)
     work_experience_years = models.IntegerField(null=True, blank=True)
     bio = models.TextField(blank=True)
     education = models.CharField(max_length=100, blank=True)

@@ -5,6 +5,7 @@ import {
   MapPin,
   Hospital,
   Lightbulb,
+  Languages,
   GraduationCap,
   ClipboardList,
   Loader2,
@@ -301,6 +302,7 @@ export default function DoctorInfo() {
       education: doctorDetail?.education || "",
       practiceLocation: doctorDetail?.practice_location || "",
       hospitalName: doctorDetail?.hospital_name || "",
+      languages: doctorDetail?.languages || "",
       affiliations: getAffiliations(doctorDetail),
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
@@ -526,6 +528,16 @@ export default function DoctorInfo() {
                     </p>
                     <AffiliationList affiliations={doctor.affiliations} mutedColor={Colors.muted} />
                   </div>
+                </div>
+              )}
+
+              {doctor.languages && (
+                <div className="flex items-start gap-2 text-sm">
+                  <Languages size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
+                  <p>
+                    <span className="font-semibold">Languages:</span>{" "}
+                    <span style={{ color: Colors.muted }}>{doctor.languages}</span>
+                  </p>
                 </div>
               )}
 
