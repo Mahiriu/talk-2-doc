@@ -151,6 +151,19 @@ export async function registerDoctor(form, frontFile, backFile) {
   return res.data;
 }
 
+// Reads the PRC ID photos before the account exists so Step 2 can auto-fill
+// the license fields. Nothing is saved — the same photos go up again with
+// registerDoctor().
+export async function scanDoctorLicense(frontFile, backFile) {
+  const body = new FormData();
+  body.append("license_front", frontFile);
+  body.append("license_back", backFile);
+  const res = await api.post("/accounts/register/doctor/scan-license", body, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+}
+
 // Change the logged-in user's password. Backend re-checks the current
 // password and the 8-15 character rule itself, so a failure here (wrong
 // current password, rule violation) throws and the component surfaces it.

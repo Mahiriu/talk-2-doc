@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, ChevronDown, Eye, EyeOff } from "lucide-react";
+import { Camera, ChevronDown, CircleCheck, Eye, EyeOff, LoaderCircle, TriangleAlert, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { registerDoctor, extractError, logout, getMe } from "../api/authService"; // <-- service
+import { registerDoctor, scanDoctorLicense, extractError, logout, getMe } from "../api/authService"; // <-- service
 import {
   isValidName,
   isValidSuffix,
@@ -18,6 +18,8 @@ import { PH_REGIONS } from "../utils/phRegions";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
 import DatePicker from "../components/DatePicker";
+import CameraCaptureModal from "../components/CameraCaptureModal";
+import { prepareLicenseImage, IMAGE_ACCEPT } from "../utils/imageProcessing";
 
 const SESSION_KEY = "t2d_doctor_register";
 
@@ -182,6 +184,21 @@ function useFilePreview(file) {
 function DocumentUploadBox({ label, file, onSelect }) {
   const inputRef = useRef(null);
   const preview = useFilePreview(file);
+  const [dragging, setDragging] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [error, setError] = useState("");
+
+  // Every photo — picked, dropped or taken — is checked and shrunk here
+  // before the parent sees it, so a rejected file never replaces a good one.
+  const pick = async (picked) => {
+    if (!picked) return;
+    try {
+      setError("");
+      onSelect(await prepareLicenseImage(picked));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   return (
     <div>
@@ -191,13 +208,21 @@ function DocumentUploadBox({ label, file, onSelect }) {
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        className="flex h-24 w-28 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 px-2 text-center transition hover:bg-gray-100 hover:cursor-pointer"
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          pick(e.dataTransfer.files?.[0]);
+        }}
+        className="flex h-24 w-28 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-dashed bg-gray-50 px-2 text-center transition hover:bg-gray-100 hover:cursor-pointer"
+        style={{ borderColor: dragging ? TEAL : "#D1D5DB" }}
       >
         {preview ? (
           <img src={preview} alt={`${label} preview`} className="h-full w-full object-cover" />
         ) : (
           <>
-            <Camera className="h-5 w-5 text-gray-400" />
+            <Upload className="h-5 w-5 text-gray-400" />
             <span className="font-semibold leading-none" style={{ color: TEAL, fontSize: "11px" }}>
               Click to Upload
             </span>
@@ -205,29 +230,106 @@ function DocumentUploadBox({ label, file, onSelect }) {
               or drag and drop
             </span>
             <span className="leading-tight text-gray-400" style={{ fontSize: "9px" }}>
-              Max File Size: 10 MB
+              JPG, PNG, WEBP · Max 10 MB
             </span>
           </>
         )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setCameraOpen(true)}
+        className="mt-1.5 flex w-28 items-center justify-center gap-1 rounded-full border bg-white py-1 text-xs font-semibold transition hover:bg-teal-50 hover:cursor-pointer"
+        style={{ color: TEAL, borderColor: TEAL_BORDER }}
+      >
+        <Camera className="h-3.5 w-3.5" /> Use camera
       </button>
 
       <input
         ref={inputRef}
         type="file"
         className="hidden"
-        accept="image/*,.pdf"
-        onChange={(e) => onSelect(e.target.files?.[0] || null)}
+        accept={IMAGE_ACCEPT}
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          e.target.value = ""; // lets the same file be picked again after an error
+        }}
       />
-      {file && (
+      {file && !error && (
         <p className="mt-1 truncate text-gray-500" style={{ maxWidth: "7rem", fontSize: "11px" }}>
           {file.name}
         </p>
       )}
+      {error && (
+        <p className="mt-1 text-red-500" style={{ maxWidth: "7rem", fontSize: "11px" }}>{error}</p>
+      )}
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        label={label}
+        onCapture={pick}
+        onClose={() => setCameraOpen(false)}
+      />
     </div>
   );
 }
 
-function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFile, onPrev, onNext }) {
+// The scan only fills Step 2. Name and profession are used to warn, never to
+// overwrite what the doctor typed in Step 1.
+function namesMatch(a, b) {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  return x.includes(y) || y.includes(x);
+}
+
+function licenseScanWarnings(result, form) {
+  const warnings = [];
+  if (result.last_name && form.lName && !namesMatch(result.last_name, form.lName)) {
+    warnings.push(`The last name on your ID (${result.last_name}) doesn't match the one you entered (${form.lName}).`);
+  }
+  if (result.first_name && form.fName && !namesMatch(result.first_name, form.fName)) {
+    warnings.push(`The first name on your ID (${result.first_name}) doesn't match the one you entered (${form.fName}).`);
+  }
+  if (result.profession && !/physician|medicine/i.test(result.profession)) {
+    warnings.push(`Your ID lists the profession as "${result.profession}". Talk2Doc accounts are for licensed physicians.`);
+  }
+  return warnings;
+}
+
+function ScanStatus({ scan, form }) {
+  if (scan.status === "idle") return null;
+  if (scan.status === "scanning") {
+    return (
+      <p className="mt-3 flex items-center gap-2 text-xs text-gray-500" role="status">
+        <LoaderCircle className="h-4 w-4 animate-spin" style={{ color: TEAL }} />
+        Reading your license...
+      </p>
+    );
+  }
+  const ok = scan.status === "done";
+  const warnings = ok && scan.result ? licenseScanWarnings(scan.result, form) : [];
+  return (
+    <div
+      className="mt-3 rounded-lg border px-3 py-2 text-xs"
+      role="status"
+      style={
+        ok
+          ? { borderColor: TEAL_BORDER, backgroundColor: "#F0FAF8", color: "#0F5F55" }
+          : { borderColor: "#FCD34D", backgroundColor: "#FFFBEB", color: "#92400E" }
+      }
+    >
+      <p className="flex items-center gap-1.5 font-medium">
+        {ok ? <CircleCheck className="h-4 w-4 shrink-0" /> : <TriangleAlert className="h-4 w-4 shrink-0" />}
+        {scan.message}
+      </p>
+      {warnings.map((w) => (
+        <p key={w} className="mt-1 text-amber-700">{w}</p>
+      ))}
+    </div>
+  );
+}
+
+function Step2({ form, set, error, frontFile, onFrontSelect, backFile, onBackSelect, scan, onPrev, onNext }) {
   const setDate = (key) => (iso) => set(key)({ target: { value: iso } });
   const statuses = ["Active", "Expiring", "Expired"];
   const currentStatus = getLicenseStatus(form.regDate, form.expiryDate);
@@ -249,12 +351,18 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
           {uploadedCount}/2 uploaded
         </span>
       </div>
-      <p className="mt-1 text-xs text-gray-400">Upload clear photos of the front and back of your license.</p>
+      <p className="mt-1 text-xs text-gray-400">
+        Upload or take clear photos of the front and back of your PRC ID. We'll read the
+        details automatically and fill them in below. Your photos are processed by our AI
+        provider for this purpose only.
+      </p>
 
       <div className="mt-4 flex gap-5">
-        <DocumentUploadBox label="Front" file={frontFile} onSelect={setFrontFile} />
-        <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
+        <DocumentUploadBox label="Front" file={frontFile} onSelect={onFrontSelect} />
+        <DocumentUploadBox label="Back" file={backFile} onSelect={onBackSelect} />
       </div>
+
+      <ScanStatus scan={scan} form={form} />
 
       <div className="mt-5">
         <Field label="PRC License / Registration Number" required>
@@ -333,7 +441,9 @@ function Step2({ form, set, error, frontFile, setFrontFile, backFile, setBackFil
 
       <div className="mt-8 flex justify-between">
         <GhostButton onClick={onPrev}>Previous</GhostButton>
-        <GhostButton onClick={onNext} disabled={currentStatus === "Expired"}>Next</GhostButton>
+        <GhostButton onClick={onNext} disabled={currentStatus === "Expired" || scan.status === "scanning"}>
+          Next
+        </GhostButton>
       </div>
     </>
   );
@@ -476,6 +586,8 @@ const defaultDoctorSession = {
   agreeDpa: false,
 };
 
+const IDLE_SCAN = { status: "idle", message: "", result: null };
+
 export default function DoctorRegister() {
   const [saved] = useState(() => loadSession(SESSION_KEY, defaultDoctorSession));
   const [step, setStep] = useState(saved.step);
@@ -492,6 +604,67 @@ export default function DoctorRegister() {
   // away and back; everything else on this page is restored.
   const [frontFile, setFrontFile] = useState(null);
   const [backFile, setBackFile] = useState(null);
+
+  // The scan runs from the file handlers (not an effect) once both photos
+  // are in. scanIdRef makes sure an older, slower scan can't overwrite the
+  // result of a newer one when a photo is replaced mid-scan.
+  const [scan, setScan] = useState(IDLE_SCAN);
+  const scanIdRef = useRef(0);
+
+  const runScan = async (front, back) => {
+    const id = ++scanIdRef.current;
+    setScan({ status: "scanning", message: "", result: null });
+    try {
+      const r = await scanDoctorLicense(front, back);
+      if (id !== scanIdRef.current) return;
+      if (!r.is_prc_id) {
+        setScan({
+          status: "error",
+          message: "These photos don't look like a PRC ID. Please check them, or enter your details manually.",
+          result: null,
+        });
+        return;
+      }
+      const filled = Boolean(r.registration_number || r.registration_date || r.expiry_date);
+      if (filled) {
+        setForm((f) => ({
+          ...f,
+          regNumber: r.registration_number || f.regNumber,
+          regDate: r.registration_date || f.regDate,
+          expiryDate: r.expiry_date || f.expiryDate,
+        }));
+      }
+      setScan({
+        status: filled ? "done" : "error",
+        message: filled
+          ? "Details filled in from your ID. Please check them and correct any mistakes."
+          : "We couldn't read the details from your photos. Please enter them manually.",
+        result: r,
+      });
+    } catch (err) {
+      if (id !== scanIdRef.current) return;
+      setScan({ status: "error", message: extractError(err), result: null });
+    }
+  };
+
+  // Each photo arrives after it has been shrunk (asynchronously), so the
+  // handler that receives it can be from an older render. The ref always
+  // holds both latest photos, so whichever arrives second starts the scan.
+  const photosRef = useRef({ front: null, back: null });
+
+  const selectFront = (file) => {
+    photosRef.current.front = file;
+    setFrontFile(file);
+    const { back } = photosRef.current;
+    if (file && back) runScan(file, back);
+  };
+
+  const selectBack = (file) => {
+    photosRef.current.back = file;
+    setBackFile(file);
+    const { front } = photosRef.current;
+    if (file && front) runScan(front, file);
+  };
   const [agree, setAgree] = useState(Boolean(saved.agree));
   const [agreeDpa, setAgreeDpa] = useState(Boolean(saved.agreeDpa));
 
@@ -663,9 +836,10 @@ export default function DoctorRegister() {
             set={set}
             error={error}
             frontFile={frontFile}
-            setFrontFile={setFrontFile}
+            onFrontSelect={selectFront}
             backFile={backFile}
-            setBackFile={setBackFile}
+            onBackSelect={selectBack}
+            scan={scan}
             onPrev={() => goTo(1)}
             onNext={() => { if (validateStep2()) goTo(3); }}
           />
