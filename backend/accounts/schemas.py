@@ -28,6 +28,15 @@ class DoctorRegisterSchema(Schema):
     registration_date: date
     expiry_date: date
 
+class LicenseScanOutSchema(Schema):
+    is_prc_id: bool
+    registration_number: str
+    registration_date: str
+    expiry_date: str
+    first_name: str
+    last_name: str
+    profession: str
+
 class LoginSchema(Schema):
     email: str
     password: str

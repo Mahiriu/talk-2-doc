@@ -16,6 +16,7 @@ from ninja.pagination import paginate, PageNumberPagination
 from django.db import transaction
 from django.db.models import Q
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
+from .image_utils import clean_license_image
 from .requirements import REQUIREMENT_CHOICES, REQUIREMENT_LABELS, VALID_REQUIREMENT_CODES
 from .schemas import (
     DoctorAffiliationInSchema,
@@ -128,6 +129,9 @@ def submit_license(
             raise HttpError(400, "Expiry date must be after registration date.")
         if data.expiry_date > data.registration_date + relativedelta(years=3):
             raise HttpError(400, "Medical license validity cannot exceed 3 years from the date of registration.")
+
+    license_front = clean_license_image(license_front, "front")
+    license_back = clean_license_image(license_back, "back")
 
     has_prior_license = doctor.licenses.exists()
 

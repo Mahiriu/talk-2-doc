@@ -6,13 +6,15 @@ import string
 import urllib.parse
 from collections import Counter
 from datetime import timedelta
+import requests
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
+from ninja.throttling import AnonRateThrottle
 from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
-    PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
+    PatientRegisterSchema, DoctorRegisterSchema, LicenseScanOutSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     DoctorFilterOptionsSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
@@ -36,6 +38,8 @@ from django.db.models import Q, Count
 from django.utils import timezone
 from appointments.models import Appointment
 from doctors.models import DoctorLicense
+from doctors.image_utils import clean_license_image
+from doctors.license_ocr import read_license
 from core.models import ActivityLog
 from core.services import log_activity
 from notifications.models import Notification
@@ -304,6 +308,28 @@ def register_patient(
         "user": user,
     }
 
+# Reads a PRC ID before the account exists, so Step 2 of DoctorRegister can
+# auto-fill the license fields. Public by necessity, hence the throttle: each
+# call is a paid OpenAI request. Nothing is saved here — the photos are
+# uploaded again with the actual registration.
+@router.post(
+    "/register/doctor/scan-license",
+    response=LicenseScanOutSchema,
+    throttle=[AnonRateThrottle("5/m")],
+)
+def scan_doctor_license(
+    request,
+    license_front: UploadedFile = File(...),
+    license_back: UploadedFile = File(...),
+):
+    front = clean_license_image(license_front, "front")
+    back = clean_license_image(license_back, "back")
+    try:
+        return read_license(front.read(), back.read())
+    except requests.RequestException:
+        logger.exception("License scan failed")
+        raise HttpError(502, "We couldn't read your license right now. Please enter the details manually.")
+
 # doctor registration
 @router.post("/register/doctor", response=TokenOutSchema)
 def register_doctor(
@@ -322,6 +348,9 @@ def register_doctor(
         raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
     if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
         raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+
+    license_front = clean_license_image(license_front, "front")
+    license_back = clean_license_image(license_back, "back")
 
     with transaction.atomic():
         user = User.objects.create_user(
