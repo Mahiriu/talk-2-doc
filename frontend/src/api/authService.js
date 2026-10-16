@@ -16,16 +16,22 @@
 // ---------------------------------------------------------------------------
 
 import api from "./axios";
+import { queryClient } from "./queryClient";
 
 // --- Token helpers ---------------------------------------------------------
 // Small wrappers so no component has to remember the localStorage key names.
 
+// Both of these start a new session (every caller is a log in or sign up),
+// so the data cache from any earlier session is emptied first — one account
+// never sees another's cached data, even in a shared browser.
 export function saveTokens({ access, refresh }) {
+  queryClient.clear();
   if (access) localStorage.setItem("access", access);
   if (refresh) localStorage.setItem("refresh", refresh);
 }
 
 export function clearTokens() {
+  queryClient.clear();
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");

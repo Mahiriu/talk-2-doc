@@ -32,7 +32,6 @@ import {
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
 import { downloadEmrPdf } from "../utils/emrPdf";
-import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import DatePicker from "../components/DatePicker";
 import { isValidPhone } from "../utils/validators";
@@ -966,7 +965,6 @@ export default function PatientProfile() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="profile" />
 
       {/* ===================== MAIN ===================== */}
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">

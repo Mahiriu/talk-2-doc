@@ -36,7 +36,6 @@ import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
-import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
@@ -1392,7 +1391,6 @@ function AuditLogsPage({ role, onBack }) {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <button type="button" onClick={onBack} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
@@ -1605,7 +1603,6 @@ export default function Settings() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <button

@@ -24,7 +24,6 @@ import {
 } from "../api/notificationHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getCurrentUser } from "../api/authService";
-import Navbar from "../components/Navbar";
 import AdminHeader from "../components/AdminHeader";
 
 const NOTIFICATIONS_POLL_MS = 30000;
@@ -251,7 +250,7 @@ export default function Notifications() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      {isStaff ? <AdminHeader active="alerts" /> : <Navbar active="alerts" />}
+      {isStaff && <AdminHeader active="alerts" />}
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex items-start justify-between gap-3">

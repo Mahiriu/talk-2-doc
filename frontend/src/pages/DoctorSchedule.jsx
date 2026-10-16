@@ -16,7 +16,6 @@ import {
   updateRate,
   getMyDoctorProfile,
 } from "../api/doctorProfileHandler";
-import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 
 const DocDash = {
@@ -551,7 +550,6 @@ export default function DoctorSchedule() {
 
   return (
     <div className="min-h-screen w-full pb-20" style={{ background: DocDash.page, color: DocDash.textDark }}>
-      <Navbar active="profile" />
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
         {/* Navigation Breadcrumb */}

@@ -104,11 +104,9 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
 @keyframes t2d-page-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -124,12 +122,21 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
 }
 
 .t2d-page-transition {
-  /* No fill-mode: once the animation ends, `transform` must fully revert to
-     its unset (none) state, not linger at translateY(0) — a lingering
-     non-none transform on this wrapper would create a new containing block
-     and break every `position: fixed` overlay nested inside it (CallStub,
+  /* A short opacity-only fade: enough to soften the swap without feeling
+     like a page load. Opacity only, never transform — a transform on this
+     wrapper, even mid-animation, would create a new containing block and
+     break every position: fixed overlay nested inside it (CallStub,
      JoinCallModal, etc. all use fixed inset-0 to cover the viewport). */
-  animation: t2d-page-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: t2d-page-in 0.14s ease-out;
+}
+
+/* Pages under the shared navbar (NavbarLayout in App.jsx) each still have
+   their own min-h-screen wrapper. Below the navbar that would make every
+   page a navbar's height taller than the screen, so here it fills the space
+   that is left instead. */
+.t2d-shell-page > .min-h-screen {
+  min-height: 0;
+  flex: 1 0 auto;
 }
 
 .animate-modal-in {

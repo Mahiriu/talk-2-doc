@@ -13,7 +13,6 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useClickOutside } from "../hooks/useClickOutside";
 import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import PatientDetailModal from "../components/PatientDetailModal";
-import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -147,7 +146,6 @@ export default function PatientRecords() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="records" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>

@@ -26,7 +26,6 @@ import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getPatientHealthHistory, savePatientHealthHistory } from "../api/emrHandler";
 import { isValidPhone } from "../utils/validators";
 import StatusModal from "../components/StatusModal";
-import Navbar from "../components/Navbar";
 import DatePicker from "../components/DatePicker";
 import { PresenceLabel } from "../components/PresenceBadge";
 import { getAffiliations } from "../utils/affiliations";
@@ -713,7 +712,6 @@ export default function PatientBooking() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      <Navbar active="dashboard" />
 
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">

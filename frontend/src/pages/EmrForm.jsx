@@ -17,7 +17,6 @@ import {
   getPatientHealthHistory,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
-import Navbar from "../components/Navbar";
 import DatePicker from "../components/DatePicker";
 
 const Colors = {
@@ -697,7 +696,6 @@ export default function EmrForm() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="records" />
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
         <button

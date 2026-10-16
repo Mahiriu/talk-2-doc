@@ -37,7 +37,6 @@ import {
   submitForVerification,
   getMyVerificationHistory,
 } from "../api/doctorProfileHandler";
-import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import RenewLicenseModal from "../components/RenewLicenseModal";
 import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
@@ -1205,7 +1204,6 @@ export default function DoctorProfile() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: DocDash.page, color: DocDash.textDark }}>
-      <Navbar active="profile" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <h1 className="mb-6 text-lg sm:text-xl font-bold">

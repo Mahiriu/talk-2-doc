@@ -1,7 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { X, Tag, Cookie, Activity } from "lucide-react";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 
 const cookieTypes = [
   {
@@ -52,7 +51,6 @@ export default function CookiesPolicy() {
 
   return (
     <div className="flex flex-col min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
-      <Navbar />
 
       <main className="flex-1 mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
         <div className="flex justify-start gap-3">

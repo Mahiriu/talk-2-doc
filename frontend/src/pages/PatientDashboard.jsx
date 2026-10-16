@@ -24,9 +24,9 @@ import { listMyEmr, listPrescriptions } from "../api/emrHandler";
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useQuery } from "@tanstack/react-query";
+import { AUTO_REFRESH_MS, userKey } from "../api/queryClient";
 import { useOnlineDoctors } from "../hooks/usePresence";
-import { useAutoRefresh } from "../hooks/useAutoRefresh";
-import Navbar from "../components/Navbar";
 import DashboardSearch from "../components/DashboardSearch";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
@@ -102,6 +102,10 @@ const Colors = {
 };
 
 const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
+
+// Stands in for a list that has not loaded yet. One shared empty array (not a
+// new [] each render), so memos that depend on it don't rerun for nothing.
+const NONE = [];
 const cardStyle = { border: `1px solid ${Colors.cardBorder}` };
 
 // Preview counts — the full lists live on Appointments, Profile and
@@ -286,21 +290,67 @@ export default function PatientDashboard() {
   const user = getCurrentUser();
   const firstName = user?.first_name?.trim() || "Patient";
 
-  // Active = everything still ahead of the patient (the Appointments page's
-  // Upcoming + Soon tabs), soonest first.
-  const [active, setActive] = useState([]);
-  const [activeCount, setActiveCount] = useState(0);
-  const [archive, setArchive] = useState([]);
-  const [cancelled, setCancelled] = useState([]);
-  const [cancellationStatus, setCancellationStatus] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  // The dashboard's data comes from the shared cache (api/queryClient.js):
+  // coming back to the dashboard shows the last data at once and refreshes
+  // it quietly, instead of starting from "Loading…" every visit.
+  const me = userKey(user);
 
-  const [records, setRecords] = useState([]); // latest EMRs, each with its prescriptions
-  const [recordsLoading, setRecordsLoading] = useState(true);
+  // Appointments: the first page of each tab is plenty for a dashboard, and
+  // `count` still gives the true totals. Refreshed every few seconds while
+  // the tab is visible, so a doctor's accept, reschedule or cancellation
+  // shows up without a manual reload.
+  const appointmentsQuery = useQuery({
+    queryKey: [...me, "patient-dashboard", "appointments"],
+    queryFn: async () => {
+      const [upcoming, soon, archived, cancelledPage, cancellations] = await Promise.all([
+        getPatientAppointments({ tab: "upcoming", page: 1 }),
+        getPatientAppointments({ tab: "soon", page: 1 }),
+        getPatientAppointments({ tab: "archive", page: 1 }),
+        getPatientAppointments({ tab: "cancelled", page: 1 }),
+        getCancellationStatus().catch(() => null),
+      ]);
+      return {
+        // Active = everything still ahead of the patient (the Appointments
+        // page's Upcoming + Soon tabs), soonest first.
+        active: [...upcoming.items, ...soon.items],
+        activeCount: upcoming.count + soon.count,
+        archive: archived.items,
+        cancelled: cancelledPage.items,
+        cancellationStatus: cancellations,
+      };
+    },
+    refetchInterval: AUTO_REFRESH_MS,
+  });
+  const active = appointmentsQuery.data?.active ?? NONE;
+  const activeCount = appointmentsQuery.data?.activeCount ?? 0;
+  const archive = appointmentsQuery.data?.archive ?? NONE;
+  const cancelled = appointmentsQuery.data?.cancelled ?? NONE;
+  const cancellationStatus = appointmentsQuery.data?.cancellationStatus ?? null;
+  const loading = appointmentsQuery.isPending;
+  // A failed background refresh keeps what is already on screen.
+  const error = appointmentsQuery.data ? "" : appointmentsQuery.error?.message || "";
 
-  const [doctors, setDoctors] = useState([]);
-  const [doctorsLoading, setDoctorsLoading] = useState(true);
+  // What the patient's doctors have written for them, each with its
+  // prescriptions. Independent of the appointments, so a failure here only
+  // empties this one card.
+  const recordsQuery = useQuery({
+    queryKey: [...me, "patient-dashboard", "records"],
+    queryFn: async () => {
+      const latest = ((await listMyEmr()) ?? []).slice(0, RECORDS_PREVIEW);
+      const prescriptions = await Promise.all(latest.map((e) => listPrescriptions(e.id).catch(() => [])));
+      return latest.map((e, i) => ({ ...e, prescriptions: prescriptions[i] ?? [] }));
+    },
+  });
+  const records = recordsQuery.data ?? NONE;
+  const recordsLoading = recordsQuery.isPending;
+
+  // Every doctor on Talk2Doc (public, so not tied to the account).
+  const doctorsQuery = useQuery({
+    queryKey: ["doctors", "dashboard-list"],
+    queryFn: async () => ((await searchDoctors({})).items ?? []).map(mapDoctor),
+  });
+  const doctors = doctorsQuery.data ?? NONE;
+  const doctorsLoading = doctorsQuery.isPending;
 
   const [callNotice, setCallNotice] = useState(null);
   const [deletionRequest, setDeletionRequest] = useState(null);
@@ -312,66 +362,6 @@ export default function PatientDashboard() {
     getMyDeletionRequest()
       .then(setDeletionRequest)
       .catch(() => {});
-  }, []);
-
-  // Re-fetches the appointments below so a doctor's accept, reschedule or
-  // cancellation shows up without a manual reload.
-  const refreshTick = useAutoRefresh();
-
-  // Appointments: the first page of each tab is plenty for a dashboard, and
-  // `count` still gives the true totals.
-  useEffect(() => {
-    let alive = true;
-    Promise.all([
-      getPatientAppointments({ tab: "upcoming", page: 1 }),
-      getPatientAppointments({ tab: "soon", page: 1 }),
-      getPatientAppointments({ tab: "archive", page: 1 }),
-      getPatientAppointments({ tab: "cancelled", page: 1 }),
-      getCancellationStatus().catch(() => null),
-    ])
-      .then(([upcoming, soon, archived, cancelledPage, cancellations]) => {
-        if (!alive) return;
-        setActive([...upcoming.items, ...soon.items]);
-        setActiveCount(upcoming.count + soon.count);
-        setArchive(archived.items);
-        setCancelled(cancelledPage.items);
-        setCancellationStatus(cancellations);
-        setError("");
-      })
-      // A failed background refresh keeps what's already on screen.
-      .catch((err) => alive && refreshTick === 0 && setError(err.message))
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [refreshTick]);
-
-  // What the patient's doctors have written for them. Independent of the
-  // appointments above, so a failure here only empties this one card.
-  useEffect(() => {
-    let alive = true;
-    listMyEmr()
-      .then(async (emrs) => {
-        const latest = (emrs ?? []).slice(0, RECORDS_PREVIEW);
-        const prescriptions = await Promise.all(latest.map((e) => listPrescriptions(e.id).catch(() => [])));
-        if (alive) setRecords(latest.map((e, i) => ({ ...e, prescriptions: prescriptions[i] ?? [] })));
-      })
-      .catch(() => {})
-      .finally(() => alive && setRecordsLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    searchDoctors({})
-      .then((results) => alive && setDoctors((results.items ?? []).map(mapDoctor)))
-      .catch(() => {})
-      .finally(() => alive && setDoctorsLoading(false));
-    return () => {
-      alive = false;
-    };
   }, []);
 
   // Activity status. Every doctor arrives with it as of page load; the poll
@@ -521,7 +511,6 @@ export default function PatientDashboard() {
 
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-slate-50 via-white to-teal-100/40" style={{ color: Colors.textDark }}>
-      <Navbar active="dashboard" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

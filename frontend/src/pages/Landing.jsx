@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { ChevronDown, Check } from "lucide-react";
 import CookiesModal from "./CookiesModal";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 import Hero from "../assets/hero-pic.png";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 
@@ -204,7 +203,6 @@ const Landing = ({ infoOnly = false }) => {
 return (
 
   <div className="flex flex-col min-h-screen font-sans bg-slate-100 text-slate-800">
-    <Navbar />
     <main className={`flex-1 w-full ${infoOnly ? "pt-12" : ""}`}>
 
 {!infoOnly && (<>

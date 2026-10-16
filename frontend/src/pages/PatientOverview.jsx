@@ -15,6 +15,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 
+import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
@@ -26,7 +27,6 @@ import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
 import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 import { AffiliationSummary } from "../components/HospitalAffiliations";
@@ -181,6 +181,35 @@ const WEEKDAY_CHIPS = [
   { label: "Sun", key: "sunday" },
 ];
 
+// Every bookable doctor matching `term` (name, place or specialization —
+// the backend's `search`), ready for the cards. Each card shows a
+// weekly-availability preview and a starting fee, so every listed doctor's
+// schedule and rates are fetched too, in parallel (the same public endpoints
+// the detail and booking pages use). Specialization and region filters are
+// applied afterwards, on this list, since both are free text on a profile.
+async function fetchDirectory(term) {
+  const data = await searchDoctors({ location: term });
+  const items = data.items ?? [];
+  const [availabilityByDoctor, ratesByDoctor] = await Promise.all([
+    Promise.all(items.map((doc) => getDoctorAvailability(doc.id).catch(() => []))),
+    Promise.all(items.map((doc) => getDoctorRates(doc.id).catch(() => []))),
+  ]);
+  return items.map((doc, i) => {
+    const weekdays = new Set(
+      (availabilityByDoctor[i] ?? [])
+        .filter((slot) => slot && slot.is_active !== false)
+        .map((slot) => String(slot.day_of_week || "").toLowerCase().trim())
+    );
+    const rates = ratesByDoctor[i] ?? [];
+    const cheapestFee = rates.length ? rates.reduce((min, r) => Math.min(min, r.rate_amount), Infinity) : null;
+    return mapDoctor(doc, weekdays, cheapestFee);
+  });
+}
+
+// Stands in for a list that has not loaded yet. One shared empty array (not a
+// new [] each render), so memos that depend on it don't rerun for nothing.
+const NONE = [];
+
 // Maps the API's Doctor shape (first_name/last_name/specialization/practice_location/...)
 // to the shape DoctorCards/Avatar/DoctorInfo expect (name/location/specialty/...).
 function mapDoctor(doctor, availableWeekdays, cheapestFee) {
@@ -300,6 +329,8 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const initialQuery = searchParams.get("q")?.trim() || "";
   // Search + results state (replaces the sampleDocs constant)
   const [query, setQuery] = useState(initialQuery);
+  // What was last searched for (the box above holds what is being typed).
+  const [searchTerm, setSearchTerm] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const listTopRef = useRef(null);
 
@@ -310,9 +341,6 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
     if (location.key !== "default") navigate(-1);
     else navigate("/patient-dashboard");
   };
-  const [docs, setDocs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [deletionRequest, setDeletionRequest] = useState(null);
   const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
 
@@ -346,9 +374,6 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const filtersRef = useRef(null);
   const locationRef = useRef(null);
 
-  // Guards against an older request's response overwriting a newer one.
-  const requestIdRef = useRef(0);
-
   useEffect(() => {
     function handleOutsideClick(e) {
       if (filtersRef.current && !filtersRef.current.contains(e.target)) setFiltersOpen(false);
@@ -358,74 +383,26 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
     return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
-  // `location` is sent to the backend as its `search` param, which matches
-  // doctor name, practice location, AND specialization — so this one box
-  // covers "search doctors by name" as well as "search by specialty".
-  // Specialization/region are never sent to the backend — both are free text
-  // on the doctor's profile, so they're matched client-side (see
-  // specialtyMatchesSpecialization/locationMatchesRegion) against every
-  // fetched doctor instead.
-  const runSearch = async (q, { silent = false } = {}) => {
-    const requestId = ++requestIdRef.current;
-    if (!silent) {
-      setLoading(true);
-      setPage(1);
-    }
-    setError("");
+  // The list comes from the shared cache (api/queryClient.js), one entry per
+  // search: coming back to this page shows the doctors at once and refreshes
+  // them quietly (also when the browser tab is focused again, so schedule
+  // changes show up). A new search loads its own entry.
+  const directoryQuery = useQuery({
+    queryKey: ["doctors", "directory", searchTerm],
+    queryFn: () => fetchDirectory(searchTerm),
+  });
+  const docs = directoryQuery.data ?? NONE;
+  const loading = directoryQuery.isPending;
+  const error = directoryQuery.data ? "" : directoryQuery.error?.message || "";
 
-    try {
-      const data = await searchDoctors({ location: q });
-      if (requestIdRef.current !== requestId) return;
-      // Expected shape: { items: [...], count: <number> }.
-      const items = data.items ?? [];
-
-      // Each card shows a weekly-availability preview and a starting fee, so
-      // fetch every listed doctor's schedule and rates in parallel (same
-      // public endpoints the detail and booking pages already use) rather
-      // than leaving those spots empty.
-      const [availabilityByDoctor, ratesByDoctor] = await Promise.all([
-        Promise.all(items.map((doc) => getDoctorAvailability(doc.id).catch(() => []))),
-        Promise.all(items.map((doc) => getDoctorRates(doc.id).catch(() => []))),
-      ]);
-      if (requestIdRef.current !== requestId) return;
-
-      setDocs(
-        items.map((doc, i) => {
-          const weekdays = new Set(
-            (availabilityByDoctor[i] ?? [])
-              .filter((slot) => slot && slot.is_active !== false)
-              .map((slot) => String(slot.day_of_week || "").toLowerCase().trim())
-          );
-          const rates = ratesByDoctor[i] ?? [];
-          const cheapestFee = rates.length
-            ? rates.reduce((min, r) => Math.min(min, r.rate_amount), Infinity)
-            : null;
-          return mapDoctor(doc, weekdays, cheapestFee);
-        })
-      );
-    } catch (err) {
-      if (requestIdRef.current === requestId) setError(err.message);
-    } finally {
-      if (requestIdRef.current === requestId && !silent) setLoading(false);
-    }
+  // Runs what is typed in the box. Searching the same words again refreshes
+  // them rather than doing nothing.
+  const handleSearch = () => {
+    setPage(1);
+    const term = query.trim();
+    if (term === searchTerm) directoryQuery.refetch();
+    else setSearchTerm(term);
   };
-
-  // Load every registered doctor on first render.
-  useEffect(() => {
-    runSearch(initialQuery);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Re-fetch doctor schedules when returning to this tab so availability updates are immediate
-  useEffect(() => {
-    const handleFocus = () => {
-      runSearch(query, { silent: true });
-    };
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
-  }, [query]);
-
-  const handleSearch = () => runSearch(query);
 
   const handleSearchKeyDown = (e) => {
     if (e.key === "Enter") {
@@ -502,7 +479,6 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
 
   return (
     <div className="flex flex-col min-h-screen bg-white text-gray-800">
-      <Navbar />
 
       <main className="flex-1 w-full mx-auto max-w-6xl px-4 pb-16 pt-6 md:px-6 md:pt-10">
         {/* Patients-only version: a Back button in the top-left corner. On a

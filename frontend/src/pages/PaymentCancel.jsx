@@ -4,7 +4,6 @@ import { XCircle, Loader2 } from "lucide-react";
 import { startCheckout } from "../api/paymentHandler";
 import { updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import Navbar from "../components/Navbar";
 
 const Colors = {
   green: "#2bb673",
@@ -53,7 +52,6 @@ export default function PaymentCancel() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      <Navbar active="dashboard" />
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8 text-center">
           <XCircle size={48} className="mx-auto mb-4" style={{ color: Colors.red }} />
