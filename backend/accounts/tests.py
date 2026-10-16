@@ -1,11 +1,18 @@
+import json
+from unittest.mock import MagicMock, patch
+
+import requests
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
+from doctors.testing import license_photo
+
 
 class DoctorRegistrationPrcTests(TestCase):
-    def _post_doctor(self, license_number):
-        front = SimpleUploadedFile("front.jpg", b"fake_front", content_type="image/jpeg")
-        back = SimpleUploadedFile("back.jpg", b"fake_back", content_type="image/jpeg")
+    def _post_doctor(self, license_number, front=None):
+        front = front or license_photo("front.jpg")
+        back = license_photo("back.jpg")
         return self.client.post(
             "/api/accounts/register/doctor",
             data={
@@ -36,6 +43,69 @@ class DoctorRegistrationPrcTests(TestCase):
     def test_register_doctor_rejects_letters_prc(self):
         resp = self._post_doctor("ABC1234")
         self.assertIn(resp.status_code, (400, 422))
+
+    def test_register_doctor_rejects_non_image_license(self):
+        fake = SimpleUploadedFile("front.jpg", b"not an image", content_type="image/jpeg")
+        resp = self._post_doctor("1234567", front=fake)
+        self.assertEqual(resp.status_code, 400)
+
+
+class DoctorLicenseScanTests(TestCase):
+    URL = "/api/accounts/register/doctor/scan-license"
+
+    def setUp(self):
+        cache.clear()  # the scan throttle keeps its count in the cache
+
+    def _scan(self, front=None, back=None):
+        return self.client.post(self.URL, data={
+            "license_front": front or license_photo("front.jpg"),
+            "license_back": back or license_photo("back.jpg"),
+        })
+
+    def _openai_reply(self, mock_requests, fields):
+        mock_requests.post.return_value = MagicMock(
+            ok=True,
+            json=lambda: {"choices": [{"message": {"content": json.dumps(fields)}}]},
+        )
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_returns_license_fields(self, mock_requests):
+        self._openai_reply(mock_requests, {
+            "is_prc_id": True, "registration_number": "0123456",
+            "registration_date": "2024-03-15", "expiry_date": "2027-03-15",
+            "first_name": "Juan", "last_name": "Dela Cruz", "profession": "Physician",
+        })
+        resp = self._scan()
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["is_prc_id"])
+        self.assertEqual(data["registration_number"], "0123456")
+        self.assertEqual(data["registration_date"], "2024-03-15")
+        self.assertEqual(data["expiry_date"], "2027-03-15")
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_blanks_values_in_the_wrong_format(self, mock_requests):
+        self._openai_reply(mock_requests, {
+            "is_prc_id": True, "registration_number": "12345678",
+            "registration_date": "15/03/2024", "expiry_date": "2027-03-15",
+        })
+        data = self._scan().json()
+        self.assertEqual(data["registration_number"], "")
+        self.assertEqual(data["registration_date"], "")
+        self.assertEqual(data["expiry_date"], "2027-03-15")
+
+    def test_scan_rejects_pdf(self):
+        pdf = SimpleUploadedFile("front.pdf", b"%PDF-1.4 fake", content_type="application/pdf")
+        self.assertEqual(self._scan(front=pdf).status_code, 400)
+
+    def test_scan_rejects_tiny_image(self):
+        tiny = license_photo("front.jpg", size=(300, 200))
+        self.assertEqual(self._scan(front=tiny).status_code, 400)
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_returns_502_when_openai_fails(self, mock_requests):
+        mock_requests.post.side_effect = requests.Timeout("timed out")
+        self.assertEqual(self._scan().status_code, 502)
 
 
 class EmailVerificationSubaddressTests(TestCase):
