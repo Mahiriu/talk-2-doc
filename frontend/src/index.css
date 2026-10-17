@@ -410,6 +410,68 @@ html[data-theme="dark"] {
   animation: t2d-guide-topic-flash 0.9s ease-in-out 2;
 }
 
+/* Scan result pop-up (ScanFilledModal): the backdrop fades in and out, and
+   the checkmark draws itself — the circle first, then the tick — with a
+   small pop as it completes. The dash lengths are each path's length. */
+@keyframes t2d-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes t2d-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.t2d-fade-in {
+  animation: t2d-fade-in 0.25s ease-out both;
+}
+
+.t2d-fade-out {
+  animation: t2d-fade-out 0.25s ease-in both;
+}
+
+@keyframes t2d-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes t2d-check-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.t2d-check {
+  transform-origin: center;
+  animation: t2d-check-pop 0.3s ease-out 0.85s both;
+}
+
+.t2d-check-circle {
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: t2d-check-draw 0.55s cubic-bezier(0.65, 0, 0.45, 1) 0.1s forwards;
+}
+
+.t2d-check-mark {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: t2d-check-draw 0.35s cubic-bezier(0.65, 0, 0.45, 1) 0.6s forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2d-page-transition,
   .animate-modal-in,
@@ -418,8 +480,18 @@ html[data-theme="dark"] {
   .t2d-guide-topic-open,
   .t2d-option-pulse:hover,
   .t2d-option-pulse:focus-visible,
-  .t2d-guide-searching {
+  .t2d-guide-searching,
+  .t2d-fade-in,
+  .t2d-fade-out,
+  .t2d-check,
+  .t2d-check-circle,
+  .t2d-check-mark {
     animation: none;
+  }
+  /* No drawing animation: show the checkmark already drawn. */
+  .t2d-check-circle,
+  .t2d-check-mark {
+    stroke-dashoffset: 0;
   }
   html {
     scroll-behavior: auto;

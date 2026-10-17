@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, ChevronDown, CircleCheck, Eye, EyeOff, LoaderCircle, TriangleAlert, Upload } from "lucide-react";
+import { Camera, ChevronDown, Eye, EyeOff, LoaderCircle, TriangleAlert, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerDoctor, scanDoctorLicense, extractError, logout, getMe } from "../api/authService"; // <-- service
 import {
@@ -17,6 +17,7 @@ import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import { PH_REGIONS } from "../utils/phRegions";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
+import ScanFilledModal from "../components/ScanFilledModal";
 import DatePicker from "../components/DatePicker";
 import CameraCaptureModal from "../components/CameraCaptureModal";
 import { prepareLicenseImage, IMAGE_ACCEPT } from "../utils/imageProcessing";
@@ -296,6 +297,10 @@ function licenseScanWarnings(result, form) {
   return warnings;
 }
 
+// What the scan found that the doctor should double-check, one bullet each:
+// a scan problem (not a PRC ID, unreadable, server error) or a mismatch
+// with Step 1. A clean scan shows nothing here — its confirmation is the
+// ScanFilledModal pop-up.
 function ScanStatus({ scan, form }) {
   if (scan.status === "idle") return null;
   if (scan.status === "scanning") {
@@ -306,25 +311,28 @@ function ScanStatus({ scan, form }) {
       </p>
     );
   }
-  const ok = scan.status === "done";
-  const warnings = ok && scan.result ? licenseScanWarnings(scan.result, form) : [];
+  const issues =
+    scan.status === "done"
+      ? scan.result
+        ? licenseScanWarnings(scan.result, form)
+        : []
+      : [scan.message];
+  if (!issues.length) return null;
   return (
     <div
-      className="mt-3 rounded-lg border px-3 py-2 text-xs"
+      className="mt-3 rounded-lg border bg-white px-3 py-2 text-xs"
       role="status"
-      style={
-        ok
-          ? { borderColor: TEAL_BORDER, backgroundColor: "#F0FAF8", color: "#0F5F55" }
-          : { borderColor: "#FCD34D", backgroundColor: "#FFFBEB", color: "#92400E" }
-      }
+      style={{ borderColor: TEAL_BORDER }}
     >
-      <p className="flex items-center gap-1.5 font-medium">
-        {ok ? <CircleCheck className="h-4 w-4 shrink-0" /> : <TriangleAlert className="h-4 w-4 shrink-0" />}
-        {scan.message}
+      <p className="flex items-center gap-1.5 font-medium text-amber-700">
+        <TriangleAlert className="h-4 w-4 shrink-0" />
+        Please check before continuing:
       </p>
-      {warnings.map((w) => (
-        <p key={w} className="mt-1 text-amber-700">{w}</p>
-      ))}
+      <ul className="mt-1 list-disc space-y-0.5 pl-9 text-amber-700">
+        {issues.map((issue) => (
+          <li key={issue}>{issue}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -609,6 +617,8 @@ export default function DoctorRegister() {
   // are in. scanIdRef makes sure an older, slower scan can't overwrite the
   // result of a newer one when a photo is replaced mid-scan.
   const [scan, setScan] = useState(IDLE_SCAN);
+  // Shows the "Details filled in" pop-up after a scan fills the form.
+  const [filledNotice, setFilledNotice] = useState(false);
   const scanIdRef = useRef(0);
 
   const runScan = async (front, back) => {
@@ -633,6 +643,7 @@ export default function DoctorRegister() {
           regDate: r.registration_date || f.regDate,
           expiryDate: r.expiry_date || f.expiryDate,
         }));
+        setFilledNotice(true);
       }
       setScan({
         status: filled ? "done" : "error",
@@ -860,6 +871,8 @@ export default function DoctorRegister() {
           />
         )}
       </div>
+
+      <ScanFilledModal open={filledNotice} onClose={() => setFilledNotice(false)} />
 
       <StatusModal
         open={Boolean(statusModal)}
