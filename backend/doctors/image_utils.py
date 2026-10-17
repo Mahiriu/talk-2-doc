@@ -10,7 +10,7 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat
 # its name or content type.
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_BYTES = 10 * 1024 * 1024
-MIN_SIDE = 480    # shortest side in px, so a basic 640x480 webcam still passes
+MIN_SIDE = 200    # shortest side in px; downloaded/scanned ID images are often ~350x220
 MAX_SIDE = 1600   # longest side kept; matches the browser-side resize
 
 # Starting values — tune these against real and dummy ID photos.

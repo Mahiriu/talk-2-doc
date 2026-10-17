@@ -99,7 +99,7 @@ class DoctorLicenseScanTests(TestCase):
         self.assertEqual(self._scan(front=pdf).status_code, 400)
 
     def test_scan_rejects_tiny_image(self):
-        tiny = license_photo("front.jpg", size=(300, 200))
+        tiny = license_photo("front.jpg", size=(150, 100))
         self.assertEqual(self._scan(front=tiny).status_code, 400)
 
     @patch("doctors.license_ocr.requests")
