@@ -75,8 +75,8 @@ export default function ScanFilledModal({ open, onClose }) {
         <h2 id="scan-filled-title" className="text-base font-bold text-gray-900 sm:text-lg">
           Details filled in
         </h2>
-        <p id="scan-filled-text" className="mt-1.5 text-sm text-gray-500">
-          We read your PRC ID and filled in your license details. Please check them and correct any mistakes.
+        <p id="scan-filled-text" className="mt-2 text-base text-gray-600">
+          Please check them and correct any mistakes.
         </p>
         <button
           ref={buttonRef}

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, ChevronDown, Eye, EyeOff, LoaderCircle, TriangleAlert, Upload } from "lucide-react";
+import { Camera, ChevronDown, Eye, EyeOff, LoaderCircle, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import BackButton from "../components/BackButton";
 import { registerDoctor, scanDoctorLicense, extractError, logout, getMe } from "../api/authService"; // <-- service
 import {
   isValidName,
@@ -319,16 +320,9 @@ function ScanStatus({ scan, form }) {
       : [scan.message];
   if (!issues.length) return null;
   return (
-    <div
-      className="mt-3 rounded-lg border bg-white px-3 py-2 text-xs"
-      role="status"
-      style={{ borderColor: TEAL_BORDER }}
-    >
-      <p className="flex items-center gap-1.5 font-medium text-amber-700">
-        <TriangleAlert className="h-4 w-4 shrink-0" />
-        Please check before continuing:
-      </p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-9 text-amber-700">
+    <div className="mt-3 text-xs" role="status">
+      <p className="font-medium text-amber-700">Please check before continuing:</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-700">
         {issues.map((issue) => (
           <li key={issue}>{issue}</li>
         ))}
@@ -826,7 +820,8 @@ export default function DoctorRegister() {
       className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
       style={{ background: PAGE_BG }}
     >
-      <div className="absolute left-5 top-5 sm:left-8 sm:top-6">
+      <div className="absolute left-5 top-5 flex items-center gap-3 sm:left-8 sm:top-6">
+        <BackButton />
         <Link to="/">
           <LogoDisplay />
         </Link>
