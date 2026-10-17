@@ -81,6 +81,14 @@ export default function LogIn() {
                 message: "Your account has been deleted. You have been automatically signed out.",
             });
         }
+        if (sessionStorage.getItem("session_ended")) {
+            sessionStorage.removeItem("session_ended");
+            setStatusModal({
+                status: "error",
+                title: "Logged Out",
+                message: "You were logged out because your password was changed on another device. Please log in again.",
+            });
+        }
         const suspendedReason = sessionStorage.getItem("account_suspended_reason");
         if (suspendedReason) {
             sessionStorage.removeItem("account_suspended_reason");

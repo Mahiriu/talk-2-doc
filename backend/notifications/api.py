@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from ninja import Router
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from django.utils import timezone
 from django.db.models import Q
 from accounts.models import Doctor, User

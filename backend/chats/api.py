@@ -1,7 +1,7 @@
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from datetime import date, timedelta
 from accounts.models import User
 from appointments.models import Appointment

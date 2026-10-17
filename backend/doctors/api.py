@@ -3,7 +3,7 @@ from dateutil.relativedelta import relativedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from django.db.models import Avg, Count, OuterRef, Subquery
 from django.utils import timezone
 from accounts.models import Doctor, DoctorAffiliation, User, clean_languages
