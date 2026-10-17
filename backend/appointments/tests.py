@@ -879,6 +879,99 @@ class AppointmentActivityStatusTests(TestCase):
         self.assertEqual(resp.json(), [])
 
 
+class PatientCancellationRuleTests(TestCase):
+    """Patients may cancel only within 24 hours of booking, and at most 3
+    times per calendar month (appointments/services.py)."""
 
+    setUp = AppointmentConfirmationWorkflowTests.setUp
+    _make_appointment = AppointmentConfirmationWorkflowTests._make_appointment
 
+    def _age(self, appt, hours):
+        from datetime import timedelta
+        Appointment.objects.filter(id=appt.id).update(created_at=timezone.now() - timedelta(hours=hours))
+        appt.refresh_from_db()
 
+    def _past_cancellation(self, when):
+        from appointments.models import AppointmentStatusHistory
+        appt = self._make_appointment(status=Appointment.Status.CANCELLED)
+        h = AppointmentStatusHistory.objects.create(
+            appointment=appt, changed_by=self.patient_user,
+            old_status=Appointment.Status.CONFIRMED, new_status=Appointment.Status.CANCELLED, reason="x",
+        )
+        AppointmentStatusHistory.objects.filter(id=h.id).update(changed_at=when)
+
+    def _cancel(self, appt, user=None):
+        return self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({"status": "cancelled", "reason": "Can't make it"}),
+            content_type="application/json",
+            **_auth_header(user or self.patient_user),
+        )
+
+    def _request_cancel(self, appt):
+        return self.client.post(
+            f"/api/appointments/{appt.id}/request-cancellation",
+            data=json.dumps({"reason": "Can't make it"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+
+    def test_cancel_within_24_hours_of_booking_is_allowed(self):
+        appt = self._make_appointment()
+        self._age(appt, 23)
+        self.assertEqual(self._cancel(appt).status_code, 200)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+
+    def test_cancel_after_24_hours_of_booking_is_refused(self):
+        appt = self._make_appointment()
+        self._age(appt, 25)
+        resp = self._cancel(appt)
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("within 24 hours of booking", resp.json()["detail"])
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.PENDING_CONFIRMATION)
+
+    def test_request_cancellation_after_24_hours_is_refused(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        self._age(appt, 30)
+        resp = self._request_cancel(appt)
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("within 24 hours of booking", resp.json()["detail"])
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
+
+    def test_doctor_can_still_cancel_after_24_hours(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        self._age(appt, 72)
+        self.assertEqual(self._cancel(appt, user=self.doctor_user).status_code, 200)
+
+    def test_three_cancellations_per_calendar_month(self):
+        from datetime import timedelta
+        now = timezone.now()
+        month_start = timezone.localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        # last month's cancellations don't count
+        for _ in range(3):
+            self._past_cancellation(month_start - timedelta(days=2))
+        # two this month: one left
+        for _ in range(2):
+            self._past_cancellation(now)
+        first = self._make_appointment()
+        self.assertEqual(self._cancel(first).status_code, 200)
+        # that was the third this month
+        second = self._make_appointment()
+        resp = self._cancel(second)
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("allowed this month", resp.json()["detail"])
+
+    def test_cancellation_status_reports_month_and_window(self):
+        from datetime import timedelta
+        resp = self.client.get("/api/appointments/cancellation-status", **_auth_header(self.patient_user))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        today = timezone.localtime(timezone.now()).date()
+        next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
+        self.assertEqual(data["max"], 3)
+        self.assertEqual(data["remaining"], 3)
+        self.assertEqual(data["window_hours"], 24)
+        self.assertEqual(data["refreshes_at"], next_month.isoformat())

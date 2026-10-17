@@ -709,7 +709,7 @@ export default function PatientDashboard() {
             </section>
 
             <section data-guide="dashboard-attention" className={card} style={cardStyle}>
-              <SectionHeader title="Needs your attention" />
+              <SectionHeader title="Updates & Reminders" />
               {loading ? (
                 <EmptyNote>Loading…</EmptyNote>
               ) : attention.length ? (
@@ -759,7 +759,7 @@ export default function PatientDashboard() {
 
           <aside className="space-y-5">
             <section className={card} style={cardStyle}>
-              <SectionHeader title="At a glance" />
+              <SectionHeader title="Your Overview" />
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
                 <GlanceTile
                   icon={<ClipboardCheck size={18} />}
@@ -768,7 +768,7 @@ export default function PatientDashboard() {
                 />
                 <GlanceTile
                   icon={<CalendarClock size={18} />}
-                  label="Cancellations left this week"
+                  label="Cancellations left this month"
                   value={cancellationStatus ? `${cancellationStatus.remaining} of ${cancellationStatus.max}` : "—"}
                   sub={
                     cancellationStatus?.refreshes_at

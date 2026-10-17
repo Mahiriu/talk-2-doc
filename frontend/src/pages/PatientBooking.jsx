@@ -331,7 +331,7 @@ export default function PatientBooking() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
-  // How many of the patient's 3 weekly cancellations (across every doctor)
+  // How many of the patient's 3 monthly cancellations (across every doctor)
   // are left — surfaced as an upfront warning if they've already run out, so
   // they know cancelling/refunding this booking won't be possible until it
   // refreshes, but it doesn't block them from booking anyway.
@@ -735,12 +735,19 @@ export default function PatientBooking() {
             </p>
           )}
 
+          {cancellationStatus && !cancellationStatus.limit_reached && (
+            <p className="mb-4 text-xs text-slate-500">
+              Cancellation policy: you can cancel within {cancellationStatus.window_hours ?? 24} hours of booking, up to{" "}
+              {cancellationStatus.max} times a month.
+            </p>
+          )}
+
           {cancellationStatus?.limit_reached && (
             <div
               className="mb-4 rounded-lg px-4 py-3 text-xs sm:text-sm"
               style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.red }}
             >
-              You've used all {cancellationStatus.max} cancellations allowed this week. If you proceed with booking
+              You've used all {cancellationStatus.max} cancellations allowed this month. If you proceed with booking
               this appointment, you won't be able to cancel it or request a refund until your cancellations refresh
               on {formatLongDate(cancellationStatus.refreshes_at)}.
             </div>

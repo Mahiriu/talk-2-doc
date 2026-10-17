@@ -160,6 +160,27 @@ function formatLongDate(dateStr) {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
+// Patients can only cancel within this many hours of booking (the backend
+// enforces it too, and reports its value as window_hours).
+const CANCEL_WINDOW_HOURS = 24;
+
+// When the patient's chance to cancel this appointment ends, or null if the
+// booking time is unknown (then the backend has the final say).
+function patientCancelDeadline(a, windowHours) {
+  const booked = a?.created_at ? new Date(a.created_at) : null;
+  if (!booked || Number.isNaN(booked.getTime())) return null;
+  return new Date(booked.getTime() + (windowHours ?? CANCEL_WINDOW_HOURS) * 3600 * 1000);
+}
+
+function isPast(when) {
+  return Boolean(when) && when.getTime() < Date.now();
+}
+
+function formatDateTime(when) {
+  if (!when) return "—";
+  return when.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function statusMeta(status, isReschedule, cancellationReason) {
   switch (status) {
     case "pending_confirmation":
@@ -345,7 +366,7 @@ export default function Appointments() {
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
 
-  // Patient-only: how many of the 3 weekly cancellations (across every
+  // Patient-only: how many of the 3 monthly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
   // they've run out, and the refresh date can be surfaced up front.
   const [cancellationStatus, setCancellationStatus] = useState(null);
@@ -559,11 +580,11 @@ export default function Appointments() {
           >
             {cancellationStatus.limit_reached ? (
               <span className="font-medium text-red-700">
-                You've used all {cancellationStatus.max} cancellations allowed this week. The Cancel and refund options are temporarily disabled until {formatLongDate(cancellationStatus.refreshes_at)}.
+                You've used all {cancellationStatus.max} cancellations allowed this month. The Cancel and refund options are temporarily disabled until {formatLongDate(cancellationStatus.refreshes_at)}.
               </span>
             ) : (
               <span>
-                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this week. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>.
+                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this month. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>. An appointment can only be cancelled within {cancellationStatus.window_hours ?? CANCEL_WINDOW_HOURS} hours of booking it.
               </span>
             )}
           </div>
@@ -620,8 +641,10 @@ export default function Appointments() {
                 : null;
               const canPatientReschedule = !isDoctor && a.status === "confirmed";
               const cancellationBlocked = !isDoctor && !!cancellationStatus?.limit_reached;
+              const cancelDeadline = !isDoctor ? patientCancelDeadline(a, cancellationStatus?.window_hours) : null;
+              const cancelWindowClosed = !isDoctor && !cancellationBlocked && isPast(cancelDeadline);
               const canCancel = !isDoctor
-                ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked
+                ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked && !cancelWindowClosed
                 : ["confirmed", "in_progress"].includes(a.status);
               const isCancelling = cancelId === a.id;
               const otherOnline = isOtherPartyOnline(a);
@@ -765,11 +788,22 @@ export default function Appointments() {
                             <button
                               type="button"
                               disabled
-                              title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+                              title={`You've used all ${cancellationStatus.max} cancellations allowed this month. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
                               className={`${ACTION_BUTTON} ${ACTION_TONES.disabled}`}
                             >
                               <XCircle size={14} />
                               Cancel (Limit Reached)
+                            </button>
+                          )}
+                          {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancelWindowClosed && (
+                            <button
+                              type="button"
+                              disabled
+                              title={`Appointments can only be cancelled within ${cancellationStatus?.window_hours ?? CANCEL_WINDOW_HOURS} hours of booking. The window for this one closed on ${formatDateTime(cancelDeadline)}.`}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.disabled}`}
+                            >
+                              <XCircle size={14} />
+                              Cancel (Window Closed)
                             </button>
                           )}
 

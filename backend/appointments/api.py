@@ -18,6 +18,8 @@ from .services import (
     expire_stale_pending_payment,
     expire_stale_pending_confirmation,
     get_patient_cancellation_status,
+    patient_cancellation_window_open,
+    PATIENT_CANCELLATION_WINDOW_HOURS,
 )
 from .schemas import (
     AppointmentCreateSchema, AppointmentOutSchema, AppointmentDetailOutSchema, AppointmentStatusUpdateSchema,
@@ -267,8 +269,28 @@ def list_booked_slots(request, doctor: int, date: date):
 @router.get("/cancellation-status", response=CancellationStatusOutSchema)
 def get_cancellation_status(request):
     if request.user.role != "patient":
-        raise HttpError(403, "Only patients have a weekly cancellation limit")
+        raise HttpError(403, "Only patients have a monthly cancellation limit")
     return get_patient_cancellation_status(request.user.patient_profile)
+
+
+def _ensure_patient_can_cancel(appointment):
+    """The two rules on a patient cancelling (or asking to cancel) a booked
+    appointment: within 24 hours of booking it, and at most 3 a month."""
+    if not patient_cancellation_window_open(appointment):
+        booked = timezone.localtime(appointment.created_at).strftime("%B %d, %Y at %I:%M %p")
+        raise HttpError(
+            403,
+            f"Appointments can only be cancelled within {PATIENT_CANCELLATION_WINDOW_HOURS} hours of booking. "
+            f"This one was booked on {booked}.",
+        )
+    cancellation_status = get_patient_cancellation_status(appointment.patient)
+    if cancellation_status["limit_reached"]:
+        refresh_label = cancellation_status["refreshes_at"].strftime("%B %d, %Y")
+        raise HttpError(
+            403,
+            f"You've used all {cancellation_status['max']} cancellations allowed this month. "
+            f"This limit refreshes on {refresh_label}.",
+        )
 
 
 # A cancelled appointment whose refund was approved this long ago is
@@ -692,14 +714,7 @@ def request_cancellation(request, id: int, data: CancellationRequestSchema):
     if not (data.reason or "").strip():
         raise HttpError(400, "A cancellation reason is required")
 
-    cancellation_status = get_patient_cancellation_status(appointment.patient)
-    if cancellation_status["limit_reached"]:
-        refresh_label = cancellation_status["refreshes_at"].strftime("%B %d, %Y")
-        raise HttpError(
-            403,
-            f"You've used all {cancellation_status['max']} cancellations allowed this week. "
-            f"This limit refreshes on {refresh_label}.",
-        )
+    _ensure_patient_can_cancel(appointment)
 
     old_status = appointment.status
     appointment.status = Appointment.Status.CANCELLATION_REQUESTED
@@ -864,14 +879,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         and request.user.role == "patient"
         and old_status != Appointment.Status.PENDING_PAYMENT
     ):
-        cancellation_status = get_patient_cancellation_status(appointment.patient)
-        if cancellation_status["limit_reached"]:
-            refresh_label = cancellation_status["refreshes_at"].strftime("%B %d, %Y")
-            raise HttpError(
-                403,
-                f"You've used all {cancellation_status['max']} cancellations allowed this week. "
-                f"This limit refreshes on {refresh_label}.",
-            )
+        _ensure_patient_can_cancel(appointment)
 
     if request.user.role == "doctor" and new_status == Appointment.Status.CONFIRMED:
         if not appointment.doctor.verification_status:

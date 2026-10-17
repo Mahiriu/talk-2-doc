@@ -1289,6 +1289,7 @@ export default function AdminSettings() {
 
         <div className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm md:flex-row" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <nav
+            data-guide="admin-settings-menu"
             className={`${mobileDetailOpen ? "hidden md:flex" : "flex"} flex-col gap-0.5 border-b p-2 sm:p-3 md:w-56 md:shrink-0 md:border-b-0 md:border-r md:p-5`}
             style={{ borderColor: Colors.cardBorder }}
           >

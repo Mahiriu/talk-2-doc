@@ -30,6 +30,10 @@ import {
   NotebookPen,
   CircleHelp,
   LayoutDashboard,
+  Users,
+  Undo2,
+  Banknote,
+  Settings,
 } from "lucide-react";
 
 // Writing rule for everything below: short and plain. One or two sentences
@@ -52,12 +56,12 @@ export const DOCTOR_GUIDE = [
       {
         route: "/doctor-dashboard",
         target: "dashboard-attention",
-        title: "Needs your action",
+        title: "Pending Actions",
         body: "Everything waiting for your answer is listed here.",
         items: [
           ["Booking requests", "Press Accept, or Decline… to give a reason."],
           ["Reschedule or cancel requests", "Press Review to approve or decline."],
-          ["No EMR yet", "Press Create EMR to write the record."],
+          ["No Medical Record yet", "Press Create Medical Record to write it."],
         ],
         missing: "This list is near the top of your dashboard.",
       },
@@ -255,7 +259,7 @@ export const PATIENT_GUIDE = [
       {
         route: "/patient-dashboard",
         target: "dashboard-attention",
-        title: "Needs your attention",
+        title: "Updates & Reminders",
         body: "Anything still pending is listed here.",
         items: [
           ["Waiting for a doctor", "Bookings, reschedules or cancellations not answered yet."],
@@ -337,7 +341,7 @@ export const PATIENT_GUIDE = [
         items: [
           ["Go to Room", "Chat with your doctor and join the video call."],
           ["Reschedule", "Ask to move to another time. No extra fee."],
-          ["Cancel", "Cancel or ask for a refund. You get 3 per week."],
+          ["Cancel", "Cancel or ask for a refund within 24 hours of booking. You get 3 per month."],
           ["Rate Doctor", "Archive tab: rate a finished visit."],
         ],
         missing: "No appointments here yet. The buttons appear once you book a doctor.",
@@ -366,7 +370,133 @@ export const PATIENT_GUIDE = [
   },
 ];
 
-// Appended to both tours as the last stop: where to find the guide again.
+// The admin portal (role "staff"). Its pages sit under AdminHeader.
+export const ADMIN_GUIDE = [
+  {
+    key: "dashboard",
+    Icon: LayoutDashboard,
+    title: "Your dashboard",
+    summary: "Totals and charts for the whole platform.",
+    steps: [
+      {
+        route: "/admin-dashboard",
+        target: "admin-stats",
+        title: "Your dashboard",
+        body: "A quick look at Talk2Doc: patients, doctors, appointments and deleted accounts.",
+        items: [
+          ["Total Doctors", "Also shows how many are verified."],
+          ["Charts below", "Appointments, specializations, users and consultations."],
+        ],
+      },
+    ],
+  },
+  {
+    key: "doctors",
+    Icon: BadgeCheck,
+    title: "Verify doctors",
+    summary: "Check each new doctor's PRC license before they can take patients.",
+    steps: [
+      {
+        route: "/admin-verifications",
+        target: ["admin-list", "admin-list-search"],
+        title: "Verify doctors",
+        body: "New doctors wait here until you check their PRC license.",
+        items: [
+          ["View", "Open a doctor's license and documents."],
+          ["Approve, Reject, Request more information", "Your decision. The doctor is told right away."],
+          ["Filter", "Show only Pending, Verified, Rejected or Needs Info."],
+          ["Suspend", "Stop a doctor's account from being used."],
+        ],
+        missing: "Use the Doctors icon in the header to open this list.",
+      },
+    ],
+  },
+  {
+    key: "patients",
+    Icon: Users,
+    title: "Patients",
+    summary: "Every patient, their ID, and parental consent for minors.",
+    steps: [
+      {
+        route: "/admin-verifications?tab=patients",
+        target: ["admin-patient-filters", "admin-list"],
+        title: "Patients",
+        body: "Every patient on Talk2Doc. Pick a filter to narrow the list.",
+        items: [
+          ["Minors (<18)", "Patients under 18 and their parental consent."],
+          ["ID Submitted / No ID Attached", "Who has uploaded an ID."],
+        ],
+      },
+    ],
+  },
+  {
+    key: "refunds",
+    Icon: Undo2,
+    title: "Refunds",
+    summary: "Decide on refunds for cancelled, paid appointments.",
+    steps: [
+      {
+        route: "/admin-refunds",
+        target: ["admin-refund-list", "admin-refund-filters"],
+        title: "Refunds",
+        body: "Paid appointments that were cancelled wait here for your decision.",
+        items: [
+          ["View", "Read why it was cancelled."],
+          ["Approve Refund / Decline", "Your decision. The patient is told right away."],
+        ],
+        note: "The red number on the Refunds icon is how many are waiting.",
+      },
+    ],
+  },
+  {
+    key: "earnings",
+    Icon: Banknote,
+    title: "Earnings and payouts",
+    summary: "What doctors earned, paying them, and payment fees.",
+    steps: [
+      {
+        route: "/admin-earnings",
+        target: "admin-earnings-breakdown",
+        title: "Doctor earnings",
+        body: "What each verified doctor has earned, and what is still unpaid.",
+        items: [["View Details", "Every consultation behind a doctor's total."]],
+      },
+      {
+        route: "/admin-earnings",
+        target: "admin-payouts",
+        title: "Pay doctors",
+        body: "Press Payout to send a doctor their pending earnings, then Confirm.",
+      },
+      {
+        route: "/admin-earnings",
+        target: "admin-fee-logs",
+        title: "Payment fees",
+        body: "Every patient payment and the gateway fee Talk2Doc paid on it.",
+      },
+    ],
+  },
+  {
+    key: "settings",
+    Icon: Settings,
+    title: "Settings",
+    summary: "Your account, plus requests from users.",
+    steps: [
+      {
+        route: "/admin-settings",
+        target: "admin-settings-menu",
+        title: "Settings",
+        body: "Your account, password and text size, and what users have sent in.",
+        items: [
+          ["Deletion Requests", "Users asking to delete their account."],
+          ["Support Queries", "Messages from the Contact Us form."],
+          ["Activity Log", "What admins have changed, and when."],
+        ],
+      },
+    ],
+  },
+];
+
+// Appended to every tour as the last stop: where to find the guide again.
 export const GUIDE_CLOSING_STEP = {
   key: "closing",
   Icon: CircleHelp,
@@ -381,8 +511,25 @@ export const GUIDE_CLOSING_STEP = {
   ],
 };
 
+// Admin settings have no User Guide entry, so admins are only pointed at the
+// header button.
+const ADMIN_CLOSING_STEP = {
+  ...GUIDE_CLOSING_STEP,
+  steps: [
+    {
+      ...GUIDE_CLOSING_STEP.steps[0],
+      body: "Open this guide anytime from the User Guide button here.",
+    },
+  ],
+};
+
 export function getGuideTopics(role) {
   if (role === "doctor") return DOCTOR_GUIDE;
   if (role === "patient") return PATIENT_GUIDE;
+  if (role === "staff") return ADMIN_GUIDE;
   return [];
+}
+
+export function getGuideClosingStep(role) {
+  return role === "staff" ? ADMIN_CLOSING_STEP : GUIDE_CLOSING_STEP;
 }

@@ -128,7 +128,7 @@ export default function AdminRefunds() {
             </p>
           </div>
 
-          <div ref={filtersRef} className="relative self-start sm:self-auto">
+          <div ref={filtersRef} data-guide="admin-refund-filters" className="relative self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}
@@ -163,7 +163,7 @@ export default function AdminRefunds() {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+        <div data-guide="admin-refund-list" className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead>
               <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>

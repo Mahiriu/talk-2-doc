@@ -378,7 +378,7 @@ export default function AdminDashboard() {
           </p>
         )}
 
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div data-guide="admin-stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard
             label="Total Patients"
             value={loading ? "—" : (stats?.total_patients?.value ?? "—")}

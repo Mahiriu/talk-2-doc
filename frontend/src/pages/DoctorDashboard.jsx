@@ -269,7 +269,7 @@ export default function DoctorDashboard() {
   const error = summaryQuery.data ? "" : summaryQuery.error?.message || "";
 
   // Everything still ahead (the Appointments page's Upcoming + Soon tabs)
-  // and finished consultations — what "Needs your action" is built from.
+  // and finished consultations — what "Pending Actions" is built from.
   // The first page of each tab is plenty for a dashboard. Any of these can
   // fail on its own (e.g. for a doctor who isn't verified yet) without
   // taking the rest of the page down.
@@ -399,10 +399,10 @@ export default function DoctorDashboard() {
           key: `emr-${a.id}`,
           Icon: FilePlus2,
           tone: "teal",
-          title: `No EMR yet for ${patientName(a)}`,
-          text: `Consultation on ${formatSlot(a.schedule_date, a.schedule_time)}. Prescriptions are written inside the EMR.`,
+          title: `No Medical Record yet for ${patientName(a)}`,
+          text: `Consultation on ${formatSlot(a.schedule_date, a.schedule_time)}. Prescriptions are written inside the Medical Record.`,
           to: `/emr/${a.id}`,
-          action: "Create EMR",
+          action: "Create Medical Record",
         })
       );
     return items;
@@ -527,11 +527,11 @@ export default function DoctorDashboard() {
           />
         )}
 
-        {/* Needs your action — first, because booking requests expire.
+        {/* Pending Actions — first, because booking requests expire.
             data-guide attributes on this page mark what the User Guide tour
             points at (see constants/userGuide.js). */}
         <section data-guide="dashboard-attention" className={`${card} mb-5`} style={cardStyle}>
-          <SectionHeader title="Needs your action" to="/appointments" linkLabel="All appointments" />
+          <SectionHeader title="Pending Actions" to="/appointments" linkLabel="All appointments" />
           {actionError && (
             <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#fef2f2", color: DocDash.danger }}>
               {actionError}

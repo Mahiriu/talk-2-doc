@@ -1,11 +1,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { LayoutDashboard, Users, IdCard, Bell, Settings as SettingsIcon, Banknote, Undo2, Menu, X } from "lucide-react";
+import { LayoutDashboard, Users, IdCard, Bell, Settings as SettingsIcon, Banknote, Undo2, Menu, X, CircleHelp } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { isAuthenticated } from "../api/authService";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHandler";
+import { useUserGuide } from "../hooks/useUserGuide";
 
 const Colors = {
   headerBg: "#D9EBEF",
@@ -42,7 +43,7 @@ function HeaderBadge({ count }) {
   );
 }
 
-function HeaderNav({ active, unreadCount, refundCount }) {
+function HeaderNav({ active, unreadCount, refundCount, onOpenGuide }) {
   return (
     <nav className="hidden items-center gap-1 sm:flex">
       {NAV_ITEMS.map(({ key, label, Icon, to }) => {
@@ -69,6 +70,26 @@ function HeaderNav({ active, unreadCount, refundCount }) {
           </Link>
         );
       })}
+      {/* Opens the User Guide. data-guide lets the tour's last step point
+          here (constants/userGuide.js). */}
+      <button
+        type="button"
+        onClick={onOpenGuide}
+        aria-label="User Guide"
+        data-guide="nav-guide"
+        className="group relative flex h-9 w-9 cursor-pointer items-center justify-center"
+      >
+        <span className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/70 hover:text-blue-600">
+          <CircleHelp size={17} />
+        </span>
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+          style={{ background: Colors.textDark }}
+        >
+          User Guide
+        </span>
+      </button>
     </nav>
   );
 }
@@ -107,6 +128,7 @@ export default function AdminHeader({ active }) {
   const [refundCount, setRefundCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const rootRef = useRef(null);
+  const { openGuide } = useUserGuide();
 
   // Close the mobile dropdown when clicking anywhere outside the header.
   useEffect(() => {
@@ -160,7 +182,7 @@ export default function AdminHeader({ active }) {
           </span>
         </Link>
 
-        <HeaderNav active={active} unreadCount={unreadCount} refundCount={refundCount} />
+        <HeaderNav active={active} unreadCount={unreadCount} refundCount={refundCount} onOpenGuide={openGuide} />
 
         {/* Hamburger toggle — only shown below the `sm` breakpoint, where the
             icon row above is hidden. */}
@@ -169,6 +191,7 @@ export default function AdminHeader({ active }) {
           onClick={() => setMenuOpen((v) => !v)}
           aria-label={menuOpen ? "Close menu" : "Open menu"}
           aria-expanded={menuOpen}
+          data-guide="nav-menu"
           className="relative text-slate-700 sm:hidden"
         >
           {menuOpen ? <X size={22} /> : <Menu size={22} />}
@@ -193,6 +216,17 @@ export default function AdminHeader({ active }) {
               badge={key === "alerts" ? unreadCount : key === "refunds" ? refundCount : 0}
             />
           ))}
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              openGuide();
+            }}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <CircleHelp size={18} />
+            User Guide
+          </button>
         </div>
       )}
     </header>

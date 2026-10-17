@@ -374,7 +374,7 @@ export default function AdminVerificationList() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div data-guide="admin-list-search" className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
             <input
@@ -425,7 +425,7 @@ export default function AdminVerificationList() {
         </div>
 
         {currentTab === "patients" && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div data-guide="admin-patient-filters" className="mt-3 flex flex-wrap items-center gap-2">
             {[
               { key: "all", label: "All Patients", count: patientRows.length },
               { key: "minors", label: "Minors (<18)", count: minorCount },
@@ -468,7 +468,7 @@ export default function AdminVerificationList() {
           </div>
         )}
 
-        <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+        <div data-guide="admin-list" className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           {currentTab === "patients" ? (
             <table className="w-full min-w-[960px] text-left text-sm">
               <thead>
