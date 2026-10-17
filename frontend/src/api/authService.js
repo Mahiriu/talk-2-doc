@@ -185,6 +185,27 @@ export async function setPassword(newPassword) {
   return res.data;
 }
 
+// --- Change email (authenticated) -------------------------------------------
+// Two steps: request a code to the NEW address (re-checks the current
+// password), then confirm it. The account email only changes on confirm.
+
+// Response may include `debug_otp` in dev, same as requestPasswordReset().
+export async function requestEmailChange(newEmail, currentPassword) {
+  const res = await api.post("/accounts/me/change-email/request", {
+    new_email: newEmail,
+    current_password: currentPassword,
+  });
+  return res.data;
+}
+
+// Returns the updated user (new email, email_change_available_at, and
+// auth_provider back to "email" if Google sign-in was unlinked) — like
+// linkGoogleAccount(), the caller merges it into its cached user.
+export async function confirmEmailChange(otp) {
+  const res = await api.post("/accounts/me/change-email/confirm", { otp });
+  return res.data;
+}
+
 // Log in a staff/admin account. Separate endpoint from login() — the backend
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.

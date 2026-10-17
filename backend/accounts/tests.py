@@ -524,3 +524,168 @@ class DoctorLanguagesTests(TestCase):
         self.assertEqual(detail["languages"], "English, Cebuano (Bisaya)")
         listed = self.client.get("/api/accounts/doctors").json()["items"]
         self.assertEqual(listed[0]["languages"], "English, Cebuano (Bisaya)")
+
+
+class EmailChangeTests(TestCase):
+    REQUEST_URL = "/api/accounts/me/change-email/request"
+    CONFIRM_URL = "/api/accounts/me/change-email/confirm"
+
+    def setUp(self):
+        from accounts.models import Patient, User
+
+        self.user = User.objects.create_user(
+            username="old@test.com", email="old@test.com", password="Password123!",
+            first_name="Juan", last_name="Cruz", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.user)
+
+    def _request(self, new_email="new@test.com", password="Password123!", user=None):
+        return self.client.post(
+            self.REQUEST_URL,
+            data=json.dumps({"new_email": new_email, "current_password": password}),
+            content_type="application/json",
+            **_auth_header(user or self.user),
+        )
+
+    def _confirm(self, otp, user=None):
+        return self.client.post(
+            self.CONFIRM_URL,
+            data=json.dumps({"otp": otp}),
+            content_type="application/json",
+            **_auth_header(user or self.user),
+        )
+
+    def _sent_code(self):
+        import re
+        from django.core import mail
+
+        return re.search(r"verification code is: (\d{6})", mail.outbox[-1].body).group(1)
+
+    def test_code_goes_to_the_new_address_and_email_is_unchanged_until_confirmed(self):
+        from django.core import mail
+
+        resp = self._request()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mail.outbox[-1].to, ["new@test.com"])
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "old@test.com")
+
+    def test_confirming_the_code_switches_the_email_and_notifies_the_old_address(self):
+        from django.core import mail
+
+        self._request()
+        resp = self._confirm(self._sent_code())
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["email"], "new@test.com")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new@test.com")
+        self.assertEqual(self.user.username, "new@test.com")
+        self.assertTrue(self.user.is_verified)
+        self.assertIsNotNone(self.user.email_changed_at)
+        self.assertEqual(mail.outbox[-1].to, ["old@test.com"])
+
+    def test_wrong_password_is_rejected(self):
+        resp = self._request(password="WrongPassword1!")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_email_taken_by_another_account_is_rejected(self):
+        from accounts.models import User
+
+        User.objects.create_user(username="taken@test.com", email="taken@test.com", password="x", role=User.Role.PATIENT)
+        resp = self._request(new_email="TAKEN@test.com")
+        self.assertEqual(resp.status_code, 409)
+
+    def test_same_email_is_rejected(self):
+        resp = self._request(new_email="OLD@test.com")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_only_the_latest_code_works(self):
+        self._request()
+        first_code = self._sent_code()
+        self._request()
+        second_code = self._sent_code()
+        if first_code != second_code:
+            self.assertEqual(self._confirm(first_code).status_code, 400)
+        self.assertEqual(self._confirm(second_code).status_code, 200)
+
+    def test_too_many_wrong_codes_discard_the_request(self):
+        from accounts.models import EmailChangeRequest
+
+        self._request()
+        code = self._sent_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(EmailChangeRequest.MAX_ATTEMPTS):
+            self._confirm(wrong)
+        self.assertEqual(self._confirm(code).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "old@test.com")
+
+    def test_expired_code_is_rejected(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import EmailChangeRequest
+
+        self._request()
+        EmailChangeRequest.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self._confirm(self._sent_code()).status_code, 400)
+
+    def test_cooldown_blocks_a_second_change(self):
+        self._request()
+        self._confirm(self._sent_code())
+        self.user.refresh_from_db()
+        resp = self._request(new_email="newer@test.com")
+        self.assertEqual(resp.status_code, 429)
+
+    def test_cooldown_lapses_after_30_days(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import EmailChangeRequest, User
+
+        User.objects.filter(pk=self.user.pk).update(
+            email_changed_at=timezone.now() - EmailChangeRequest.COOLDOWN - timedelta(minutes=1)
+        )
+        self.user.refresh_from_db()
+        self.assertEqual(self._request().status_code, 200)
+
+    def test_google_only_account_must_set_a_password_first(self):
+        from accounts.models import User
+
+        google_user = User.objects.create_user(
+            username="g@test.com", email="g@test.com", role=User.Role.PATIENT,
+            google_id="google-sub-1", auth_provider="google", is_verified=True,
+        )
+        google_user.set_unusable_password()
+        google_user.save()
+        resp = self._request(user=google_user)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Google", resp.json()["detail"])
+
+    def test_google_linked_account_with_password_is_unlinked_on_change(self):
+        from accounts.models import User
+
+        User.objects.filter(pk=self.user.pk).update(google_id="google-sub-2", auth_provider="google")
+        self.user.refresh_from_db()
+        self._request()
+        self.assertEqual(self._confirm(self._sent_code()).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.google_id)
+        self.assertEqual(self.user.auth_provider, "email")
+
+    def test_profile_update_no_longer_changes_email(self):
+        resp = self.client.patch(
+            "/api/accounts/patients/me/profile",
+            data=json.dumps({"email": "sneaky@test.com", "first_name": "Juan"}),
+            content_type="application/json",
+            **_auth_header(self.user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "old@test.com")
+
+    def test_change_email_requires_authentication(self):
+        resp = self.client.post(
+            self.REQUEST_URL,
+            data=json.dumps({"new_email": "new@test.com", "current_password": "Password123!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 401)

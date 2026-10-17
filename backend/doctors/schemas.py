@@ -537,7 +537,8 @@ class DoctorProfileOutSchema(Schema):
 class DoctorProfileUpdateSchema(Schema):
     # first_name/last_name are deliberately absent — a doctor's name is fixed
     # at registration and can never be changed afterward (unlike patients).
-    email: str | None = None
+    # email is absent too: it changes through /accounts/me/change-email,
+    # which verifies the new address first.
     gender: str | None = None
     address: str | None = None
     specialization: str | None = Field(None, max_length=500)

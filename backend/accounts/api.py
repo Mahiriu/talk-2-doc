@@ -17,6 +17,7 @@ from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LicenseScanOutSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     DoctorFilterOptionsSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
+    ChangeEmailRequestSchema, ChangeEmailConfirmSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
@@ -25,7 +26,7 @@ from .schemas import (
     SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
     DeletionRequestReviewSchema, DeletionRequestOutSchema, OnlineDoctorsOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest, online_cutoff
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, EmailChangeRequest, ParentalConsent, AccountDeletionRequest, online_cutoff
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -33,7 +34,7 @@ from django.conf import settings
 from django.contrib.auth.hashers import make_password, check_password as verify_hashed_value
 from django.core.mail import send_mail
 from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Count
 from django.utils import timezone
 from appointments.models import Appointment
@@ -229,6 +230,9 @@ POST  /patients/me/profile/photo       - patient uploads/replaces profile pictur
 POST  /patients/me/parental-consent    - patient (minor) submits guardian consent + ID
 
 POST  /me/change-password         - doctor or patient changes their own password
+
+POST  /me/change-email/request    - send a code to the new email (needs the current password)
+POST  /me/change-email/confirm    - check that code and switch the account to the new email
 
 """
 
@@ -789,11 +793,6 @@ def update_my_staff_profile(request, data: StaffProfileUpdateSchema):
         user.last_name = data.last_name
     if data.phone is not None:
         user.phone = data.phone
-    if data.email is not None and data.email.lower() != user.email.lower():
-        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
-            raise HttpError(409, "Email already in use")
-        user.email = data.email
-        user.username = data.email
     user.save()
     log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
 
@@ -884,6 +883,181 @@ def set_password(request, data: SetPasswordSchema):
     user.set_password(data.new_password)
     user.save()
     return {"detail": "Password set successfully"}
+
+
+def _send_email_change_code(user, new_email, code):
+    name = user.first_name or "there"
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>We received a request to change your Talk2Doc email address to {new_email}.</p>"
+        f"<p>Your 6-digit verification code is: <strong>{code}</strong></p>"
+        f"<p>Enter this code in Settings to confirm the change. It will expire in {OTP_TTL_MINUTES} "
+        f"minutes. If you didn't request this, you can safely ignore this email.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+    message = (
+        f"Hi {name},\n\n"
+        f"We received a request to change your Talk2Doc email address to {new_email}.\n\n"
+        f"Your 6-digit verification code is: {code}\n\n"
+        f"Enter this code in Settings to confirm the change. It will expire in {OTP_TTL_MINUTES} "
+        "minutes. If you didn't request this, you can safely ignore this email.\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Confirm your new Talk2Doc email address",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [new_email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Failed to send email change code to user %s", user.id)
+        return False
+
+
+# Sent to the OLD address once a change goes through, so the real owner hears
+# about it even if someone else got into their account and changed it.
+def _send_email_changed_notice(user, old_email):
+    name = user.first_name or "there"
+    contact_url = f"{settings.FRONTEND_URL}/contact-us"
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>The email address on your Talk2Doc account was changed from {old_email} to {user.email}.</p>"
+        f"<p>If you made this change, no action is needed.</p>"
+        f"<p>If you didn't, please <a href=\"{contact_url}\">contact us</a> right away so we can "
+        f"secure your account.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+    message = (
+        f"Hi {name},\n\n"
+        f"The email address on your Talk2Doc account was changed from {old_email} to {user.email}.\n\n"
+        "If you made this change, no action is needed.\n\n"
+        f"If you didn't, please contact us right away so we can secure your account:\n{contact_url}\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Your Talk2Doc email address was changed",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [old_email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception("Failed to send email changed notice to user %s", user.id)
+
+
+# change email (doctor, patient or staff) — two steps, like Forgot Password:
+# /request sends a code to the NEW address, /confirm checks it and only then
+# switches the account over. A Google-only account has no password to
+# re-authenticate with, so it has to set one first (Settings -> Password).
+@router.post("/me/change-email/request", auth=JWTAuth())
+def request_email_change(request, data: ChangeEmailRequestSchema):
+    user = request.user
+    if not user.has_usable_password():
+        raise HttpError(400, "Your email is managed by Google. Set a password first to change it.")
+    if not user.check_password(data.current_password):
+        log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Email change failed: incorrect password", ActivityLog.Status.FAILED)
+        raise HttpError(400, "Current password is incorrect")
+
+    available_at = user.email_change_available_at
+    if available_at:
+        when = timezone.localtime(available_at).strftime("%B %d, %Y")
+        raise HttpError(429, f"You changed your email recently. You can change it again on {when}.")
+
+    new_email = data.new_email.strip()
+    if new_email.lower() == user.email.lower():
+        raise HttpError(400, "That's already your email address.")
+    if User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+        raise HttpError(409, "Email already in use")
+
+    # Only the most recently requested code should ever work.
+    EmailChangeRequest.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
+    code = _generate_otp()
+    EmailChangeRequest.objects.create(
+        user=user,
+        new_email=new_email,
+        code_hash=make_password(code),
+        expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
+    )
+
+    if not _send_email_change_code(user, new_email, code) and not settings.DEBUG:
+        raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
+
+    response = {"detail": f"We sent a 6-digit code to {new_email}."}
+    # Same rule as request_password_reset(): the code is only handed back
+    # directly when there's no real mail provider (console backend).
+    if settings.DEBUG and settings.EMAIL_BACKEND.endswith("console.EmailBackend"):
+        response["debug_otp"] = code
+    return response
+
+
+@router.post("/me/change-email/confirm", response=UserOutSchema, auth=JWTAuth())
+def confirm_email_change(request, data: ChangeEmailConfirmSchema):
+    user = request.user
+    pending = (
+        EmailChangeRequest.objects.filter(user=user, consumed_at__isnull=True, expires_at__gt=timezone.now())
+        .order_by("-created_at")
+        .first()
+    )
+    if pending is None:
+        raise HttpError(400, "Your code has expired. Please request a new one.")
+
+    if not verify_hashed_value(data.otp.strip(), pending.code_hash):
+        # A 6-digit code is guessable given enough tries, so each request
+        # only gets MAX_ATTEMPTS before it is thrown away.
+        pending.attempts += 1
+        if pending.attempts >= EmailChangeRequest.MAX_ATTEMPTS:
+            pending.consumed_at = timezone.now()
+            pending.save(update_fields=["attempts", "consumed_at"])
+            raise HttpError(400, "Too many incorrect attempts. Please request a new code.")
+        pending.save(update_fields=["attempts"])
+        raise HttpError(400, "Invalid code.")
+
+    old_email = user.email
+    now = timezone.now()
+    user.email = pending.new_email
+    # Registration sets username to the email; keep the two in step, but
+    # leave alone a username that was never the email (e.g. a staff "admin").
+    if user.username.lower() == old_email.lower():
+        user.username = pending.new_email
+    # The new address was just proven by the code, so it counts as verified.
+    user.is_verified = True
+    user.email_verified_at = now
+    user.email_changed_at = now
+    # Google sign-in finds accounts by email, so a linked Google account would
+    # stop matching. Unlink it; the user can link a Google account for the new
+    # address from Settings.
+    unlinked_google = bool(user.google_id)
+    if unlinked_google:
+        user.google_id = None
+        user.auth_provider = "email"
+
+    try:
+        with transaction.atomic():
+            # Checked again here: the address may have been registered by
+            # someone else since the code was sent.
+            if User.objects.filter(email__iexact=pending.new_email).exclude(pk=user.pk).exists():
+                raise IntegrityError
+            user.save(update_fields=[
+                "email", "username", "is_verified", "email_verified_at", "email_changed_at",
+                "google_id", "auth_provider", "updated_at",
+            ])
+            pending.consumed_at = now
+            pending.save(update_fields=["consumed_at"])
+    except IntegrityError:
+        raise HttpError(409, "Email already in use")
+
+    details = f"Changed email from {old_email} to {user.email}"
+    if unlinked_google:
+        details += " (Google sign-in unlinked)"
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, details, ActivityLog.Status.WARNING)
+    _send_email_changed_notice(user, old_email)
+    return user
 
 
 def _bookable_doctors():
@@ -1031,11 +1205,6 @@ def update_my_patient_profile(request, data: PatientProfileUpdateSchema):
             if old_age < 18 and new_age >= 18:
                 raise HttpError(400, "Updating birth date from minor to adult status requires administrative review.")
         user.date_of_birth = data.date_of_birth
-    if data.email is not None and data.email.lower() != user.email.lower():
-        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
-            raise HttpError(409, "Email already in use")
-        user.email = data.email
-        user.username = data.email
     user.save()
     log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
 
