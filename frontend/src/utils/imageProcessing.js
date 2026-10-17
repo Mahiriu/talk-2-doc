@@ -3,6 +3,7 @@
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const IMAGE_ACCEPT = ALLOWED_IMAGE_TYPES.join(",");
 const MAX_BYTES = 10 * 1024 * 1024;
+const MIN_SIDE = 200; // matches MIN_SIDE in backend doctors/image_utils.py
 
 export function validateImageFile(file) {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
@@ -24,6 +25,11 @@ export async function compressImage(file, maxSide = 1600, quality = 0.85) {
   } catch {
     // A file named .jpg that isn't really an image, or one the browser can't decode.
     throw new Error(UNREADABLE);
+  }
+  // Too small for the backend (or the OCR) to read: say so before uploading.
+  if (Math.min(bitmap.width, bitmap.height) < MIN_SIDE) {
+    bitmap.close();
+    throw new Error("This photo is too small to read. Please use a larger or closer photo of your license.");
   }
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
