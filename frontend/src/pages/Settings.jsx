@@ -39,6 +39,7 @@ import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import ChangeEmailModal from "../components/ChangeEmailModal";
+import ResetPasswordModal, { LogoutOthersCheckbox } from "../components/ResetPasswordModal";
 import GoogleIcon from "../components/GoogleIcon";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
@@ -473,25 +474,39 @@ function PasswordPanel({ user, onSaved }) {
   const empty = { current: "", next: "", confirm: "" };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState(false);
+  const [logoutOthers, setLogoutOthers] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
   const rulesMet = rules.every((r) => r.ok);
 
   const set = (key) => (e) => {
     setForm((f) => ({ ...f, [key]: e.target.value }));
-    setSuccess(false);
+    setSuccess("");
   };
 
   const handleCancel = () => {
     setForm(empty);
     setError("");
-    setSuccess(false);
+    setSuccess("");
+    setLogoutOthers(false);
+  };
+
+  const doneMessage = (loggedOutOthers) =>
+    loggedOutOthers ? "Password updated. You've been logged out of your other devices." : "Password updated.";
+
+  // The "Forgot your current password?" popup finished.
+  const handleResetDone = (loggedOutOthers) => {
+    setResetOpen(false);
+    setForm(empty);
+    setError("");
+    setSuccess(doneMessage(loggedOutOthers));
   };
 
   const handleSave = async () => {
-    setSuccess(false);
+    setSuccess("");
     if (!needsPassword && !form.current) {
       setError("Enter your current password.");
       return;
@@ -517,11 +532,13 @@ function PasswordPanel({ user, onSaved }) {
         const updatedUser = { ...user, has_password: true };
         saveUser(updatedUser);
         onSaved?.(updatedUser);
+        setSuccess("Password set.");
       } else {
-        await changePassword(form.current, form.next);
+        await changePassword(form.current, form.next, logoutOthers);
+        setSuccess(doneMessage(logoutOthers));
       }
-      setSuccess(true);
       setForm(empty);
+      setLogoutOthers(false);
     } catch (err) {
       setError(extractError(err));
     } finally {
@@ -557,6 +574,9 @@ function PasswordPanel({ user, onSaved }) {
             value={form.current}
             onChange={set("current")}
           />
+          <button type="button" onClick={() => setResetOpen(true)} className="mt-1.5 text-xs font-semibold hover:underline" style={{ color: Colors.green }}>
+            Forgot your current password?
+          </button>
         </div>
       )}
 
@@ -600,6 +620,8 @@ function PasswordPanel({ user, onSaved }) {
         ))}
       </ul>
 
+      {!needsPassword && <LogoutOthersCheckbox checked={logoutOthers} onChange={setLogoutOthers} />}
+
       {error && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.danger }}>
           {error}
@@ -607,9 +629,17 @@ function PasswordPanel({ user, onSaved }) {
       )}
       {success && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.green }}>
-          {needsPassword ? "Password set." : "Password updated."}
+          {success}
         </p>
       )}
+
+      <ResetPasswordModal
+        open={resetOpen}
+        email={user?.email || ""}
+        passwordRules={PASSWORD_RULES}
+        onClose={() => setResetOpen(false)}
+        onDone={handleResetDone}
+      />
     </div>
   );
 }
@@ -1344,6 +1374,7 @@ const ACTIVITY_ACTIONS = {
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+    { value: "changed_password", label: "Changed Password", module: "Authentication" },
   ],
   patient: [
     { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Medical Record" },
@@ -1352,6 +1383,7 @@ const ACTIVITY_ACTIONS = {
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+    { value: "changed_password", label: "Changed Password", module: "Authentication" },
   ],
 };
 

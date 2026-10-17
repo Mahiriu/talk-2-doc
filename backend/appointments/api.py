@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, time, date
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from django.db.models import Q, Case, When, Value, IntegerField
 from django.utils import timezone
 from accounts.models import AccountDeletionRequest, Doctor, User

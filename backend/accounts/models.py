@@ -51,6 +51,9 @@ class User(AbstractUser):
     # Stamped by POST /accounts/me/change-email/confirm. Drives the cooldown
     # between email changes (EmailChangeRequest.COOLDOWN).
     email_changed_at = models.DateTimeField(null=True, blank=True)
+    # "Log out of other devices": login tokens issued before this moment are
+    # rejected by core.auth.JWTAuth and by token refresh.
+    sessions_revoked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -202,8 +205,11 @@ class PasswordResetOTP(models.Model):
     # Backs the "Forgot Password" flow (request code -> verify code -> set
     # new password). code_hash uses Django's password hasher rather than
     # storing the 6-digit code in plaintext, even though it's short-lived.
+    MAX_ATTEMPTS = 5
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="password_reset_otps")
     code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
     expires_at = models.DateTimeField()
     consumed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

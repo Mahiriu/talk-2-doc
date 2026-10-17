@@ -964,6 +964,7 @@ const STAFF_ACTIVITY_ACTIONS = [
   { value: "updated_profile", label: "Updated Profile", module: "Profile" },
   { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
   { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+  { value: "changed_password", label: "Changed Password", module: "Authentication" },
 ];
 
 const STATUS_STYLES = {

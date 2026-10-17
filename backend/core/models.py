@@ -16,6 +16,7 @@ class ActivityLog(models.Model):
         UPDATED_PROFILE = "updated_profile", "Updated Profile"
         FAILED_LOG_IN = "failed_log_in", "Failed Log In"
         SUCCESSFUL_LOG_IN = "successful_log_in", "Successful Log In"
+        CHANGED_PASSWORD = "changed_password", "Changed Password"
         VIEWED_MEDICAL_RECORD = "viewed_medical_record", "Viewed Medical Record"
         APPROVED_VERIFICATION = "approved_verification", "Approved Doctor Verification"
         REJECTED_VERIFICATION = "rejected_verification", "Rejected Doctor Verification"
@@ -43,6 +44,7 @@ class ActivityLog(models.Model):
         Action.UPDATED_PROFILE: "Profile",
         Action.FAILED_LOG_IN: "Authentication",
         Action.SUCCESSFUL_LOG_IN: "Authentication",
+        Action.CHANGED_PASSWORD: "Authentication",
         Action.VIEWED_MEDICAL_RECORD: "Medical Record",
         Action.APPROVED_VERIFICATION: "Verification",
         Action.REJECTED_VERIFICATION: "Verification",

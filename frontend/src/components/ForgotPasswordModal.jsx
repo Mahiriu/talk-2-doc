@@ -24,7 +24,8 @@ const PASSWORD_RULES = [
 ];
 
 const OTP_LENGTH = 6;
-const RESEND_COOLDOWN = 30;
+// Matches the backend's one-code-per-minute limit.
+const RESEND_COOLDOWN = 60;
 
 export default function ForgotPasswordModal({
   open,
@@ -50,6 +51,9 @@ export default function ForgotPasswordModal({
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [passwordError, setPasswordError] = useState("");
+  // Checked by default: a forgotten password is the case where someone else
+  // might know the old one.
+  const [logoutOthers, setLogoutOthers] = useState(true);
 
   const [statusModal, setStatusModal] = useState(null);
 
@@ -67,6 +71,7 @@ export default function ForgotPasswordModal({
     setNewPassword("");
     setConfirmPassword("");
     setPasswordError("");
+    setLogoutOthers(true);
     setStatusModal(null);
   }, [open, loginCredentialEmail, initialStep, initialToken]);
 
@@ -227,7 +232,7 @@ export default function ForgotPasswordModal({
     setPasswordError("");
     setStatusModal({ status: "loading", title: "Updating password...", message: "Please wait a moment." });
     try {
-      await confirmPasswordReset(email.trim(), otp.join(""), newPassword, token || null);
+      await confirmPasswordReset(email.trim(), otp.join(""), newPassword, token || null, logoutOthers);
       setStatusModal({
         status: "success",
         title: "Password updated!",
@@ -512,6 +517,19 @@ export default function ForgotPasswordModal({
                 </li>
               ))}
             </ul>
+
+            <label className="mt-4 flex cursor-pointer select-none items-start gap-2 text-xs text-gray-700">
+              <input
+                type="checkbox"
+                checked={logoutOthers}
+                onChange={(e) => setLogoutOthers(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-sky-500"
+              />
+              <span>
+                Log out of all devices
+                <span className="block text-gray-500">Anyone still logged in with your old password will be signed out.</span>
+              </span>
+            </label>
 
             {passwordError && <p className="mt-3 text-center text-sm text-red-500">{passwordError}</p>}
 

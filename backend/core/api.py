@@ -4,7 +4,7 @@ from django.core.mail import send_mail
 from ninja import Router
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from ninja_jwt.tokens import AccessToken
 from django.db.models import Q
 from accounts.models import User

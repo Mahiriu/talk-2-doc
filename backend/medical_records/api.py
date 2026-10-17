@@ -2,7 +2,7 @@ from ninja import Router, File
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 from appointments.models import Appointment

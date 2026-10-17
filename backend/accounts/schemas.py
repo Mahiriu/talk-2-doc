@@ -227,6 +227,7 @@ class PatientProfileOutSchema(Schema):
 class ChangePasswordSchema(Schema):
     current_password: str
     new_password: str
+    logout_other_devices: bool = False
 
 # Set a first password for an account that has none yet (Google-only signup).
 # No current_password field on purpose — there's nothing to verify it against.
@@ -256,6 +257,17 @@ class ForgotPasswordConfirmSchema(Schema):
     otp: str
     new_password: str
     token: str | None = None
+    logout_other_devices: bool = False
+
+# Forgot password from Settings -> Password (authenticated: the code always
+# goes to the caller's own email, so there's no email field)
+class MyPasswordResetVerifySchema(Schema):
+    otp: str
+
+class MyPasswordResetConfirmSchema(Schema):
+    otp: str
+    new_password: str
+    logout_other_devices: bool = False
 
 # No email field — see StaffProfileUpdateSchema.
 class PatientProfileUpdateSchema(Schema):

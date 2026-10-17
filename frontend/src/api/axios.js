@@ -113,6 +113,8 @@ api.interceptors.response.use(
         const refreshDetail = String(refreshError.response?.data?.detail || "").toLowerCase();
         const refreshUserDeleted = refreshDetail.includes("user not found");
         const refreshSuspended = refreshDetail.includes("suspended");
+        // "Log out of other devices" was used on another device (core/auth.py).
+        const refreshSessionEnded = refreshDetail.includes("logged out of this device");
 
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
@@ -126,6 +128,9 @@ api.interceptors.response.use(
             "account_suspended_reason",
             refreshError.response?.data?.detail || "Your account has been suspended by an administrator."
           );
+          window.location.href = "/login";
+        } else if (refreshSessionEnded) {
+          sessionStorage.setItem("session_ended", "true");
           window.location.href = "/login";
         }
         return Promise.reject(refreshError);

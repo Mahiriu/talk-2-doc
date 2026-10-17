@@ -17,7 +17,8 @@ const Colors = {
 };
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_LENGTH = 6;
-const RESEND_COOLDOWN = 30;
+// Matches the backend's one-code-per-minute limit.
+const RESEND_COOLDOWN = 60;
 
 const pillInput =
   "w-full rounded-full border bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
