@@ -68,10 +68,24 @@ export function applyTheme(theme, { animate = false } = {}) {
   window.dispatchEvent(new Event(THEME_CHANGED_EVENT));
 }
 
-// Applies whatever is saved for whoever is logged in right now. Safe to call
-// often (page load, every navigation, after login/logout).
+// Pages outside the patient/doctor app — signing in, registering, email
+// verification, and everything for admins. They are designed light only
+// (partly with inline colors dark-theme.css can't reach), and they aren't the
+// signed-in patient's or doctor's own pages: a doctor still logged in on this
+// browser who opens the admin login must not carry their dark mode onto it.
+const LIGHT_ONLY_PATHS = ["/login", "/patient-register", "/doctor-register", "/verify-email"];
+const LIGHT_ONLY_PREFIXES = ["/admin", "/staff"];
+
+export function isLightOnlyPath(pathname) {
+  const path = (pathname || "/").replace(/\/+$/, "") || "/";
+  return LIGHT_ONLY_PATHS.includes(path) || LIGHT_ONLY_PREFIXES.some((p) => path === p || path.startsWith(`${p}-`) || path.startsWith(`${p}/`));
+}
+
+// Applies whatever is saved for whoever is logged in right now — light on
+// the pages above. Safe to call often (page load, every navigation, after
+// login/logout).
 export function applyStoredTheme() {
-  applyTheme(getStoredTheme());
+  applyTheme(isLightOnlyPath(window.location.pathname) ? DEFAULT_THEME : getStoredTheme());
 }
 
 // Saves the choice for the logged-in user and switches to it, with the fade.

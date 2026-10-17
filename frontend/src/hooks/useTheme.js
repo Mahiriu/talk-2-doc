@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
 import { applyStoredTheme, getAppliedTheme, THEME_CHANGED_EVENT } from "../utils/theme";
 
@@ -7,11 +7,14 @@ import { applyStoredTheme, getAppliedTheme, THEME_CHANGED_EVENT } from "../utils
 //
 // Re-applied on every navigation because that is when "who is logged in" can
 // change: logging in picks up that account's mode, logging out goes back to
-// light. The `storage` event covers the same account switching in another tab.
+// light, and some pages are light whoever is logged in. The `storage`
+// event covers the same account switching in another tab.
 export function useThemeSync() {
   const { pathname } = useLocation();
 
-  useEffect(() => {
+  // Before paint, so a page that must be light (utils/theme.js) never
+  // shows a frame of the previous page's dark mode.
+  useLayoutEffect(() => {
     applyStoredTheme();
   }, [pathname]);
 
