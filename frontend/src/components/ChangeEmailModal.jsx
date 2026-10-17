@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { Mail, Eye, EyeOff, Loader2, AlertTriangle } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { requestEmailChange, confirmEmailChange, extractError } from "../api/authService";
+import GoogleIcon from "./GoogleIcon";
 
 // Settings -> Account information -> "Change email". Two steps, mirroring
 // the backend: (1) new email + current password sends a code to the new
 // address, (2) entering that code switches the account over. Nothing about
-// the account changes until step 2 succeeds.
+// the account changes until step 2 succeeds. Styled to match the Settings
+// page: pill inputs and pill buttons, plain grey notes.
 
-const green = "#16a34a";
+const Colors = {
+  textDark: "#1f2731",
+  textMute: "#5c6166",
+  cardBorder: "#eef0f2",
+  green: "#16a34a",
+};
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_LENGTH = 6;
 const RESEND_COOLDOWN = 30;
 
-const fieldInput =
-  "w-full rounded-lg border border-gray-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:bg-white focus:ring-2 focus:ring-teal-100";
+const pillInput =
+  "w-full rounded-full border bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
 
 export default function ChangeEmailModal({ open, currentEmail, googleLinked = false, onClose, onChanged }) {
   const [prevOpen, setPrevOpen] = useState(open);
@@ -131,80 +138,82 @@ export default function ChangeEmailModal({ open, currentEmail, googleLinked = fa
     }
   };
 
+  const googleNote = googleLinked && (
+    <p className="mt-3 flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
+      <GoogleIcon className="h-3.5 w-3.5 shrink-0" />
+      This will disconnect Google sign-in from your account.
+    </p>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto backdrop-blur-xs">
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 my-auto">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: "#dcfce7", color: green }}>
-            <Mail size={20} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h3 className="text-base font-bold text-gray-900">Change email address</h3>
-            <p className="text-xs text-gray-500">
-              {step === 1 ? "Step 1 of 2 — enter your new email" : "Step 2 of 2 — verify your new email"}
-            </p>
-          </div>
-        </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl sm:p-7 my-auto">
+        <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+          Change email address
+        </h2>
+        <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+          {step === 1 ? "Step 1 of 2 · Enter your new email" : "Step 2 of 2 · Verify your new email"}
+        </p>
 
         {step === 1 ? (
-          <form onSubmit={handleSendCode} className="mt-3.5 space-y-3">
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-              <ul className="list-disc pl-4 space-y-1 text-amber-900/90 leading-relaxed">
-                <li>You'll log in with your new email once the change is confirmed.</li>
-                <li>We'll let your current email ({currentEmail}) know about the change.</li>
-                <li>After changing it, you can't change your email again for 30 days.</li>
-                {googleLinked && <li className="font-semibold">Your Google Quick Log In will be disconnected. You can link a Google account for your new email afterward.</li>}
-              </ul>
-            </div>
+          <form onSubmit={handleSendCode} className="mt-5">
+            <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+              New email address
+            </label>
+            <input
+              type="email"
+              autoComplete="email"
+              value={newEmail}
+              onChange={(e) => {
+                setNewEmail(e.target.value);
+                if (error) setError("");
+              }}
+              placeholder="name@example.com"
+              className={pillInput}
+              style={{ borderColor: Colors.cardBorder }}
+            />
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">New email address</label>
+            <label className="mb-1 mt-4 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+              Current password
+            </label>
+            <div className="relative">
               <input
-                type="email"
-                autoComplete="email"
-                value={newEmail}
+                type={showPass ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
                 onChange={(e) => {
-                  setNewEmail(e.target.value);
+                  setPassword(e.target.value);
                   if (error) setError("");
                 }}
-                placeholder="name@example.com"
-                className={fieldInput}
+                className={`${pillInput} pr-10`}
+                style={{ borderColor: Colors.cardBorder }}
               />
+              <button
+                type="button"
+                onClick={() => setShowPass((s) => !s)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                aria-label={showPass ? "Hide password" : "Show password"}
+              >
+                {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Current password</label>
-              <div className="relative">
-                <input
-                  type={showPass ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (error) setError("");
-                  }}
-                  className={`${fieldInput} pr-10`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((s) => !s)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                  aria-label={showPass ? "Hide password" : "Show password"}
-                >
-                  {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-              <p className="mt-1 text-[0.6875rem] text-gray-500">We ask for this to make sure it's really you.</p>
-            </div>
+            <p className="mt-3 text-xs" style={{ color: Colors.textMute }}>
+              We'll send a code to your new email. You can change your email once every 30 days.
+            </p>
+            {googleNote}
 
-            {error && <p className="text-xs font-medium text-red-600">{error}</p>}
+            {error && <p className="mt-3 text-xs font-medium text-red-600">{error}</p>}
 
-            <ModalButtons onClose={onClose} submitting={submitting} submitLabel="Send code" busyLabel="Sending..." />
+            <ModalButtons onClose={onClose} submitting={submitting} submitLabel="Send code" busyLabel="Sending…" />
           </form>
         ) : (
-          <form onSubmit={handleConfirm} className="mt-3.5">
-            {notice && <p className="text-xs text-gray-600">{notice}</p>}
+          <form onSubmit={handleConfirm} className="mt-5">
+            {notice && (
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                {notice}
+              </p>
+            )}
 
             <div className="mt-4 flex justify-center gap-2 sm:gap-3">
               {otp.map((digit, i) => (
@@ -219,46 +228,39 @@ export default function ChangeEmailModal({ open, currentEmail, googleLinked = fa
                   onKeyDown={(e) => handleOtpKeyDown(i, e)}
                   onPaste={handleOtpPaste}
                   aria-label={`Digit ${i + 1}`}
-                  className="h-12 w-10 rounded-lg border border-gray-200 bg-slate-50 text-center text-lg font-semibold text-gray-700 outline-none transition focus:border-teal-400 focus:bg-white focus:ring-2 focus:ring-teal-100 sm:h-14 sm:w-12"
+                  className="h-12 w-10 rounded-xl border bg-slate-50 text-center text-lg font-semibold outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100 sm:h-14 sm:w-12"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
                 />
               ))}
             </div>
 
             {error && <p className="mt-3 text-center text-xs font-medium text-red-600">{error}</p>}
 
-            <p className="mt-4 text-center text-xs text-gray-500">
+            <p className="mt-4 text-center text-xs" style={{ color: Colors.textMute }}>
               Didn't receive the code?{" "}
               {resendCooldown > 0 ? (
                 <span className="font-semibold text-gray-400">Resend in {resendCooldown}s</span>
               ) : (
-                <button type="button" onClick={sendCode} disabled={submitting} className="font-semibold hover:underline disabled:opacity-50" style={{ color: green }}>
+                <button type="button" onClick={sendCode} disabled={submitting} className="font-semibold hover:underline disabled:opacity-50" style={{ color: Colors.green }}>
                   Resend code
                 </button>
               )}
-            </p>
-            <p className="mt-1 text-center text-xs">
+              {" · "}
               <button
                 type="button"
                 onClick={() => {
                   setStep(1);
                   setError("");
                 }}
-                className="text-gray-500 hover:underline"
+                className="font-semibold hover:underline"
+                style={{ color: Colors.textDark }}
               >
-                &larr; Use a different email
+                Use a different email
               </button>
             </p>
+            {googleNote}
 
-            {googleLinked && (
-              <p className="mt-3 flex items-start gap-1.5 text-[0.6875rem] text-amber-800">
-                <AlertTriangle size={13} className="mt-px shrink-0" />
-                Confirming will disconnect your Google Quick Log In.
-              </p>
-            )}
-
-            <div className="mt-4">
-              <ModalButtons onClose={onClose} submitting={submitting} submitLabel="Confirm change" busyLabel="Confirming..." />
-            </div>
+            <ModalButtons onClose={onClose} submitting={submitting} submitLabel="Confirm change" busyLabel="Confirming…" />
           </form>
         )}
       </div>
@@ -266,30 +268,27 @@ export default function ChangeEmailModal({ open, currentEmail, googleLinked = fa
   );
 }
 
+// Same pair as the Settings panel header: outlined Cancel, outlined green action.
 function ModalButtons({ onClose, submitting, submitLabel, busyLabel }) {
   return (
-    <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-1">
+    <div className="mt-6 flex justify-end gap-2">
       <button
         type="button"
         disabled={submitting}
         onClick={onClose}
-        className="w-full sm:w-auto rounded-lg border border-gray-300 px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition active:scale-95 disabled:opacity-50 cursor-pointer"
+        className="rounded-full border px-5 py-2 text-sm font-semibold transition hover:bg-slate-50 disabled:opacity-60"
+        style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
       >
         Cancel
       </button>
       <button
         type="submit"
         disabled={submitting}
-        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-95 disabled:opacity-50 cursor-pointer"
-        style={{ backgroundColor: green }}
+        className="inline-flex items-center gap-1.5 rounded-full border px-5 py-2 text-sm font-semibold transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+        style={{ borderColor: Colors.green, color: Colors.green }}
       >
-        {submitting ? (
-          <>
-            <Loader2 size={14} className="animate-spin" /> {busyLabel}
-          </>
-        ) : (
-          submitLabel
-        )}
+        {submitting && <Loader2 size={14} className="animate-spin" />}
+        {submitting ? busyLabel : submitLabel}
       </button>
     </div>
   );

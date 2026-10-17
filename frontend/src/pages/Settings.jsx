@@ -39,6 +39,7 @@ import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
 import ChangeEmailModal from "../components/ChangeEmailModal";
+import GoogleIcon from "../components/GoogleIcon";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 import GuideTopics from "../components/GuideTopics";
@@ -57,17 +58,6 @@ const Colors = {
   danger: "#dc2626",
   blue: "#2563eb",
 };
-
-function GoogleIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
-      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
-      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
-    </svg>
-  );
-}
 
 // The log section's label (and everything it renders) is derived from the
 // caller's own role — a doctor never sees "History Logs" wording/patient
@@ -152,7 +142,7 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
 // Rendered instantly from the cached user (no fetch, no loading delay); a
 // network call only happens if/when the user actually saves.
 // --------------------------------------------------------------------------
-function AccountPanel({ user, role, onSaved }) {
+function AccountPanel({ user, role, onSaved, onOpenPassword }) {
   const initial = useMemo(
     () => ({
       firstName: user?.first_name || "",
@@ -172,7 +162,8 @@ function AccountPanel({ user, role, onSaved }) {
 
   // A Google sign-up with no password has nothing to re-authenticate with,
   // so its email stays locked until a password is set (Password tab).
-  const emailManagedByGoogle = user?.auth_provider === "google" && !user?.has_password;
+  const googleLinked = user?.auth_provider === "google";
+  const emailManagedByGoogle = googleLinked && !user?.has_password;
   const emailChangeAvailableAt = user?.email_change_available_at ? new Date(user.email_change_available_at) : null;
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -213,7 +204,7 @@ function AccountPanel({ user, role, onSaved }) {
       open: true,
       status: "success",
       title: "Email updated",
-      message: `You'll now log in with ${updatedUser.email}.`,
+      message: `You'll now log in with ${updatedUser.email}. We've let ${user?.email} know about the change.`,
     });
   };
 
@@ -313,18 +304,37 @@ function AccountPanel({ user, role, onSaved }) {
                 onClick={() => setChangeEmailOpen(true)}
                 disabled={Boolean(emailChangeAvailableAt)}
                 className="shrink-0 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                style={{ borderColor: Colors.cardBorder, color: Colors.green }}
+                style={{ borderColor: Colors.green, color: Colors.green }}
               >
                 Change
               </button>
             )}
           </div>
+          {googleLinked && (
+            <span
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
+              style={{ background: Colors.greenTint, color: Colors.green }}
+            >
+              <GoogleIcon className="h-3.5 w-3.5" />
+              Connected to Google
+            </span>
+          )}
           <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
-            {emailManagedByGoogle
-              ? "Your email is managed by Google. Set a password in the Password tab to change it."
-              : emailChangeAvailableAt
-                ? `You recently changed your email. You can change it again on ${emailChangeAvailableAt.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.`
-                : "We'll send a code to your new email to confirm it's yours."}
+            {emailManagedByGoogle ? (
+              <>
+                Your email is managed by Google.{" "}
+                <button type="button" onClick={onOpenPassword} className="font-semibold hover:underline" style={{ color: Colors.green }}>
+                  Set a password
+                </button>{" "}
+                to change it.
+              </>
+            ) : emailChangeAvailableAt ? (
+              `You recently changed your email. You can change it again on ${emailChangeAvailableAt.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.`
+            ) : googleLinked ? (
+              "We'll send a code to your new email to confirm it's yours. Changing it will disconnect Google sign-in."
+            ) : (
+              "We'll send a code to your new email to confirm it's yours."
+            )}
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -426,7 +436,7 @@ function AccountPanel({ user, role, onSaved }) {
       <ChangeEmailModal
         open={changeEmailOpen}
         currentEmail={user?.email || ""}
-        googleLinked={user?.auth_provider === "google"}
+        googleLinked={googleLinked}
         onClose={() => setChangeEmailOpen(false)}
         onChanged={handleEmailChanged}
       />
@@ -1688,7 +1698,7 @@ export default function Settings() {
               Back to Settings
             </button>
 
-            {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
+            {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} onOpenPassword={() => setSection("password")} />}
             {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
             {section === "backup" && <BackupPanel />}
