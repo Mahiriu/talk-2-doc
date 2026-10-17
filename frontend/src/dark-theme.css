@@ -279,6 +279,7 @@ html[data-theme="dark"] .group:hover .group-hover\:text-emerald-700 {
   color: #6ee7b7;
 }
 
+html[data-theme="dark"] .text-red-500,
 html[data-theme="dark"] .text-red-600,
 html[data-theme="dark"] .text-red-700,
 html[data-theme="dark"] .text-red-800,

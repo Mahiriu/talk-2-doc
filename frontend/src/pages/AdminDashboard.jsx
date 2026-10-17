@@ -16,6 +16,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { getAdminDashboard } from "../api/adminHandler";
 import AdminHeader from "../components/AdminHeader";
+import { useTheme } from "../hooks/useTheme";
 
 // Dataviz-skill palette: categorical hues assigned in fixed order (blue,
 // green, amber) and validated for CVD-safe adjacent separation via
@@ -35,6 +36,15 @@ const Colors = {
   criticalBg: "#fee2e2",
   muted: "#898781",
   mutedBg: "#f1f0ed",
+};
+
+// Chart lines, labels and slice borders, by mode. Chart libraries take colors
+// as values, so dark mode is decided here rather than in dark-theme.css (as on
+// the doctor dashboard). Dark: soft blue-gray lines and labels on the dark
+// card, and rings/borders in the card's own color so slices stay separated.
+const CHART_COLORS = {
+  light: { grid: "#e1e0d9", axis: "#c3c2b7", tick: Colors.muted, ring: "#ffffff", emptySlice: Colors.mutedBg },
+  dark: { grid: "rgba(195,207,230,0.14)", axis: "rgba(195,207,230,0.32)", tick: "#c3cfe6", ring: "#121e38", emptySlice: "#262d3a" },
 };
 
 const TREND_DAYS = 14;
@@ -167,6 +177,7 @@ function TrendTooltip({ active, payload, label }) {
 }
 
 function AppointmentTrendChart({ data }) {
+  const chart = CHART_COLORS[useTheme()];
   // Thin every-other tick so 14 daily labels don't collide on small screens.
   const tickFormatter = (value, index) => (index % 2 === 0 ? value : "");
 
@@ -182,23 +193,23 @@ function AppointmentTrendChart({ data }) {
     <div className="h-56 sm:h-64">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="#e1e0d9" strokeDasharray="0" />
+          <CartesianGrid vertical={false} stroke={chart.grid} strokeDasharray="0" />
           <XAxis
             dataKey="label"
             tickFormatter={tickFormatter}
-            tick={{ fontSize: 11, fill: Colors.muted }}
-            axisLine={{ stroke: "#c3c2b7" }}
+            tick={{ fontSize: 11, fill: chart.tick }}
+            axisLine={{ stroke: chart.axis }}
             tickLine={false}
           />
-          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: Colors.muted }} axisLine={false} tickLine={false} width={28} />
+          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: chart.tick }} axisLine={false} tickLine={false} width={28} />
           <Tooltip content={<TrendTooltip />} />
           <Line
             type="monotone"
             dataKey="count"
             stroke={Colors.trend}
             strokeWidth={2}
-            dot={{ r: 3, fill: Colors.trend, stroke: "#ffffff", strokeWidth: 2 }}
-            activeDot={{ r: 5, fill: Colors.trend, stroke: "#ffffff", strokeWidth: 2 }}
+            dot={{ r: 3, fill: Colors.trend, stroke: chart.ring, strokeWidth: 2 }}
+            activeDot={{ r: 5, fill: Colors.trend, stroke: chart.ring, strokeWidth: 2 }}
           />
         </LineChart>
       </ResponsiveContainer>
@@ -257,6 +268,7 @@ function PieTooltip({ active, payload }) {
 }
 
 function UserOverviewDonut({ overview = {} }) {
+  const chart = CHART_COLORS[useTheme()];
   const safeOverview = {
     total: Number(overview?.total || 0),
     patients: Number(overview?.patients || 0),
@@ -275,7 +287,7 @@ function UserOverviewDonut({ overview = {} }) {
   // recharts v3 deprecated per-slice color via <Cell> children (it silently
   // renders nothing under 3.8.1) — the supported replacement is a `fill`
   // field directly on each datum, which Pie reads itself.
-  const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: Colors.mutedBg, color: Colors.mutedBg }];
+  const pieData = hasData ? slices : [{ key: "empty", label: "No data", value: 1, fill: chart.emptySlice, color: chart.emptySlice }];
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-center gap-8 sm:gap-12 lg:gap-16 py-3">
@@ -291,7 +303,7 @@ function UserOverviewDonut({ overview = {} }) {
             innerRadius={64}
             outerRadius={94}
             paddingAngle={hasData ? 2 : 0}
-            stroke="#ffffff"
+            stroke={chart.ring}
             strokeWidth={2}
             isAnimationActive={false}
           />
