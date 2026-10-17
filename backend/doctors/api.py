@@ -580,11 +580,6 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
         user.gender = data.gender
     if data.address is not None:
         user.address = data.address
-    if data.email is not None and data.email.lower() != user.email.lower():
-        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
-            raise HttpError(409, "Email already in use")
-        user.email = data.email
-        user.username = data.email
     user.save()
 
     if data.specialization is not None:

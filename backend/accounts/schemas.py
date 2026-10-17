@@ -45,10 +45,11 @@ class StaffLoginSchema(Schema):
     email: str
     password: str
 
+# No email field: email changes go through /me/change-email, which verifies
+# the new address before switching to it.
 class StaffProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
-    email: str | None = None
     phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
 
 # Staff/admin dashboard
@@ -106,6 +107,9 @@ class UserOutSchema(Schema):
     # False until the user finishes or skips the User Guide tour once — the
     # frontend auto-opens the guide for these accounts on their dashboard.
     guide_completed: bool
+    # Set while the 30-day cooldown after an email change is running — the
+    # Settings page shows it and keeps "Change email" disabled until then.
+    email_change_available_at: datetime | None = None
 
     @staticmethod
     def resolve_profile_picture(obj):
@@ -229,6 +233,14 @@ class ChangePasswordSchema(Schema):
 class SetPasswordSchema(Schema):
     new_password: str
 
+# Change email (authenticated: request a code to the new address -> confirm it)
+class ChangeEmailRequestSchema(Schema):
+    new_email: EmailStr
+    current_password: str
+
+class ChangeEmailConfirmSchema(Schema):
+    otp: str
+
 # Forgot Password (unauthenticated: request code -> verify code -> set new password)
 class ForgotPasswordRequestSchema(Schema):
     email: EmailStr
@@ -245,10 +257,10 @@ class ForgotPasswordConfirmSchema(Schema):
     new_password: str
     token: str | None = None
 
+# No email field — see StaffProfileUpdateSchema.
 class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
-    email: str | None = None
     gender: str | None = Field(None, max_length=10)
     address: str | None = None
     phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
