@@ -38,6 +38,7 @@ import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
+import ChangeEmailModal from "../components/ChangeEmailModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 import GuideTopics from "../components/GuideTopics";
@@ -167,6 +168,12 @@ function AccountPanel({ user, role, onSaved }) {
   const [linkMsg, setLinkMsg] = useState("");
   const [linking, setLinking] = useState(false);
   const [modal, setModal] = useState({ open: false });
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false);
+
+  // A Google sign-up with no password has nothing to re-authenticate with,
+  // so its email stays locked until a password is set (Password tab).
+  const emailManagedByGoogle = user?.auth_provider === "google" && !user?.has_password;
+  const emailChangeAvailableAt = user?.email_change_available_at ? new Date(user.email_change_available_at) : null;
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -194,13 +201,25 @@ function AccountPanel({ user, role, onSaved }) {
     }
   };
 
+  const handleEmailChanged = (updatedUser) => {
+    const merged = { ...user, ...updatedUser };
+    saveUser(merged);
+    onSaved(merged);
+    // form was seeded from user once, so it doesn't pick up the new email itself.
+    setForm((f) => ({ ...f, email: updatedUser.email }));
+    setChangeEmailOpen(false);
+    setLinkMsg("");
+    setModal({
+      open: true,
+      status: "success",
+      title: "Email updated",
+      message: `You'll now log in with ${updatedUser.email}.`,
+    });
+  };
+
   const handleSave = async () => {
     if (!form.firstName.trim() || !form.lastName.trim()) {
       setModal({ open: true, status: "error", title: "Missing information", message: "First and last name are required." });
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      setModal({ open: true, status: "error", title: "Invalid email", message: "Enter a valid email address." });
       return;
     }
     // Optional, but a number that is typed has to be a real one.
@@ -215,9 +234,8 @@ function AccountPanel({ user, role, onSaved }) {
       if (role === "doctor") {
         // Name is deliberately omitted — doctors can't change it once
         // registered, so there's nothing for this call to send for it.
-        const updated = await updateMyDoctorProfile({
-          email: form.email.trim(),
-        });
+        // Email isn't sent either: it changes through ChangeEmailModal.
+        const updated = await updateMyDoctorProfile({});
         updatedUser = {
           ...user,
           first_name: updated.first_name,
@@ -229,7 +247,6 @@ function AccountPanel({ user, role, onSaved }) {
         const updated = await updateMyPatientProfile({
           first_name: form.firstName.trim(),
           last_name: form.lastName.trim(),
-          email: form.email.trim(),
           // Left out when blank: the server only accepts a complete number.
           phone: form.phone.trim() || undefined,
           gender: form.gender,
@@ -285,12 +302,29 @@ function AccountPanel({ user, role, onSaved }) {
         </SettingsRow>
 
         <SettingsRow label="Email address">
-          <div className="relative">
-            <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
+              <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+            </div>
+            {!emailManagedByGoogle && (
+              <button
+                type="button"
+                onClick={() => setChangeEmailOpen(true)}
+                disabled={Boolean(emailChangeAvailableAt)}
+                className="shrink-0 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                style={{ borderColor: Colors.cardBorder, color: Colors.green }}
+              >
+                Change
+              </button>
+            )}
           </div>
           <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
-            Emails cannot be changed after registration.
+            {emailManagedByGoogle
+              ? "Your email is managed by Google. Set a password in the Password tab to change it."
+              : emailChangeAvailableAt
+                ? `You recently changed your email. You can change it again on ${emailChangeAvailableAt.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.`
+                : "We'll send a code to your new email to confirm it's yours."}
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -387,6 +421,14 @@ function AccountPanel({ user, role, onSaved }) {
         message={modal.message}
         accent={Colors.green}
         onClose={() => setModal({ open: false })}
+      />
+
+      <ChangeEmailModal
+        open={changeEmailOpen}
+        currentEmail={user?.email || ""}
+        googleLinked={user?.auth_provider === "google"}
+        onClose={() => setChangeEmailOpen(false)}
+        onChanged={handleEmailChanged}
       />
     </div>
   );
