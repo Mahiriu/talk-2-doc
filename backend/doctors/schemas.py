@@ -1,35 +1,85 @@
-from ninja import Schema
+from dateutil.relativedelta import relativedelta
+from ninja import Field, Schema
 from datetime import date, time, datetime
 from decimal import Decimal
 from django.db.models import Avg, Count
 from django.db.models.functions import Lower, Trim
 from .models import DoctorVerificationDocument
 
-# A license counts as "Expiring" once it's within the last 10% of its
-# registration-to-expiry window (rather than a flat day count), so a
-# 10-year license and a 1-year license each get a proportional warning period.
+# Medical license validity computation:
+# - Maximum validity is 3 years from registration date before requiring renewal.
+# - Anything beyond 3 years from registration (or past the expiry date) is marked "Expired".
+# - When the license is within its last 3 months before expiration (within the 3rd year), it is marked "Expiring".
+# - Otherwise, it is marked "Active".
 # Mirrors getLicenseStatus() in frontend/src/utils/validators.js so the
 # frontend and backend agree. Shared here (rather than living only in api.py)
 # so both the review-eligibility check and the staff verification page read
 # the same live-computed value instead of a stale DB field.
-EXPIRING_WINDOW_RATIO = 0.1
+def _to_date(val):
+    if val is None:
+        return None
+    if isinstance(val, date) and not isinstance(val, datetime):
+        return val
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, str):
+        try:
+            return date.fromisoformat(val[:10])
+        except (ValueError, TypeError):
+            return None
+    return None
 
 def compute_license_status(license):
-    if license is None or not license.registration_date or not license.expiry_date:
+    if license is None:
         return None
+    reg_val = getattr(license, "registration_date", None)
+    exp_val = getattr(license, "expiry_date", None)
+    if isinstance(license, dict):
+        reg_val = license.get("registration_date")
+        exp_val = license.get("expiry_date")
+
+    reg_date = _to_date(reg_val)
+    exp_date = _to_date(exp_val)
+    if not reg_date or not exp_date:
+        return None
+
     today = date.today()
-    if today > license.expiry_date:
+    three_years_from_reg = reg_date + relativedelta(years=3)
+    three_years_minus_3_months = three_years_from_reg - relativedelta(months=3)
+
+    if (
+        today >= exp_date
+        or exp_date > three_years_from_reg
+        or today > three_years_from_reg
+        or exp_date <= reg_date
+    ):
         return "Expired"
-    total_span = (license.expiry_date - license.registration_date).days
-    remaining = (license.expiry_date - today).days
-    if total_span > 0 and remaining <= total_span * EXPIRING_WINDOW_RATIO:
+
+    expiring_threshold = exp_date - relativedelta(months=3)
+    if today >= expiring_threshold or today >= three_years_minus_3_months:
         return "Expiring"
+
     return "Active"
+
+
+def _resolve_user_profile_picture(user):
+    if not user or not user.profile_picture:
+        return None
+    try:
+        val = str(user.profile_picture)
+        if val.startswith("http"):
+            return val
+        if hasattr(user.profile_picture, "url"):
+            return user.profile_picture.url
+        return val
+    except Exception:
+        return None
+
 
 #Doctor License
 class DoctorLicenseCreateSchema(Schema):
-    license_number: str
-    registration_number: str = ""
+    license_number: str = Field(..., max_length=7, pattern=r"^\d{1,7}$")
+    registration_number: str = Field("", max_length=7, pattern=r"^\d{0,7}$")
     registration_date: date
     valid_from: date
     expiry_date: date
@@ -119,11 +169,15 @@ class DoctorVerificationDocumentOutSchema(Schema):
 class VerificationListItemSchema(Schema):
     id: int
     doctor_id: int
+    user_id: int
     doctor_name: str
     profile_picture: str | None
     license_number: str | None
+    license_status: str | None = None
     specialization: str
     status: str
+    is_suspended: bool = False
+    suspension_reason: str = ""
     applied_on: datetime
 
     @staticmethod
@@ -131,17 +185,34 @@ class VerificationListItemSchema(Schema):
         return obj.id
 
     @staticmethod
+    def resolve_user_id(obj):
+        return obj.user_id
+
+    @staticmethod
+    def resolve_is_suspended(obj):
+        return obj.user.is_suspended
+
+    @staticmethod
+    def resolve_suspension_reason(obj):
+        return obj.user.suspension_reason
+
+    @staticmethod
     def resolve_doctor_name(obj):
         return f"{obj.user.first_name} {obj.user.last_name}".strip()
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        return _resolve_user_profile_picture(getattr(obj, "user", None))
 
     @staticmethod
     def resolve_license_number(obj):
         license = obj.licenses.order_by("-created_at").first()
         return license.license_number if license and license.license_number else None
+
+    @staticmethod
+    def resolve_license_status(obj):
+        license = obj.licenses.order_by("-created_at").first()
+        return compute_license_status(license)
 
     @staticmethod
     def resolve_status(obj):
@@ -169,6 +240,7 @@ class VerificationChecklistItemSchema(Schema):
 class VerificationDetailOutSchema(Schema):
     id: int
     doctor_id: int
+    user_id: int
     doctor_name: str
     profile_picture: str | None
     gender: str
@@ -187,6 +259,8 @@ class VerificationDetailOutSchema(Schema):
     documents: list[DoctorVerificationDocumentOutSchema]
     checklist: list[VerificationChecklistItemSchema]
     status: str
+    is_suspended: bool = False
+    suspension_reason: str = ""
     review_notes: str
     requested_requirements: list[str]
     applied_on: datetime
@@ -196,12 +270,24 @@ class VerificationDetailOutSchema(Schema):
         return obj.id
 
     @staticmethod
+    def resolve_user_id(obj):
+        return obj.user_id
+
+    @staticmethod
+    def resolve_is_suspended(obj):
+        return obj.user.is_suspended
+
+    @staticmethod
+    def resolve_suspension_reason(obj):
+        return obj.user.suspension_reason
+
+    @staticmethod
     def resolve_doctor_name(obj):
         return f"{obj.user.first_name} {obj.user.last_name}".strip()
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        return _resolve_user_profile_picture(getattr(obj, "user", None))
 
     @staticmethod
     def resolve_gender(obj):
@@ -262,10 +348,11 @@ class VerificationDetailOutSchema(Schema):
     def resolve_checklist(obj):
         license = obj._latest_license
         uploaded_types = set(obj.verification_documents.values_list("document_type", flat=True))
+        status = compute_license_status(license)
         return [
             {"label": "License Number Provided", "checked": bool(license and license.license_number)},
             {"label": "License Document Uploaded", "checked": bool(license and license.license_image)},
-            {"label": "License is Valid", "checked": bool(license and license.expiry_date and license.expiry_date >= date.today())},
+            {"label": "License is Valid", "checked": bool(license and status in ("Active", "Expiring"))},
             {"label": "Issuing Authority Verified", "checked": bool(license and license.issuing_authority)},
             {"label": "Valid ID Verified", "checked": bool(set(DoctorVerificationDocument.VALID_ID_TYPES) & uploaded_types)},
         ]
@@ -331,6 +418,21 @@ class VisitReasonItemSchema(Schema):
     reason: str
     count: int
 
+class DoctorAffiliationOutSchema(Schema):
+    id: int
+    hospital_name: str
+    location: str
+    role: str
+    is_primary: bool
+
+# One hospital in the list a doctor saves. The list is saved as a whole
+# (PUT /me/affiliations), so there is no id to send.
+class DoctorAffiliationInSchema(Schema):
+    hospital_name: str = Field(..., max_length=255)
+    location: str = Field(..., max_length=255)
+    role: str = Field("", max_length=120)
+    is_primary: bool = False
+
 class DoctorProfileOutSchema(Schema):
     id: int
     user_id: int
@@ -340,9 +442,13 @@ class DoctorProfileOutSchema(Schema):
     gender: str
     address: str
     specialization: str
+    languages: str
     work_experience_years: int | None
     education: str
     license_number: str | None
+    practice_location: str
+    hospital_name: str
+    affiliations: list[DoctorAffiliationOutSchema]
     profile_picture: str | None
     verification_status: bool
     member_since: date
@@ -354,6 +460,10 @@ class DoctorProfileOutSchema(Schema):
     @staticmethod
     def resolve_user_id(obj):
         return obj.user_id
+
+    @staticmethod
+    def resolve_affiliations(obj):
+        return list(obj.affiliations.all())
 
     @staticmethod
     def resolve_first_name(obj):
@@ -377,7 +487,14 @@ class DoctorProfileOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        return _resolve_user_profile_picture(getattr(obj, "user", None))
+
+    @staticmethod
+    def resolve_verification_status(obj):
+        return bool(
+            obj.verification_status
+            or obj.identity_verifications.filter(status="approved").exists()
+        )
 
     @staticmethod
     def resolve_member_since(obj):
@@ -418,15 +535,19 @@ class DoctorProfileOutSchema(Schema):
         return result
 
 class DoctorProfileUpdateSchema(Schema):
-    first_name: str | None = None
-    last_name: str | None = None
+    # first_name/last_name are deliberately absent — a doctor's name is fixed
+    # at registration and can never be changed afterward (unlike patients).
     email: str | None = None
     gender: str | None = None
     address: str | None = None
-    specialization: str | None = None
+    specialization: str | None = Field(None, max_length=500)
+    # Comma-separated; every entry must be one of accounts.models.LANGUAGE_CHOICES.
+    languages: str | None = Field(None, max_length=300)
     work_experience_years: int | None = None
     education: str | None = None
-    license_number: str | None = None
+    license_number: str | None = Field(None, max_length=7, pattern=r"^\d{0,7}$")
+    practice_location: str | None = None
+    hospital_name: str | None = None
 
 # Doctor Dashboard
 class DashboardStatSchema(Schema):
@@ -450,6 +571,7 @@ class DashboardAppointmentSchema(Schema):
     status: str
     consultation_fee: int | None
     currency: str
+    profile_picture: str | None = None
 
 class DoctorDashboardOutSchema(Schema):
     stats: DashboardStatsSchema

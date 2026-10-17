@@ -1,7 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 
 const sections = [
      {
@@ -20,6 +19,10 @@ const sections = [
     title: "4. Intellectual property",
     body: "All content, materials, features, design elements, logos, consultation systems, and services provided on this platform are the intellectual property of the application and its respective owners, unless otherwise stated. This includes medical interface designs, system functionalities, and informational content.\n\nUnauthorized copying, reproduction, distribution, modification, or commercial use of any part of the platform is strictly prohibited without prior written consent. All medical content provided by physicians during consultations is intended solely for the personal use of the patient and must not be redistributed or published without permission.\n\nRespecting intellectual property ensures the continued development, safety, and reliability of this online medical consultation service.",
   },
+  {
+    title: "5. Consultation, Platform, and Transfer Fees",
+    body: "Users agree to pay all applicable fees associated with scheduled consultations and healthcare services. Medical consultation rates are established per service tier or set by licensed physicians, and are transparently presented prior to booking confirmation.\n\nTo support the operation, security, maintenance, and ongoing development of the telemedicine infrastructure, Talk2Doc applies platform service fees. Platform fees cover encrypted video communication, electronic medical records management, appointment scheduling systems, and platform technical support. Platform fees may be included in the total consultation fee or deducted as an administrative service charge.\n\nTransactions processed through third-party payment gateways, financial institutions, and digital wallet rails may incur payment processing and transfer fees. Users acknowledge that bank transfer fees, e-wallet convenience fees, payout transfer fees, and payment gateway rail charges may apply to consultation bookings, doctor disbursements, and eligible refund transfers as disclosed at the time of payment or settlement.",
+  },
 ];
 
 export default function ToS() {
@@ -28,10 +31,9 @@ export default function ToS() {
     const closeHandler = () => navigate("/");
 
      return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
-      <Navbar />
+    <div className="flex flex-col min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
 
-      <main className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
+      <main className="flex-1 mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
         <div className="flex justify-start gap-3">
           <button
             type="button"
@@ -53,7 +55,7 @@ export default function ToS() {
             services.
           </p>
           <p className="mt-4 text-xs font-medium text-slate-400 sm:text-sm">
-            Updated May 2026
+            Updated October 2026
           </p>
         </section>
 
@@ -63,7 +65,7 @@ export default function ToS() {
               <h2 className="text-2xl font-bold text-slate-800 sm:text-3xl">{section.title}</h2>
               <div className="mt-4 space-y-4">
                 {section.body.split("\n\n").map((paragraph, i) => (
-                  <p key={i} className="text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+                  <p key={i} className="text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
                     {paragraph}
                   </p>
                 ))}

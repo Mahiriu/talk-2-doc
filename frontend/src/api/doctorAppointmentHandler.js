@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET everything the doctor dashboard needs in one round-trip:
 // stats, weekly patient counts, revenue trend, and today's appointments.
@@ -33,6 +29,19 @@ export const searchDoctors = async ({ specialization, location, page = 1, pageSi
         page_size: pageSize,
       },
     });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET the distinct specialization / practice-location values that bookable
+// doctors currently have (public). Drives which options the search dropdowns
+// offer — see useDoctorFilterOptions.
+// Expected shape: { specializations: [...], locations: [...] }.
+export const getDoctorFilterOptions = async () => {
+  try {
+    const { data } = await api.get("/accounts/doctors/filter-options");
     return data;
   } catch (error) {
     throw new Error(extractError(error));
@@ -71,15 +80,30 @@ export const getDoctorRates = async (doctorId) => {
   }
 };
 
+// GET a paginated, optionally star-filtered list of a doctor's reviews
+// (public, used by DoctorInfo's Reviews section). Backend page size is 5.
+// Returns the raw ninja-pagination shape: { items: [...], count: <number> }.
+export const getDoctorReviews = async (doctorId, { page = 1, rating } = {}) => {
+  try {
+    const { data } = await api.get(`/appointments/doctors/${doctorId}/reviews`, {
+      params: { page, rating: rating || undefined },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET a paginated, filterable list of the logged-in doctor's appointments
-// (search by patient name, filter by status). Returns the raw ninja-pagination
+// (search by patient name, filter by tab/status). Returns the raw ninja-pagination
 // shape: { items: [...], count: <number> }.
-export const getDoctorAppointments = async ({ search, status, page = 1 } = {}) => {
+export const getDoctorAppointments = async ({ search, status, tab, page = 1 } = {}) => {
   try {
     const { data } = await api.get("/appointments/", {
       params: {
         search: search || undefined,
         status: status || undefined,
+        tab: tab || undefined,
         page,
       },
     });
@@ -100,10 +124,12 @@ export const getAppointmentDetail = async (appointmentId) => {
   }
 };
 
-// PATCH an appointment's status (e.g. cancel with a reason).
-export const updateAppointmentStatus = async (appointmentId, { status, reason = "" }) => {
+// PATCH an appointment's status (e.g. cancel with a reason). refund_reason is
+// only meaningful when cancelling a paid appointment as a patient — it
+// bundles the refund request into the same call.
+export const updateAppointmentStatus = async (appointmentId, { status, reason = "", refund_reason = "" }) => {
   try {
-    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason });
+    const { data } = await api.patch(`/appointments/${appointmentId}/status`, { status, reason, refund_reason });
     return data;
   } catch (error) {
     throw new Error(extractError(error));
@@ -124,6 +150,78 @@ export const startMeet = async (appointmentId) => {
 export const endMeet = async (appointmentId) => {
   try {
     const { data } = await api.patch(`/appointments/${appointmentId}/end-meet`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH patient grants/denies AI Scribe permission ("accepted" | "declined")
+// for this consultation. Notifies the doctor of the response.
+export const setScribeConsent = async (appointmentId, consent) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/scribe-consent`, { consent });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PATCH reports whether the caller's own call view is currently open, so the
+// other side's poll can show/hide that participant's tile in CallStub.
+export const setCallPresence = async (appointmentId, inCall) => {
+  try {
+    const { data } = await api.patch(`/appointments/${appointmentId}/call-presence`, { in_call: inCall });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor accepts pending booking -> confirmed
+export const acceptAppointment = async (appointmentId) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/accept`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor rejects pending booking -> auto-refund -> canceled_refunded
+export const rejectAppointment = async (appointmentId, { reason = "" } = {}) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/reject`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor accepts or rejects a reschedule request
+export const reviewReschedule = async (appointmentId, { decision, reason = "" }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/reschedule-review`, { decision, reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor approves cancellation request -> void payment / auto-refund -> canceled_refunded
+export const voidPayment = async (appointmentId, { notes = "" } = {}) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/void-payment`, { notes });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST doctor declines cancellation request -> reverts to confirmed
+export const declineCancellation = async (appointmentId, { reason = "" } = {}) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/decline-cancellation`, { reason });
     return data;
   } catch (error) {
     throw new Error(extractError(error));

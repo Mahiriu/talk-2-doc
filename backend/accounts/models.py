@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import RegexValidator
@@ -8,6 +10,16 @@ phone_validator = RegexValidator(
     regex=r"^09\d{9}$",
     message="Phone number must be an 11-digit Philippine mobile number starting with 09 (e.g. 09123456789).",
 )
+
+# How long after its last heartbeat an account still counts as "online". The
+# frontend pings every 45s while the app is open (see usePresenceHeartbeat),
+# so this tolerates one late or dropped ping before the status flips to
+# offline. Logging out clears last_seen_at, so that flips it immediately.
+ONLINE_WINDOW = timedelta(seconds=120)
+
+
+def online_cutoff():
+    return timezone.now() - ONLINE_WINDOW
 
 
 class User(AbstractUser):
@@ -28,24 +40,146 @@ class User(AbstractUser):
     phone = models.CharField(max_length=11, blank=True, validators=[phone_validator])
     address = models.CharField(max_length=255, blank=True)
     profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
+    is_suspended = models.BooleanField(default=False)
+    suspension_reason = models.CharField(max_length=255, blank=True)
+    suspended_at = models.DateTimeField(null=True, blank=True)
+    # Activity status: stamped by POST /accounts/me/heartbeat, cleared on logout.
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    # Set the first time the user finishes or skips the User Guide tour, so it
+    # only auto-opens once per account (not once per browser).
+    guide_completed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def is_online(self):
+        return bool(self.last_seen_at and self.last_seen_at >= online_cutoff())
+
+
+# Languages a doctor can list on their profile: English plus the major
+# languages of the Philippines. Mirrored in the frontend's
+# constants/languages.js — keep the two lists the same.
+LANGUAGE_CHOICES = [
+    "English",
+    "Filipino (Tagalog)",
+    "Cebuano (Bisaya)",
+    "Ilocano",
+    "Hiligaynon (Ilonggo)",
+    "Bikol",
+    "Waray",
+    "Kapampangan",
+    "Pangasinan",
+    "Kinaray-a",
+    "Chavacano",
+    "Maranao",
+    "Maguindanaon",
+    "Tausug",
+]
+
+
+def clean_languages(value):
+    """Normalizes a comma-separated language string: known languages only,
+    no duplicates, in the standard order. Raises ValueError naming anything
+    that is not on the list."""
+    picked = [part.strip() for part in (value or "").split(",") if part.strip()]
+    unknown = [p for p in picked if p not in LANGUAGE_CHOICES]
+    if unknown:
+        raise ValueError(f"Unknown language: {', '.join(unknown)}")
+    return ", ".join(lang for lang in LANGUAGE_CHOICES if lang in picked)
 
 
 class Doctor(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="doctor_profile")
     credentials = models.CharField(max_length=100, blank=True)
-    specialization = models.CharField(max_length=100, blank=True)
+    # One or more specializations, stored comma-separated (e.g.
+    # "Cardiology, Internal Medicine") — sized to hold every option at once.
+    specialization = models.CharField(max_length=500, blank=True)
+    # Languages the doctor can hold a consultation in, stored comma-separated
+    # like specialization (e.g. "English, Filipino, Kapampangan"). The choices
+    # offered are LANGUAGE_CHOICES below.
+    languages = models.CharField(max_length=300, blank=True)
     work_experience_years = models.IntegerField(null=True, blank=True)
     bio = models.TextField(blank=True)
     education = models.CharField(max_length=100, blank=True)
+    # practice_location / hospital_name mirror the doctor's PRIMARY hospital
+    # affiliation (see DoctorAffiliation.sync_primary), so everything that
+    # already reads these two keeps working. A doctor with no affiliations
+    # can still set practice_location on its own.
     practice_location = models.CharField(max_length=255, blank=True)
+    hospital_name = models.CharField(max_length=255, blank=True)
     verification_status = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
 
+# A hospital or clinic a doctor practices at. A doctor can list several
+# (up to MAX_PER_DOCTOR); exactly one is the primary, shown first everywhere
+# and mirrored onto Doctor.hospital_name / Doctor.practice_location.
+class DoctorAffiliation(models.Model):
+    MAX_PER_DOCTOR = 5
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="affiliations")
+    hospital_name = models.CharField(max_length=255)
+    # A region label from the frontend's PH_REGIONS list, same as
+    # Doctor.practice_location.
+    location = models.CharField(max_length=255)
+    role = models.CharField(max_length=120, blank=True)
+    is_primary = models.BooleanField(default=False)
+    position = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "position", "id"]
+
+    def __str__(self):
+        return f"{self.hospital_name} ({self.location})"
+
+    @staticmethod
+    def sync_primary(doctor):
+        primary = doctor.affiliations.filter(is_primary=True).first()
+        if primary is None:
+            # No affiliations left: there is no hospital to show. The region
+            # is left as it was, since a doctor may practice without one.
+            doctor.hospital_name = ""
+        else:
+            doctor.hospital_name = primary.hospital_name
+            doctor.practice_location = primary.location
+        doctor.save(update_fields=["hospital_name", "practice_location", "updated_at"])
+
+
 class Patient(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="patient_profile")
+    id_type = models.CharField(max_length=50, blank=True, default="")
+    id_front = models.ImageField(upload_to="patient_ids/", null=True, blank=True)
+    id_back = models.ImageField(upload_to="patient_ids/", null=True, blank=True)
+
+
+class ParentalConsent(models.Model):
+    class FamilyRole(models.TextChoices):
+        PARENT = "parent", "Parent"
+        LEGAL_GUARDIAN = "legal_guardian", "Legal Guardian"
+        GRANDPARENT = "grandparent", "Grandparent"
+        SIBLING = "sibling", "Sibling"
+        OTHER_RELATIVE = "other_relative", "Other Relative"
+
+    class IdType(models.TextChoices):
+        NATIONAL_ID = "national_id", "National ID (PhilSys)"
+        PASSPORT = "passport", "Passport"
+        DRIVERS_LICENSE = "drivers_license", "Driver's License"
+        VOTERS_ID = "voters_id", "Voter's ID"
+        UMID = "umid", "UMID"
+        POSTAL_ID = "postal_id", "Postal ID"
+
+    patient = models.OneToOneField(Patient, on_delete=models.CASCADE, related_name="parental_consent")
+    guardian_name = models.CharField(max_length=150)
+    family_role = models.CharField(max_length=20, choices=FamilyRole.choices)
+    id_type = models.CharField(max_length=20, choices=IdType.choices)
+    id_image_front = models.FileField(upload_to="parental_consents/")
+    id_image_back = models.FileField(upload_to="parental_consents/")
+    consent_given = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Parental consent for {self.patient.user.get_full_name()} ({self.guardian_name})"
 
 
 class Staff(models.Model):
@@ -74,3 +208,37 @@ class AccountDeletionLog(models.Model):
     deleted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="account_deletions_performed")
     deleted_at = models.DateTimeField(auto_now_add=True)
     reason = models.CharField(max_length=255, blank=True)
+
+
+class AccountDeletionRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending (30-day grace period)"
+        CANCELLED = "cancelled", "Cancelled by User"
+        APPROVED = "approved", "Approved by Admin"
+        REJECTED = "rejected", "Rejected by Admin"
+        COMPLETED = "completed", "Completed"
+
+    class RequestType(models.TextChoices):
+        DELETION = "deletion", "Account Deletion"
+        DEACTIVATION = "deactivation", "Account Deactivation"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="deletion_requests")
+    request_type = models.CharField(max_length=20, choices=RequestType.choices, default=RequestType.DELETION)
+    reason = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    scheduled_deletion_date = models.DateTimeField()
+    cancellation_reason = models.TextField(blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_deletion_requests")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    admin_notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.request_type} request for {self.user.email} ({self.status})"
+
+

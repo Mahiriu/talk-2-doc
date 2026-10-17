@@ -1,7 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { X, Tag, Cookie, Activity } from "lucide-react";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 
 const cookieTypes = [
   {
@@ -51,10 +50,9 @@ export default function CookiesPolicy() {
   const closeHandler = () => navigate("/");
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
-      <Navbar />
+    <div className="flex flex-col min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
 
-      <main className="mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
+      <main className="flex-1 mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
         <div className="flex justify-start gap-3">
           <button
             type="button"
@@ -95,13 +93,13 @@ export default function CookiesPolicy() {
             </div>
 
             <div className="mt-4 space-y-4">
-              <p className="text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+              <p className="text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
                 Cookies are small text files that a website stores on your device when you visit.
                 They were invented in 1994 and have since become a foundational part of how the
                 web works — enabling everything from staying logged in to personalizing your
                 experience.
               </p>
-              <p className="text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+              <p className="text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
                 When you return to a site, your browser sends the cookie back to the server,
                 allowing the website to recognize you and recall information from your previous
                 visit. Cookies are not programs and cannot run code — they simply store small
@@ -130,7 +128,7 @@ export default function CookiesPolicy() {
               <h2 className="text-2xl font-bold text-slate-800 sm:text-3xl">How Do We Use Cookies</h2>
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-slate-500 sm:text-[15px]">
+            <p className="mt-4 text-sm leading-relaxed text-slate-500 sm:text-[0.9375rem]">
               We use cookies for specific, lawful purposes. We do not sell cookie data to third
               parties, and we do not use cookies to build advertising profiles. Here is a
               plain-language summary of why we use them:

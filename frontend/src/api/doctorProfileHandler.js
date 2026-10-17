@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET the logged-in doctor's own full profile: fields, stats, and the
 // top-visit-reasons chart data.
@@ -20,6 +16,29 @@ export const getMyDoctorProfile = async () => {
 export const updateMyDoctorProfile = async (payload) => {
   try {
     const { data } = await api.patch("/doctors/me/profile", payload);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PUT the full list of hospitals the logged-in doctor practices at, in
+// display order: [{ hospital_name, location, role, is_primary }]. The list is
+// saved as a whole (an empty list removes them all). Returns the updated profile.
+export const saveMyAffiliations = async (affiliations) => {
+  try {
+    const { data } = await api.put("/doctors/me/affiliations", affiliations);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// GET hospital names already entered on Talk2Doc, offered as suggestions so
+// doctors at the same hospital end up with the same spelling.
+export const getHospitalSuggestions = async () => {
+  try {
+    const { data } = await api.get("/doctors/hospital-suggestions");
     return data;
   } catch (error) {
     throw new Error(extractError(error));
@@ -45,6 +64,16 @@ export const uploadMyDoctorPhoto = async (file) => {
 export const getMyAvailability = async () => {
   try {
     const { data } = await api.get("/doctors/me/availability");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// PUT replace all availability slots in a single atomic batch
+export const batchSaveAvailability = async (slotsPayload) => {
+  try {
+    const { data } = await api.put("/doctors/me/availability", slotsPayload);
     return data;
   } catch (error) {
     throw new Error(extractError(error));

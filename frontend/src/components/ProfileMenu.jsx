@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ChevronDown, User, Settings } from "lucide-react";
-import { getCurrentUser } from "../api/authService";
+import { Link, useNavigate } from "react-router-dom";
+import { ChevronDown, User, Settings, LogOut, Sun, Moon } from "lucide-react";
+import { getCurrentUser, logout } from "../api/authService";
+import LogoutConfirmModal from "./LogoutConfirmModal";
+import { useTheme } from "../hooks/useTheme";
+import { saveTheme } from "../utils/theme";
 
 const GREEN = "#16a34a";
 const BORDER = "#eef0f2";
+// The mode switch: a warm sun by day, the Starry Night's yellow moon by night.
+const SUN = "#f59e0b";
+const MOON = "#f7c948";
+const SWITCH_OFF = "#cbd5e1";
+const SWITCH_ON = "#14b8a6";
 
 function initialsOf(name) {
   return name
@@ -23,12 +31,22 @@ function avatarColor(name) {
   return colors[Math.abs(a) % colors.length];
 }
 
-// Avatar + small green chevron badge that opens a "Profile / Settings"
-// dropdown. Used in every logged-in header (patient and doctor alike) so
+// Avatar + small green chevron badge that opens a "Profile / Settings /
+// Log out" dropdown. Used in every logged-in header (patient and doctor alike) so
 // there's one consistent account menu instead of a dead-end avatar.
 export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
   const [open, setOpen] = useState(false);
+  const dark = useTheme() === "dark";
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const rootRef = useRef(null);
+  const navigate = useNavigate();
+
+  // Logging out lands on the public landing page rather than the login form.
+  const confirmLogout = () => {
+    logout();
+    setShowLogoutConfirm(false);
+    navigate("/");
+  };
 
   const user = getCurrentUser();
   const displayName = name || (user ? `${user.first_name} ${user.last_name}`.trim() : "Account");
@@ -38,8 +56,8 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
     function handleOutsideClick(e) {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   return (
@@ -50,7 +68,10 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Account menu"
-        className="relative flex shrink-0 items-center"
+        // Tooltip (see index.css) — dropped while the menu is open, where it
+        // would sit on top of the menu itself.
+        data-tip={open ? undefined : "Account"}
+        className="t2d-tip relative flex shrink-0 items-center rounded-full"
       >
         <span
           className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold`}
@@ -94,8 +115,70 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
             <Settings size={16} className="text-teal-500" />
             Settings
           </Link>
+          {/* Light / dark mode. The menu stays open so the change is seen
+              happening: the sun turns and shrinks away as the moon turns in
+              (or the reverse), the switch slides, and the page fades over. */}
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={dark}
+            aria-label={dark ? "Dark mode is on. Switch to light mode" : "Light mode is on. Switch to dark mode"}
+            onClick={() => saveTheme(dark ? "light" : "dark")}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <span className="relative h-4 w-4 shrink-0">
+              <Sun
+                size={16}
+                aria-hidden="true"
+                className={`absolute inset-0 transition-all duration-500 ease-out ${
+                  dark ? "rotate-90 scale-0 opacity-0" : "rotate-0 scale-100 opacity-100"
+                }`}
+                style={{ color: SUN }}
+              />
+              <Moon
+                size={16}
+                aria-hidden="true"
+                className={`absolute inset-0 transition-all duration-500 ease-out ${
+                  dark ? "rotate-0 scale-100 opacity-100" : "-rotate-90 scale-0 opacity-0"
+                }`}
+                style={{ color: MOON }}
+              />
+            </span>
+            <span className="flex-1 whitespace-nowrap">{dark ? "Dark mode" : "Light mode"}</span>
+            <span
+              aria-hidden="true"
+              className="relative h-4 w-7 shrink-0 rounded-full transition-colors duration-300"
+              style={{ background: dark ? SWITCH_ON : SWITCH_OFF }}
+            >
+              <span
+                className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full shadow-sm transition-transform duration-300 ease-out ${
+                  dark ? "translate-x-3" : "translate-x-0"
+                }`}
+                style={{ background: "#fdfdfd" }}
+              />
+            </span>
+          </button>
+          <div className="my-1 border-t" style={{ borderColor: BORDER }} />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              setShowLogoutConfirm(true);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50"
+          >
+            <LogOut size={16} />
+            Log out
+          </button>
         </div>
       )}
+
+      <LogoutConfirmModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={confirmLogout}
+      />
     </div>
   );
 }

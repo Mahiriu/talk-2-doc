@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import dj_database_url
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -24,7 +25,11 @@ load_dotenv(BASE_DIR / ".env")
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-e^2fz4c5o=hj6cas7vd)w9+cf7p%&y79#8(9xkw$3@_3tuuj2='
+# Falls back to the old hardcoded dev key so local setups without a .env keep working.
+SECRET_KEY = os.getenv(
+    "SECRET_KEY",
+    'django-insecure-e^2fz4c5o=hj6cas7vd)w9+cf7p%&y79#8(9xkw$3@_3tuuj2=',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "True") == "True"
@@ -61,6 +66,7 @@ AUTH_USER_MODEL = 'accounts.User'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -94,10 +100,10 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_max_age=600,
+    )
 }
 
 
@@ -125,7 +131,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Manila'
 
 USE_I18N = True
 
@@ -136,19 +142,103 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# --- Uploaded files (IDs, licences, profile pictures) ------------------------
+# Two modes, chosen by whether Supabase Storage credentials are present.
+#
+#   Supabase Storage (deployed): required on Render, whose disk is ephemeral -
+#   anything written locally is lost on the next redeploy or spin-down, and the
+#   free plan spins down after 15 minutes idle. Supabase Storage speaks the S3
+#   API, so django-storages talks to it with no extra vendor.
+#
+#   FileSystemStorage (local dev): the fallback, so nobody needs credentials to
+#   work on the app. Note that Django only serves MEDIA_URL itself while
+#   DEBUG=True (see config/urls.py), which is exactly this mode.
+SUPABASE_S3_ENDPOINT = os.getenv("SUPABASE_S3_ENDPOINT", "")
+SUPABASE_S3_ACCESS_KEY_ID = os.getenv("SUPABASE_S3_ACCESS_KEY_ID", "")
+SUPABASE_S3_SECRET_ACCESS_KEY = os.getenv("SUPABASE_S3_SECRET_ACCESS_KEY", "")
+SUPABASE_S3_REGION = os.getenv("SUPABASE_S3_REGION", "")
+SUPABASE_STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "media")
+# How long a signed file URL stays valid. Long enough to load a page, short
+# enough that a leaked link stops working.
+SUPABASE_URL_EXPIRE_SECONDS = int(os.getenv("SUPABASE_URL_EXPIRE_SECONDS", "3600"))
+
+USE_SUPABASE_STORAGE = bool(
+    SUPABASE_S3_ENDPOINT and SUPABASE_S3_ACCESS_KEY_ID and SUPABASE_S3_SECRET_ACCESS_KEY
+)
+
+if USE_SUPABASE_STORAGE:
+    _default_storage = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": SUPABASE_STORAGE_BUCKET,
+            "endpoint_url": SUPABASE_S3_ENDPOINT,
+            "region_name": SUPABASE_S3_REGION,
+            "access_key": SUPABASE_S3_ACCESS_KEY_ID,
+            "secret_key": SUPABASE_S3_SECRET_ACCESS_KEY,
+            # Supabase's S3 gateway only supports path-style addressing and
+            # SigV4; the AWS defaults (virtual-host style) fail against it.
+            "addressing_style": "path",
+            "signature_version": "s3v4",
+            # Supabase has no ACL concept - sending one rejects the upload.
+            # Keep the bucket private instead and hand out signed URLs below.
+            "default_acl": None,
+            # These files are national IDs and medical licences, so .url must
+            # return a short-lived signed link rather than a public address
+            # anyone could guess or forward.
+            "querystring_auth": True,
+            "querystring_expire": SUPABASE_URL_EXPIRE_SECONDS,
+            # Two people uploading "id.jpg" must not overwrite each other.
+            "file_overwrite": False,
+        },
+    }
+else:
+    _default_storage = {"BACKEND": "django.core.files.storage.FileSystemStorage"}
+
+STORAGES = {
+    "default": _default_storage,
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
+    *[o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()],
+]
+
+CSRF_TRUSTED_ORIGINS = [
+    o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()
 ]
 
 # PAYMONGO (PAYMENTS)
 PAYMONGO_SECRET_KEY = os.getenv("PAYMONGO_SECRET_KEY","")
 PAYMONGO_WEBHOOK_SECRET = os.getenv("PAYMONGO_WEBHOOK_SECRET", "")
 FRONTEND_URL = os.getenv("FRONTEND_URL","http://localhost:5173")
+# Payment methods offered on PayMongo's hosted checkout page.
+# Individual (unregistered) accounts can only use QR Ph: "qrph"
+# Registered businesses can add more: "qrph,gcash,card,grab_pay,paymaya"
+PAYMONGO_PAYMENT_METHOD_TYPES = [
+    m.strip()
+    for m in os.getenv("PAYMONGO_PAYMENT_METHOD_TYPES", "qrph").split(",")
+    if m.strip()
+]
+
+# GOOGLE SIGN-IN
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+
+# LIVEKIT (VIDEO CALLS)
+LIVEKIT_URL = os.getenv("LIVEKIT_URL", "")
+LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET", "")
+
+# OPENAI (AI SCRIBE)
+OPENAI_API_KEY = os.getenv("TALK2DOC_TRANSCRIBE_DIARIZE", "")
 
 # EMAIL (OTP DELIVERY)
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
@@ -156,6 +246,7 @@ EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True") == "True"
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@talk2doc.local")
 
 EMAIL_BACKEND = (
@@ -163,4 +254,7 @@ EMAIL_BACKEND = (
     if EMAIL_HOST_USER
     else "django.core.mail.backends.console.EmailBackend"
 )
+
+# FIELD ENCRYPTION (DATA PRIVACY)
+ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
 

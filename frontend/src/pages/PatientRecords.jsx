@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import {
   Search,
   SlidersHorizontal,
@@ -9,8 +10,9 @@ import {
 import { listMyPatients } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useClickOutside } from "../hooks/useClickOutside";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import PatientDetailModal from "../components/PatientDetailModal";
-import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -77,6 +79,8 @@ export default function PatientRecords() {
   // at all for anyone else, matching the same fix applied elsewhere.
   useRoleGuard(["doctor"]);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRef = useRef(null);
+  useClickOutside(filtersRef, () => setFiltersOpen(false), filtersOpen);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -87,7 +91,10 @@ export default function PatientRecords() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedPatientId, setSelectedPatientId] = useState(null);
+  // The dashboard's search bar links here with a patient already chosen
+  // (route state), so their record opens straight away.
+  const location = useLocation();
+  const [selectedPatientId, setSelectedPatientId] = useState(location.state?.patientId ?? null);
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(count / pageSize));
@@ -97,10 +104,20 @@ export default function PatientRecords() {
     setPage(1);
   }, [search, status]);
 
+  // Picks up newly booked patients without a manual reload.
+  const refreshTick = useAutoRefresh();
+  const lastTickRef = useRef(refreshTick);
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
+    // A change in refreshTick alone is a background refresh: keep the current
+    // rows on screen instead of flashing the loading state.
+    const silent = lastTickRef.current !== refreshTick;
+    lastTickRef.current = refreshTick;
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     const timer = setTimeout(async () => {
       try {
@@ -108,8 +125,9 @@ export default function PatientRecords() {
         if (!active) return;
         setPatients(data.items ?? []);
         setCount(data.count ?? 0);
+        setError("");
       } catch (err) {
-        if (active) setError(err.message);
+        if (active && !silent) setError(err.message);
       } finally {
         if (active) setLoading(false);
       }
@@ -119,7 +137,7 @@ export default function PatientRecords() {
       active = false;
       clearTimeout(timer);
     };
-  }, [search, status, page]);
+  }, [search, status, page, refreshTick]);
 
   const statusLabel = useMemo(
     () => STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Patients",
@@ -128,7 +146,6 @@ export default function PatientRecords() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="records" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>
@@ -145,7 +162,7 @@ export default function PatientRecords() {
             />
           </div>
 
-          <div className="relative shrink-0">
+          <div ref={filtersRef} className="relative shrink-0">
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}
@@ -187,18 +204,21 @@ export default function PatientRecords() {
           </div>
         )}
 
-        {/* Desktop table */}
+        {/* Desktop table. data-guide attributes mark what the User Guide tour
+            points at (see constants/userGuide.js) — on both this table and
+            the mobile cards below, since only one of the two is ever visible. */}
         <div
-          className="mt-5 hidden overflow-hidden rounded-2xl bg-white shadow-sm sm:block"
+          data-guide="emr-list"
+          className="mt-5 hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block"
           style={{ border: `1px solid ${Colors.cardBorder}` }}
         >
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
               <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Ref/Name</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Description</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date Appointment</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Information</th>
+                <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Ref/Name</th>
+                <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Description</th>
+                <th className="whitespace-nowrap px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date Appointment</th>
+                <th className="whitespace-nowrap px-5 py-3 font-medium text-right pr-6" style={{ color: Colors.textMute }}>Information</th>
               </tr>
             </thead>
             <tbody>
@@ -214,22 +234,27 @@ export default function PatientRecords() {
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
                         <Avatar name={`${p.first_name} ${p.last_name}`} src={resolveMediaUrl(p.profile_picture)} />
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-xs" style={{ color: Colors.textMute }}>Ref:{p.ref}</p>
-                          <p className="font-semibold">
+                          <p className="font-semibold text-slate-800">
                             {p.first_name} {p.last_name}
                             {p.age != null ? `, ${p.age}` : ""}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-5 py-4" style={{ color: Colors.textMute }}>{p.latest_type || "—"}</td>
-                    <td className="px-5 py-4" style={{ color: Colors.textMute }}>{formatDate(p.latest_date)}</td>
-                    <td className="px-5 py-4">
+                    <td className="px-5 py-4" style={{ color: Colors.textMute }}>
+                      <div className="max-w-[280px] break-words [overflow-wrap:anywhere] line-clamp-2" title={p.latest_type || ""}>
+                        {p.latest_type || "—"}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-4" style={{ color: Colors.textMute }}>{formatDate(p.latest_date)}</td>
+                    <td className="whitespace-nowrap px-5 py-4 text-right pr-6">
                       <button
                         type="button"
+                        data-guide="emr-view-details"
                         onClick={() => setSelectedPatientId(p.id)}
-                        className="rounded-lg border border-gray-300 px-4 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                        className="rounded-lg border border-gray-300 px-4 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                       >
                         View Details
                       </button>
@@ -248,7 +273,7 @@ export default function PatientRecords() {
         </div>
 
         {/* Mobile cards */}
-        <div className="mt-5 flex flex-col gap-3 sm:hidden">
+        <div data-guide="emr-list" className="mt-5 flex flex-col gap-3 sm:hidden">
           {loading ? (
             <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading patients…</p>
           ) : patients.length ? (
@@ -268,14 +293,17 @@ export default function PatientRecords() {
                     </p>
                   </div>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs" style={{ color: Colors.textMute }}>
-                  <span>{p.latest_type || "—"}</span>
-                  <span>{formatDate(p.latest_date)}</span>
+                <div className="mt-3 flex items-center justify-between gap-3 text-xs" style={{ color: Colors.textMute }}>
+                  <span className="min-w-0 flex-1 truncate [overflow-wrap:anywhere]" title={p.latest_type || ""}>
+                    {p.latest_type || "—"}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap">{formatDate(p.latest_date)}</span>
                 </div>
                 <button
                   type="button"
+                  data-guide="emr-view-details"
                   onClick={() => setSelectedPatientId(p.id)}
-                  className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                  className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
                 >
                   View Details
                 </button>

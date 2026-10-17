@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, Mail, XCircle } from "lucide-react";
 import { getPaymentStatus } from "../api/paymentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import Navbar from "../components/Navbar";
 
 const Colors = {
   green: "#2bb673",
@@ -66,7 +65,6 @@ export default function PaymentSuccess() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      <Navbar active="dashboard" />
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8 text-center">
           {state === "checking" && (
@@ -82,17 +80,34 @@ export default function PaymentSuccess() {
           {state === "paid" && (
             <>
               <CheckCircle2 size={48} className="mx-auto mb-4" style={{ color: Colors.green }} />
-              <h2 className="text-lg font-bold mb-1">Appointment confirmed</h2>
-              <p className="text-sm mb-6" style={{ color: Colors.muted }}>
-                Your payment went through and the doctor has been notified.
+              <h2 className="text-lg font-bold mb-1">Payment Received</h2>
+              <p className="text-sm mb-4" style={{ color: Colors.muted }}>
+                Your payment is securely held while awaiting confirmation from your doctor. You'll receive a notification once accepted.
               </p>
-              <Link
-                to="/appointments"
-                className="inline-block rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90"
-                style={{ backgroundColor: Colors.green }}
-              >
-                View my appointments
-              </Link>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6 text-left">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-lg bg-green-100 text-green-700 mt-0.5 shrink-0">
+                    <Mail size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                      Invoice Sent to Email
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                      Your consultation invoice has been sent to your registered email address with a downloadable PDF attachment.
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-center">
+                <Link
+                  to="/appointments"
+                  className="inline-block rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 shadow-sm"
+                  style={{ backgroundColor: Colors.green }}
+                >
+                  View my appointments
+                </Link>
+              </div>
             </>
           )}
 

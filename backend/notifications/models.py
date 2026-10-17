@@ -16,6 +16,16 @@ class Notification(models.Model):
         VERIFICATION_REVIEWED = "verification_reviewed", "Account Verification"
         VERIFICATION_SUBMITTED = "verification_submitted", "Verification Requested"
         VERIFICATION_DOCUMENT_UPDATED = "verification_document_updated", "Verification Document Updated"
+        LICENSE_RENEWED = "license_renewed", "Medical License Renewed"
+        REFUND_REQUESTED = "refund_requested", "Refund Requested"
+        REFUND_APPROVED = "refund_approved", "Refund Approved"
+        REFUND_REJECTED = "refund_rejected", "Refund Rejected"
+        SCRIBE_CONSENT_RESPONSE = "scribe_consent_response", "AI Scribe Consent Response"
+        DELETION_REQUESTED = "deletion_requested", "Account Deletion Requested"
+        DELETION_CANCELLED = "deletion_cancelled", "Account Deletion Cancelled"
+        DELETION_REJECTED = "deletion_rejected", "Account Deletion Rejected"
+        DELETION_APPROVED = "deletion_approved", "Account Deletion Approved"
+        SUPPORT_TICKET_SUBMITTED = "support_ticket_submitted", "Support Ticket Submitted"
 
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
     notification_type = models.CharField(max_length=30, choices=NotificationType.choices)

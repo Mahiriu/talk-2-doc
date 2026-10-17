@@ -3,17 +3,27 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Calendar,
   MapPin,
+  Hospital,
   Lightbulb,
+  Languages,
   GraduationCap,
   ClipboardList,
   Loader2,
+  User,
+  Star,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 import Footer from "../components/Footer";
-import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
+import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
-import { getCurrentUser } from "../api/authService";
-import Navbar from "../components/Navbar";
+import { useOnlineDoctors } from "../hooks/usePresence";
+import DeletionBlockedModal from "../components/DeletionBlockedModal";
+import { PresenceLabel } from "../components/PresenceBadge";
+import { AffiliationList } from "../components/HospitalAffiliations";
+import { getAffiliations } from "../utils/affiliations";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -29,18 +39,34 @@ const Colors = {
   faint: "#9ca3af",
 };
 
-const FALLBACK_PHOTO =
-  "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
-
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
 const WEEKDAY_ORDER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+const REVIEWS_PAGE_SIZE = 5;
+const STAR_FILTERS = [0, 5, 4, 3, 2, 1];
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
+
+function formatReviewDate(dateStr) {
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
+function nicknNames(name) {
+  return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+}
+
+function avatarColor(name) {
+  const colors = ["#fbcfe8", "#bfdbfe", "#bbf7d0", "#fde68a", "#ddd6fe", "#fecaca"];
+  let a = 0;
+  for (let i = 0; i < name.length; i++) a = name.charCodeAt(i) + ((a << 5) - a);
+  return colors[Math.abs(a) % colors.length];
+}
 
 function formatTime(hhmmss) {
   if (!hhmmss) return "";
@@ -64,16 +90,75 @@ function buildMonthGrid(year, monthIndex) {
 }
 
 function summarizeAvailability(availability) {
-  if (!availability.length) return { days: "No availability set", hours: "" };
-  const days = [...new Set(availability.map((a) => a.day_of_week))].sort(
+  if (!availability || !availability.length) return { days: "No availability set", hours: "" };
+  const validAvail = availability.filter((a) => a && a.day_of_week);
+  if (!validAvail.length) return { days: "No availability set", hours: "" };
+  const days = [...new Set(validAvail.map((a) => a.day_of_week))].sort(
     (a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b)
   );
   const isWeekdaysOnly =
     days.length === 5 && ["monday", "tuesday", "wednesday", "thursday", "friday"].every((d) => days.includes(d));
   const dayText = days.length === 7 ? "Every day" : isWeekdaysOnly ? "Monday to Friday" : days.map(capitalize).join(", ");
-  const minStart = [...availability.map((a) => a.start_time)].sort()[0];
-  const maxEnd = [...availability.map((a) => a.end_time)].sort().slice(-1)[0];
-  return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
+  const starts = validAvail.map((a) => a.start_time).filter(Boolean).sort();
+  const ends = validAvail.map((a) => a.end_time).filter(Boolean).sort();
+  const minStart = starts[0];
+  const maxEnd = ends[ends.length - 1];
+  return { days: dayText, hours: minStart && maxEnd ? `${formatTime(minStart)} - ${formatTime(maxEnd)}` : "" };
+}
+
+// Doctors without a profile picture (or whose photo URL fails to load) get a
+// generic person icon instead of a photo; object-contain (rather than cover)
+// keeps a real photo from being cropped inside the fixed-size box.
+function DoctorPhoto({ photo, name }) {
+  const [errored, setErrored] = useState(false);
+  const showIcon = !photo || errored;
+
+  return (
+    <div className="w-full h-56 sm:w-36 sm:h-40 flex items-center justify-center rounded-xl bg-slate-100 flex-shrink-0 overflow-hidden">
+      {showIcon ? (
+        <User size={40} className="text-slate-400" />
+      ) : (
+        <img
+          src={photo}
+          alt={name}
+          onError={() => setErrored(true)}
+          className="w-full h-full object-contain"
+        />
+      )}
+    </div>
+  );
+}
+
+function ReviewAvatar({ name, src }) {
+  const [errored, setErrored] = useState(false);
+  if (!src || errored) {
+    return (
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+        style={{ background: avatarColor(name || "?"), color: "#374151" }}
+      >
+        {nicknNames(name || "?")}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={name}
+      onError={() => setErrored(true)}
+      className="h-10 w-10 shrink-0 rounded-full object-cover"
+    />
+  );
+}
+
+function StarRow({ rating, size = 14 }) {
+  return (
+    <div className="flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} size={size} fill={n <= rating ? "#f59e0b" : "none"} style={{ color: n <= rating ? "#f59e0b" : "#d1d5db" }} />
+      ))}
+    </div>
+  );
 }
 
 function CardsHeading({ icon: Icon, children }) {
@@ -85,11 +170,24 @@ function CardsHeading({ icon: Icon, children }) {
   );
 }
 
+function anonymizeName(name) {
+  if (!name) return "Anonymous";
+  const parts = name.split(" ").filter(Boolean);
+  if (parts.length === 0) return "Anonymous";
+  if (parts.length === 1) return parts[0][0].toUpperCase() + ".";
+  return parts[0][0].toUpperCase() + ". " + parts[parts.length - 1][0].toUpperCase() + ".";
+}
 export default function DoctorInfo() {
   const navigate = useNavigate();
   const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
   const passedDoctor = location.state?.doctor;
-  const doctorId = passedDoctor?.id;
+  const doctorId =
+    passedDoctor?.id ||
+    searchParams.get("doctorId") ||
+    searchParams.get("id") ||
+    sessionStorage.getItem("last_viewed_doctor_id");
+
   const isDoctor = getCurrentUser()?.role === "doctor";
 
   const [doctorDetail, setDoctorDetail] = useState(null);
@@ -97,6 +195,14 @@ export default function DoctorInfo() {
   const [rates, setRates] = useState([]);
   const [loading, setLoading] = useState(Boolean(doctorId));
   const [loadError, setLoadError] = useState("");
+  const [reviews, setReviews] = useState([]);
+  const [reviewsCount, setReviewsCount] = useState(0);
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
+  const [reviewsPage, setReviewsPage] = useState(1);
+  const [ratingFilter, setRatingFilter] = useState(0);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsError, setReviewsError] = useState("");
 
   const today = new Date();
   const viewYear = today.getFullYear();
@@ -104,18 +210,31 @@ export default function DoctorInfo() {
   const rows = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
 
   useEffect(() => {
-    if (!doctorId) {
-      setLoading(false);
-      return;
+    const user = getCurrentUser();
+    if (user?.role === "patient") {
+      getMyDeletionRequest()
+        .then(setDeletionRequest)
+        .catch(() => {});
     }
+  }, []);
+
+  useEffect(() => {
+    if (doctorId) {
+      sessionStorage.setItem("last_viewed_doctor_id", String(doctorId));
+    }
+  }, [doctorId]);
+
+  useEffect(() => {
+    if (!doctorId) return;
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setLoadError("");
 
     Promise.all([
       getDoctorById(doctorId).catch(() => null),
-      getDoctorAvailability(doctorId),
-      getDoctorRates(doctorId),
+      getDoctorAvailability(doctorId).catch(() => []),
+      getDoctorRates(doctorId).catch(() => []),
     ])
       .then(([detail, avail, rts]) => {
         if (!active) return;
@@ -124,7 +243,7 @@ export default function DoctorInfo() {
         setRates(rts ?? []);
       })
       .catch((err) => {
-        if (active) setLoadError(err.message);
+        if (active) setLoadError(err.message || "Failed to load doctor information.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -134,6 +253,40 @@ export default function DoctorInfo() {
       active = false;
     };
   }, [doctorId]);
+
+  useEffect(() => {
+    if (!doctorId) return;
+    let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReviewsLoading(true);
+    setReviewsError("");
+
+    getDoctorReviews(doctorId, { page: reviewsPage, rating: ratingFilter || undefined })
+      .then((data) => {
+        if (!active) return;
+        setReviews(data?.items ?? []);
+        setReviewsCount(data?.count ?? 0);
+      })
+      .catch((err) => {
+        if (active) setReviewsError(err.message || "Failed to load reviews.");
+      })
+      .finally(() => {
+        if (active) setReviewsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [doctorId, reviewsPage, ratingFilter]);
+
+  const reviewsTotalPages = Math.max(1, Math.ceil(reviewsCount / REVIEWS_PAGE_SIZE));
+
+  // Activity status: the profile carries it as of page load, the poll keeps
+  // it current. doctorId can be a string here (URL/sessionStorage), hence Number().
+  const onlineIds = useOnlineDoctors([doctorId]);
+  const doctorIsOnline = onlineIds
+    ? onlineIds.has(Number(doctorId))
+    : Boolean(doctorDetail ? doctorDetail.is_online : passedDoctor?.isOnline);
 
   const doctor = useMemo(
     () => ({
@@ -147,35 +300,58 @@ export default function DoctorInfo() {
       bio: doctorDetail?.bio || "",
       education: doctorDetail?.education || "",
       practiceLocation: doctorDetail?.practice_location || "",
+      hospitalName: doctorDetail?.hospital_name || "",
+      languages: doctorDetail?.languages || "",
+      affiliations: getAffiliations(doctorDetail),
       photo: doctorDetail?.profile_picture
         ? resolveMediaUrl(doctorDetail.profile_picture)
-        : passedDoctor?.photo || FALLBACK_PHOTO,
+        : passedDoctor?.photo || "",
+      isOnline: doctorIsOnline,
     }),
-    [doctorDetail, passedDoctor, doctorId]
+    [doctorDetail, passedDoctor, doctorId, doctorIsOnline]
   );
 
+  const handleBookNow = () => {
+    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
+      setShowDeletionBlockedModal(true);
+      return;
+    }
+    navigate("/patient-booking", { state: { doctor } });
+  };
+
   const cheapestRate = useMemo(() => {
-    if (!rates.length) return null;
-    return [...rates].sort((a, b) => a.rate_amount - b.rate_amount)[0];
+    if (!rates || !rates.length) return null;
+    return [...rates].filter((r) => r && r.rate_amount != null).sort((a, b) => a.rate_amount - b.rate_amount)[0] || null;
   }, [rates]);
 
-  const availableWeekdays = useMemo(() => new Set(availability.map((a) => a.day_of_week)), [availability]);
+  const availableWeekdays = useMemo(() => new Set((availability || []).map((a) => a.day_of_week)), [availability]);
   const summary = useMemo(() => summarizeAvailability(availability), [availability]);
 
   if (!doctorId) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
-        <p className="text-slate-600">No doctor was selected.</p>
-        <Link to="/patient-overview" className="text-sm font-semibold" style={{ color: Colors.green }}>
-          Browse doctors
-        </Link>
+      <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
+        <main className="flex-1 flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4 py-20">
+          <div className="max-w-md rounded-2xl bg-white p-8 shadow-xs border border-slate-200">
+            <User size={48} className="mx-auto text-slate-400 mb-3" />
+            <h2 className="text-lg font-bold text-slate-900 mb-2">No Doctor Selected</h2>
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+              Please choose a doctor from the directory to view their credentials, schedule, and consultation rates.
+            </p>
+            <Link
+              to="/patient-overview"
+              className="inline-flex items-center justify-center rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-teal-700 transition"
+            >
+              Browse Doctors Directory
+            </Link>
+          </div>
+        </main>
+        <Footer />
       </div>
     );
   }
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      <Navbar />
 
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">
@@ -198,14 +374,13 @@ export default function DoctorInfo() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
               <div className="flex flex-col sm:flex-row gap-5">
-                <img
-                  src={doctor.photo}
-                  alt={doctor.name}
-                  className="w-full h-auto max-h-80 sm:w-36 sm:h-40 sm:max-h-none object-cover rounded-xl flex-shrink-0"
-                />
+                <DoctorPhoto photo={doctor.photo} name={doctor.name} />
 
                 <div className="flex-1">
-                  <h1 className="text-xl font-bold">{doctor.name}</h1>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h1 className="text-xl font-bold">{doctor.name}</h1>
+                    <PresenceLabel online={doctor.isOnline} />
+                  </div>
                   <p className="text-base font-semibold mb-5">{doctor.credentials}</p>
 
                   <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
@@ -244,7 +419,9 @@ export default function DoctorInfo() {
                 <div className="flex items-start gap-8 mb-6">
                   <div>
                     <p className="text-xl font-bold">{cheapestRate ? formatPeso(cheapestRate.rate_amount) : "—"}</p>
-                    <p className="text-xs text-slate-400">Fee</p>
+                    <p className="text-xs text-slate-400">
+                      {cheapestRate?.duration_minutes ? `Fee (${cheapestRate.duration_minutes} mins)` : "Fee"}
+                    </p>
                   </div>
                   <div>
                     <p className="text-sm font-medium">{summary.days}</p>
@@ -255,7 +432,8 @@ export default function DoctorInfo() {
 
               {!isDoctor && (
                 <button
-                  onClick={() => navigate("/patient-booking", { state: { doctor } })}
+                  type="button"
+                  onClick={handleBookNow}
                   className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
                   style={{ backgroundColor: Colors.blue }}
                   onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
@@ -289,7 +467,14 @@ export default function DoctorInfo() {
                   {rows.map((row, ri) => (
                     <tr key={ri}>
                       {row.map((day, ci) => {
-                        const available = day && availableWeekdays.has(dayNameFor(viewYear, viewMonth, day));
+                        const cellDate = day ? new Date(viewYear, viewMonth, day) : null;
+                        const todayStart = new Date();
+                        todayStart.setHours(0, 0, 0, 0);
+                        const isPast = cellDate ? cellDate < todayStart : false;
+                        
+                        const isAvailableDay = day && availableWeekdays.has(dayNameFor(viewYear, viewMonth, day));
+                        const available = isAvailableDay && !isPast;
+                        
                         return (
                           <td
                             key={ci}
@@ -298,6 +483,7 @@ export default function DoctorInfo() {
                               color: !day ? "transparent" : available ? Colors.greenDeep : Colors.faint,
                               fontWeight: available ? 600 : 400,
                               textDecoration: day && !available ? "line-through" : "none",
+                              opacity: isPast ? 0.5 : 1,
                             }}
                           >
                             {day || "·"}
@@ -329,6 +515,29 @@ export default function DoctorInfo() {
                 </p>
               </div>
 
+              {/* Every hospital the doctor practices at, primary first. */}
+              {doctor.affiliations.length > 0 && (
+                <div className="flex items-start gap-2 text-sm">
+                  <Hospital size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
+                  <div className="min-w-0">
+                    <p className="mb-2 font-semibold">
+                      {doctor.affiliations.length > 1 ? "Hospital affiliations:" : "Hospital / Clinic:"}
+                    </p>
+                    <AffiliationList affiliations={doctor.affiliations} mutedColor={Colors.muted} />
+                  </div>
+                </div>
+              )}
+
+              {doctor.languages && (
+                <div className="flex items-start gap-2 text-sm">
+                  <Languages size={16} className="mt-0.5 flex-shrink-0" style={{ color: Colors.green }} />
+                  <p>
+                    <span className="font-semibold">Languages:</span>{" "}
+                    <span style={{ color: Colors.muted }}>{doctor.languages}</span>
+                  </p>
+                </div>
+              )}
+
               <div className="flex items-start gap-2 text-sm">
                 <Lightbulb size={16} style={{ color: Colors.green }} className="mt-0.5 flex-shrink-0" />
                 <div>
@@ -354,8 +563,132 @@ export default function DoctorInfo() {
               </p>
             </div>
           </section>
+
+          {/* Reviews */}
+          <section className="mt-10">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Star size={20} style={{ color: Colors.green }} strokeWidth={2.2} />
+                <h2 className="text-lg sm:text-xl font-semibold text-black">Reviews</h2>
+              </div>
+              {doctorDetail?.review_count > 0 && (
+                <div className="flex items-center gap-1.5 text-sm">
+                  <Star size={16} fill="#f59e0b" style={{ color: "#f59e0b" }} />
+                  <span className="font-semibold">{doctorDetail.review_average?.toFixed(1)}</span>
+                  <span className="text-slate-400">
+                    ({doctorDetail.review_count} review{doctorDetail.review_count === 1 ? "" : "s"})
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
+              <div className="mb-5 flex flex-wrap gap-2">
+                {STAR_FILTERS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      setRatingFilter(n);
+                      setReviewsPage(1);
+                    }}
+                    className="rounded-full border px-3 py-1.5 text-xs font-medium transition"
+                    style={
+                      ratingFilter === n
+                        ? { background: Colors.green, borderColor: Colors.green, color: "white" }
+                        : { borderColor: "#e2e8f0", color: Colors.muted }
+                    }
+                  >
+                    {n === 0 ? "All" : `${n} ★`}
+                  </button>
+                ))}
+              </div>
+
+              {reviewsError && (
+                <p className="mb-4 text-sm" style={{ color: "#e23d3d" }}>
+                  {reviewsError}
+                </p>
+              )}
+
+              {reviewsLoading ? (
+                <p className="py-8 text-center text-sm" style={{ color: Colors.muted }}>
+                  Loading reviews…
+                </p>
+              ) : reviews.length ? (
+                <div className="divide-y divide-slate-100">
+                  {reviews.map((r) => {
+                    const reviewerName = r.display_mode === "anonymous" ? "Anonymous" : anonymizeName(r.patient_name);
+                    return (
+                      <div key={r.id} className="py-4 first:pt-0 last:pb-0">
+                        <div className="flex items-start gap-3">
+                          <ReviewAvatar
+                            name={reviewerName}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                              <p className="truncate text-sm font-semibold">{reviewerName}</p>
+                              <p className="shrink-0 text-xs text-slate-400">{formatReviewDate(r.created_at)}</p>
+                            </div>
+                            <StarRow rating={r.rating} />
+                            {r.comment ? (
+                              <p className="mt-1.5 text-sm leading-relaxed" style={{ color: Colors.muted }}>
+                                {r.comment}
+                              </p>
+                            ) : (
+                              <p className="mt-1.5 text-sm italic" style={{ color: Colors.faint }}>
+                                No comment left.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="py-8 text-center text-sm" style={{ color: Colors.muted }}>
+                  {ratingFilter ? `No ${ratingFilter}-star reviews yet.` : "No reviews yet."}
+                </p>
+              )}
+
+              {reviewsCount > REVIEWS_PAGE_SIZE && (
+                <div
+                  className="mt-5 flex items-center justify-between border-t pt-4 text-sm"
+                  style={{ color: Colors.muted, borderColor: "#eef0f2" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setReviewsPage((p) => Math.max(1, p - 1))}
+                    disabled={reviewsPage <= 1}
+                    className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 disabled:opacity-40"
+                  >
+                    <ChevronLeft size={16} />
+                    Prev
+                  </button>
+                  <span>
+                    Page {reviewsPage} of {reviewsTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReviewsPage((p) => Math.min(reviewsTotalPages, p + 1))}
+                    disabled={reviewsPage >= reviewsTotalPages}
+                    className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       </main>
+
+      <DeletionBlockedModal
+        open={showDeletionBlockedModal}
+        onClose={() => setShowDeletionBlockedModal(false)}
+        scheduledDate={deletionRequest?.scheduled_deletion_date}
+      />
 
       <Footer />
     </div>

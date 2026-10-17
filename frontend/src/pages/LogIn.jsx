@@ -1,11 +1,14 @@
 import React, {useState, useEffect} from 'react';
 import { Eye, EyeOff } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { Link, useNavigate } from "react-router-dom";
-import { login, extractError } from "../api/authService"; // <-- service layer
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import BackButton from "../components/BackButton";
+import { login, googleAuth, extractError, resendVerification } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
+import { takePendingBooking } from "../utils/pendingBooking";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
+import GoogleAuthButton from "../components/GoogleAuthButton";
 
 const SESSION_KEY = "t2d_login";
 
@@ -20,17 +23,6 @@ function LogoDisplay() {
       <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
       <span className="text-slate-600/90 text-xl font-semibold">Talk2Doc</span>
     </div>
-    );
-}
-
-function GoogleIcon() {
-    return (
-        <svg className="h-4 w-4" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
-      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
-      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
-    </svg>
     );
 }
 
@@ -52,12 +44,106 @@ export default function LogIn() {
     const [showPass, setShowPass] = useState(false);
     const [statusModal, setStatusModal] = useState(null);
     const [forgotOpen, setForgotOpen] = useState(false);
+    const [resendCooldown, setResendCooldown] = useState(0);
 
     const navigate = useNavigate();
+
+    // A guest who clicked "Book Now" was sent here to log in first — carry
+    // them on to that doctor's booking page instead of the dashboard. Only
+    // patients can book, so a doctor logging in just drops the pending pick.
+    const goAfterLogin = (user) => {
+        const pendingDoctor = takePendingBooking();
+        if (user.role === "doctor") {
+            navigate("/doctor-dashboard");
+        } else if (pendingDoctor) {
+            // `fromLogin` tells the booking page its Back button should go to
+            // the dashboard — plain history-back would return to this page.
+            navigate("/patient-booking", { replace: true, state: { doctor: pendingDoctor, fromLogin: true } });
+        } else {
+            navigate("/patient-dashboard");
+        }
+    };
+
+    const [searchParams, setSearchParams] = useSearchParams();
+    const resetFlowParam = searchParams.get("reset_flow") === "true";
+    const resetEmailParam = searchParams.get("email") || "";
+    const resetTokenParam = searchParams.get("token") || "";
+
+    const [initialForgotStep, setInitialForgotStep] = useState(1);
+    const [resetToken, setResetToken] = useState("");
+
+    useEffect(() => {
+        if (sessionStorage.getItem("account_deleted")) {
+            sessionStorage.removeItem("account_deleted");
+            setStatusModal({
+                status: "error",
+                title: "Account Deleted",
+                message: "Your account has been deleted. You have been automatically signed out.",
+            });
+        }
+        const suspendedReason = sessionStorage.getItem("account_suspended_reason");
+        if (suspendedReason) {
+            sessionStorage.removeItem("account_suspended_reason");
+            setStatusModal({
+                status: "error",
+                title: "Account Suspended",
+                message: suspendedReason,
+            });
+        }
+    }, []);
+
+    useEffect(() => {
+        if (resetFlowParam && resetEmailParam) {
+            setEmail(resetEmailParam);
+            setResetToken(resetTokenParam);
+            setInitialForgotStep(2);
+            setForgotOpen(true);
+        }
+    }, [resetFlowParam, resetEmailParam, resetTokenParam]);
+
+    const handleForgotPasswordClick = () => {
+        setError("");
+        const trimmed = email.trim();
+        if (!trimmed) {
+            setEmailError("Please enter your email address first before resetting password.");
+            return;
+        }
+        if (!isValidEmail(trimmed)) {
+            setEmailError("Please enter a valid email address.");
+            return;
+        }
+        setEmailError("");
+        setInitialForgotStep(1);
+        setForgotOpen(true);
+    };
+
+    const handleCloseForgotModal = () => {
+        setForgotOpen(false);
+        if (resetFlowParam) {
+            setSearchParams({});
+        }
+    };
 
     useEffect(() => {
         saveSession(SESSION_KEY, { email, password });
     }, [email, password]);
+
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setTimeout(() => setResendCooldown(c => c - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [resendCooldown]);
+
+    const handleResend = async () => {
+        if (resendCooldown > 0) return;
+        try {
+            await resendVerification(email);
+            setResendCooldown(30);
+            setError("Verification email sent! Please check your inbox.");
+        } catch (err) {
+            setError(extractError(err));
+        }
+    };
 
     const handleEmailChange = (e) => {
         const value = e.target.value;
@@ -105,9 +191,7 @@ export default function LogIn() {
             const data = await login(email, password);   // <-- one clean call
             clearSession(SESSION_KEY);
             setStatusModal({ status: "success", title: "You are successfully logged in!" });
-            setTimeout(() => {
-                navigate(data.user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard");
-            }, 900);
+            setTimeout(() => goAfterLogin(data.user), 900);
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));    // <-- readable message from service, e.g. wrong password
@@ -116,17 +200,35 @@ export default function LogIn() {
         }
     };
 
+    // Login only signs in to an account that already exists (role is omitted,
+    // unlike the Register pages) — a Google email with no account gets a
+    // clear "sign up first" message instead of silently creating one.
+    const handleGoogleSuccess = async (credentialResponse) => {
+        setError("");
+        setStatusModal({ status: "loading", title: "Logging you in...", message: "Please wait a moment." });
+        try {
+            const data = await googleAuth(credentialResponse.credential, null);
+            clearSession(SESSION_KEY);
+            setStatusModal({ status: "success", title: "You are successfully logged in!" });
+            setTimeout(() => goAfterLogin(data.user), 900);
+        } catch (err) {
+            setStatusModal(null);
+            setError(extractError(err));
+        }
+    };
+
     return (
         <div className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
         style={{ background: page_color }}>
 
-      <div className="absolute left-5 top-5 sm:left-8 sm:top-6">
+      <div className="absolute left-5 top-5 flex items-center gap-3 sm:left-8 sm:top-6">
+        <BackButton />
         <Link to="/">
           <LogoDisplay />
         </Link>
       </div>
 
-      <div className="w-full max-w-md rounded-xl bg-white p-7 shadow-lg sm:p-9"
+      <div className="w-full max-w-2xl rounded-xl bg-white p-7 shadow-lg sm:p-9"
       style={{border: `2px solid ${blue_border}`}}>
         <div className="text-center">
              <h1 className="text-3xl font-bold text-gray-900">Log In</h1>
@@ -135,15 +237,15 @@ export default function LogIn() {
           </p>
         </div>
 
-        <button
-        type="button"
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium transition hover:bg-gray-50"
-        style={{color: link}}>
-            <GoogleIcon/>
-            Continue with Google
-        </button>
-        
-        <div className="my-5 flex items-center gap-3">
+        <div className="mt-6">
+            <GoogleAuthButton
+                text="continue_with"
+                onSuccess={handleGoogleSuccess}
+                onError={() => setError("Google sign-in failed. Please try again.")}
+            />
+        </div>
+
+        <div className="my-5 mt-4 flex items-center gap-3">
             <span className="h-px flex-1 bg-gray-200" />
           <span className="text-xs text-gray-400">Or continue with email</span>
           <span className="h-px flex-1 bg-gray-200" />
@@ -190,13 +292,27 @@ export default function LogIn() {
         </div>
 
         <div className="mt-2 text-right">
-             <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-semibold hover:underline" style={{ color: link }}>
+             <button type="button" onClick={handleForgotPasswordClick} className="text-xs font-semibold hover:underline" style={{ color: link }}>
             Forgot Password?
           </button>
         </div>
 
         {error && (
-            <p className="mt-4 text-center text-sm text-red-500">{error}</p>
+            <div className="mt-4 text-center">
+                <p className={`text-sm ${error.includes("sent") ? "text-teal-600" : "text-red-500"}`}>{error}</p>
+                {error.toLowerCase().includes("verify") && !error.includes("sent") && (
+                    <p className="mt-2 text-xs text-gray-500">
+                        Didn't get the email?{" "}
+                        {resendCooldown > 0 ? (
+                            <span className="font-semibold text-gray-400">Resend in {resendCooldown}s</span>
+                        ) : (
+                            <button type="button" onClick={handleResend} className="font-semibold text-teal-600 hover:underline">
+                                Resend Verification Email
+                            </button>
+                        )}
+                    </p>
+                )}
+            </div>
         )}
 
         <div className="mt-6 flex justify-center">
@@ -211,17 +327,14 @@ export default function LogIn() {
         </div>
 
         <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account as Patient?{" "}
+            Don't have an account? Register here as{" "}
             <Link to="/patient-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
-        </p>
-
-        <p className="mt-5 text-center text-sm text-gray-500">
-            Don't have an account as Doctor?{" "}
+              Patient
+            </Link>{" "}
+            or{" "}
             <Link to="/doctor-register" className="font-semibold hover:underline" style={{ color: link }}>
-            Register here
-          </Link>
+              Doctor
+            </Link>
         </p>
 
       </div>
@@ -232,9 +345,16 @@ export default function LogIn() {
         title={statusModal?.title}
         message={statusModal?.message}
         accent={blue_button}
+        onClose={() => setStatusModal(null)}
       />
 
-      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
-        </div>
+      <ForgotPasswordModal
+        open={forgotOpen}
+        onClose={handleCloseForgotModal}
+        loginCredentialEmail={email.trim()}
+        initialStep={initialForgotStep}
+        initialToken={resetToken}
+      />
+    </div>
     )
 }

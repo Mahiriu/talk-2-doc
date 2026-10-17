@@ -1,1 +1,499 @@
 @import "tailwindcss";
+@import "./dark-theme.css";
+
+/* Smooth, app-wide motion. Kept centralized here (rather than per-page)
+   so every screen — staff, doctor, and patient alike — gets the same feel
+   for free, and so prefers-reduced-motion is honored in exactly one place. */
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Layered as "base" (same as Tailwind's own reset) so any component that
+   opts into its own explicit transition-* utility (e.g. duration-300) still
+   wins the cascade — this only fills in a sensible default where a page
+   didn't specify one of its own. */
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    a,
+    button,
+    input,
+    textarea,
+    select,
+    summary,
+    [role="button"] {
+      transition-property: background-color, border-color, color, opacity, box-shadow, transform;
+      transition-duration: 200ms;
+      transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    button:not(:disabled):active,
+    [role="button"]:not([aria-disabled="true"]):active {
+      transform: scale(0.97);
+    }
+  }
+}
+
+/* Page background, light mode: one color for the whole system, #F8F9FA.
+   Pages used to pick their own (a near-white, plain white, a slate tint, or
+   a faint white-to-teal gradient), so the backdrop shifted from page to
+   page. Every full-page wrapper (min-h-screen) is set here instead.
+
+   Not touched: the log in and register screens, which have their own teal
+   brand backdrop, and everything inside a page (cards, panels, fields).
+   Dark mode has its own page background in dark-theme.css. */
+html:not([data-theme="dark"]) body {
+  background-color: #f8f9fa;
+}
+
+html:not([data-theme="dark"]) .min-h-screen.bg-white,
+html:not([data-theme="dark"]) .min-h-screen.bg-slate-50,
+html:not([data-theme="dark"]) .min-h-screen.bg-slate-100,
+html:not([data-theme="dark"]) .min-h-screen[class*="bg-gradient-to"],
+html:not([data-theme="dark"]) .min-h-screen[class*="bg-linear-to"] {
+  background-color: #f8f9fa;
+  background-image: none;
+}
+
+/* Pages that set the old near-white (#f7f9fb) inline. */
+html:not([data-theme="dark"]) .min-h-screen[style*="background: rgb(247, 249, 251)"],
+html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 249, 251)"] {
+  background-color: #f8f9fa !important;
+}
+
+/* Pointer cursor on everything clickable, app-wide. Tailwind leaves buttons
+   with the plain arrow cursor, so until now only the buttons that happened
+   to carry "cursor-pointer" showed the hand. Deciding it here, once, covers
+   every button, link, dropdown, checkbox, radio, file picker and menu item
+   on every page — including ones added later.
+
+   In the "base" layer, so a component can still say otherwise with a
+   utility (cursor-not-allowed, cursor-default, cursor-zoom-in, …) or an
+   inline style. Disabled controls are left out and keep the normal arrow. */
+@layer base {
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  input:is(
+      [type="checkbox"],
+      [type="radio"],
+      [type="file"],
+      [type="submit"],
+      [type="button"],
+      [type="reset"],
+      [type="range"],
+      [type="color"]
+    ):not(:disabled),
+  label:has(input:is([type="checkbox"], [type="radio"], [type="file"]):not(:disabled)),
+  /* A label tied to a control by id: clicking it ticks the checkbox (every
+     such label in the app belongs to a consent checkbox). */
+  label[for],
+  [role="button"]:not([aria-disabled="true"]),
+  [role="link"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]),
+  [role="checkbox"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+@keyframes t2d-page-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes t2d-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.t2d-page-transition {
+  /* A short opacity-only fade: enough to soften the swap without feeling
+     like a page load. Opacity only, never transform — a transform on this
+     wrapper, even mid-animation, would create a new containing block and
+     break every position: fixed overlay nested inside it (CallStub,
+     JoinCallModal, etc. all use fixed inset-0 to cover the viewport). */
+  animation: t2d-page-in 0.14s ease-out;
+}
+
+/* Pages under the shared navbar (NavbarLayout in App.jsx) each still have
+   their own min-h-screen wrapper. Below the navbar that would make every
+   page a navbar's height taller than the screen, so here it fills the space
+   that is left instead. */
+.t2d-shell-page > .min-h-screen {
+  min-height: 0;
+  flex: 1 0 auto;
+}
+
+.animate-modal-in {
+  animation: t2d-modal-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes t2d-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: t2d-toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Used by DatePicker's day/month/year wheel columns — the scrollbar would
+   otherwise sit awkwardly inside a narrow, center-highlighted list. */
+.t2d-hide-scrollbar {
+  scrollbar-width: none;
+}
+.t2d-hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* An option in a dropdown list that glows a soft light green while the
+   pointer (or keyboard focus) is on it — the languages dropdown in the
+   doctor's Edit Profile. The glow is drawn inside the option (background
+   plus an inset ring), so the scrolling list never clips it. The two shades
+   are variables so dark mode can swap in versions that suit a dark surface. */
+:root {
+  --t2d-pulse-rest: #f0fdf4;
+  --t2d-pulse-peak: #dcfce7;
+  --t2d-pulse-ring: rgba(74, 222, 128, 0.55);
+}
+
+html[data-theme="dark"] {
+  --t2d-pulse-rest: rgba(34, 197, 94, 0.1);
+  --t2d-pulse-peak: rgba(34, 197, 94, 0.24);
+  --t2d-pulse-ring: rgba(74, 222, 128, 0.5);
+}
+
+@keyframes t2d-option-pulse {
+  0%,
+  100% {
+    background-color: var(--t2d-pulse-rest);
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+  50% {
+    background-color: var(--t2d-pulse-peak);
+    box-shadow: inset 0 0 0 1px var(--t2d-pulse-ring);
+  }
+}
+
+.t2d-option-pulse:hover,
+.t2d-option-pulse:focus-visible {
+  outline: none;
+  background-color: var(--t2d-pulse-rest);
+  animation: t2d-option-pulse 1.4s ease-in-out infinite;
+}
+
+/* A list that scrolls inside its own card (the patient dashboard's
+   "Available doctors"): a thin green scrollbar instead of the browser's
+   wide gray one. */
+.t2d-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #16a34a transparent;
+}
+
+.t2d-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.t2d-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.t2d-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: #16a34a;
+}
+
+/* Slider used by the Text Size setting (components/TextSizeSetting.jsx).
+   The filled part of the track follows --t2d-range-fill (0% to 100%), set
+   inline by the component. Thumb is 1.25rem; the component relies on that
+   to line its stop labels up under the track. */
+.t2d-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.t2d-range::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, #0d9488 var(--t2d-range-fill, 0%), #e2e8f0 var(--t2d-range-fill, 0%));
+}
+
+.t2d-range::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, #0d9488 var(--t2d-range-fill, 0%), #e2e8f0 var(--t2d-range-fill, 0%));
+}
+
+.t2d-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -0.4375rem;
+  border: 2px solid #ffffff;
+  border-radius: 9999px;
+  background: #0d9488;
+  box-shadow: 0 1px 4px rgba(15, 118, 110, 0.4);
+}
+
+.t2d-range::-moz-range-thumb {
+  width: 1.25rem;
+  height: 1.25rem;
+  box-sizing: border-box;
+  border: 2px solid #ffffff;
+  border-radius: 9999px;
+  background: #0d9488;
+  box-shadow: 0 1px 4px rgba(15, 118, 110, 0.4);
+}
+
+.t2d-range:focus-visible {
+  outline: none;
+}
+
+.t2d-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.25);
+}
+
+.t2d-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.25);
+}
+
+/* Navigation bar tooltips. Any element with class "t2d-tip" and a
+   data-tip="Label" attribute gets a small label under it on hover or
+   keyboard focus — used by the navbar for guests, patients and doctors
+   (components/Navbar.jsx, ExploreMenu.jsx, ProfileMenu.jsx).
+
+   The look is the system's own card style in miniature: white background,
+   a teal border (#14b8a6, the brand teal) and the standard dark text
+   (#1f2731).
+
+   Hover is limited to devices that really hover, so a tap on a phone or
+   tablet doesn't leave a label stuck on screen. */
+.t2d-tip {
+  position: relative;
+}
+
+.t2d-tip[data-tip]::after,
+.t2d-tip[data-tip]::before {
+  position: absolute;
+  left: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+}
+
+.t2d-tip[data-tip]::after {
+  content: attr(data-tip);
+  top: calc(100% + 9px);
+  z-index: 50;
+  transform: translate(-50%, -3px);
+  white-space: nowrap;
+  border: 1px solid #14b8a6;
+  border-radius: 0.375rem;
+  background: #ffffff;
+  padding: 0.375rem 0.625rem;
+  color: #1f2731;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(15, 118, 110, 0.15);
+}
+
+/* The little pointer joining the label to its icon: a white square turned
+   45 degrees with the teal border on its two upper edges only. It sits above
+   the label, so its white lower half covers the label's border where they
+   meet and the two read as one shape. */
+.t2d-tip[data-tip]::before {
+  content: "";
+  top: calc(100% + 5px);
+  z-index: 51;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -3px) rotate(45deg);
+  border-top: 1px solid #14b8a6;
+  border-left: 1px solid #14b8a6;
+  background: #ffffff;
+}
+
+@media (hover: hover) {
+  .t2d-tip[data-tip]:hover::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  .t2d-tip[data-tip]:hover::before {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(45deg);
+  }
+}
+
+.t2d-tip[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.t2d-tip[data-tip]:focus-visible::before {
+  opacity: 1;
+  transform: translate(-50%, 0) rotate(45deg);
+}
+
+/* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever
+   the current step is pointing at, and the spinner shown if that element is
+   slow to appear — delayed so it never flashes on a normal, fast step. */
+@keyframes t2d-guide-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(45, 212, 191, 0);
+  }
+}
+
+.t2d-guide-ring {
+  border: 3px solid #2dd4bf;
+  animation: t2d-guide-ring 1.8s ease-in-out infinite;
+}
+
+@keyframes t2d-guide-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.t2d-guide-searching {
+  animation: t2d-guide-fade-in 0.2s ease-out 0.4s both;
+}
+
+/* User Guide topic list (components/GuideTopics.jsx): the topic that was
+   just opened. Its green outline gives off a soft glow that swells and fades
+   twice, to show which one was clicked, then settles — the green outline
+   itself stays for as long as the topic is open. */
+@keyframes t2d-guide-topic-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.3);
+  }
+}
+
+.t2d-guide-topic-open {
+  animation: t2d-guide-topic-flash 0.9s ease-in-out 2;
+}
+
+/* Scan result pop-up (ScanFilledModal): the backdrop fades in and out, and
+   the checkmark draws itself — the circle first, then the tick — with a
+   small pop as it completes. The dash lengths are each path's length. */
+@keyframes t2d-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes t2d-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.t2d-fade-in {
+  animation: t2d-fade-in 0.25s ease-out both;
+}
+
+.t2d-fade-out {
+  animation: t2d-fade-out 0.25s ease-in both;
+}
+
+@keyframes t2d-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes t2d-check-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.t2d-check {
+  transform-origin: center;
+  animation: t2d-check-pop 0.3s ease-out 0.85s both;
+}
+
+.t2d-check-circle {
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: t2d-check-draw 0.55s cubic-bezier(0.65, 0, 0.45, 1) 0.1s forwards;
+}
+
+.t2d-check-mark {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: t2d-check-draw 0.35s cubic-bezier(0.65, 0, 0.45, 1) 0.6s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t2d-page-transition,
+  .animate-modal-in,
+  .animate-toast-in,
+  .t2d-guide-ring,
+  .t2d-guide-topic-open,
+  .t2d-option-pulse:hover,
+  .t2d-option-pulse:focus-visible,
+  .t2d-guide-searching,
+  .t2d-fade-in,
+  .t2d-fade-out,
+  .t2d-check,
+  .t2d-check-circle,
+  .t2d-check-mark {
+    animation: none;
+  }
+  /* No drawing animation: show the checkmark already drawn. */
+  .t2d-check-circle,
+  .t2d-check-mark {
+    stroke-dashoffset: 0;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

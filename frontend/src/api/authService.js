@@ -16,16 +16,22 @@
 // ---------------------------------------------------------------------------
 
 import api from "./axios";
+import { queryClient } from "./queryClient";
 
 // --- Token helpers ---------------------------------------------------------
 // Small wrappers so no component has to remember the localStorage key names.
 
+// Both of these start a new session (every caller is a log in or sign up),
+// so the data cache from any earlier session is emptied first — one account
+// never sees another's cached data, even in a shared browser.
 export function saveTokens({ access, refresh }) {
+  queryClient.clear();
   if (access) localStorage.setItem("access", access);
   if (refresh) localStorage.setItem("refresh", refresh);
 }
 
 export function clearTokens() {
+  queryClient.clear();
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
@@ -50,20 +56,16 @@ export function getCurrentUser() {
 // Django REST returns errors in a few shapes. This turns any of them into one
 // readable sentence so the component can just do: setError(extractError(err)).
 
-export function extractError(err) {
-  const data = err.response?.data;
-  if (!data) {
-    // No response at all usually means the request never reached the server
-    // (often a CORS problem or the backend being offline).
-    return "Could not reach the server. Please try again.";
-  }
-  if (typeof data === "string") return data;
-  if (data.detail) return data.detail; // common for auth failures
-  // Field errors like { email: ["already exists"], password: ["too short"] }
-  return Object.values(data).flat().join(" ");
-}
+// The implementation is shared by every API handler — see ./extractError.js.
+export { extractError } from "./extractError";
 
 // --- Auth actions ----------------------------------------------------------
+
+export async function getMe() {
+  const res = await api.get("/accounts/me");
+  saveUser(res.data);
+  return res.data;
+}
 
 // Log in, store the returned tokens, and hand the data back to the caller.
 export async function login(email, password) {
@@ -73,9 +75,48 @@ export async function login(email, password) {
   return res.data;
 }
 
-// Log out: there's no server call needed for JWT, just drop the tokens.
+// Sign in/up with Google. `role` is "patient" or "doctor" for the Register
+// pages (creates the account if the Google email is new); omit it on the
+// Login page, which only signs in to an account that already exists.
+// Response also carries `needs_license` — true for a brand-new doctor
+// account, so the caller can route them to submit their license next.
+export async function googleAuth(credential, role) {
+  const res = await api.post("/accounts/google-auth", { credential, role });
+  saveTokens(res.data);
+  saveUser(res.data.user);
+  return res.data;
+}
+
+// Log out: JWT itself needs no server call, just drop the tokens. The one
+// request sent is best-effort — it flips the user's activity status to
+// offline right away instead of leaving it to lapse on its own. The token is
+// passed explicitly because the request interceptor reads localStorage only
+// after clearTokens() below has already emptied it.
 export function logout() {
+  const token = localStorage.getItem("access");
+  if (token) {
+    api
+      .post("/accounts/me/offline", null, { headers: { Authorization: `Bearer ${token}` } })
+      .catch(() => {});
+  }
   clearTokens();
+}
+
+// Record that the logged-in user has been through (or dismissed) the User
+// Guide, so it stops opening by itself for them — on every device, since the
+// flag lives on the account. Returns the updated user.
+export async function completeUserGuide() {
+  const res = await api.post("/accounts/me/guide-complete");
+  return res.data;
+}
+
+// Link Google sign-in to the currently logged-in patient/doctor account (the
+// "Quick Log In" button in Settings). Unlike googleAuth() above, this never
+// touches tokens — the caller is already authenticated — it just returns the
+// updated user so the component can refresh its cached auth_provider.
+export async function linkGoogleAccount(credential) {
+  const res = await api.post("/accounts/me/link-google", { credential });
+  return res.data;
 }
 
 // Register a doctor. Takes the component's form object and maps its field
@@ -89,9 +130,10 @@ export async function registerDoctor(form, frontFile, backFile) {
   body.append("password", form.pass);
   body.append("first_name", form.fName);
   body.append("last_name", form.lName);
-  body.append("date_of_birth", form.dob); // <input type="date"> already gives YYYY-MM-DD
+  body.append("date_of_birth", form.dob); // DatePicker already gives YYYY-MM-DD
   body.append("phone", form.phone);
-  body.append("license_number", form.licenseNumber);
+  body.append("practice_location", form.location);
+  body.append("license_number", form.regNumber);
   body.append("registration_number", form.regNumber);
   body.append("registration_date", form.regDate);
   body.append("expiry_date", form.expiryDate);
@@ -109,6 +151,19 @@ export async function registerDoctor(form, frontFile, backFile) {
   return res.data;
 }
 
+// Reads the PRC ID photos before the account exists so Step 2 can auto-fill
+// the license fields. Nothing is saved — the same photos go up again with
+// registerDoctor().
+export async function scanDoctorLicense(frontFile, backFile) {
+  const body = new FormData();
+  body.append("license_front", frontFile);
+  body.append("license_back", backFile);
+  const res = await api.post("/accounts/register/doctor/scan-license", body, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+}
+
 // Change the logged-in user's password. Backend re-checks the current
 // password and the 8-15 character rule itself, so a failure here (wrong
 // current password, rule violation) throws and the component surfaces it.
@@ -120,15 +175,26 @@ export async function changePassword(currentPassword, newPassword) {
   return res.data;
 }
 
+// Set a first password for an account that doesn't have one yet (a Google
+// sign-up/link with no password set). No current password to send — the
+// backend rejects this if the account already has a usable password.
+export async function setPassword(newPassword) {
+  const res = await api.post("/accounts/me/set-password", {
+    new_password: newPassword,
+  });
+  return res.data;
+}
+
 // Log in a staff/admin account. Separate endpoint from login() — the backend
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.
-export async function loginStaff(email, password) {
+export async function loginAdmin(email, password) {
   const res = await api.post("/accounts/staff/login", { email, password });
   saveTokens(res.data);
   saveUser(res.data.user);
   return res.data;
 }
+export const loginStaff = loginAdmin;
 
 // --- Forgot password (unauthenticated) --------------------------------------
 // Three-step flow: request a code -> verify it -> confirm with a new
@@ -136,41 +202,77 @@ export async function loginStaff(email, password) {
 // actually rejected, and the final step really does save the new password
 // (via the backend's user.set_password(), same as changePassword() above).
 
-// `identifier` is whatever the user typed (email or phone) — the backend
-// looks it up either way. Response may include `debug_otp` in dev, since no
-// email/SMS provider is configured yet.
-export async function requestPasswordReset(identifier) {
-  const res = await api.post("/accounts/forgot-password/request", { identifier });
+// Response may include `debug_otp` in dev, since no email provider is
+// configured yet (falls back to Django's console email backend).
+export async function requestPasswordReset(email, credentialEmail = null) {
+  const payload = { email };
+  if (credentialEmail) payload.credential_email = credentialEmail;
+  const res = await api.post("/accounts/forgot-password/request", payload);
   return res.data;
 }
 
-export async function verifyPasswordResetOtp(identifier, otp) {
-  const res = await api.post("/accounts/forgot-password/verify-otp", { identifier, otp });
+export async function verifyPasswordResetOtp(email, otp, token = null) {
+  const payload = { email, otp };
+  if (token) payload.token = token;
+  const res = await api.post("/accounts/forgot-password/verify-otp", payload);
   return res.data;
 }
 
-export async function confirmPasswordReset(identifier, otp, newPassword) {
-  const res = await api.post("/accounts/forgot-password/confirm", {
-    identifier,
+export async function confirmPasswordReset(email, otp, newPassword, token = null) {
+  const payload = {
+    email,
     otp,
     new_password: newPassword,
-  });
+  };
+  if (token) payload.token = token;
+  const res = await api.post("/accounts/forgot-password/confirm", payload);
+  return res.data;
+}
+
+export async function resendVerification(email) {
+  const res = await api.post("/accounts/resend-verification", { email });
   return res.data;
 }
 
 // Register a patient. Note the patient form uses DoB (capital) for the date.
-export async function registerPatient(form) {
-  const res = await api.post("/accounts/register/patient", {
-    email: form.email,
-    password: form.pass,        // see note in PatientRegister about this
-    first_name: form.fName,
-    last_name: form.lName,
-    date_of_birth: form.DoB,
-    phone: form.phone,
+export async function registerPatient(form, frontFile, backFile) {
+  const body = new FormData();
+  body.append("email", form.email);
+  body.append("password", form.pass);
+  body.append("first_name", form.fName);
+  body.append("last_name", form.lName);
+  body.append("date_of_birth", form.DoB);
+  body.append("phone", form.phone);
+  body.append("id_type", form.idType);
+  if (frontFile) body.append("id_front", frontFile);
+  if (backFile) body.append("id_back", backFile);
+
+  const res = await api.post("/accounts/register/patient", body, {
+    headers: { "Content-Type": "multipart/form-data" },
   });
   // Registration also returns fresh tokens + the new user, so the patient
   // lands on their dashboard already logged in (no separate login step).
   saveTokens(res.data);
   saveUser(res.data.user);
+  return res.data;
+}
+
+export async function requestAccountDeletion(payload) {
+  const res = await api.post("/accounts/me/deletion-request", payload);
+  return res.data;
+}
+
+export async function getMyDeletionRequest() {
+  try {
+    const res = await api.get("/accounts/me/deletion-request");
+    return res.data;
+  } catch (err) {
+    if (err.response?.status === 404) return null;
+    throw err;
+  }
+}
+
+export async function cancelAccountDeletion(payload) {
+  const res = await api.post("/accounts/me/cancel-deletion", payload);
   return res.data;
 }

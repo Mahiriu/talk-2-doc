@@ -8,10 +8,18 @@ class Appointment(models.Model):
     class Status(models.TextChoices):
         PENDING_PAYMENT = "pending_payment", "Pending Payment"
         PENDING = "pending", "Pending"
+        PENDING_CONFIRMATION = "pending_confirmation", "Pending Confirmation"
         CONFIRMED = "confirmed", "Confirmed"
+        CANCELLATION_REQUESTED = "cancellation_requested", "Cancellation Requested"
         IN_PROGRESS = "in_progress", "In Progress"
         CANCELLED = "cancelled", "Cancelled"
+        CANCELED_REFUNDED = "canceled_refunded", "Canceled & Refunded"
         COMPLETED = "completed", "Completed"
+
+    class ScribeConsent(models.TextChoices):
+        NOT_REQUESTED = "not_requested", "Not Requested"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
 
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
@@ -22,11 +30,24 @@ class Appointment(models.Model):
     duration_minutes = models.IntegerField(default=30)
     consultation_fee = models.IntegerField(null=True, blank=True)
     currency = models.CharField(max_length=10, default="PHP")
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.PENDING)
+    is_reschedule = models.BooleanField(default=False)
+    reschedule_date = models.DateField(null=True, blank=True)
+    reschedule_time = models.TimeField(null=True, blank=True)
+    reschedule_reason = models.TextField(blank=True)
     cancellation_reason = models.TextField(blank=True)
     is_paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)
     meeting_started_at = models.DateTimeField(null=True, blank=True)
+    # Patient's answer to "may the doctor use AI Scribe during this call?" —
+    # asked once per appointment right before the patient joins the meet.
+    ai_scribe_consent = models.CharField(max_length=20, choices=ScribeConsent.choices, default=ScribeConsent.NOT_REQUESTED)
+    # Whether each side currently has the call view open. Set by the
+    # /call-presence endpoint as each party's CallStub mounts/unmounts, and
+    # polled by the other side so a participant's tile can vanish/reappear
+    # as they leave and rejoin without ending the whole meeting.
+    doctor_in_call = models.BooleanField(default=False)
+    patient_in_call = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -47,11 +68,20 @@ class AppointmentStatusHistory(models.Model):
         return f"Appointment #{self.appointment_id}: {self.old_status} -> {self.new_status}"
     
 class Review(models.Model):
+    class DisplayMode(models.TextChoices):
+        ANONYMOUS = "anonymous", "Anonymous"
+        INITIALS = "initials", "Initials"
+
     appointment = models.OneToOneField(Appointment, on_delete=models.CASCADE, related_name="review")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="reviews_written")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="reviews_received")
     rating = models.IntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
     comment = models.TextField(blank=True)
+    display_mode = models.CharField(
+        max_length=20,
+        choices=DisplayMode.choices,
+        default=DisplayMode.ANONYMOUS,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

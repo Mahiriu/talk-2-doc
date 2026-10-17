@@ -1,0 +1,200 @@
+
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { LayoutDashboard, Users, IdCard, Bell, Settings as SettingsIcon, Banknote, Undo2, Menu, X } from "lucide-react";
+import Logo from "../assets/logo.png";
+import { isAuthenticated } from "../api/authService";
+import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
+import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHandler";
+
+const Colors = {
+  headerBg: "#D9EBEF",
+  cardBorder: "#cce3e8",
+  textDark: "#1f2731",
+  blue: "#2563eb",
+};
+
+const UNREAD_POLL_MS = 30000;
+
+// Deliberately not the shared Navbar component — it hardcodes patient/doctor
+// nav items and would show staff users the wrong menu. Every item here is a
+// real destination (no "coming soon" placeholders), each with a hover
+// tooltip since the icon alone doesn't label itself.
+const NAV_ITEMS = [
+  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/admin-dashboard" },
+  { key: "users", label: "Doctors", Icon: Users, to: "/admin-verifications" },
+  { key: "patient_ids", label: "Patients", Icon: IdCard, to: "/admin-verifications?tab=patients" },
+  { key: "earnings", label: "Overall Earnings", Icon: Banknote, to: "/admin-earnings" },
+  { key: "refunds", label: "Refunds", Icon: Undo2, to: "/admin-refunds" },
+  { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
+  { key: "settings", label: "Settings", Icon: SettingsIcon, to: "/admin-settings" },
+];
+
+function HeaderBadge({ count }) {
+  if (!count) return null;
+  return (
+    <span
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
+      style={{ background: "#dc2626" }}
+    >
+      {count > 9 ? "9+" : count}
+    </span>
+  );
+}
+
+function HeaderNav({ active, unreadCount, refundCount }) {
+  return (
+    <nav className="hidden items-center gap-1 sm:flex">
+      {NAV_ITEMS.map(({ key, label, Icon, to }) => {
+        const isActive = key === active;
+        return (
+          <Link key={key} to={to} aria-label={label} className="group relative flex h-9 w-9 items-center justify-center">
+            <span
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
+                isActive ? "bg-white shadow-sm" : "text-slate-500 hover:bg-white/70 hover:text-blue-600"
+              }`}
+              style={isActive ? { color: Colors.blue } : undefined}
+            >
+              <Icon size={17} />
+              {key === "alerts" && <HeaderBadge count={unreadCount} />}
+              {key === "refunds" && <HeaderBadge count={refundCount} />}
+            </span>
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+              style={{ background: Colors.textDark }}
+            >
+              {label}
+            </span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+// Mobile/tablet dropdown row (visible below the `sm` breakpoint). Same items,
+// same links and same badges as the desktop icon row, but with text labels
+// since there's no hover tooltip on touch devices.
+function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
+  return (
+    <Link
+      to={to}
+      onClick={onNavigate}
+      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+        active ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-slate-50"
+      }`}
+    >
+      <Icon size={18} />
+      {label}
+      {badge > 0 && (
+        <span
+          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
+          style={{ background: "#dc2626" }}
+        >
+          {badge > 9 ? "9+" : badge}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+// Shared header for every staff-portal page (currently StaffDashboard and
+// StaffSettings). Pass `active` (a NAV_ITEMS key) to highlight the current
+// page, mirroring how the patient/doctor Navbar takes an `active` prop.
+export default function AdminHeader({ active }) {
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [refundCount, setRefundCount] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  // Close the mobile dropdown when clicking anywhere outside the header.
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated()) return;
+    let mounted = true;
+    const poll = () => getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)).catch(() => {});
+    poll();
+    const id = setInterval(poll, UNREAD_POLL_MS);
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
+    return () => {
+      mounted = false;
+      clearInterval(id);
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated()) return;
+    let mounted = true;
+    const poll = () => getPendingRefundCount().then((n) => mounted && setRefundCount(n)).catch(() => {});
+    poll();
+    const id = setInterval(poll, UNREAD_POLL_MS);
+    window.addEventListener(REFUNDS_CHANGED_EVENT, poll);
+    return () => {
+      mounted = false;
+      clearInterval(id);
+      window.removeEventListener(REFUNDS_CHANGED_EVENT, poll);
+    };
+  }, []);
+
+  return (
+    <header
+      ref={rootRef}
+      className="relative z-40 border-b"
+      style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}
+    >
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <Link to="/admin-dashboard" className="flex shrink-0 items-center gap-2" onClick={() => setMenuOpen(false)}>
+          <img src={Logo} alt="Talk2Doc" className="h-7 w-7" />
+          <span className="text-xl font-semibold text-slate-700">Talk2Doc</span>
+          <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[0.6875rem] font-semibold" style={{ color: Colors.blue }}>
+            Admin Portal
+          </span>
+        </Link>
+
+        <HeaderNav active={active} unreadCount={unreadCount} refundCount={refundCount} />
+
+        {/* Hamburger toggle — only shown below the `sm` breakpoint, where the
+            icon row above is hidden. */}
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={menuOpen}
+          className="relative text-slate-700 sm:hidden"
+        >
+          {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          {/* Surface pending items on the toggle so they aren't hidden while
+              the menu is closed. */}
+          {!menuOpen && <HeaderBadge count={unreadCount + refundCount} />}
+        </button>
+      </div>
+      
+
+      {/* Mobile dropdown */}
+      {menuOpen && (
+        <div className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden">
+          {NAV_ITEMS.map(({ key, label, Icon, to }) => (
+            <MobileItem
+              key={key}
+              label={label}
+              Icon={Icon}
+              to={to}
+              active={key === active}
+              onNavigate={() => setMenuOpen(false)}
+              badge={key === "alerts" ? unreadCount : key === "refunds" ? refundCount : 0}
+            />
+          ))}
+        </div>
+      )}
+    </header>
+  );
+}

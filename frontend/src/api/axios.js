@@ -12,8 +12,9 @@ import axios from "axios";
 
 // Your Django backend's address. The "/api" is included here so every call
 // you write is just the part after it, e.g. api.post("/accounts/login").
-// If you deploy later, change this one line (or read it from an env var).
-const BACKEND_ORIGIN = "http://localhost:8000";
+// Set VITE_API_URL in .env (or the Render dashboard) to point at a deployed
+// backend; falls back to the local dev server when it's unset.
+const BACKEND_ORIGIN = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const api = axios.create({
   baseURL: `${BACKEND_ORIGIN}/api`,
@@ -24,7 +25,10 @@ const api = axios.create({
 // in this file, so it needs its own resolver instead of the `api` baseURL.
 export function resolveMediaUrl(path) {
   if (!path) return null;
-  return path.startsWith("http") ? path : `${BACKEND_ORIGIN}${path}`;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  const origin = (BACKEND_ORIGIN || "").replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${origin}${cleanPath}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -51,18 +55,52 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config;
 
+    // Check if the backend reports that the user no longer exists in the database
+    // (e.g. account was deleted in Supabase/Postgres while keeping an active local session).
+    const errorDetail = String(error.response?.data?.detail || "").toLowerCase();
+    const isUserDeleted = errorDetail.includes("user not found");
+    const isSuspended = errorDetail.includes("suspended");
+
+    if (isUserDeleted) {
+      localStorage.removeItem("access");
+      localStorage.removeItem("refresh");
+      localStorage.removeItem("user");
+      sessionStorage.setItem("account_deleted", "true");
+      window.location.href = "/login";
+      return Promise.reject(error);
+    }
+
+    if (isSuspended) {
+      const rawDetail = error.response?.data?.detail || "Your account has been suspended by an administrator.";
+      localStorage.removeItem("access");
+      localStorage.removeItem("refresh");
+      localStorage.removeItem("user");
+      sessionStorage.setItem("account_suspended_reason", rawDetail);
+      window.location.href = "/login";
+      return Promise.reject(error);
+    }
+
     // Only try to refresh on a 401, and only once per request
     // (the `_retry` flag prevents an infinite loop).
     if (error.response?.status === 401 && !original._retry) {
       original._retry = true;
+      const refresh = localStorage.getItem("refresh");
+
+      // No refresh token means this was never a logged-in session to begin
+      // with — a guest hitting a protected endpoint from a page that's also
+      // reachable while logged out (e.g. a background cancellation-status
+      // or notification-count check firing on a booking/search page). There
+      // is nothing to refresh and nothing to log out of, so just let the
+      // caller's own .catch() handle it instead of falling through below.
+      if (!refresh) {
+        return Promise.reject(error);
+      }
 
       try {
-        const refresh = localStorage.getItem("refresh");
-
         // NOTE: we use plain `axios` here, not `api`, on purpose.
         // Using `api` would re-attach the EXPIRED token and could loop.
         const res = await axios.post(
-          "http://localhost:8000/api/token/refresh",
+          `${BACKEND_ORIGIN}/api/token/refresh`,
           { refresh }
         );
 
@@ -71,12 +109,23 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${res.data.access}`;
         return api(original);
       } catch (refreshError) {
-        // Refresh token is also dead -> log the user out cleanly and send
-        // them back to login instead of leaving them stuck on a page where
-        // every request will now fail with a generic error.
+        // Refresh token is also dead — the session is genuinely over.
+        const refreshDetail = String(refreshError.response?.data?.detail || "").toLowerCase();
+        const refreshUserDeleted = refreshDetail.includes("user not found");
+        const refreshSuspended = refreshDetail.includes("suspended");
+
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
-        if (window.location.pathname !== "/login") {
+        localStorage.removeItem("user");
+
+        if (refreshUserDeleted) {
+          sessionStorage.setItem("account_deleted", "true");
+          window.location.href = "/login";
+        } else if (refreshSuspended) {
+          sessionStorage.setItem(
+            "account_suspended_reason",
+            refreshError.response?.data?.detail || "Your account has been suspended by an administrator."
+          );
           window.location.href = "/login";
         }
         return Promise.reject(refreshError);

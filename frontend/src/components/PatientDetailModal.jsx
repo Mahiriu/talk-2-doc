@@ -1,15 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
-import { X, Phone, MapPin, Plus, Loader2, Save } from "lucide-react";
+import { useNavigate, Link } from "react-router-dom";
+import { X, Phone, MapPin, Plus, Loader2, FileText, FilePlus2 } from "lucide-react";
 import {
   getPatientDetail,
-  getEmr,
-  updateEmr,
-  createEmr,
-  listPrescriptions,
   addPrescription,
-  listPatientAppointments,
+  createEmr,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
+import EmrNameDateModal from "./EmrNameDateModal";
 
 const Colors = {
   green: "#16a34a",
@@ -52,24 +50,15 @@ function SectionLabel({ children }) {
 }
 
 export default function PatientDetailModal({ patientId, onClose }) {
+  const navigate = useNavigate();
   const [patient, setPatient] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedEmr, setSelectedEmr] = useState(null); // currently displayed encounter
+  const [selectedEmr, setSelectedEmr] = useState(null); // latest encounter — the prescription target
   const [prescriptions, setPrescriptions] = useState([]);
-  const [switchingEncounter, setSwitchingEncounter] = useState(false);
 
-  const [notesDraft, setNotesDraft] = useState("");
-  const [savingNotes, setSavingNotes] = useState(false);
-  const [notesSaved, setNotesSaved] = useState(false);
-
-  const [addingEncounter, setAddingEncounter] = useState(false);
-  const [eligibleAppointments, setEligibleAppointments] = useState([]);
-  const [loadingAppointments, setLoadingAppointments] = useState(false);
-  const [newEncounter, setNewEncounter] = useState({ appointment_id: "", diagnosis: "", treatment_plan: "", notes: "" });
-  const [savingEncounter, setSavingEncounter] = useState(false);
-  const [encounterError, setEncounterError] = useState("");
+  const [namingEmr, setNamingEmr] = useState(false);
 
   const [addingPrescription, setAddingPrescription] = useState(false);
   const [newPrescription, setNewPrescription] = useState({ medication_name: "", dosage: "", frequency: "", duration: "", instructions: "" });
@@ -84,7 +73,6 @@ export default function PatientDetailModal({ patientId, onClose }) {
       setPatient(data);
       setSelectedEmr(data.latest_emr);
       setPrescriptions(data.prescriptions ?? []);
-      setNotesDraft(data.latest_emr?.notes ?? "");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -96,72 +84,17 @@ export default function PatientDetailModal({ patientId, onClose }) {
     loadPatient();
   }, [loadPatient]);
 
-  const selectEncounter = async (emrId) => {
-    if (selectedEmr?.id === emrId) return;
-    setSwitchingEncounter(true);
+  // A standalone EMR — not tied to any specific booked appointment, so this
+  // works for a patient with no upcoming/past meeting at all. The naming
+  // modal collects a name + date, creates the record, then hands off to the
+  // same EMR page (every SOAP-form field plus the digital signature) used
+  // by the appointment-linked flow.
+  const handleCreateEmr = async ({ name, date }) => {
     try {
-      const [emr, meds] = await Promise.all([getEmr(emrId), listPrescriptions(emrId)]);
-      setSelectedEmr(emr);
-      setPrescriptions(meds);
-      setNotesDraft(emr.notes ?? "");
-      setNotesSaved(false);
-      setAddingPrescription(false);
+      const created = await createEmr({ patient_id: patientId, name, visit_date: date });
+      navigate(`/emr/record/${created.id}`);
     } catch (err) {
       setError(err.message);
-    } finally {
-      setSwitchingEncounter(false);
-    }
-  };
-
-  const saveNotes = async () => {
-    if (!selectedEmr) return;
-    setSavingNotes(true);
-    setNotesSaved(false);
-    try {
-      const updated = await updateEmr(selectedEmr.id, { notes: notesDraft });
-      setSelectedEmr(updated);
-      setNotesSaved(true);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSavingNotes(false);
-    }
-  };
-
-  const openAddEncounter = async () => {
-    setAddingEncounter(true);
-    setEncounterError("");
-    setLoadingAppointments(true);
-    try {
-      const data = await listPatientAppointments(patientId);
-      const eligible = (data.items ?? []).filter((a) => !a.has_emr);
-      setEligibleAppointments(eligible);
-      setNewEncounter({ appointment_id: eligible[0]?.id ?? "", diagnosis: "", treatment_plan: "", notes: "" });
-    } catch (err) {
-      setEncounterError(err.message);
-    } finally {
-      setLoadingAppointments(false);
-    }
-  };
-
-  const submitEncounter = async (e) => {
-    e.preventDefault();
-    if (!newEncounter.appointment_id) return;
-    setSavingEncounter(true);
-    setEncounterError("");
-    try {
-      await createEmr({
-        appointment_id: Number(newEncounter.appointment_id),
-        diagnosis: newEncounter.diagnosis,
-        treatment_plan: newEncounter.treatment_plan,
-        notes: newEncounter.notes,
-      });
-      setAddingEncounter(false);
-      await loadPatient();
-    } catch (err) {
-      setEncounterError(err.message);
-    } finally {
-      setSavingEncounter(false);
     }
   };
 
@@ -188,31 +121,28 @@ export default function PatientDetailModal({ patientId, onClose }) {
   };
 
   const fullName = patient ? `${patient.first_name} ${patient.last_name}`.trim() : "";
-  const diagnoses = (selectedEmr?.diagnosis || "")
-    .split(",")
-    .map((d) => d.trim())
-    .filter(Boolean);
 
   return (
+    <>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-lg sm:max-w-xl md:max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b px-5 py-4" style={{ borderColor: Colors.cardBorder }}>
-          <div>
-            <h2 className="text-lg font-bold" style={{ color: Colors.textDark }}>Patient Information</h2>
+          <div className="min-w-0 pr-2">
+            <h2 className="text-lg font-bold truncate" style={{ color: Colors.textDark }}>Patient Information</h2>
             <p className="text-xs" style={{ color: Colors.textMute }}>Your safety is Our care</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-700">
+          <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
             <X size={20} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: Colors.textMute }}>
               <Loader2 size={18} className="animate-spin" />
@@ -233,210 +163,61 @@ export default function PatientDetailModal({ patientId, onClose }) {
 
               {/* Header */}
               <div
-                className="flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-center sm:justify-between"
                 style={{ border: `1px solid ${Colors.cardBorder}` }}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   {patient.profile_picture ? (
-                    <img src={resolveMediaUrl(patient.profile_picture)} alt={fullName} className="h-14 w-14 rounded-full object-cover" />
+                    <img src={resolveMediaUrl(patient.profile_picture)} alt={fullName} className="h-14 w-14 shrink-0 rounded-full object-cover" />
                   ) : (
                     <span
-                      className="flex h-14 w-14 items-center justify-center rounded-full text-base font-semibold"
+                      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-base font-semibold"
                       style={{ background: avatarColor(fullName), color: "#374151" }}
                     >
                       {nicknNames(fullName)}
                     </span>
                   )}
-                  <div>
-                    <p className="font-semibold" style={{ color: Colors.textDark }}>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-sm sm:text-base" style={{ color: Colors.textDark }} title={fullName}>
                       {fullName}
                       {patient.age != null ? ` · Age: ${patient.age}` : ""}
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs" style={{ color: Colors.textMute }}>
-                      <MapPin size={12} />
-                      {patient.address || "No address on file"}
+                    <p className="mt-0.5 flex items-center gap-1 text-xs truncate" style={{ color: Colors.textMute }} title={patient.address || ""}>
+                      <MapPin size={12} className="shrink-0" />
+                      <span className="truncate">{patient.address || "No address on file"}</span>
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-col items-start gap-1.5 sm:items-end">
-                  <span
-                    className="rounded-full px-2.5 py-1 text-xs font-medium"
-                    style={{
-                      background: patient.status === "New Patient" ? Colors.greenTint : Colors.amberBg,
-                      color: patient.status === "New Patient" ? Colors.green : Colors.amberText,
-                    }}
-                  >
-                    {patient.status}
-                  </span>
+                <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
                   <span className="flex items-center gap-1 text-xs" style={{ color: Colors.textMute }}>
-                    <Phone size={12} />
-                    {patient.phone || "—"}
+                    <Phone size={12} className="shrink-0" />
+                    <span className="break-all">{patient.phone || "—"}</span>
                   </span>
                 </div>
               </div>
 
               {/* Last consultation + add encounter */}
-              <div className="mt-4 flex items-center justify-between">
-                <div>
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-xs" style={{ color: Colors.textMute }}>Last Consultation</p>
-                  <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+                  <p className="text-sm font-semibold truncate" style={{ color: Colors.textDark }}>
                     {formatDate(patient.last_consultation)}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={openAddEncounter}
-                  className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white"
+                  onClick={() => setNamingEmr(true)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                   style={{ background: Colors.green }}
                 >
                   <Plus size={14} />
-                  Add Encounter
+                  Add EMR
                 </button>
               </div>
 
-              {addingEncounter && (
-                <form
-                  onSubmit={submitEncounter}
-                  className="mt-3 rounded-2xl p-3 text-sm"
-                  style={{ border: `1px solid ${Colors.cardBorder}`, background: "#fafafa" }}
-                >
-                  {loadingAppointments ? (
-                    <p className="text-xs" style={{ color: Colors.textMute }}>Loading eligible appointments…</p>
-                  ) : eligibleAppointments.length === 0 ? (
-                    <p className="text-xs" style={{ color: Colors.textMute }}>
-                      No upcoming appointment to attach a new encounter to.
-                    </p>
-                  ) : (
-                    <>
-                      <label className="block text-xs font-medium" style={{ color: Colors.textMute }}>Appointment</label>
-                      <select
-                        value={newEncounter.appointment_id}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, appointment_id: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                      >
-                        {eligibleAppointments.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {formatDate(a.schedule_date)} — {a.consultation_type}
-                          </option>
-                        ))}
-                      </select>
-
-                      <label className="mt-2 block text-xs font-medium" style={{ color: Colors.textMute }}>Diagnosis</label>
-                      <input
-                        value={newEncounter.diagnosis}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, diagnosis: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                        placeholder="e.g. Bronchitis"
-                      />
-
-                      <label className="mt-2 block text-xs font-medium" style={{ color: Colors.textMute }}>Treatment Plan</label>
-                      <input
-                        value={newEncounter.treatment_plan}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, treatment_plan: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                      />
-
-                      <label className="mt-2 block text-xs font-medium" style={{ color: Colors.textMute }}>Notes</label>
-                      <textarea
-                        value={newEncounter.notes}
-                        onChange={(e) => setNewEncounter((s) => ({ ...s, notes: e.target.value }))}
-                        rows={2}
-                        className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm"
-                      />
-
-                      {encounterError && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{encounterError}</p>}
-
-                      <div className="mt-3 flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setAddingEncounter(false)}
-                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={savingEncounter}
-                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                          style={{ background: Colors.green }}
-                        >
-                          {savingEncounter ? "Creating…" : "Create Encounter"}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  {eligibleAppointments.length === 0 && !loadingAppointments && (
-                    <div className="mt-3 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setAddingEncounter(false)}
-                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  )}
-                </form>
-              )}
-
-              {/* Clinical Notes */}
-              <div className="mt-5">
-                <SectionLabel>Clinical Notes</SectionLabel>
-                <textarea
-                  value={notesDraft}
-                  onChange={(e) => {
-                    setNotesDraft(e.target.value);
-                    setNotesSaved(false);
-                  }}
-                  disabled={!selectedEmr || switchingEncounter}
-                  rows={4}
-                  placeholder={selectedEmr ? "Add clinical notes for this encounter…" : "No encounter selected."}
-                  className="mt-2 w-full rounded-xl border border-gray-200 p-3 text-sm disabled:bg-gray-50"
-                />
-                <div className="mt-1.5 flex items-center justify-end gap-2">
-                  {notesSaved && <span className="text-xs" style={{ color: Colors.green }}>Saved</span>}
-                  <button
-                    type="button"
-                    onClick={saveNotes}
-                    disabled={!selectedEmr || savingNotes || switchingEncounter}
-                    className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                    style={{ background: Colors.green }}
-                  >
-                    <Save size={13} />
-                    {savingNotes ? "Saving…" : "Save"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Diagnoses / Allergies / Other History */}
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div>
-                  <SectionLabel>Diagnoses</SectionLabel>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {diagnoses.length ? (
-                      diagnoses.map((d, i) => (
-                        <span key={i} className="rounded-full bg-gray-100 px-2.5 py-1 text-xs" style={{ color: Colors.textDark }}>
-                          {d}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-xs" style={{ color: Colors.textMute }}>Not recorded</span>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <SectionLabel>Allergies</SectionLabel>
-                  <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>Not recorded</p>
-                </div>
-                <div>
-                  <SectionLabel>Other History</SectionLabel>
-                  <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>Not recorded</p>
-                </div>
-              </div>
-
-              {/* Medication / Recent Vitals */}
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
+              {/* Medication */}
+              <div className="mt-5 grid grid-cols-1 gap-4">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <SectionLabel>Medication</SectionLabel>
                     <button
@@ -453,13 +234,13 @@ export default function PatientDetailModal({ patientId, onClose }) {
                   {prescriptions.length ? (
                     <ul className="mt-2 space-y-2">
                       {prescriptions.map((rx) => (
-                        <li key={rx.id} className="text-xs" style={{ color: Colors.textDark }}>
-                          <p className="font-semibold" style={{ color: "#2563eb" }}>{rx.medication_name}</p>
-                          <p style={{ color: Colors.textMute }}>{rx.dosage}</p>
-                          <p style={{ color: Colors.textMute }}>
+                        <li key={rx.id} className="min-w-0 rounded-lg p-2.5 text-xs" style={{ background: "#f8fafc", border: `1px solid ${Colors.cardBorder}`, color: Colors.textDark }}>
+                          <p className="break-words [overflow-wrap:anywhere] font-semibold" style={{ color: "#2563eb" }}>{rx.medication_name}</p>
+                          <p className="break-words [overflow-wrap:anywhere] mt-0.5" style={{ color: Colors.textMute }}>{rx.dosage}</p>
+                          <p className="break-words [overflow-wrap:anywhere] mt-0.5" style={{ color: Colors.textMute }}>
                             {rx.frequency}{rx.duration ? ` · ${rx.duration}` : ""}
                           </p>
-                          {rx.instructions && <p style={{ color: Colors.textMute }}>{rx.instructions}</p>}
+                          {rx.instructions && <p className="break-words [overflow-wrap:anywhere] mt-1 italic" style={{ color: Colors.textMute }}>{rx.instructions}</p>}
                         </li>
                       ))}
                     </ul>
@@ -533,37 +314,45 @@ export default function PatientDetailModal({ patientId, onClose }) {
                     </form>
                   )}
                 </div>
-                <div>
-                  <SectionLabel>Recent Vitals</SectionLabel>
-                  <div className="mt-2 space-y-0.5 text-xs" style={{ color: Colors.textMute }}>
-                    <p>height:</p>
-                    <p>weight:</p>
-                    <p>temperature:</p>
-                    <p>Bp:</p>
-                    <p>Pulse:</p>
-                  </div>
-                </div>
               </div>
 
-              {/* Encounters */}
+              {/* Encounters — each opens the full EMR page (view/edit + signature) */}
               <div className="mt-5">
                 <SectionLabel>Encounters</SectionLabel>
-                <div className="mt-2 space-y-1.5">
+                <div className="mt-2 space-y-2">
                   {patient.encounters.length ? (
                     patient.encounters.map((enc) => (
-                      <button
+                      <Link
                         key={enc.id}
-                        type="button"
-                        onClick={() => selectEncounter(enc.id)}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition"
-                        style={{
-                          background: selectedEmr?.id === enc.id ? Colors.greenTint : "#f7f9fb",
-                          color: selectedEmr?.id === enc.id ? Colors.green : Colors.textDark,
-                        }}
+                        to={enc.appointment_id ? `/emr/${enc.appointment_id}` : `/emr/record/${enc.id}`}
+                        className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition hover:bg-slate-100"
+                        style={{ background: "#f7f9fb", color: Colors.textDark }}
                       >
-                        <span>{enc.consultation_type || "Encounter"}</span>
-                        <span style={{ color: Colors.textMute }}>{formatDate(enc.schedule_date)}</span>
-                      </button>
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="shrink-0">
+                            {enc.signed_at ? <FileText size={14} style={{ color: Colors.green }} /> : <FilePlus2 size={14} style={{ color: Colors.textMute }} />}
+                          </span>
+                          <span
+                            className="min-w-0 flex-1 truncate [overflow-wrap:anywhere] font-medium text-slate-800"
+                            title={enc.consultation_type || "Encounter"}
+                          >
+                            {enc.consultation_type || "Encounter"}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className="shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold"
+                            style={
+                              enc.signed_at
+                                ? { background: Colors.greenTint, color: Colors.green }
+                                : { background: Colors.amberBg, color: Colors.amberText }
+                            }
+                          >
+                            {enc.signed_at ? "Signed" : "Draft"}
+                          </span>
+                          <span className="shrink-0 whitespace-nowrap text-slate-500">{formatDate(enc.schedule_date)}</span>
+                        </div>
+                      </Link>
                     ))
                   ) : (
                     <p className="text-xs" style={{ color: Colors.textMute }}>No encounters recorded yet.</p>
@@ -575,5 +364,15 @@ export default function PatientDetailModal({ patientId, onClose }) {
         </div>
       </div>
     </div>
+
+    <EmrNameDateModal
+      open={namingEmr}
+      onClose={() => setNamingEmr(false)}
+      onConfirm={handleCreateEmr}
+      title="Name this EMR"
+      subtitle={`Create a new record for ${fullName || "this patient"}.`}
+      confirmLabel="Create Record"
+    />
+    </>
   );
 }

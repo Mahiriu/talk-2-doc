@@ -1,5 +1,6 @@
 from ninja import Schema
 from datetime import date, time, datetime, timedelta
+from django.utils import timezone
 
 
 def _age_from_dob(dob):
@@ -19,7 +20,8 @@ def _is_within_meet_window(obj):
     start = datetime.combine(obj.schedule_date, obj.schedule_time)
     end = start + timedelta(minutes=obj.duration_minutes)
     early = start - timedelta(minutes=MEET_EARLY_JOIN_MINUTES)
-    return early <= datetime.now() <= end
+    now = timezone.localtime(timezone.now()).replace(tzinfo=None)
+    return early <= now <= end
 
 
 def _is_meet_available(obj):
@@ -28,7 +30,7 @@ def _is_meet_available(obj):
     # (e.g. they started a few minutes late).
     if obj.status == "in_progress":
         return True
-    if obj.status in ("pending", "confirmed"):
+    if obj.status == "confirmed":
         return _is_within_meet_window(obj)
     return False
 
@@ -38,9 +40,21 @@ def _room_expires_at(obj):
 
 
 def _is_room_available(obj):
-    if not obj.is_paid or obj.status == "cancelled":
+    if not obj.is_paid:
         return False
+    # Room is only accessible once the appointment is accepted by the doctor
+    if obj.status not in ("confirmed", "in_progress", "completed"):
+        return False
+    if obj.status == "completed":
+        # Archived rooms stay viewable indefinitely (read-only) instead of
+        # expiring 3 days after the appointment like an active room does.
+        return True
     return date.today() <= _room_expires_at(obj)
+
+
+class BookedSlotOutSchema(Schema):
+    schedule_time: time
+    duration_minutes: int
 
 
 class AppointmentCreateSchema(Schema):
@@ -64,22 +78,61 @@ class AppointmentOutSchema(Schema):
     consultation_fee: int | None
     currency: str
     status: str
+    is_reschedule: bool = False
+    reschedule_date: date | None = None
+    reschedule_time: time | None = None
+    reschedule_reason: str = ""
     cancellation_reason: str
     created_at: datetime
     has_emr: bool
+    emr_id: int | None
+    has_review: bool
+    has_scribe_transcript: bool
     patient_first_name: str
     patient_last_name: str
     patient_age: int | None
+    patient_date_of_birth: date | None
+    patient_gender: str
     patient_email: str
     patient_phone: str
     patient_profile_picture: str | None
+    doctor_profile_picture: str | None
+    doctor_name: str | None = None
+    doctor_first_name: str | None = None
+    doctor_last_name: str | None = None
     doctor_user_id: int
     patient_user_id: int
+    # Activity status of each party (see accounts.models.User.is_online).
+    doctor_is_online: bool
+    patient_is_online: bool
     is_paid: bool
     meeting_started_at: datetime | None
+    ai_scribe_consent: str
+    doctor_in_call: bool
+    patient_in_call: bool
     room_available: bool
     room_expires_at: date
     meet_available: bool
+    refund_status: str | None
+    refund_requested_at: datetime | None
+
+    @staticmethod
+    def resolve_doctor_is_online(obj):
+        return obj.doctor.user.is_online
+
+    @staticmethod
+    def resolve_patient_is_online(obj):
+        return obj.patient.user.is_online
+
+    @staticmethod
+    def resolve_refund_status(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.status if refund_request else None
+
+    @staticmethod
+    def resolve_refund_requested_at(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.requested_at if refund_request else None
 
     @staticmethod
     def resolve_doctor_user_id(obj):
@@ -104,6 +157,27 @@ class AppointmentOutSchema(Schema):
     @staticmethod
     def resolve_has_emr(obj):
         return hasattr(obj, "emr")
+
+    @staticmethod
+    def resolve_has_review(obj):
+        return hasattr(obj, "review")
+
+    @staticmethod
+    def resolve_has_scribe_transcript(obj):
+        transcript = getattr(obj, "scribe_transcript", None)
+        return bool(transcript and transcript.transcript_text)
+
+    @staticmethod
+    def resolve_emr_id(obj):
+        return obj.emr.id if hasattr(obj, "emr") else None
+
+    @staticmethod
+    def resolve_patient_date_of_birth(obj):
+        return obj.patient.user.date_of_birth
+
+    @staticmethod
+    def resolve_patient_gender(obj):
+        return obj.patient.user.gender
 
     @staticmethod
     def resolve_end_date(obj):
@@ -136,8 +210,54 @@ class AppointmentOutSchema(Schema):
         return obj.patient.user.phone
 
     @staticmethod
+    def resolve_doctor_name(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            return f"{user.first_name} {user.last_name}".strip() if user else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def resolve_doctor_first_name(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            return user.first_name if user else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def resolve_doctor_last_name(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            return user.last_name if user else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def resolve_doctor_profile_picture(obj):
+        try:
+            user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
+            if not user or not user.profile_picture:
+                return None
+            val = str(user.profile_picture)
+            if val.startswith("http"):
+                return val
+            return user.profile_picture.url
+        except Exception:
+            return None
+
+    @staticmethod
     def resolve_patient_profile_picture(obj):
-        return obj.patient.user.profile_picture.url if obj.patient.user.profile_picture else None
+        try:
+            user = getattr(obj.patient, "user", None) if getattr(obj, "patient", None) else None
+            if not user or not user.profile_picture:
+                return None
+            val = str(user.profile_picture)
+            if val.startswith("http"):
+                return val
+            return user.profile_picture.url
+        except Exception:
+            return None
 
 
 class AppointmentDetailOutSchema(AppointmentOutSchema):
@@ -170,6 +290,51 @@ class AppointmentDetailOutSchema(AppointmentOutSchema):
 class AppointmentStatusUpdateSchema(Schema):
     status: str
     reason: str = ""
+    refund_reason: str = ""
+
+class RejectAppointmentSchema(Schema):
+    reason: str = "Doctor unavailable at scheduled time"
+
+class RescheduleRequestSchema(Schema):
+    schedule_date: date
+    schedule_time: time
+    reason: str = ""
+
+class RescheduleReviewSchema(Schema):
+    decision: str  # "accept" or "reject"
+    reason: str = ""
+
+class CancellationRequestSchema(Schema):
+    reason: str
+
+class VoidPaymentSchema(Schema):
+    notes: str = ""
+
+class ScribeConsentUpdateSchema(Schema):
+    consent: str
+
+class CallPresenceUpdateSchema(Schema):
+    in_call: bool
+
+class AppointmentPresenceOutSchema(Schema):
+    id: int
+    doctor_is_online: bool
+    patient_is_online: bool
+
+    @staticmethod
+    def resolve_doctor_is_online(obj):
+        return obj.doctor.user.is_online
+
+    @staticmethod
+    def resolve_patient_is_online(obj):
+        return obj.patient.user.is_online
+
+class CancellationStatusOutSchema(Schema):
+    used: int
+    max: int
+    remaining: int
+    limit_reached: bool
+    refreshes_at: date
 
 class AppointmentStatusHistoryOutSchema(Schema):
     id: int
@@ -183,12 +348,43 @@ class AppointmentStatusHistoryOutSchema(Schema):
 class ReviewCreateSchema(Schema):
     rating: int
     comment: str = ""
+    display_mode: str = "anonymous"
 
 class ReviewOutSchema(Schema):
     id: int
     appointment_id: int
-    patient_id: int
+    patient_id: int | None = None
     doctor_id: int
+    patient_name: str
+    patient_profile_picture: str | None = None
     rating: int
     comment: str
+    display_mode: str = "anonymous"
     created_at: datetime
+
+    @staticmethod
+    def resolve_patient_id(obj):
+        return None
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        mode = getattr(obj, "display_mode", "anonymous")
+        user = getattr(getattr(obj, "patient", None), "user", None)
+        if not user:
+            return "Anonymous"
+
+        if mode == "initials":
+            first = (user.first_name or "").strip()
+            last = (user.last_name or "").strip()
+            initials = []
+            if first:
+                initials.append(f"{first[0].upper()}.")
+            if last:
+                initials.append(f"{last[0].upper()}.")
+            return " ".join(initials) if initials else "Anonymous"
+
+        return "Anonymous"
+
+    @staticmethod
+    def resolve_patient_profile_picture(obj):
+        return None

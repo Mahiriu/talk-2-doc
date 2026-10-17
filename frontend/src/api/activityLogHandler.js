@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // GET the logged-in user's own Audit Logs (doctor) / History Logs (patient)
 // entries — a personal activity log, paginated, with optional

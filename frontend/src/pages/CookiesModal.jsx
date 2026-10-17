@@ -1,39 +1,57 @@
-import {useState, useEffect} from "react";
-import {Link} from "react-router-dom";
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 
-export default function CookiesModal({autoHideMs= 5000}) {
-const [visible, setVisible] = useState(true);
-const [show, setShow] = useState(false);
+const COOKIES_ACCEPTED_KEY = "talk2doc_cookies_accepted";
 
-useEffect(() => {
-    const enter = setTimeout(()=> setShow(true), 300);
-    const hide = setTimeout(()=> setShow(false), autoHideMs);
+export default function CookiesModal({ autoHideMs = null }) {
+  const [accepted, setAccepted] = useState(() => {
+    try {
+      return localStorage.getItem(COOKIES_ACCEPTED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [visible, setVisible] = useState(!accepted);
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    if (accepted) return;
+    const enter = setTimeout(() => setShow(true), 300);
+    const hide = autoHideMs ? setTimeout(() => setShow(false), autoHideMs) : null;
 
     return () => {
-        clearTimeout(enter);
-        clearTimeout(hide);
+      clearTimeout(enter);
+      if (hide) clearTimeout(hide);
     };
-}, [autoHideMs]);
+  }, [accepted, autoHideMs]);
 
-const dismissHandler = () => setShow(false);
+  const dismissHandler = () => {
+    try {
+      localStorage.setItem(COOKIES_ACCEPTED_KEY, "true");
+    } catch (e) {
+      console.error(e);
+    }
+    setAccepted(true);
+    setShow(false);
+  };
 
-if (!visible) return null;
+  if (accepted || !visible) return null;
 
-return (
+  return (
     <div
-    role="dialog"
-    aria-live="polite"
-    aria-label="Cookie Consent"
-    onTransitionEnd={(e)=> {
+      role="dialog"
+      aria-live="polite"
+      aria-label="Cookie Consent"
+      onTransitionEnd={(e) => {
         if (e.propertyName === "opacity" && !show) setVisible(false);
-    }}
-    className={`fixed inset-x-4 bottom-4 z-[60] mx-auto w-auto max-w-md
+      }}
+      className={`fixed inset-x-4 bottom-4 z-[60] mx-auto w-auto max-w-md
         sm:left-6 sm:right-auto sm:mx-0 sm:max-w-sm
         rounded-2xl bg-teal-500 p-5 text-white shadow-xl ring-1 ring-black/5
         transition-all duration-500 ease-out
-        ${show ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"}`}>
-
-    <p className="text-sm leading-relaxed sm:text-base">
+        ${show ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"}`}
+    >
+      <p className="text-sm leading-relaxed sm:text-base">
         This website uses cookies to ensure you get the best experience on our website.{" "}
         <Link
           to="/cookies-policy"
@@ -50,8 +68,6 @@ return (
       >
         Got it
       </button>
-        
     </div>
-);
+  );
 }
-

@@ -10,15 +10,25 @@ import {
   CreditCard,
   Wallet,
   Banknote,
+  User,
+  AlertTriangle,
 } from "lucide-react";
 
-import { getCurrentUser } from "../api/authService";
+import { getCurrentUser, saveUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
+import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { bookAppointment } from "../api/patientAppointmentHandler";
-import { startCheckout } from "../api/paymentHandler";
+import { useOnlineDoctors } from "../hooks/usePresence";
+import { resolveMediaUrl } from "../api/axios";
+import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
+import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
+import { updateMyPatientProfile } from "../api/patientProfileHandler";
+import { getPatientHealthHistory, savePatientHealthHistory } from "../api/emrHandler";
+import { isValidPhone } from "../utils/validators";
 import StatusModal from "../components/StatusModal";
-import Navbar from "../components/Navbar";
+import DatePicker from "../components/DatePicker";
+import { PresenceLabel } from "../components/PresenceBadge";
+import { getAffiliations } from "../utils/affiliations";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -33,17 +43,42 @@ const Colors = {
   panelBorder: "#eef0f2",
 };
 
-// Flat platform fee added on top of the doctor's consultation rate.
-const SERVICE_FEE = 150;
+// Icons per backend method key (gcash/maya/bank) — the actual set of
+// methods, labels, and which ones are enabled always comes from
+// getDoctorPaymentMethods(doctorId), since that's per-doctor (configured in
+// their Settings > My Earnings > Preferred Payment Methods). This map is
+// purely cosmetic.
+const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Banknote };
 
-const PAYMENT_METHODS = [
-  { id: "gcash", label: "GCash", description: "Pay with GCash", icon: Wallet },
-  { id: "card", label: "Credit / Debit", description: "Pay using your debit and credit card", icon: CreditCard },
-  { id: "paypal", label: "PayPal", description: "Pay with PayPal", icon: Banknote },
-];
+const softInput =
+  "w-full rounded-lg border border-gray-200 bg-slate-50 px-3.5 py-2 text-xs outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+const softTextarea = `${softInput} resize-y`;
+const EMPTY_SOCIAL = { tobacco_packs_per_day: "", tobacco_years: "", alcohol_drinks_per: "", alcohol_period: "", drugs: "" };
 
-const FALLBACK_PHOTO =
-  "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80";
+function YesNoPills({ value, onChange }) {
+  return (
+    <div className="flex gap-2">
+      {[
+        { v: true, label: "Yes" },
+        { v: false, label: "No" },
+      ].map((opt) => (
+        <button
+          key={String(opt.v)}
+          type="button"
+          onClick={() => onChange(value === opt.v ? null : opt.v)}
+          className="rounded-full border px-4 py-1 text-xs font-semibold transition"
+          style={
+            value === opt.v
+              ? { background: "#dcfce7", borderColor: "#16a34a", color: "#16a34a" }
+              : { borderColor: Colors.panelBorder, color: Colors.muted }
+          }
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
@@ -52,9 +87,27 @@ const MONTHS = [
 ];
 const WEEKDAY_ORDER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
+// Keys takenSlots by date+time (not time alone) so a slot taken on one date
+// doesn't get mistaken for a taken slot on a different date that happens to
+// share the same time-of-day.
+const slotKey = (date, time) => `${date}|${time}`;
+
 const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
+
+function timeToMinutes(hhmmss) {
+  if (!hhmmss) return 0;
+  const [h, m] = hhmmss.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function formatLongDate(dateStr) {
+  if (!dateStr) return "—";
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
 
 function formatTime(hhmmss) {
   if (!hhmmss) return "";
@@ -115,15 +168,37 @@ function summarizeAvailability(availability) {
   return { days: dayText, hours: `${formatTime(minStart)} - ${formatTime(maxEnd)}` };
 }
 
+// Doctors without a profile picture (or whose photo URL fails to load) get a
+// generic person icon instead of a photo; object-contain (rather than cover)
+// keeps a real photo from being cropped inside the fixed-size box.
+function DoctorPhoto({ photo, name }) {
+  const [errored, setErrored] = useState(false);
+  const showIcon = !photo || errored;
+
+  return (
+    <div className="w-full h-48 sm:h-56 flex items-center justify-center rounded-xl bg-slate-100 mb-4 overflow-hidden">
+      {showIcon ? (
+        <User size={48} className="text-slate-400" />
+      ) : (
+        <img
+          src={photo}
+          alt={name}
+          onError={() => setErrored(true)}
+          className="w-full h-full object-contain"
+        />
+      )}
+    </div>
+  );
+}
+
 function DoctorCard({ doctor }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
-      <img
-        src={doctor.photo}
-        alt={doctor.name}
-        className="w-full h-48 sm:h-56 object-cover rounded-xl mb-4"
-      />
-      <h1 className="text-lg font-bold">{doctor.name}</h1>
+      <DoctorPhoto photo={doctor.photo} name={doctor.name} />
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <h1 className="text-lg font-bold">{doctor.name}</h1>
+        <PresenceLabel online={doctor.isOnline} />
+      </div>
       <p className="text-sm font-semibold mb-4" style={{ color: Colors.muted }}>
         {doctor.credentials}
       </p>
@@ -142,6 +217,21 @@ function DoctorCard({ doctor }) {
           <div className="col-span-2">
             <p className="font-semibold">Subspecialty</p>
             <p className="text-slate-400">{doctor.subspecialty}</p>
+          </div>
+        )}
+        {doctor.affiliations?.length > 0 && (
+          <div className="col-span-2">
+            <p className="font-semibold">Hospital</p>
+            <p className="text-slate-400">
+              {[doctor.affiliations[0].name, doctor.affiliations[0].location].filter(Boolean).join(" · ")}
+              {doctor.affiliations.length > 1 && ` (+${doctor.affiliations.length - 1} more)`}
+            </p>
+          </div>
+        )}
+        {doctor.languages && (
+          <div className="col-span-2">
+            <p className="font-semibold">Languages</p>
+            <p className="text-slate-400">{doctor.languages}</p>
           </div>
         )}
       </div>
@@ -164,10 +254,20 @@ function useFilePreview(file) {
 }
 
 export default function PatientBooking() {
-  useRoleGuard(["patient"]);
+  // Guests can browse doctors freely, but booking requires an account — a
+  // logged-out visitor who clicks "Book Now" is sent to log in (the login
+  // page links on to registration for anyone without an account yet).
+  useRoleGuard(["patient"], "/login");
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
+
+  // A guest is about to be redirected to /login by the guard above — remember
+  // the doctor they picked so logging in brings them straight back here.
+  useEffect(() => {
+    if (!isAuthenticated() && passedDoctor) savePendingBooking(passedDoctor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [step, setStep] = useState(1);
 
@@ -179,6 +279,7 @@ export default function PatientBooking() {
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
   const [rates, setRates] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
   const [loadingDoctor, setLoadingDoctor] = useState(Boolean(doctorId));
   const [loadError, setLoadError] = useState("");
 
@@ -188,6 +289,7 @@ export default function PatientBooking() {
   const [selectedDay, setSelectedDay] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [takenSlots, setTakenSlots] = useState(new Set());
+  const [bookedSlots, setBookedSlots] = useState([]);
 
   // Step 2: concern is sent to the backend as consultation_type (the doctor's
   // "reason for visit" data); attachment is still UI-only for now.
@@ -197,15 +299,131 @@ export default function PatientBooking() {
   const fileInputRef = useRef(null);
   const attachmentPreview = useFilePreview(attachment);
 
-  // Date of birth/sex pre-fill from the patient's profile when available,
-  // but stay editable here since the profile may not have them on file yet.
+  // Date of birth/sex/phone pre-fill from the patient's profile when
+  // available, but stay editable here since the profile may not have them
+  // on file yet. Phone is required — GCash/GrabPay/Maya on PayMongo's
+  // checkout page all need one to complete payment, and until now nothing
+  // in this app actually enforced having one on file.
   const [dob, setDob] = useState(user?.date_of_birth || "");
-  const [sex, setSex] = useState(user?.gender || "");
+  const [sex, setSex] = useState(
+    user?.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase() : ""
+  );
+  const [phone, setPhone] = useState(user?.phone || "");
+  const [phoneError, setPhoneError] = useState("");
+  const [savingDetails, setSavingDetails] = useState(false);
+
+  useEffect(() => {
+    if (user?.gender) {
+      const norm = user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase();
+      setSex((prev) => prev || norm);
+    }
+    if (user?.date_of_birth) {
+      setDob((prev) => prev || user.date_of_birth);
+    }
+    if (user?.phone) {
+      setPhone((prev) => prev || user.phone);
+    }
+  }, [user]);
 
   const [booking, setBooking] = useState(false);
   const [bookError, setBookError] = useState("");
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  // How many of the patient's 3 weekly cancellations (across every doctor)
+  // are left — surfaced as an upfront warning if they've already run out, so
+  // they know cancelling/refunding this booking won't be possible until it
+  // refreshes, but it doesn't block them from booking anyway.
+  const [cancellationStatus, setCancellationStatus] = useState(null);
+  useEffect(() => {
+    getCancellationStatus()
+      .then(setCancellationStatus)
+      .catch(() => {});
+  }, []);
+
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  useEffect(() => {
+    getMyDeletionRequest()
+      .then(setDeletionRequest)
+      .catch(() => {});
+  }, []);
+
+  const hasActiveDeletion = Boolean(
+    deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")
+  );
+
+  const [healthHistory, setHealthHistory] = useState({
+    pharmacy: "",
+    room: "",
+    is_pregnant: null,
+    is_breastfeeding: null,
+    lmp: "",
+    allergies: "",
+    nkda: false,
+    past_medical_surgical: "",
+    social_history: { ...EMPTY_SOCIAL },
+  });
+  const [loadingHealthHistory, setLoadingHealthHistory] = useState(false);
+  const [savingHealthHistory, setSavingHealthHistory] = useState(false);
+  const [healthHistoryError, setHealthHistoryError] = useState("");
+
+  useEffect(() => {
+    if (!doctorId) return;
+    let active = true;
+    setLoadingHealthHistory(true);
+    getPatientHealthHistory({ doctorId })
+      .then((data) => {
+        if (!active || !data) return;
+        setHealthHistory({
+          pharmacy: data.pharmacy || "",
+          room: data.room || "",
+          is_pregnant: data.is_pregnant ?? null,
+          is_breastfeeding: data.is_breastfeeding ?? null,
+          lmp: data.lmp || "",
+          allergies: data.allergies || "",
+          nkda: Boolean(data.nkda),
+          past_medical_surgical: data.past_medical_surgical || "",
+          social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHealthHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [doctorId]);
+
+  const setHistoryField = (key) => (e) => setHealthHistory((h) => ({ ...h, [key]: e.target.value }));
+  const setHistorySocial = (key) => (e) =>
+    setHealthHistory((h) => ({ ...h, social_history: { ...h.social_history, [key]: e.target.value } }));
+
+  const handleContinueFromHealthHistory = async () => {
+    if (savingHealthHistory) return;
+    setSavingHealthHistory(true);
+    setHealthHistoryError("");
+    try {
+      await savePatientHealthHistory({
+        doctor_id: doctorId,
+        pharmacy: (healthHistory.pharmacy || "").trim(),
+        room: (healthHistory.room || "").trim(),
+        is_pregnant: healthHistory.is_pregnant,
+        is_breastfeeding: healthHistory.is_breastfeeding,
+        lmp: healthHistory.lmp || null,
+        allergies: healthHistory.nkda ? "" : (healthHistory.allergies || "").trim(),
+        nkda: healthHistory.nkda,
+        past_medical_surgical: (healthHistory.past_medical_surgical || "").trim(),
+        social_history: healthHistory.social_history,
+      });
+      setStep(4);
+    } catch (err) {
+      setHealthHistoryError(err.message || "Failed to save health history.");
+    } finally {
+      setSavingHealthHistory(false);
+    }
+  };
 
   useEffect(() => {
     if (!doctorId) {
@@ -220,12 +438,14 @@ export default function PatientBooking() {
       getDoctorById(doctorId).catch(() => null),
       getDoctorAvailability(doctorId),
       getDoctorRates(doctorId),
+      getDoctorPaymentMethods(doctorId).catch(() => []),
     ])
-      .then(([detail, avail, rts]) => {
+      .then(([detail, avail, rts, methods]) => {
         if (!active) return;
         setDoctorDetail(detail);
         setAvailability(avail ?? []);
         setRates(rts ?? []);
+        setPaymentMethods(methods ?? []);
       })
       .catch((err) => {
         if (active) setLoadError(err.message);
@@ -239,6 +459,13 @@ export default function PatientBooking() {
     };
   }, [doctorId]);
 
+  // The doctor's activity status as of page load comes with their profile;
+  // the poll keeps it current for as long as the patient stays on the wizard.
+  const onlineIds = useOnlineDoctors([doctorId]);
+  const doctorIsOnline = onlineIds
+    ? onlineIds.has(Number(doctorId))
+    : Boolean(doctorDetail ? doctorDetail.is_online : passedDoctor?.isOnline);
+
   const doctor = useMemo(
     () => ({
       id: doctorId,
@@ -247,9 +474,14 @@ export default function PatientBooking() {
       specialty: doctorDetail?.specialization || passedDoctor?.specialty || "General Medicine",
       subspecialty: passedDoctor?.subspecialty || "",
       experience: doctorDetail?.work_experience_years ?? passedDoctor?.experience ?? null,
-      photo: passedDoctor?.photo || FALLBACK_PHOTO,
+      affiliations: getAffiliations(doctorDetail),
+      languages: doctorDetail?.languages || "",
+      photo: doctorDetail?.profile_picture
+        ? resolveMediaUrl(doctorDetail.profile_picture)
+        : passedDoctor?.photo || "",
+      isOnline: doctorIsOnline,
     }),
-    [doctorDetail, passedDoctor, doctorId]
+    [doctorDetail, passedDoctor, doctorId, doctorIsOnline]
   );
 
   const cheapestRate = useMemo(() => {
@@ -298,27 +530,120 @@ export default function PatientBooking() {
 
   const scheduleDate = selectedDay ? `${viewYear}-${pad(viewMonth + 1)}-${pad(selectedDay)}` : null;
 
-  const bookingFee = cheapestRate?.rate_amount ?? 0;
-  const totalFee = bookingFee + SERVICE_FEE;
+  // Only matters when the selected day is today — any other day is either
+  // fully in the future (nothing to gray out) or already blocked by
+  // isPastDay on the calendar itself.
+  const todayDateStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const nowTimeStr = `${pad(today.getHours())}:${pad(today.getMinutes())}:${pad(today.getSeconds())}`;
+  const isPastSlot = (slot) => scheduleDate === todayDateStr && slot.start <= nowTimeStr;
 
-  const handleBook = async (paymentMethod) => {
+  // Proactively marks slots already taken for this doctor on this date, so
+  // they show as "Already booked" before the patient ever tries to book one
+  // (the 409-catch path below still adds to this set as a fallback).
+  useEffect(() => {
+    if (!doctorId || !scheduleDate) {
+      setBookedSlots([]);
+      return;
+    }
+    let active = true;
+    getAvailableSlots(doctorId, scheduleDate)
+      .then((booked) => {
+        if (!active) return;
+        setBookedSlots(booked ?? []);
+        setTakenSlots((prev) => {
+          const next = new Set(prev);
+          (booked ?? []).forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [doctorId, scheduleDate]);
+
+  // Checks whether a candidate slot overlaps with ANY booked appointment or has
+  // been explicitly recorded in takenSlots (e.g. from a 409 conflict fallback).
+  const isSlotTaken = (slot) => {
+    if (!slot || !scheduleDate) return false;
+    if (takenSlots.has(slotKey(scheduleDate, slot.start))) return true;
+    const sStart = timeToMinutes(slot.start);
+    const sEnd = timeToMinutes(slot.end);
+    return bookedSlots.some((b) => {
+      const bStart = timeToMinutes(b.schedule_time);
+      const bDuration = Number(b.duration_minutes) || 30;
+      const bEnd = bStart + bDuration;
+      return sStart < bEnd && bStart < sEnd;
+    });
+  };
+
+  // Only writes back to the profile when the number actually changed, so
+  // re-opening this step repeatedly doesn't spam PATCH requests. The saved
+  // phone is what start_checkout() later reads to fill in PayMongo's
+  // billing.phone, so this has to land before payment, not just locally.
+  const handleContinueFromDetails = async () => {
+    if (hasActiveDeletion) {
+      setPhoneError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
+      return;
+    }
+    if (!isValidPhone(phone)) {
+      setPhoneError("Please enter a valid phone number (e.g. 09123456789).");
+      return;
+    }
+    setPhoneError("");
+
+    const phoneChanged = phone.trim() !== (user?.phone || "").trim();
+    const genderChanged = sex && sex !== user?.gender;
+    const dobChanged = dob && dob !== user?.date_of_birth;
+
+    if (phoneChanged || genderChanged || dobChanged) {
+      setSavingDetails(true);
+      try {
+        const patchData = {};
+        if (phoneChanged) patchData.phone = phone.trim();
+        if (genderChanged) patchData.gender = sex;
+        if (dobChanged) patchData.date_of_birth = dob;
+
+        const updated = await updateMyPatientProfile(patchData);
+        saveUser({
+          ...user,
+          phone: updated.phone || user?.phone,
+          gender: updated.gender || user?.gender,
+          date_of_birth: updated.date_of_birth || user?.date_of_birth,
+        });
+      } catch (err) {
+        setPhoneError(err.message);
+        setSavingDetails(false);
+        return;
+      }
+      setSavingDetails(false);
+    }
+    setStep(3);
+  };
+
+  const bookingFee = cheapestRate?.rate_amount ?? 0;
+
+  const handleBook = async () => {
     if (booking) return;
+    if (hasActiveDeletion) {
+      setBookError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
+      return;
+    }
     if (!selectedSlot || !cheapestRate || !doctorId) {
       setBookError(
         !cheapestRate
           ? "This doctor hasn't set a consultation fee yet, so booking isn't available right now."
-          : "Please select a date and time before choosing a payment method."
+          : "Please select a date and time before proceeding to payment."
       );
       return;
     }
     setBooking(true);
     setBookError("");
-    setSelectedPaymentMethod(paymentMethod);
+    let appt = confirmedAppointment;
     try {
       // Reuse the appointment from a previous attempt (e.g. the patient
-      // picked a different payment method after checkout failed) instead of
+      // went back or failed checkout) instead of
       // creating a duplicate booking every time this runs.
-      let appt = confirmedAppointment;
       if (!appt) {
         appt = await bookAppointment({
           doctor_id: doctorId,
@@ -333,8 +658,8 @@ export default function PatientBooking() {
       window.location.href = checkout_url;
     } catch (err) {
       setBookError(err.message);
-      if (/booked|conflict|available/i.test(err.message)) {
-        setTakenSlots((prev) => new Set(prev).add(selectedSlot.start));
+      if (!appt && /booked|conflict|available/i.test(err.message)) {
+        setTakenSlots((prev) => new Set(prev).add(slotKey(scheduleDate, selectedSlot.start)));
         setSelectedSlot(null);
         setStep(1);
       }
@@ -343,11 +668,42 @@ export default function PatientBooking() {
     }
   };
 
+  // handleBook creates the appointment (status "pending_payment") before the
+  // patient ever pays, so if they back out of the wizard afterwards — e.g.
+  // checkout failed and they retreat instead of retrying — that row must be
+  // cancelled here, or it's left orphaned in the DB with no way for the
+  // patient to see or cancel it themselves (pending_payment is hidden from
+  // "My Appointments"). Every Back button in the wizard routes through this.
+  const goBack = async (leave) => {
+    if (cancelling) return;
+    const appt = confirmedAppointment;
+    if (!appt) {
+      leave();
+      return;
+    }
+    setCancelling(true);
+    setConfirmedAppointment(null);
+    setSelectedPaymentMethod(null);
+    setBookError("");
+    try {
+      await updateAppointmentStatus(appt.id, {
+        status: "cancelled",
+        reason: "Patient went back before completing payment",
+      });
+    } catch {
+      // Already cancelled/expired/paid by the time we got here — nothing
+      // more to do; the important part is we never reuse this appt.id again.
+    } finally {
+      setCancelling(false);
+      leave();
+    }
+  };
+
   if (!doctorId) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4">
         <p className="text-slate-600">No doctor was selected for booking.</p>
-        <Link to="/patient-overview" className="text-sm font-semibold" style={{ color: Colors.green }}>
+        <Link to="/find-doctors" className="text-sm font-semibold" style={{ color: Colors.green }}>
           Browse doctors
         </Link>
       </div>
@@ -356,7 +712,6 @@ export default function PatientBooking() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      <Navbar active="dashboard" />
 
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">
@@ -364,8 +719,9 @@ export default function PatientBooking() {
           {step === 1 && (
             <button
               type="button"
-              onClick={() => navigate(-1)}
-              className="mb-5 inline-flex items-center gap-1 text-sm font-medium"
+              disabled={cancelling}
+              onClick={() => goBack(() => (location.state?.fromLogin ? navigate("/patient-dashboard") : navigate(-1)))}
+              className="mb-5 inline-flex items-center gap-1 text-sm font-medium disabled:opacity-40"
               style={{ color: Colors.green }}
             >
               <ArrowLeft size={16} />
@@ -377,6 +733,44 @@ export default function PatientBooking() {
             <p className="mb-4 text-sm" style={{ color: Colors.red }}>
               {loadError}
             </p>
+          )}
+
+          {cancellationStatus?.limit_reached && (
+            <div
+              className="mb-4 rounded-lg px-4 py-3 text-xs sm:text-sm"
+              style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.red }}
+            >
+              You've used all {cancellationStatus.max} cancellations allowed this week. If you proceed with booking
+              this appointment, you won't be able to cancel it or request a refund until your cancellations refresh
+              on {formatLongDate(cancellationStatus.refreshes_at)}.
+            </div>
+          )}
+
+          {hasActiveDeletion && (
+            <div className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:p-5 text-amber-900 shadow-sm">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <AlertTriangle size={22} />
+                </div>
+                <div className="flex-1 text-sm">
+                  <h4 className="font-semibold text-amber-900">
+                    Account Deletion Scheduled
+                  </h4>
+                  <p className="mt-1 text-xs sm:text-sm text-amber-800 leading-relaxed">
+                    You currently have an active request to delete your account{deletionRequest?.scheduled_deletion_date ? ` (scheduled deletion date: ${formatLongDate(deletionRequest.scheduled_deletion_date)})` : ""}.
+                    Consultation booking is disabled until you cancel your account deletion request, or until your request is reviewed and rejected by an administrator.
+                  </p>
+                  <div className="mt-3.5">
+                    <Link
+                      to="/settings?section=deletion"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-700 active:scale-95"
+                    >
+                      Cancel Account Deletion in Settings
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
 
           {step === 1 && (
@@ -400,7 +794,9 @@ export default function PatientBooking() {
                         <p className="text-xl font-bold">
                           {cheapestRate ? `₱${cheapestRate.rate_amount}` : "—"}
                         </p>
-                        <p className="text-xs text-slate-400">Fee</p>
+                        <p className="text-xs text-slate-400">
+                          {cheapestRate?.duration_minutes ? `Fee (${cheapestRate.duration_minutes} mins)` : "Fee"}
+                        </p>
                       </div>
                       <div>
                         <p className="text-sm font-medium">{summary.days}</p>
@@ -498,13 +894,15 @@ export default function PatientBooking() {
                         </p>
                       ) : (
                         slotsForSelectedDay.map((slot) => {
-                          const isTaken = takenSlots.has(slot.start);
+                          const isTaken = isSlotTaken(slot);
+                          const isPast = !isTaken && isPastSlot(slot);
+                          const isDisabled = isTaken || isPast;
                           const isChecked = selectedSlot?.start === slot.start;
                           return (
                             <label
                               key={slot.start}
                               className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
-                                isTaken ? "cursor-not-allowed" : "cursor-pointer"
+                                isDisabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
                               }`}
                               style={{ border: `1px solid ${Colors.panelBorder}` }}
                             >
@@ -512,14 +910,14 @@ export default function PatientBooking() {
                                 <input
                                   type="radio"
                                   name="timeslot"
-                                  disabled={isTaken}
+                                  disabled={isDisabled}
                                   checked={isChecked}
                                   onChange={() => setSelectedSlot(slot)}
                                 />
                                 {slot.label}
                               </span>
-                              <span style={{ color: isTaken ? Colors.red : Colors.green }}>
-                                {isTaken ? "Already booked" : "Available"}
+                              <span style={{ color: isDisabled ? Colors.red : Colors.green }}>
+                                {isTaken ? "Already booked" : isPast ? "Schedule Time Passed" : "Available"}
                               </span>
                             </label>
                           );
@@ -527,14 +925,19 @@ export default function PatientBooking() {
                       )}
                     </div>
 
+                    {hasActiveDeletion && (
+                      <p className="mt-2 text-right text-xs font-medium text-amber-700">
+                        Booking disabled while account deletion is scheduled
+                      </p>
+                    )}
                     <button
                       type="button"
-                      disabled={!selectedSlot}
+                      disabled={!selectedSlot || hasActiveDeletion}
                       onClick={() => setStep(2)}
-                      className="mt-4 self-end rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
-                      style={{ backgroundColor: Colors.green }}
+                      className="mt-4 self-end rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.green }}
                     >
-                      Continue
+                      {hasActiveDeletion ? "Booking Disabled" : "Continue"}
                     </button>
                   </div>
                 </div>
@@ -549,8 +952,9 @@ export default function PatientBooking() {
               <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                 <button
                   type="button"
-                  onClick={() => setStep(1)}
-                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(1))}
+                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >
                   <ArrowLeft size={14} />
@@ -575,7 +979,16 @@ export default function PatientBooking() {
                   {concern.length}/100
                 </p>
 
-                <label className="mt-5 block text-sm font-medium mb-1.5">Upload concern (optional, PDF/JPEG/PNG)</label>
+                <div className="mt-5 mb-2">
+                  <span className="block text-sm font-medium text-gray-800">Attach files (optional)</span>
+                  <p className="mt-1 text-xs text-gray-500">You can upload documents or images such as:</p>
+                  <ul className="list-inside list-disc mt-1 text-xs text-gray-500 space-y-0.5">
+                    <li>Past prescriptions</li>
+                    <li>Medical records or lab results</li>
+                    <li>Photos of visible medical concerns (e.g., rashes or swelling)</li>
+                  </ul>
+                  <p className="mt-1.5 text-xs text-gray-400">Accepted formats: PDF, JPEG, PNG</p>
+                </div>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -610,15 +1023,34 @@ export default function PatientBooking() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                     <p><span className="font-medium">Name:</span> {displayName}</p>
                     <p><span className="font-medium">Email:</span> {user?.email || "—"}</p>
-                    <p><span className="font-medium">Phone:</span> {user?.phone || "—"}</p>
+
+                    <label className="block">
+                      <span className="block font-medium mb-1">Phone</span>
+                      <input
+                        type="tel"
+                        maxLength={11}
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          setPhoneError("");
+                        }}
+                        placeholder="09XXXXXXXXX"
+                        required
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                      />
+                      <span className="mt-1 block text-xs" style={{ color: Colors.muted }}>
+                        Required — GCash, GrabPay, and Maya need this to complete payment.
+                      </span>
+                    </label>
 
                     <label className="block">
                       <span className="block font-medium mb-1">Date of Birth</span>
-                      <input
-                        type="date"
+                      <DatePicker
                         value={dob}
-                        onChange={(e) => setDob(e.target.value)}
-                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                        onChange={setDob}
+                        label="Date of Birth"
+                        maxDate={new Date().toISOString().slice(0, 10)}
+                        triggerClassName="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                       />
                     </label>
 
@@ -630,9 +1062,8 @@ export default function PatientBooking() {
                         className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                       >
                         <option value="">Select…</option>
-                        <option value="female">Female</option>
-                        <option value="male">Male</option>
-                        <option value="other">Other</option>
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
                       </select>
                     </label>
                   </div>
@@ -656,15 +1087,22 @@ export default function PatientBooking() {
                   .
                 </label>
 
+                {phoneError && (
+                  <p className="mt-3 text-sm" style={{ color: Colors.red }}>
+                    {phoneError}
+                  </p>
+                )}
+
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={!agree || !dob || !sex || !concern.trim()}
-                    onClick={() => setStep(3)}
+                    disabled={!agree || !dob || !sex || !concern.trim() || !phone.trim() || savingDetails || hasActiveDeletion}
+                    onClick={handleContinueFromDetails}
                     className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
-                    style={{ backgroundColor: Colors.blue }}
+                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
                   >
-                    Continue
+                    {savingDetails && <Loader2 size={14} className="animate-spin" />}
+                    {savingDetails ? "Saving…" : "Continue"}
                   </button>
                 </div>
               </div>
@@ -678,8 +1116,228 @@ export default function PatientBooking() {
               <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
-                  className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(2))}
+                  className="mb-4 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
+                  style={{ color: Colors.green, borderColor: Colors.green }}
+                >
+                  <ArrowLeft size={14} />
+                  Back
+                </button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <h2 className="text-lg font-bold">Patient's Health History</h2>
+                  {loadingHealthHistory && (
+                    <span className="flex items-center gap-1.5 text-xs text-slate-400">
+                      <Loader2 size={12} className="animate-spin" /> Fetching previous record…
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm mb-5" style={{ color: Colors.muted }}>
+                  Please review and complete your health history. This will be securely shared with {doctor.name}.
+                </p>
+
+                <div className="space-y-4">
+                  {/* Pharmacy & Room */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">Pharmacy &amp; Clinic Details</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Preferred Pharmacy</label>
+                        <input
+                          value={healthHistory.pharmacy}
+                          onChange={setHistoryField("pharmacy")}
+                          placeholder="e.g. Mercury Drug, Watsons"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Room / Unit (Optional)</label>
+                        <input
+                          value={healthHistory.room}
+                          onChange={setHistoryField("room")}
+                          placeholder="Room number or clinic unit"
+                          className={softInput}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Reproductive & Maternal Health */}
+                  {sex !== "Male" && (
+                    <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">Reproductive Health</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1.5">Pregnant</label>
+                          <YesNoPills
+                            value={healthHistory.is_pregnant}
+                            onChange={(v) => setHealthHistory((h) => ({ ...h, is_pregnant: v }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1.5">Breast-feeding</label>
+                          <YesNoPills
+                            value={healthHistory.is_breastfeeding}
+                            onChange={(v) => setHealthHistory((h) => ({ ...h, is_breastfeeding: v }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">Last Menstrual Period (LMP)</label>
+                          <DatePicker
+                            value={healthHistory.lmp}
+                            onChange={(iso) => setHealthHistory((h) => ({ ...h, lmp: iso }))}
+                            label="LMP"
+                            maxDate={new Date().toISOString().slice(0, 10)}
+                            triggerClassName={softInput}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Allergies */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">Allergies</h3>
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={healthHistory.nkda}
+                          onChange={(e) =>
+                            setHealthHistory((h) => ({
+                              ...h,
+                              nkda: e.target.checked,
+                              allergies: e.target.checked ? "" : h.allergies,
+                            }))
+                          }
+                        />
+                        NKDA (No Known Drug Allergies)
+                      </label>
+                    </div>
+                    <textarea
+                      value={healthHistory.allergies}
+                      onChange={setHistoryField("allergies")}
+                      rows={2}
+                      disabled={healthHistory.nkda}
+                      placeholder={healthHistory.nkda ? "No known drug allergies reported." : "List any food, drug, or environmental allergies…"}
+                      className={`${softTextarea} ${healthHistory.nkda ? "opacity-50 cursor-not-allowed" : ""}`}
+                    />
+                  </div>
+
+                  {/* Past Medical and Surgical */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-2">Past Medical &amp; Surgical History</h3>
+                    <textarea
+                      value={healthHistory.past_medical_surgical}
+                      onChange={setHistoryField("past_medical_surgical")}
+                      rows={3}
+                      placeholder="Previous diagnoses, surgeries, hospitalizations, or chronic conditions…"
+                      className={softTextarea}
+                    />
+                  </div>
+
+                  {/* Social History */}
+                  <div className="rounded-xl border p-4 bg-slate-50/60" style={{ borderColor: Colors.panelBorder }}>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">Social History</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Tobacco — Packs per Day</label>
+                        <input
+                          value={healthHistory.social_history.tobacco_packs_per_day}
+                          onChange={setHistorySocial("tobacco_packs_per_day")}
+                          placeholder="e.g. 0.5"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Tobacco — Years Smoking</label>
+                        <input
+                          value={healthHistory.social_history.tobacco_years}
+                          onChange={setHistorySocial("tobacco_years")}
+                          placeholder="e.g. 2"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Alcohol — Drinks</label>
+                        <input
+                          value={healthHistory.social_history.alcohol_drinks_per}
+                          onChange={setHistorySocial("alcohol_drinks_per")}
+                          placeholder="e.g. 2"
+                          className={softInput}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Alcohol Frequency</label>
+                        <div className="flex gap-2">
+                          {["day", "month"].map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() =>
+                                setHealthHistory((h) => ({
+                                  ...h,
+                                  social_history: { ...h.social_history, alcohol_period: p },
+                                }))
+                              }
+                              className="rounded-full border px-4 py-1.5 text-xs font-semibold capitalize transition"
+                              style={
+                                healthHistory.social_history.alcohol_period === p
+                                  ? { background: "#dcfce7", borderColor: "#16a34a", color: "#16a34a" }
+                                  : { borderColor: Colors.panelBorder, color: Colors.muted }
+                              }
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Recreational Drugs / Other Substances</label>
+                        <input
+                          value={healthHistory.social_history.drugs}
+                          onChange={setHistorySocial("drugs")}
+                          placeholder="Any other recreational substances (if applicable)"
+                          className={softInput}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {healthHistoryError && (
+                  <p className="mt-3 text-sm" style={{ color: Colors.red }}>
+                    {healthHistoryError}
+                  </p>
+                )}
+
+                <div className="mt-6 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingHealthHistory || hasActiveDeletion}
+                    onClick={handleContinueFromHealthHistory}
+                    className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
+                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
+                  >
+                    {savingHealthHistory && <Loader2 size={14} className="animate-spin" />}
+                    {savingHealthHistory ? "Saving…" : "Continue to Payment"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <DoctorCard doctor={doctor} />
+
+              <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm p-5 sm:p-6">
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={() => goBack(() => setStep(3))}
+                  className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
                   style={{ color: Colors.green, borderColor: Colors.green }}
                 >
                   <ArrowLeft size={14} />
@@ -693,19 +1351,19 @@ export default function PatientBooking() {
                     className="flex items-center justify-between px-4 py-3 text-sm border-b"
                     style={{ borderColor: Colors.panelBorder }}
                   >
-                    <span>Booking Fees</span>
+                    <div>
+                      <span>Booking Fee</span>
+                      {cheapestRate?.duration_minutes && (
+                        <span className="ml-1.5 text-xs text-slate-500 font-normal">
+                          ({cheapestRate.duration_minutes}-min consultation)
+                        </span>
+                      )}
+                    </div>
                     <span>{formatPeso(bookingFee)}</span>
-                  </div>
-                  <div
-                    className="flex items-center justify-between px-4 py-3 text-sm border-b"
-                    style={{ borderColor: Colors.panelBorder }}
-                  >
-                    <span>Service fees</span>
-                    <span>{formatPeso(SERVICE_FEE)}</span>
                   </div>
                   <div className="flex items-center justify-between px-4 py-3 text-base font-bold">
                     <span>Total :</span>
-                    <span>{formatPeso(totalFee)}</span>
+                    <span>{formatPeso(bookingFee)}</span>
                   </div>
                 </div>
 
@@ -714,112 +1372,28 @@ export default function PatientBooking() {
                   attend the consultation.
                 </p>
 
-                <div className="mt-8 flex justify-center">
+                <div className="mt-8 flex flex-col items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setStep(4)}
-                    className="rounded-full px-10 py-2 text-sm font-semibold text-white transition active:brightness-90"
-                    style={{ backgroundColor: Colors.green }}
+                    disabled={booking || cancelling || hasActiveDeletion}
+                    onClick={handleBook}
+                    className="rounded-full px-10 py-2 text-sm font-semibold text-white transition active:brightness-90 flex items-center gap-2 disabled:opacity-50"
+                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.green }}
                   >
-                    Continue
+                    {booking ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" /> Proceeding to Payment...
+                      </>
+                    ) : (
+                      "Proceed to Payment"
+                    )}
                   </button>
+                  {bookError && (
+                    <p className="text-sm text-center" style={{ color: Colors.red }}>
+                      {bookError}
+                    </p>
+                  )}
                 </div>
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="mx-auto max-w-2xl w-full bg-white rounded-2xl shadow-sm p-5 sm:p-8">
-              <button
-                type="button"
-                disabled={booking}
-                onClick={() => setStep(3)}
-                className="mb-5 inline-flex items-center gap-1 rounded-full border px-4 py-1 text-xs font-medium disabled:opacity-40"
-                style={{ color: Colors.green, borderColor: Colors.green }}
-              >
-                <ArrowLeft size={14} />
-                Back
-              </button>
-
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
-                <h2 className="text-lg font-bold">Hello {displayName.split(" ")[0] || displayName}</h2>
-                <span className="text-sm" style={{ color: Colors.muted }}>
-                  {today.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
-                </span>
-              </div>
-              <p className="text-sm mb-5" style={{ color: Colors.muted }}>
-                To proceed with your booking for{" "}
-                <span className="font-medium" style={{ color: Colors.blue }}>
-                  {doctor.name}
-                </span>
-                , please select your preferred payment method below.
-              </p>
-
-              <div className="rounded-lg border p-4 mb-6" style={{ borderColor: Colors.panelBorder }}>
-                <p className="text-xs font-semibold mb-3" style={{ color: Colors.muted }}>
-                  Billing summary
-                </p>
-                <div className="flex items-center justify-between text-sm mb-2">
-                  <span>Booking Fees</span>
-                  <span>{formatPeso(bookingFee)}</span>
-                </div>
-                <div
-                  className="flex items-center justify-between text-sm pb-3 mb-3 border-b"
-                  style={{ borderColor: Colors.panelBorder }}
-                >
-                  <span>Service fees</span>
-                  <span>{formatPeso(SERVICE_FEE)}</span>
-                </div>
-                <div className="flex items-center justify-between text-base font-bold">
-                  <span>Total :</span>
-                  <span>{formatPeso(totalFee)}</span>
-                </div>
-              </div>
-
-              <p className="text-sm font-semibold mb-3">Payment Channel</p>
-              {!cheapestRate && (
-                <p className="mb-3 text-sm" style={{ color: Colors.red }}>
-                  This doctor hasn't set a consultation fee yet, so booking isn't available right now.
-                </p>
-              )}
-              <div className="space-y-3">
-                {PAYMENT_METHODS.map((method) => {
-                  const Icon = method.icon;
-                  const isActive = booking && selectedPaymentMethod === method.id;
-                  return (
-                    <button
-                      key={method.id}
-                      type="button"
-                      disabled={booking || !cheapestRate}
-                      onClick={() => handleBook(method.id)}
-                      className="flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50"
-                      style={{ borderColor: Colors.panelBorder }}
-                    >
-                      <Icon size={22} style={{ color: Colors.green }} />
-                      <span className="flex-1">
-                        <span className="block text-sm font-semibold">{method.label}</span>
-                        <span className="block text-xs" style={{ color: Colors.muted }}>
-                          {method.description}
-                        </span>
-                      </span>
-                      {isActive && <Loader2 size={16} className="animate-spin" style={{ color: Colors.green }} />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {bookError && (
-                <p className="mt-4 text-sm" style={{ color: Colors.red }}>
-                  {bookError}
-                </p>
-              )}
-
-              <div className="mt-6 space-y-2 text-xs" style={{ color: Colors.muted }}>
-                <p>This is a secure payment step. Your payment details are encrypted and are never stored on our servers.</p>
-                <p>
-                  Please don't forget — your card provider may send you a One-Time PIN (OTP) to complete the payment.
-                </p>
-                <p>Please disregard this notice if you have already settled this bill.</p>
               </div>
             </div>
           )}

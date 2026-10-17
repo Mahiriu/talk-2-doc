@@ -1,5 +1,48 @@
-import { useState, useEffect } from "react";
-import { Mic, MicOff, Video, VideoOff, PhoneOff } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Room, RoomEvent, Track, ConnectionQuality, AudioPresets, VideoPresets } from "livekit-client";
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  PhoneOff,
+  MessageSquare,
+  X,
+  Send,
+  ArrowLeft,
+  Captions,
+  Loader2,
+  AlertTriangle,
+  SignalHigh,
+  SignalLow,
+  WifiOff,
+} from "lucide-react";
+import { getCallToken } from "../api/telehealthHandler";
+import { PresenceLabel } from "./PresenceBadge";
+
+// Same palette as WaitingRoom's chat panel, so the in-call chat reads as the
+// same product even though it's floating over the dark call surface.
+const Colors = {
+  cardBorder: "#eef0f2",
+  textDark: "#1f2731",
+  textMute: "#5c6166",
+  teal: "#14b8a6",
+  indigo: "#6366f1",
+  danger: "#dc2626",
+};
+
+// How long to hold a "left the call" presence report before actually sending
+// it, so an immediate remount (see the presence effect below) can cancel it.
+const PRESENCE_LEAVE_DEBOUNCE_MS = 300;
+
+// Collapses LiveKit's connection quality into the three levels shown on a
+// participant's tile. Null (unknown — e.g. not measured yet) shows nothing.
+function signalLevel(quality) {
+  if (quality === ConnectionQuality.Excellent || quality === ConnectionQuality.Good) return "good";
+  if (quality === ConnectionQuality.Poor) return "weak";
+  if (quality === ConnectionQuality.Lost) return "lost";
+  return null;
+}
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -24,77 +67,1315 @@ function avatarColor(name) {
   return colors[Math.abs(a) % colors.length];
 }
 
-function ParticipantTile({ name }) {
+function formatMessageTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// In-call chat panel content, styled after Google Meet's "In-call messages"
+// side panel. Purely presentational — message fetching/polling and
+// send/receive state all live in the Room page, so new messages show up
+// here on the same cadence as the waiting-room chat (see Room.jsx's
+// POLL_MS interval). Sizing/position/animation is owned by the dock
+// wrapper in CallStub so this panel can share the dock with AI Scribe.
+function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMessage, sending, onClose }) {
+  const [input, setInput] = useState("");
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [messages]);
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+    setInput("");
+    await onSendMessage(text);
+  };
+
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white/5 p-6">
-      <span
-        className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28"
-        style={{ background: avatarColor(name || "?"), color: "#374151" }}
-      >
-        {nicknNames(name || "?")}
-      </span>
-      <p className="text-sm font-medium text-white">{name}</p>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>In-call messages</p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate text-xs" style={{ color: Colors.textMute }}>Chatting with {otherName}</p>
+            <PresenceLabel online={otherOnline} />
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close chat"
+          className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-gray-100"
+          style={{ color: Colors.textMute }}
+        >
+          <X size={16} />
+        </button>
+      </div>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
+        {messages.length === 0 ? (
+          <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>No messages yet — say hello.</p>
+        ) : (
+          messages.map((m) => {
+            const mine = m.sender_id === currentUserId;
+            return (
+              <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className="max-w-[80%] rounded-2xl px-3 py-2 text-sm"
+                  style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                >
+                  <p>{m.message_text}</p>
+                  <p className="mt-0.5 text-[0.625rem] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Send a message…"
+          className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
+          style={{ color: Colors.textDark }}
+        />
+        <button
+          type="submit"
+          disabled={sending || !input.trim()}
+          aria-label="Send message"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
+          style={{ background: Colors.teal }}
+        >
+          <Send size={16} />
+        </button>
+      </form>
     </div>
   );
 }
 
-// A UI-only placeholder for the video call — there is no real WebRTC/video
-// engine wired up yet. It exists so the gated join/start flow and the
-// on-call controls have somewhere real to land, matching the "Join Call"
-// buttons already left decorative elsewhere in the app.
-export default function CallStub({ myName, otherName, startedAt, isDoctor, onEnd, onLeave }) {
+// Owns the real LiveKit room connection: fetches an access token from the
+// backend (telehealth.getCallToken), connects as a plain client (no prebuilt
+// LiveKit UI — video is rendered into our own tiles via Track.attach()), and
+// exposes mic/camera state plus the remote participant's tracks. Unlike
+// Zoom's or Daily's client, a LiveKit Room is a lightweight per-connection
+// object (not a page-wide singleton), so it's created fresh in the effect
+// and disconnected on cleanup — no cross-mount teardown gate needed.
+function useLiveKitCall(appointmentId) {
+  const [status, setStatus] = useState("connecting"); // connecting | joined | error
+  const [error, setError] = useState("");
+  // True while LiveKit is retrying a dropped connection on its own. The call
+  // stays "joined" through this — only a retry that gives up ends in "error".
+  const [reconnecting, setReconnecting] = useState(false);
+  const [localQuality, setLocalQuality] = useState(null);
+  const [remoteQuality, setRemoteQuality] = useState(null);
+  // Who LiveKit currently hears talking — drives the ring on each tile.
+  const [localSpeaking, setLocalSpeaking] = useState(false);
+  const [remoteSpeaking, setRemoteSpeaking] = useState(false);
+  // Bumped by retry() to tear the room down and connect from scratch.
+  const [attempt, setAttempt] = useState(0);
+  const [micOn, setMicOn] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const [cameraBusy, setCameraBusy] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [localVideoTrack, setLocalVideoTrack] = useState(null);
+  const [remote, setRemote] = useState({ videoTrack: null, audioTrack: null });
+  // Whether the *other* participant's mic/camera are currently muted, kept
+  // separate from track presence above: LiveKit mutes the microphone in
+  // place (the publication stays subscribed, only its `.isMuted` flag
+  // flips) rather than unpublishing it, so `remote.audioTrack` alone never
+  // changes when the other side toggles their mic — only TrackMuted/
+  // TrackUnmuted fire for that. Camera does fully unpublish on toggle, so
+  // `!remote.videoTrack` already reflects it, but these are OR'd in below
+  // too in case that ever changes.
+  const [remoteMicMuted, setRemoteMicMuted] = useState(false);
+  const [remoteCameraMuted, setRemoteCameraMuted] = useState(false);
+  const [remoteScribeNotice, setRemoteScribeNotice] = useState(false);
+  const scribeNoticeShownRef = useRef(false);
+  const roomRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let selfInitiated = false;
+    const room = new Room({
+      adaptiveStream: true,
+      dynacast: true,
+      disconnectOnPageLeave: false,
+      // Voice first: when bandwidth drops, the picture should give way before
+      // the sound does. LiveKit already sends audio at high priority with
+      // redundancy (red) — on top of that, use the lighter speech-tuned audio
+      // bitrate, mark video as low priority so the browser starves it first,
+      // and let video lose resolution *or* frame rate ("balanced") rather
+      // than holding its frame rate at audio's expense.
+      publishDefaults: {
+        audioPreset: AudioPresets.speech,
+        videoEncoding: { ...VideoPresets.h720.encoding, priority: "low" },
+        degradationPreference: "balanced",
+      },
+    });
+    roomRef.current = room;
+
+    const onTrackSubscribed = (track, publication) => {
+      if (track.source === Track.Source.Camera) {
+        setRemote((prev) => ({ ...prev, videoTrack: track }));
+        setRemoteCameraMuted(publication.isMuted);
+      } else if (track.source === Track.Source.Microphone) {
+        setRemote((prev) => ({ ...prev, audioTrack: track }));
+        setRemoteMicMuted(publication.isMuted);
+      }
+    };
+    const onTrackUnsubscribed = (track) => {
+      if (track.source === Track.Source.Camera) {
+        setRemote((prev) => (prev.videoTrack === track ? { ...prev, videoTrack: null } : prev));
+      } else if (track.source === Track.Source.Microphone) {
+        setRemote((prev) => (prev.audioTrack === track ? { ...prev, audioTrack: null } : prev));
+      }
+    };
+    const onTrackMuted = (publication, participant) => {
+      if (participant.isLocal) {
+        if (publication.source === Track.Source.Camera) {
+          setCameraOn(false);
+          setLocalVideoTrack(null);
+        } else if (publication.source === Track.Source.Microphone) {
+          setMicOn(false);
+        }
+        return;
+      }
+      if (publication.source === Track.Source.Camera) setRemoteCameraMuted(true);
+      else if (publication.source === Track.Source.Microphone) setRemoteMicMuted(true);
+    };
+    const onTrackUnmuted = (publication, participant) => {
+      if (participant.isLocal) {
+        if (publication.source === Track.Source.Camera) {
+          setCameraOn(true);
+          if (publication.track) setLocalVideoTrack(publication.track);
+        } else if (publication.source === Track.Source.Microphone) {
+          setMicOn(true);
+        }
+        return;
+      }
+      if (publication.source === Track.Source.Camera) setRemoteCameraMuted(false);
+      else if (publication.source === Track.Source.Microphone) setRemoteMicMuted(false);
+    };
+    const onLocalTrackPublished = (publication) => {
+      if (publication.source === Track.Source.Camera) {
+        const enabled = !publication.isMuted;
+        setCameraOn(enabled);
+        if (enabled && publication.track) setLocalVideoTrack(publication.track);
+      } else if (publication.source === Track.Source.Microphone) {
+        setMicOn(!publication.isMuted);
+      }
+    };
+    const onLocalTrackUnpublished = (publication) => {
+      if (publication.source === Track.Source.Camera) {
+        setCameraOn(false);
+        setLocalVideoTrack(null);
+      } else if (publication.source === Track.Source.Microphone) {
+        setMicOn(false);
+      }
+    };
+    const onReconnecting = () => setReconnecting(true);
+    const onReconnected = () => setReconnecting(false);
+    // Only fires once LiveKit's own retries have given up.
+    const onDisconnected = () => {
+      setReconnecting(false);
+      if (cancelled || selfInitiated) return;
+      setError("The connection was lost and couldn't be restored. Check your internet, then try again.");
+      setStatus("error");
+    };
+    const onConnectionQualityChanged = (quality, participant) => {
+      if (participant.isLocal) setLocalQuality(quality);
+      else setRemoteQuality(quality);
+    };
+    const onParticipantDisconnected = () => {
+      setRemoteQuality(null);
+      setRemoteSpeaking(false);
+    };
+    // Fires with the full list of current speakers each time it changes, so
+    // an empty list is what clears the ring when everyone goes quiet.
+    const onActiveSpeakersChanged = (speakers) => {
+      setLocalSpeaking(speakers.some((p) => p.isLocal));
+      setRemoteSpeaking(speakers.some((p) => !p.isLocal));
+    };
+    const onAudioPlaybackChanged = () => setAudioBlocked(!room.canPlaybackAudio);
+    const onDataReceived = (payload) => {
+      try {
+        const text = new TextDecoder().decode(payload);
+        const data = JSON.parse(text);
+        if (data.type === "AI_SCRIBE_OPENED") {
+          // Occur only once per session, does not appear multiple times
+          if (!scribeNoticeShownRef.current) {
+            scribeNoticeShownRef.current = true;
+            setRemoteScribeNotice(true);
+          }
+        }
+      } catch {
+        // ignore malformed data
+      }
+    };
+
+    room.on(RoomEvent.TrackSubscribed, onTrackSubscribed);
+    room.on(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+    room.on(RoomEvent.TrackMuted, onTrackMuted);
+    room.on(RoomEvent.TrackUnmuted, onTrackUnmuted);
+    room.on(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
+    room.on(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
+    room.on(RoomEvent.Disconnected, onDisconnected);
+    room.on(RoomEvent.Reconnecting, onReconnecting);
+    room.on(RoomEvent.SignalReconnecting, onReconnecting);
+    room.on(RoomEvent.Reconnected, onReconnected);
+    room.on(RoomEvent.ConnectionQualityChanged, onConnectionQualityChanged);
+    room.on(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+    room.on(RoomEvent.ActiveSpeakersChanged, onActiveSpeakersChanged);
+    room.on(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
+    room.on(RoomEvent.DataReceived, onDataReceived);
+
+    (async () => {
+      try {
+        const { livekit_url, token } = await getCallToken(appointmentId);
+        if (cancelled) return;
+
+        await room.connect(livekit_url, token);
+        if (cancelled) {
+          selfInitiated = true;
+          await room.disconnect();
+          return;
+        }
+
+        if (cancelled) return;
+        setStatus("joined");
+        setMicOn(room.localParticipant.isMicrophoneEnabled);
+        setCameraOn(room.localParticipant.isCameraEnabled);
+        const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+        if (camPub?.track && !camPub.isMuted) {
+          setLocalVideoTrack(camPub.track);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setError(err?.message || "Could not join the call.");
+        setStatus("error");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      selfInitiated = true;
+      room.off(RoomEvent.TrackSubscribed, onTrackSubscribed);
+      room.off(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
+      room.off(RoomEvent.TrackMuted, onTrackMuted);
+      room.off(RoomEvent.TrackUnmuted, onTrackUnmuted);
+      room.off(RoomEvent.LocalTrackPublished, onLocalTrackPublished);
+      room.off(RoomEvent.LocalTrackUnpublished, onLocalTrackUnpublished);
+      room.off(RoomEvent.Disconnected, onDisconnected);
+      room.off(RoomEvent.Reconnecting, onReconnecting);
+      room.off(RoomEvent.SignalReconnecting, onReconnecting);
+      room.off(RoomEvent.Reconnected, onReconnected);
+      room.off(RoomEvent.ConnectionQualityChanged, onConnectionQualityChanged);
+      room.off(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+      room.off(RoomEvent.ActiveSpeakersChanged, onActiveSpeakersChanged);
+      room.off(RoomEvent.AudioPlaybackStatusChanged, onAudioPlaybackChanged);
+      room.off(RoomEvent.DataReceived, onDataReceived);
+      room.disconnect().catch(() => {});
+      roomRef.current = null;
+    };
+  }, [appointmentId, attempt]);
+
+  // Starts over after a connection that couldn't be restored: clears what the
+  // dead room left behind, then the effect above connects a fresh one.
+  const retry = useCallback(() => {
+    setError("");
+    setStatus("connecting");
+    setReconnecting(false);
+    setLocalQuality(null);
+    setRemoteQuality(null);
+    setLocalSpeaking(false);
+    setRemoteSpeaking(false);
+    setMicOn(false);
+    setCameraOn(false);
+    setLocalVideoTrack(null);
+    setRemote({ videoTrack: null, audioTrack: null });
+    setAttempt((n) => n + 1);
+  }, []);
+
+  const toggleMic = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room || !room.localParticipant) return;
+    try {
+      setMicBusy(true);
+      const next = !room.localParticipant.isMicrophoneEnabled;
+      await room.localParticipant.setMicrophoneEnabled(next);
+      setMicOn(room.localParticipant.isMicrophoneEnabled);
+    } catch (err) {
+      console.error("Failed to toggle microphone:", err);
+      setMicOn(room.localParticipant ? room.localParticipant.isMicrophoneEnabled : false);
+    } finally {
+      setMicBusy(false);
+    }
+  }, []);
+
+  const toggleCamera = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room || !room.localParticipant) return;
+    try {
+      setCameraBusy(true);
+      const next = !room.localParticipant.isCameraEnabled;
+      const pub = await room.localParticipant.setCameraEnabled(next);
+      const isEnabled = room.localParticipant.isCameraEnabled;
+      setCameraOn(isEnabled);
+      if (isEnabled && pub?.track) {
+        setLocalVideoTrack(pub.track);
+      } else {
+        setLocalVideoTrack(null);
+      }
+    } catch (err) {
+      console.error("Failed to toggle camera:", err);
+      const isEnabled = room.localParticipant ? room.localParticipant.isCameraEnabled : false;
+      setCameraOn(isEnabled);
+      if (!isEnabled) {
+        setLocalVideoTrack(null);
+      }
+    } finally {
+      setCameraBusy(false);
+    }
+  }, []);
+
+  const retryAudio = useCallback(() => {
+    roomRef.current
+      ?.startAudio()
+      .then(() => setAudioBlocked(false))
+      .catch(() => {});
+  }, []);
+
+  const broadcastData = useCallback((data) => {
+    const room = roomRef.current;
+    if (!room || !room.localParticipant) return;
+    try {
+      const payload = new TextEncoder().encode(JSON.stringify(data));
+      room.localParticipant.publishData(payload, { reliable: true });
+    } catch (err) {
+      console.error("Failed to broadcast data over LiveKit:", err);
+    }
+  }, []);
+
+  return {
+    status,
+    error,
+    retry,
+    reconnecting,
+    // While reconnecting nothing is getting through, whatever was last measured.
+    localSignal: reconnecting ? "lost" : signalLevel(localQuality),
+    remoteSignal: signalLevel(remoteQuality),
+    localSpeaking: micOn && localSpeaking,
+    remoteSpeaking,
+    micOn,
+    cameraOn,
+    micBusy,
+    cameraBusy,
+    toggleMic,
+    toggleCamera,
+    audioBlocked,
+    retryAudio,
+    broadcastData,
+    remoteScribeNotice,
+    dismissRemoteScribeNotice: () => {
+      scribeNoticeShownRef.current = true;
+      setRemoteScribeNotice(false);
+    },
+    localVideoTrack,
+    remoteVideoTrack: remote.videoTrack,
+    remoteAudioTrack: remote.audioTrack,
+    remoteCameraOff: !remote.videoTrack || remoteCameraMuted,
+    remoteMicOff: !remote.audioTrack || remoteMicMuted,
+  };
+}
+
+// Records both sides of the conversation for AI Scribe: the doctor's own
+// microphone (a separate getUserMedia call, not routed through LiveKit's
+// publish pipeline) mixed live with the remote (patient) participant's
+// subscribed LiveKit audio track. Mixing happens via the Web Audio API — a
+// MediaStreamAudioDestinationNode fed by two source nodes (local mic +
+// remote track) — rather than concatenating two separate recordings, so the
+// resulting stream always reflects whoever is speaking at that instant with
+// no post-processing delay. The remote source is attached/detached live as
+// `remoteAudioTrack` subscribes, unsubscribes, or changes (e.g. patient
+// leaves/rejoins), so the mix stays correct through the whole call without
+// restarting the recorder. If the patient never publishes audio (e.g. denied
+// mic permission), the mix simply falls back to doctor-only audio. Starts
+// once when `active` first turns true and stays running (pause/resume only
+// stop/start the MediaRecorder) until `stop()` is called when the meeting
+// ends, which resolves the final audio Blob handed to the backend
+// transcription endpoint.
+function useScribeRecording({ active, remoteAudioTrack }) {
+  const supported =
+    typeof window !== "undefined" &&
+    !!window.MediaRecorder &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    !!(window.AudioContext || window.webkitAudioContext);
+  const [recording, setRecording] = useState(false);
+  const micStreamRef = useRef(null);
+  const recorderRef = useRef(null);
+  const chunksRef = useRef([]);
+  const startedRef = useRef(false);
+  const audioCtxRef = useRef(null);
+  const destRef = useRef(null);
+  const localSourceRef = useRef(null);
+  const remoteSourceRef = useRef(null);
+  const remoteAudioTrackRef = useRef(remoteAudioTrack);
+  remoteAudioTrackRef.current = remoteAudioTrack;
+
+  const mergerRef = useRef(null);
+
+  // (Re)connects the remote participant's current audio track into the mix.
+  const attachRemoteTrack = (track) => {
+    const ctx = audioCtxRef.current;
+    const merger = mergerRef.current;
+    if (!ctx || !merger) return;
+    remoteSourceRef.current?.disconnect();
+    remoteSourceRef.current = null;
+    if (track?.mediaStreamTrack) {
+      const stream = new MediaStream([track.mediaStreamTrack]);
+      const source = ctx.createMediaStreamSource(stream);
+      source.connect(merger, 0, 1); // Patient on Right Channel (1)
+      remoteSourceRef.current = source;
+    }
+  };
+
+  useEffect(() => {
+    if (!supported || !active || startedRef.current) return;
+    startedRef.current = true;
+
+    (async () => {
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStreamRef.current = micStream;
+
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioContextClass();
+        audioCtxRef.current = ctx;
+        const dest = ctx.createMediaStreamDestination();
+        dest.channelCount = 2; // Force stereo output
+        destRef.current = dest;
+
+        const merger = ctx.createChannelMerger(2);
+        merger.connect(dest);
+        mergerRef.current = merger;
+
+        const localSource = ctx.createMediaStreamSource(micStream);
+        localSource.connect(merger, 0, 0); // Doctor on Left Channel (0)
+        localSourceRef.current = localSource;
+
+        attachRemoteTrack(remoteAudioTrackRef.current);
+
+        const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(
+          (t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)
+        );
+        const recorder = new MediaRecorder(dest.stream, mimeType ? { mimeType } : undefined);
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+        };
+        recorderRef.current = recorder;
+        recorder.start(1000);
+        setRecording(true);
+      } catch {
+        // mic permission denied/unavailable — leave `recording` false so the
+        // panel shows nothing is being captured instead of a silent no-op.
+      }
+    })();
+
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {}
+      }
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localSourceRef.current?.disconnect();
+      remoteSourceRef.current?.disconnect();
+      audioCtxRef.current?.close().catch(() => {});
+      chunksRef.current = [];
+      startedRef.current = false;
+      recorderRef.current = null;
+      micStreamRef.current = null;
+      localSourceRef.current = null;
+      remoteSourceRef.current = null;
+      audioCtxRef.current = null;
+      destRef.current = null;
+      mergerRef.current = null;
+      setRecording(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supported, active]);
+
+  // Keeps the remote source wired to whichever audio track is currently
+  // subscribed, live, for the whole call — not just at recording start.
+  useEffect(() => {
+    attachRemoteTrack(remoteAudioTrack);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteAudioTrack]);
+
+  const togglePause = () => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    if (recorder.state === "recording") {
+      recorder.pause();
+      setRecording(false);
+    } else if (recorder.state === "paused") {
+      recorder.resume();
+      setRecording(true);
+    }
+  };
+
+  // Stops the recorder (if any) and resolves the final Blob, releasing the
+  // mic and tearing down the mixing graph. Resolves null when AI Scribe was
+  // never started or nothing was captured, so the caller knows not to
+  // bother uploading anything.
+  const stop = () =>
+    new Promise((resolve) => {
+      const recorder = recorderRef.current;
+      const finish = () => {
+        micStreamRef.current?.getTracks().forEach((t) => t.stop());
+        localSourceRef.current?.disconnect();
+        remoteSourceRef.current?.disconnect();
+        audioCtxRef.current?.close().catch(() => {});
+        const blob = chunksRef.current.length
+          ? new Blob(chunksRef.current, { type: recorder?.mimeType || "audio/webm" })
+          : null;
+        chunksRef.current = [];
+        startedRef.current = false;
+        recorderRef.current = null;
+        micStreamRef.current = null;
+        localSourceRef.current = null;
+        remoteSourceRef.current = null;
+        audioCtxRef.current = null;
+        destRef.current = null;
+        mergerRef.current = null;
+        setRecording(false);
+        resolve(blob);
+      };
+      if (!recorder || recorder.state === "inactive") {
+        finish();
+        return;
+      }
+      recorder.onstop = finish;
+      recorder.stop();
+    });
+
+  return { supported, recording, togglePause, stop };
+}
+
+// AI Scribe panel content, doctor-only. Shares the same dock as ChatPanel
+// (see CallStub) so the two can sit side by side when both are open. The
+// actual conversation audio (doctor mic + patient's LiveKit audio track,
+// mixed live) is recorded in the background (see useScribeRecording) and
+// only transcribed by the backend after the meeting ends — this panel just
+// reflects recording status, it has no live transcript of its own anymore.
+function ScribePanel({ onClose, recording, supported, onTogglePause }) {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
+        <div>
+          <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>AI Scribe</p>
+          <p className="text-xs" style={{ color: Colors.textMute }}>Recording both sides of the call</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {recording && (
+            <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-1 text-[0.625rem] font-semibold text-red-600">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
+              REC
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close AI scribe"
+            className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-gray-100"
+            style={{ color: Colors.textMute }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 py-6 text-center">
+        {!supported ? (
+          <p className="text-xs font-medium" style={{ color: Colors.danger }}>
+            AI Scribe isn't supported in this browser.
+          </p>
+        ) : (
+          <>
+            <Captions size={28} style={{ color: Colors.indigo }} />
+            <p className="text-xs" style={{ color: Colors.textMute }}>
+              {recording ? "Listening to the conversation…" : "Recording paused."}
+            </p>
+            <p className="mt-1 max-w-[220px] text-[0.6875rem]" style={{ color: Colors.textMute }}>
+              Notes are transcribed and drafted automatically once you end the meeting.
+            </p>
+          </>
+        )}
+      </div>
+
+      <div className="border-t px-4 py-2.5 text-center" style={{ borderColor: Colors.cardBorder }}>
+        {supported && (
+          <button
+            type="button"
+            onClick={onTogglePause}
+            className="text-xs font-semibold"
+            style={{ color: recording ? Colors.danger : Colors.indigo }}
+          >
+            {recording ? "Pause recording" : "Resume recording"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Small red-and-white pill used for both the camera-off and mic-off
+// indicators — mirrors the familiar Zoom/Meet convention of a colored icon
+// badge over a participant's tile. Purely a function of already-live state
+// (track presence / call.micOn), so it updates the instant LiveKit fires the
+// underlying track(un)subscribed event — no polling involved.
+function StatusBadge({ icon: Icon }) {
+  return (
+    <span
+      className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white shadow-sm sm:h-8 sm:w-8"
+      style={{ background: Colors.danger, color: "#fff" }}
+    >
+      <Icon size={14} />
+    </span>
+  );
+}
+
+const SIGNAL_STYLES = {
+  good: { icon: SignalHigh, label: "Good", color: "#6ee7b7" },
+  weak: { icon: SignalLow, label: "Weak", color: "#fcd34d" },
+  lost: { icon: WifiOff, label: "Lost", color: "#fca5a5" },
+};
+
+// Connection strength of the participant whose tile this sits on, so a
+// frozen or blurry picture can be traced to the side that's struggling.
+function SignalBadge({ level }) {
+  const style = SIGNAL_STYLES[level];
+  if (!style) return null;
+  const Icon = style.icon;
+  return (
+    <span
+      className="absolute bottom-3 left-3 flex items-center gap-1 rounded-full px-2 py-1 text-[0.6875rem] font-medium"
+      style={{ background: "rgba(0,0,0,0.45)", color: style.color }}
+      title={`Connection: ${style.label.toLowerCase()}`}
+    >
+      <Icon size={13} />
+      {style.label}
+    </span>
+  );
+}
+
+// Renders a participant's LiveKit video into its own tile: Track.attach()
+// hands back a plain <video> element wired straight to the track's
+// MediaStream, which this just sizes and appends into a ref'd container —
+// much simpler than a canvas/web-component pipeline since LiveKit's client
+// SDK gives real, directly attachable media elements. Falls back to the
+// initials avatar when the camera track is absent (camera off, or not yet
+// subscribed). `micOff` is passed in separately (rather than derived here)
+// since it comes from the audio track, not the video track this tile renders.
+function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null, speaking = false }) {
+  const containerRef = useRef(null);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [photoUrl]);
+
+  useEffect(() => {
+    if (!track) return;
+    const el = track.attach();
+    el.style.width = "100%";
+    el.style.height = "100%";
+    el.style.objectFit = "cover";
+    containerRef.current?.appendChild(el);
+    return () => {
+      track.detach(el);
+    };
+  }, [track]);
+
+  const showVideo = !!track;
+  const cameraOff = !showVideo;
+  // Speaking indicator: a green ring around the avatar when the camera is
+  // off, or around the whole tile when it's showing video (where there's no
+  // avatar to put it on).
+  const avatarRing = `transition-shadow duration-150 ${
+    speaking ? "ring-4 ring-emerald-400 ring-offset-4 ring-offset-slate-800" : "ring-0 ring-transparent"
+  }`;
+
+  return (
+    <div
+      className={`relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6 transition-shadow duration-150 ${
+        speaking && showVideo ? "ring-4 ring-emerald-400" : "ring-0 ring-transparent"
+      }`}
+    >
+      {showVideo ? (
+        <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+      ) : photoUrl && !imgError ? (
+        <img
+          src={photoUrl}
+          alt={name}
+          onError={() => setImgError(true)}
+          className={`h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28 ${avatarRing}`}
+        />
+      ) : (
+        <span
+          className={`flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28 ${avatarRing}`}
+          style={{ background: avatarColor(name || "?"), color: "#374151" }}
+        >
+          {nicknNames(name || "?")}
+        </span>
+      )}
+
+      {/* Name tag, upper-left corner — same spot Zoom/Meet use. */}
+      <p
+        className="absolute left-3 top-3 max-w-[calc(100%-1.5rem)] truncate rounded-full px-2.5 py-1 text-xs font-medium text-white sm:text-sm"
+        style={{ background: "rgba(0,0,0,0.45)" }}
+      >
+        {name}
+      </p>
+
+      {/* Mic/camera status badges, upper-right corner so they never collide
+          with the name tag. */}
+      {(cameraOff || micOff) && (
+        <div className="absolute right-3 top-3 flex gap-1.5">
+          {micOff && <StatusBadge icon={MicOff} />}
+          {cameraOff && <StatusBadge icon={VideoOff} />}
+        </div>
+      )}
+
+      <SignalBadge level={signal} />
+    </div>
+  );
+}
+
+// Plays back the remote participant's audio. LiveKit doesn't auto-play
+// subscribed audio tracks on its own — Track.attach() is what actually
+// creates the (hidden, audible) <audio> element and starts playback, same
+// as it does for video. Rendered once per CallStub mount, independent of
+// whichever tile is currently showing the remote video.
+function RemoteAudioTrack({ track }) {
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!track) return;
+    const el = track.attach();
+    containerRef.current?.appendChild(el);
+    return () => {
+      track.detach(el);
+    };
+  }, [track]);
+
+  return <div ref={containerRef} className="hidden" />;
+}
+
+// Wraps the other participant's tile so it fades/scales out the moment they
+// step out of the call (Leave/back arrow on their side) and fades back in
+// when they rejoin — without ending the meeting itself, which stays
+// in_progress the whole time. Mirrors the chat/scribe dock's mount-then-
+// flip-visible pattern below so the transition actually animates instead of
+// the tile just popping in/out. `present` is driven by the other side's own
+// call-presence heartbeat (see onPresenceChange), arriving via the same
+// appointment poll as everything else in Room.jsx — so it can lag by up to
+// one poll tick, same as the scribe-consent toast.
+function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, speaking }) {
+  const [mounted, setMounted] = useState(present);
+  const [visible, setVisible] = useState(false);
+  const hideTimeoutRef = useRef(null);
+
+  useEffect(() => {
+    if (present) {
+      clearTimeout(hideTimeoutRef.current);
+      setMounted(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true)));
+    } else {
+      setVisible(false);
+      hideTimeoutRef.current = setTimeout(() => setMounted(false), 300);
+    }
+    return () => clearTimeout(hideTimeoutRef.current);
+  }, [present]);
+
+  return (
+    <div className="relative flex flex-1">
+      <div
+        className={`absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white/5 p-6 text-center transition-opacity duration-300 ease-out ${
+          visible ? "opacity-0" : "opacity-100"
+        }`}
+      >
+        <p className="text-sm text-white/60">Waiting for {name}…</p>
+        {/* Their activity status, so whoever is waiting can tell "online but
+            not in the call yet" apart from "not on Talk2Doc at all". */}
+        <p className="flex items-center gap-1.5 text-xs text-white/60">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${online ? "bg-emerald-400" : "bg-white/30"}`}
+          />
+          {online ? "Online — hasn't joined the call yet" : "Currently offline"}
+        </p>
+      </div>
+      {mounted && (
+        <div
+          className={`flex flex-1 transition-all duration-300 ease-out ${
+            visible ? "scale-100 opacity-100" : "scale-95 opacity-0"
+          }`}
+        >
+          <LiveKitVideoTile
+            name={name}
+            track={track}
+            micOff={micOff}
+            photoUrl={photoUrl}
+            signal={signal}
+            speaking={speaking}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Real video call, backed by LiveKit Cloud: connects to the appointment's
+// LiveKit room as a plain client (see useLiveKitCall) and renders our own
+// tiles/controls via Track.attach() instead of LiveKit's prebuilt UI, so the
+// call keeps the same look as the rest of the app.
+export default function CallStub({
+  myName,
+  otherName,
+  myPhoto,
+  otherPhoto,
+  otherOnline = false,
+  startedAt,
+  isDoctor,
+  onEnd,
+  onBack,
+  messages = [],
+  onSendMessage,
+  sending,
+  currentUserId,
+  appointmentId,
+  otherInCall = false,
+  onPresenceChange,
+  scribeConsent,
+}) {
+  const call = useLiveKitCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
-  const [micOn, setMicOn] = useState(true);
-  const [cameraOn, setCameraOn] = useState(true);
+  // *Open is the logical state (drives the toggle button/badge and the
+  // in-dock flex share); *Mounted keeps the panel in the DOM slightly
+  // longer so its close transition can play before it's removed. Chat and
+  // Scribe share one dock: when both are open they split it evenly, and
+  // closing either lets the other's flex-1 grow to fill the freed space.
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMounted, setChatMounted] = useState(false);
+  const [scribeOpen, setScribeOpen] = useState(false);
+  const [scribeMounted, setScribeMounted] = useState(false);
+  // Once true, stays true for the rest of the call — it gates the
+  // background recording (see useScribeRecording), so closing/reopening the
+  // AI Scribe dock (which only toggles scribeOpen/scribeMounted for the UI
+  // panel) never restarts or interrupts an in-progress recording.
+  const [scribeStarted, setScribeStarted] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const scribeRecording = useScribeRecording({
+    active: isDoctor && scribeStarted,
+    remoteAudioTrack: call.remoteAudioTrack,
+  });
+  const [seenCount, setSeenCount] = useState(messages.length);
+  const chatCloseTimeoutRef = useRef(null);
+  const scribeCloseTimeoutRef = useRef(null);
+  const presenceLeaveTimerRef = useRef(null);
+
+
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
+  // Reports my own presence the moment this call view mounts, and clears it
+  // on unmount — covers Leave/back/End Meeting alike since all three close
+  // this component. Deliberately mount/unmount-only ([] deps): onPresenceChange
+  // is a fresh function each time the parent re-renders (every ~2s poll
+  // tick), and re-firing on that would spam the backend with redundant
+  // "still in call" writes instead of reporting a real join/leave.
+  //
+  // The "left" report is delayed and cancellable rather than fired straight
+  // from the cleanup, because React 18 StrictMode's dev-only mount -> cleanup
+  // -> mount cycle would otherwise send true, then false, then true again as
+  // three independent fire-and-forget PATCHes racing each other — whichever
+  // the server happens to process last wins, so the false write frequently
+  // landed last and stuck the flag at "not in call" even though this side
+  // never actually left. Cancelling the pending false report when the very
+  // next mount fires (i.e. within presenceLeaveMs) makes the pair a no-op, so
+  // only a genuine unmount (Leave/back/End Meeting, which has nothing left to
+  // remount and cancel it) actually reports "left".
+  useEffect(() => {
+    clearTimeout(presenceLeaveTimerRef.current);
+    onPresenceChange?.(true);
+    return () => {
+      presenceLeaveTimerRef.current = setTimeout(() => onPresenceChange?.(false), PRESENCE_LEAVE_DEBOUNCE_MS);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => () => {
+    clearTimeout(chatCloseTimeoutRef.current);
+    clearTimeout(scribeCloseTimeoutRef.current);
+  }, []);
+
+  // Track unread messages while the panel is closed, same idea as an unread
+  // badge in Meet's chat toggle — clears as soon as the panel is opened.
+  const openChat = () => {
+    clearTimeout(chatCloseTimeoutRef.current);
+    setSeenCount(messages.length);
+    setChatMounted(true);
+    // Mount off-screen first, then flip to open on the next frame so the
+    // transition actually animates instead of snapping straight in.
+    requestAnimationFrame(() => requestAnimationFrame(() => setChatOpen(true)));
+  };
+
+  const closeChat = () => {
+    setChatOpen(false);
+    chatCloseTimeoutRef.current = setTimeout(() => setChatMounted(false), 300);
+  };
+
+  const openScribe = () => {
+    clearTimeout(scribeCloseTimeoutRef.current);
+    setScribeStarted(true);
+    setScribeMounted(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => setScribeOpen(true)));
+    call.broadcastData({ type: "AI_SCRIBE_OPENED" });
+  };
+
+  const closeScribe = () => {
+    setScribeOpen(false);
+    scribeCloseTimeoutRef.current = setTimeout(() => setScribeMounted(false), 300);
+  };
+
+  useEffect(() => {
+    if (scribeConsent !== "accepted") {
+      if (scribeStarted) {
+        setScribeStarted(false);
+        scribeRecording.stop().catch(() => {});
+      }
+      if (scribeOpen) {
+        closeScribe();
+      }
+    }
+  }, [scribeConsent, scribeStarted, scribeOpen, scribeRecording]);
+
+
+  // Doctor's "End Meeting": stops the AI Scribe recording (if any) first so
+  // we can hand the finished audio Blob up to WaitingRoom, which uploads it
+  // for transcription once onEndMeet has flipped the appointment to
+  // completed. The LiveKit room itself is torn down by useLiveKitCall's
+  // unmount cleanup once callJoined flips false in the parent.
+  const handleEnd = async () => {
+    setEnding(true);
+    try {
+      const audioBlob = isDoctor && scribeStarted ? await scribeRecording.stop() : null;
+      onEnd(audioBlob);
+    } finally {
+      setEnding(false);
+    }
+  };
+
+  const unreadCount = chatOpen ? 0 : Math.max(0, messages.length - seenCount);
   const elapsed = startedAt ? now - new Date(startedAt).getTime() : 0;
+  const dockMounted = chatMounted || scribeMounted;
+  const dockVisible = chatOpen || scribeOpen;
+  const stacked = chatMounted && scribeMounted;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
       <div className="flex items-center justify-between px-4 py-3 sm:px-6">
-        <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium">Video call preview</span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to waiting room"
+            className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/20"
+            style={{ background: "rgba(255,255,255,0.12)" }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          {call.status === "joined" && call.reconnecting ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-200">
+              <Loader2 size={12} className="animate-spin" />
+              Reconnecting…
+            </span>
+          ) : call.status === "joined" ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Connected
+            </span>
+          ) : call.status === "error" ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-red-500/20 px-3 py-1 text-xs font-medium text-red-200">
+              <AlertTriangle size={12} />
+              Connection failed
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
+              <Loader2 size={12} className="animate-spin" />
+              Connecting…
+            </span>
+          )}
+          {call.audioBlocked && (
+            <button
+              type="button"
+              onClick={call.retryAudio}
+              className="flex items-center gap-1.5 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-semibold"
+            >
+              <AlertTriangle size={12} />
+              Click to enable audio
+            </button>
+          )}
+        </div>
         <span className="font-mono text-sm">{formatElapsed(elapsed)}</span>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
-        <ParticipantTile name={otherName} />
-        <ParticipantTile name={`${myName} (You)`} />
+      {call.status === "joined" && call.reconnecting && (
+        <div
+          role="status"
+          className="mx-4 flex items-center justify-center gap-2 rounded-xl bg-amber-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm"
+        >
+          <Loader2 size={14} className="shrink-0 animate-spin" />
+          Your connection dropped — reconnecting. The call will resume on its own.
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
+          {call.status === "error" ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white/5 p-6 text-center">
+              <AlertTriangle size={28} className="text-red-400" />
+              <p className="max-w-sm text-sm text-white/80">{call.error}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={call.retry}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold"
+                  style={{ background: Colors.teal }}
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold"
+                  style={{ background: "rgba(255,255,255,0.12)" }}
+                >
+                  Back to waiting room
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <PresenceTile
+                name={otherName}
+                present={otherInCall}
+                online={otherOnline}
+                track={call.remoteCameraOff ? null : call.remoteVideoTrack}
+                micOff={call.remoteMicOff}
+                photoUrl={otherPhoto}
+                signal={call.remoteSignal}
+                speaking={call.remoteSpeaking && !call.remoteMicOff}
+              />
+              <LiveKitVideoTile
+                name={`${myName} (You)`}
+                track={call.cameraOn ? call.localVideoTrack : null}
+                micOff={!call.micOn}
+                photoUrl={myPhoto}
+                signal={call.status === "joined" ? call.localSignal : null}
+                speaking={call.localSpeaking}
+              />
+            </>
+          )}
+        </div>
+
+        {dockMounted && (
+          <div
+            className={`fixed inset-0 z-10 flex flex-col overflow-hidden bg-white transition-all duration-300 ease-out sm:static sm:w-80 sm:shrink-0 sm:rounded-l-2xl sm:border-l ${
+              dockVisible ? "translate-x-0 opacity-100" : "translate-x-full opacity-0"
+            }`}
+            style={{ borderColor: Colors.cardBorder }}
+          >
+            {chatMounted && (
+              <div
+                className="flex min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
+                style={{
+                  flex: chatOpen ? 1 : 0,
+                  opacity: chatOpen ? 1 : 0,
+                  borderBottom: stacked ? `1px solid ${Colors.cardBorder}` : "none",
+                }}
+              >
+                <ChatPanel
+                  otherName={otherName}
+                  otherOnline={otherOnline}
+                  messages={messages}
+                  currentUserId={currentUserId}
+                  onSendMessage={onSendMessage}
+                  sending={sending}
+                  onClose={closeChat}
+                />
+              </div>
+            )}
+            {scribeMounted && (
+              <div
+                className="flex min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
+                style={{ flex: scribeOpen ? 1 : 0, opacity: scribeOpen ? 1 : 0 }}
+              >
+                <ScribePanel
+                  onClose={closeScribe}
+                  recording={scribeRecording.recording}
+                  supported={scribeRecording.supported}
+                  onTogglePause={scribeRecording.togglePause}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="flex items-center justify-center gap-3 pb-8 pt-2">
+      {call.remoteAudioTrack && <RemoteAudioTrack track={call.remoteAudioTrack} />}
+
+      <div className="flex items-center justify-center gap-3 px-4 pb-8 pt-2 sm:px-6">
         <button
           type="button"
-          onClick={() => setMicOn((v) => !v)}
-          aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
-          className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: micOn ? "rgba(255,255,255,0.12)" : "#dc2626" }}
+          onClick={() => (chatOpen ? closeChat() : openChat())}
+          aria-label={chatOpen ? "Close chat" : "Open chat"}
+          className="relative flex h-12 w-12 items-center justify-center rounded-full transition"
+          style={{ background: chatOpen ? Colors.teal : "rgba(255,255,255,0.12)" }}
         >
-          {micOn ? <Mic size={20} /> : <MicOff size={20} />}
+          <MessageSquare size={20} />
+          {unreadCount > 0 && (
+            <span
+              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold"
+              style={{ background: Colors.danger }}
+            >
+              {unreadCount > 9 ? "9+" : unreadCount}
+            </span>
+          )}
         </button>
+
         <button
           type="button"
-          onClick={() => setCameraOn((v) => !v)}
-          aria-label={cameraOn ? "Turn camera off" : "Turn camera on"}
-          className="flex h-12 w-12 items-center justify-center rounded-full transition"
-          style={{ background: cameraOn ? "rgba(255,255,255,0.12)" : "#dc2626" }}
+          onClick={call.toggleMic}
+          disabled={call.micBusy}
+          aria-label={call.micOn ? "Mute microphone" : "Unmute microphone"}
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition cursor-pointer ${
+            call.micBusy ? "opacity-60 cursor-not-allowed" : ""
+          }`}
+          style={{ background: call.micOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
-          {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+          {call.micOn ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
+
         <button
           type="button"
-          onClick={isDoctor ? onEnd : onLeave}
-          className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold"
-          style={{ background: "#dc2626" }}
+          onClick={call.toggleCamera}
+          disabled={call.cameraBusy}
+          aria-label={call.cameraOn ? "Turn camera off" : "Turn camera on"}
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition cursor-pointer ${
+            call.cameraBusy ? "opacity-60 cursor-not-allowed" : ""
+          }`}
+          style={{ background: call.cameraOn ? "rgba(255,255,255,0.12)" : Colors.danger }}
         >
-          <PhoneOff size={18} />
-          {isDoctor ? "End Meeting" : "Leave Call"}
+          {call.cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
         </button>
+
+        {isDoctor && (() => {
+          // AI Scribe is a doctor-side note-taking aid — it stays available
+          // to the doctor throughout the call. Recording keeps running in
+          // the background once started, even with the dock closed (see
+          // useScribeRecording/scribeStarted) — this dot is the only cue
+          // that it's still going when the panel itself isn't visible to
+          // show the REC badge.
+          const stillRecording = scribeStarted && !scribeOpen && scribeRecording.recording;
+          const aiDisabled = scribeConsent !== "accepted";
+          const title = (scribeConsent === "declined")
+            ? "Patient declined AI Scribe"
+            : (scribeConsent === "not_requested")
+            ? "Waiting for patient consent"
+            : scribeOpen
+            ? "Close AI scribe"
+            : stillRecording
+            ? "AI scribe is still recording — open to view or pause"
+            : "Open AI scribe";
+          return (
+            <button
+              type="button"
+              disabled={aiDisabled}
+              onClick={() => (scribeOpen ? closeScribe() : openScribe())}
+              aria-label={title}
+              title={title}
+              className={`relative flex h-12 w-12 items-center justify-center rounded-full transition ${aiDisabled ? "cursor-not-allowed opacity-40" : ""}`}
+              style={{
+                background: scribeOpen ? Colors.indigo : "rgba(255,255,255,0.12)",
+                color: "#fff",
+              }}
+            >
+              <Captions size={20} />
+              {stillRecording && (
+                <span
+                  className="absolute -right-0.5 -top-0.5 h-3 w-3 animate-pulse rounded-full border-2 border-slate-900"
+                  style={{ background: Colors.danger }}
+                />
+              )}
+            </button>
+          );
+        })()}
+
+        {/* Only the doctor can end the meeting. The patient has no leave
+            button: they stay in the call until the doctor ends it (the back
+            arrow above still takes them to the chat without hanging up). */}
+        {isDoctor && (
+          <button
+            type="button"
+            onClick={handleEnd}
+            disabled={ending}
+            className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold disabled:opacity-60"
+            style={{ background: Colors.danger }}
+          >
+            {ending ? <Loader2 size={18} className="animate-spin" /> : <PhoneOff size={18} />}
+            {ending ? "Ending…" : "End Meeting"}
+          </button>
+        )}
       </div>
+
+      {/* Real-time notice modal when doctor opens AI Scribe */}
+      {!isDoctor && call.remoteScribeNotice && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 text-slate-800 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
+                <Captions size={22} />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">AI Scribe Activated</h3>
+                <p className="text-xs text-slate-500">Live Consultation Note-Taking</p>
+              </div>
+            </div>
+            <p className="mt-3.5 text-xs sm:text-sm leading-relaxed text-slate-600">
+              <strong>{otherName}</strong> has opened AI Scribe to assist in capturing and drafting clinical notes for this consultation. All notes will be reviewed, edited, and verified by your physician.
+            </p>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={call.dismissRemoteScribeNotice}
+                className="rounded-full bg-teal-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 cursor-pointer"
+              >
+                Understood
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

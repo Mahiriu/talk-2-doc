@@ -6,12 +6,15 @@ import {
   Bell,
   Menu,
   X,
+  CircleHelp,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
+import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
+import ExploreMenu from "./ExploreMenu";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -53,17 +56,19 @@ const PATIENT_NAV_ITEMS = [
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
 
+// `tip` is the tooltip: these links already show their name, so it says
+// where each one leads instead of repeating it.
 const GUEST_LINKS = [
-  { key: "login", label: "Log In", to: "/login" },
-  { key: "register", label: "Register", to: "/patient-register" },
-  { key: "doctor-register", label: "Are you a Doctor?", to: "/doctor-register", pill: true },
+  { key: "login", label: "Log In", to: "/login", tip: "Log in to your account" },
+  { key: "register", label: "Register", to: "/patient-register", tip: "Create a patient account" },
+  { key: "doctor-register", label: "Are you a Doctor?", to: "/doctor-register", pill: true, tip: "Register as a doctor" },
 ];
 
 function NavBadge({ count }) {
   if (!count) return null;
   return (
     <span
-      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+      className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
       style={{ background: "#dc2626" }}
     >
       {count > 9 ? "9+" : count}
@@ -81,18 +86,21 @@ function NavIcon({ label, Icon, to, active, badge }) {
           ? "text-slate-600 hover:bg-white/70 hover:text-teal-600"
           : "cursor-not-allowed text-slate-400"
       }`}
-      title={to ? label : `${label} (coming soon)`}
     >
       <Icon size={18} />
       <NavBadge count={badge} />
     </span>
   );
+  // t2d-tip + data-tip draw the tooltip under the icon (see index.css). It
+  // replaces the browser's own `title` tooltip, which would show as well.
   return to ? (
-    <Link to={to} aria-label={label}>
+    <Link to={to} aria-label={label} data-tip={label} className="t2d-tip inline-flex rounded-full">
       {content}
     </Link>
   ) : (
-    <span aria-disabled="true">{content}</span>
+    <span aria-disabled="true" data-tip={`${label} (coming soon)`} className="t2d-tip inline-flex rounded-full">
+      {content}
+    </span>
   );
 }
 
@@ -106,7 +114,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
       {label}
       {badge > 0 && (
         <span
-          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+          className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[0.625rem] font-semibold text-white"
           style={{ background: "#dc2626" }}
         >
           {badge > 9 ? "9+" : badge}
@@ -136,6 +144,7 @@ export default function Navbar({ active }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const rootRef = useRef(null);
+  const { openGuide } = useUserGuide();
 
   const rawUser = isAuthenticated() ? getCurrentUser() : null;
   // Only patient/doctor sessions get the authed nav. A staff (or any other
@@ -151,10 +160,12 @@ export default function Navbar({ active }) {
 
   useEffect(() => {
     function handleOutsideClick(e) {
-      if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
+      // Only the menu itself and the button that toggles it count as
+      // "inside" — anywhere else, the rest of the navbar included, closes it.
+      if (!e.target.closest?.("[data-nav-menu]")) setMenuOpen(false);
     }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, []);
 
   useEffect(() => {
@@ -177,10 +188,13 @@ export default function Navbar({ active }) {
   return (
     <header
       ref={rootRef}
-      className="sticky top-0 z-40 border-b border-white/60 bg-[#d9ebef]/90 shadow-sm backdrop-blur"
+      className="sticky top-0 z-40 border-b border-slate-200/70 shadow-xs"
+      style={{ backgroundColor: "#D9EBEF" }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link to="/" className="shrink-0" onClick={() => setMenuOpen(false)}>
+        {/* Logged-in users can't return to the landing page (see LandingRoute
+            in App.jsx), so their logo goes to their dashboard instead. */}
+        <Link to={user ? navItems[0].to : "/"} className="shrink-0" onClick={() => setMenuOpen(false)}>
           <LogoDisplay />
         </Link>
 
@@ -188,6 +202,9 @@ export default function Navbar({ active }) {
             clustered together on the right instead of `justify-between`
             spreading them apart on wide screens. */}
         <div className="flex items-center gap-4">
+          {/* Guests only: site links from the footer, as their own control
+              rather than extra rows in the mobile hamburger menu. */}
+          {!authed && <ExploreMenu onOpen={() => setMenuOpen(false)} />}
           <nav className="hidden items-center gap-2 sm:flex">
             {authed
               ? navItems.map(({ key, label, Icon, to }) => (
@@ -204,15 +221,30 @@ export default function Navbar({ active }) {
                   <Link
                     key={l.key}
                     to={l.to}
+                    data-tip={l.tip}
                     className={
                       l.pill
-                        ? "ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
-                        : "rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
+                        ? "t2d-tip ml-2 rounded-full border border-teal-400 px-4 py-1.5 text-sm font-medium text-teal-600 transition hover:bg-teal-50"
+                        : "t2d-tip rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-white/70 hover:text-teal-600"
                     }
                   >
                     {l.label}
                   </Link>
                 ))}
+            {/* Opens the User Guide. data-guide lets the tour's last step
+                point back at this button ("find the guide again here"). */}
+            {authed && (
+              <button
+                type="button"
+                onClick={openGuide}
+                aria-label="User Guide"
+                data-tip="User Guide"
+                data-guide="nav-guide"
+                className="t2d-tip flex items-center justify-center rounded-full p-2 text-slate-600 transition hover:bg-white/70 hover:text-teal-600"
+              >
+                <CircleHelp size={18} />
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-3">
@@ -222,6 +254,8 @@ export default function Navbar({ active }) {
               onClick={() => setMenuOpen((v) => !v)}
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
+              data-guide="nav-menu"
+              data-nav-menu
               className="text-slate-700 sm:hidden"
             >
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
@@ -232,7 +266,10 @@ export default function Navbar({ active }) {
 
       {/* Mobile dropdown */}
       {menuOpen && (
-        <div className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden">
+        <div
+          data-nav-menu
+          className="absolute right-4 top-full z-20 mt-1 w-60 rounded-xl border border-[#eef0f2] bg-white p-2 shadow-lg sm:hidden"
+        >
           {authed
             ? navItems.map(({ key, label, Icon, to }) => (
                 <MobileItem
@@ -255,6 +292,19 @@ export default function Navbar({ active }) {
                   {l.label}
                 </Link>
               ))}
+          {authed && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openGuide();
+              }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <CircleHelp size={18} />
+              User Guide
+            </button>
+          )}
         </div>
       )}
     </header>

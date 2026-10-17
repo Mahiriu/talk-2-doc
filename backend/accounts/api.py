@@ -1,30 +1,49 @@
 import logging
 import random
 import re
+import secrets
+import string
+import urllib.parse
+from collections import Counter
 from datetime import timedelta
+import requests
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
+from ninja.throttling import AnonRateThrottle
+from google.oauth2 import id_token as google_id_token
+from google.auth.transport import requests as google_requests
 from .schemas import (
-    PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
-    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema,
+    PatientRegisterSchema, DoctorRegisterSchema, LicenseScanOutSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
+    DoctorFilterOptionsSchema,
+    PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
+    GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
+    ParentalConsentSchema, ParentalConsentOutSchema,
+    VerifyEmailSchema, ResendVerificationSchema,
+    SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
+    DeletionRequestReviewSchema, DeletionRequestOutSchema, OnlineDoctorsOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest, online_cutoff
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.tokens import RefreshToken
 from django.conf import settings
 from django.contrib.auth.hashers import make_password, check_password as verify_hashed_value
 from django.core.mail import send_mail
+from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
 from django.db import transaction
 from django.db.models import Q, Count
 from django.utils import timezone
 from appointments.models import Appointment
 from doctors.models import DoctorLicense
+from doctors.image_utils import clean_license_image
+from doctors.license_ocr import read_license
 from core.models import ActivityLog
 from core.services import log_activity
+from notifications.models import Notification
+from notifications.services import notify
 
 router = Router()
 
@@ -49,22 +68,70 @@ OTP_LENGTH = 6
 OTP_TTL_MINUTES = 10
 
 def _generate_otp():
-    return f"{random.randint(0, 10 ** OTP_LENGTH - 1):0{OTP_LENGTH}d}"
+    return "".join(secrets.choice(string.digits) for _ in range(OTP_LENGTH))
 
-def _send_otp_email(user, code):
+PASSWORD_RESET_SALT = "talk2doc-password-reset"
+
+def _generate_password_reset_token(user):
+    signer = TimestampSigner(salt=PASSWORD_RESET_SALT)
+    return signer.sign(f"{user.pk}:{user.email}")
+
+def _verify_password_reset_token(token, user):
+    signer = TimestampSigner(salt=PASSWORD_RESET_SALT)
+    max_age_seconds = OTP_TTL_MINUTES * 60
+    token_str = (token or "").strip()
+    try:
+        try:
+            raw_val = signer.unsign(token_str, max_age=max_age_seconds)
+        except BadSignature:
+            if " " in token_str:
+                raw_val = signer.unsign(token_str.replace(" ", "+"), max_age=max_age_seconds)
+            else:
+                raise
+        user_id_str, email = raw_val.split(":", 1)
+        return int(user_id_str) == user.pk and email.lower() == user.email.lower()
+    except (BadSignature, SignatureExpired, ValueError):
+        return False
+
+def _send_otp_email(user, code, token=None):
+    if not token:
+        token = _generate_password_reset_token(user)
+    safe_email = urllib.parse.quote(user.email)
+    safe_token = urllib.parse.quote(token)
+    reset_url = f"{settings.FRONTEND_URL}/login?reset_flow=true&token={safe_token}&email={safe_email}"
+    name = user.first_name or "there"
+
+    # HTML version displays "Reset Password" and hides the long URL
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>We received a request to reset your Talk2Doc password for {user.email}.</p>"
+        f"<p>Your 6-digit verification code is: <strong>{code}</strong></p>"
+        f"<p>To reset your password, click the link below to return to the reset password page:<br>"
+        f"<a href=\"{reset_url}\">Reset Password</a></p>"
+        f"<p>Then enter the 6-digit code (<strong>{code}</strong>) to set your new password.</p>"
+        f"<p>This code and link will expire in {OTP_TTL_MINUTES} minutes. If you didn't request a "
+        f"password reset, you can safely ignore this email — your password won't change.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+
     message = (
-        f"Hi {user.first_name or 'there'},\n\n"
-        f"Your Talk2Doc password reset code is: {code}\n\n"
-        f"This code expires in {OTP_TTL_MINUTES} minutes. If you didn't request a "
-        "password reset, you can ignore this email — your password won't change.\n\n"
+        f"Hi {name},\n\n"
+        f"We received a request to reset your Talk2Doc password for {user.email}.\n\n"
+        f"Your 6-digit verification code is: {code}\n\n"
+        f"To reset your password, click the link below to return to the reset password page:\n"
+        f"{reset_url}\n\n"
+        f"Then enter the 6-digit code ({code}) to set your new password.\n\n"
+        f"This code and link will expire in {OTP_TTL_MINUTES} minutes. If you didn't request a "
+        "password reset, you can safely ignore this email — your password won't change.\n\n"
         "— Talk2Doc"
     )
     try:
         send_mail(
-            "Your Talk2Doc password reset code",
+            "Your Talk2Doc password reset code and link",
             message,
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
+            html_message=html_message,
             fail_silently=False,
         )
         return True
@@ -72,9 +139,55 @@ def _send_otp_email(user, code):
         logger.exception("Failed to send password reset email to user %s", user.id)
         return False
 
-def _find_user_by_identifier(identifier):
-    identifier = identifier.strip()
-    return User.objects.filter(email__iexact=identifier).first() or User.objects.filter(phone=identifier).first()
+VERIFICATION_SALT = "talk2doc-account-verification"
+VERIFICATION_TOKEN_TTL_MINUTES = 10
+
+def _generate_verification_token(user):
+    signer = TimestampSigner(salt=VERIFICATION_SALT)
+    return signer.sign(f"{user.pk}:{user.email}")
+
+def _send_verification_email(user):
+    token = _generate_verification_token(user)
+    safe_token = urllib.parse.quote(token)
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={safe_token}"
+    name = user.first_name or "there"
+
+    # HTML version displays "Verify Account" and hides the long URL
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>Thank you for registering with Talk2Doc!</p>"
+        f"<p>Please verify your account by clicking the link below:<br>"
+        f"<a href=\"{verify_url}\">Verify Account</a></p>"
+        f"<p>This link will expire in {VERIFICATION_TOKEN_TTL_MINUTES} minutes. If you did not create "
+        f"an account, you can safely ignore this email.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+
+    message = (
+        f"Hi {name},\n\n"
+        f"Thank you for registering with Talk2Doc!\n\n"
+        f"Please verify your account by clicking the link below:\n"
+        f"{verify_url}\n\n"
+        f"This link will expire in {VERIFICATION_TOKEN_TTL_MINUTES} minutes. If you did not create "
+        "an account, you can safely ignore this email.\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Verify your Talk2Doc account",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Failed to send verification email to user %s", user.id)
+        return False
+
+def _find_user_by_email(email):
+    return User.objects.filter(email__iexact=email.strip()).first()
 
 def _active_otp_for(user):
     if user is None:
@@ -90,12 +203,19 @@ API Endpoints
 
 GET /doctors/{id}       - search for a doctor
 GET /doctors            - list all doctors in row of 10 (paginated)
+GET /doctors/online     - which of the given doctor ids (?ids=1,2,3) are online right now
+
+POST /me/heartbeat      - activity status: the caller's app is open (marks them online)
+POST /me/offline        - activity status: the caller is logging out (marks them offline)
+POST /me/guide-complete - the caller finished or skipped the User Guide tour
 
 POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
 POST /login             - doctor and patient login
+POST /google-auth       - Google sign-in/sign-up for patients and doctors
+POST /me/link-google    - link Google sign-in to the caller's already-authenticated account
 
-POST /forgot-password/request     - request a password-reset code (email or phone)
+POST /forgot-password/request     - request a password-reset code by email
 POST /forgot-password/verify-otp  - check a reset code without consuming it
 POST /forgot-password/confirm     - verify the reset code and set a new password
 
@@ -103,9 +223,10 @@ POST  /staff/login       - staff/admin login (separate portal, never patients/do
 GET   /staff/dashboard   - staff/admin dashboard stats
 PATCH /staff/me/profile  - staff updates own editable fields
 
-GET   /patients/me/profile        - patient views own profile
-PATCH /patients/me/profile        - patient updates own editable fields
-POST  /patients/me/profile/photo  - patient uploads/replaces profile picture
+GET   /patients/me/profile             - patient views own profile
+PATCH /patients/me/profile             - patient updates own editable fields
+POST  /patients/me/profile/photo       - patient uploads/replaces profile picture
+POST  /patients/me/parental-consent    - patient (minor) submits guardian consent + ID
 
 POST  /me/change-password         - doctor or patient changes their own password
 
@@ -121,31 +242,93 @@ def _require_staff(request):
     if request.user.role != "staff":
         raise HttpError(403, "Only staff can perform this action")
 
+@router.get("/me", response=UserOutSchema, auth=JWTAuth())
+def get_my_user(request):
+    return request.user
+
+# Activity status. queryset.update() rather than save() on purpose: a ping
+# every 45s shouldn't bump the user's updated_at or rewrite the whole row.
+@router.post("/me/heartbeat", auth=JWTAuth())
+def presence_heartbeat(request):
+    User.objects.filter(pk=request.user.pk).update(last_seen_at=timezone.now())
+    return {"online": True}
+
+@router.post("/me/offline", auth=JWTAuth())
+def presence_offline(request):
+    User.objects.filter(pk=request.user.pk).update(last_seen_at=None)
+    return {"online": False}
+
+@router.post("/me/guide-complete", response=UserOutSchema, auth=JWTAuth())
+def complete_user_guide(request):
+    user = request.user
+    if user.guide_completed_at is None:
+        user.guide_completed_at = timezone.now()
+        user.save(update_fields=["guide_completed_at"])
+    return user
 
 # patient registration
 @router.post("/register/patient", response=TokenOutSchema)
-def register_patient(request, data: PatientRegisterSchema):
-
+def register_patient(
+    request,
+    data: PatientRegisterSchema = Form(...),
+    id_front: UploadedFile | None = File(None),
+    id_back: UploadedFile | None = File(None),
+):
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
-    
-    user = User.objects.create_user(
-        username=data.email,
-        email=data.email,
-        password=data.password,
-        first_name=data.first_name,
-        last_name=data.last_name,
-        date_of_birth=data.date_of_birth,
-        phone=data.phone,
-        role=User.Role.PATIENT,
-    )
-    Patient.objects.create(user=user)
+
+    if data.date_of_birth > timezone.localdate():
+        raise HttpError(400, "Date of birth cannot be in the future.")
+
+    front_file = id_front or getattr(data, "id_front", None)
+    back_file = id_back or getattr(data, "id_back", None)
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=data.email,
+            email=data.email,
+            password=data.password,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            date_of_birth=data.date_of_birth,
+            phone=data.phone,
+            role=User.Role.PATIENT,
+        )
+        Patient.objects.create(
+            user=user,
+            id_type=data.id_type or "",
+            id_front=front_file,
+            id_back=back_file,
+        )
+    _send_verification_email(user)
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
         "refresh": str(refresh),
         "user": user,
     }
+
+# Reads a PRC ID before the account exists, so Step 2 of DoctorRegister can
+# auto-fill the license fields. Public by necessity, hence the throttle: each
+# call is a paid OpenAI request. Nothing is saved here — the photos are
+# uploaded again with the actual registration.
+@router.post(
+    "/register/doctor/scan-license",
+    response=LicenseScanOutSchema,
+    throttle=[AnonRateThrottle("5/m")],
+)
+def scan_doctor_license(
+    request,
+    license_front: UploadedFile = File(...),
+    license_back: UploadedFile = File(...),
+):
+    front = clean_license_image(license_front, "front")
+    back = clean_license_image(license_back, "back")
+    try:
+        return read_license(front.read(), back.read())
+    except requests.RequestException:
+        logger.exception("License scan failed")
+        raise HttpError(502, "We couldn't read your license right now. Please enter the details manually.")
 
 # doctor registration
 @router.post("/register/doctor", response=TokenOutSchema)
@@ -158,6 +341,17 @@ def register_doctor(
     if User.objects.filter(email__iexact=data.email).exists():
         raise HttpError(409, "Email already registered")
 
+    license_num = (data.license_number or data.registration_number or "").strip()
+    reg_num = (data.registration_number or data.license_number or "").strip()
+
+    if license_num and (not license_num.isdigit() or len(license_num) > 7):
+        raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+    if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
+        raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+
+    license_front = clean_license_image(license_front, "front")
+    license_back = clean_license_image(license_back, "back")
+
     with transaction.atomic():
         user = User.objects.create_user(
             username=data.email,
@@ -169,11 +363,11 @@ def register_doctor(
             phone=data.phone,
             role=User.Role.DOCTOR,
         )
-        doctor = Doctor.objects.create(user=user)
+        doctor = Doctor.objects.create(user=user, practice_location=data.practice_location)
         DoctorLicense.objects.create(
             doctor=doctor,
-            license_number=data.license_number,
-            registration_number=data.registration_number,
+            license_number=license_num,
+            registration_number=reg_num,
             license_image=license_front,
             license_image_back=license_back,
             registration_date=data.registration_date,
@@ -181,6 +375,16 @@ def register_doctor(
             expiry_date=data.expiry_date,
             issuing_authority="",
         )
+        for staff_user in User.objects.filter(role=User.Role.STAFF):
+            notify(
+                recipient=staff_user,
+                notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+                title="Verification Requirements Submitted",
+                body=f"Dr. {user.get_full_name()} submitted requirements for verification.",
+                link=f"/admin-verifications/{doctor.id}",
+                is_urgent=True,
+            )
+    _send_verification_email(user)
     refresh = RefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
@@ -199,6 +403,13 @@ def login(request, data: LoginSchema):
             log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
         raise HttpError(401, "Invalid Credentials")
 
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
+
+    if not user.is_verified:
+        raise HttpError(403, "Please verify your email address before logging in.")
+
     # Keeps the staff portal fully separate: a staff account with a correct
     # password still can't land on the patient/doctor dashboard from here.
     if user.role == User.Role.STAFF:
@@ -213,6 +424,145 @@ def login(request, data: LoginSchema):
     }
 
 
+# Google sign-in/sign-up. `data.role` ("patient"/"doctor") is only sent by the
+# Register pages — the Login page omits it, since it only signs in to an
+# account that already exists. Staff accounts never go through Google.
+@router.post("/google-auth", response=GoogleAuthOutSchema)
+def google_auth(request, data: GoogleAuthSchema):
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HttpError(500, "Google sign-in isn't configured yet.")
+
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            data.credential, google_requests.Request(), settings.GOOGLE_CLIENT_ID
+        )
+    except ValueError:
+        raise HttpError(400, "Invalid Google credential")
+
+    email = idinfo.get("email")
+    if not email:
+        raise HttpError(400, "Invalid Google credential")
+    google_id = idinfo.get("sub")
+
+    user = User.objects.filter(email__iexact=email).first()
+
+    if user is not None:
+        if user.is_suspended:
+            reason = user.suspension_reason or "Account suspended by administrator."
+            raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
+        if user.role == User.Role.STAFF:
+            raise HttpError(403, "Staff accounts must log in from the staff portal")
+        
+        updated = False
+        if not user.google_id:
+            user.google_id = google_id
+            user.auth_provider = "google"
+            updated = True
+            
+        given_name = idinfo.get("given_name")
+        family_name = idinfo.get("family_name")
+        if not given_name and idinfo.get("name"):
+            parts = idinfo.get("name").split(maxsplit=1)
+            given_name = parts[0]
+            family_name = parts[1] if len(parts) > 1 else ""
+
+        if not user.first_name and given_name:
+            user.first_name = given_name
+            updated = True
+        if not user.last_name and family_name:
+            user.last_name = family_name
+            updated = True
+        if not user.profile_picture and idinfo.get("picture"):
+            user.profile_picture = idinfo.get("picture")
+            updated = True
+            
+        if updated:
+            user.save(update_fields=["google_id", "auth_provider", "first_name", "last_name", "profile_picture"])
+
+        log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in with Google")
+        refresh = RefreshToken.for_user(user)
+        return {
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+            "user": user,
+            "needs_license": False,
+        }
+
+    if data.role not in (User.Role.PATIENT, User.Role.DOCTOR):
+        raise HttpError(404, "No account found for that Google email. Please sign up first.")
+
+    with transaction.atomic():
+        given_name = idinfo.get("given_name")
+        family_name = idinfo.get("family_name")
+        if not given_name and idinfo.get("name"):
+            parts = idinfo.get("name").split(maxsplit=1)
+            given_name = parts[0]
+            family_name = parts[1] if len(parts) > 1 else ""
+
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            first_name=given_name or "",
+            last_name=family_name or "",
+            role=data.role,
+            google_id=google_id,
+            auth_provider="google",
+            is_verified=True,
+            profile_picture=idinfo.get("picture", ""),
+        )
+        needs_license = data.role == User.Role.DOCTOR
+        if data.role == User.Role.PATIENT:
+            Patient.objects.create(user=user)
+        else:
+            Doctor.objects.create(user=user)
+
+    refresh = RefreshToken.for_user(user)
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "user": user,
+        "needs_license": needs_license,
+    }
+
+
+# Link Google sign-in to an already-authenticated patient/doctor account (the
+# "Quick Log In" button in Settings). Unlike /google-auth, this never logs
+# anyone in or creates an account — it only attaches a google_id to the
+# caller's own account, and only if the verified Google email matches it, so
+# one account can't be linked to someone else's Google identity.
+@router.post("/me/link-google", response=UserOutSchema, auth=JWTAuth())
+def link_google_account(request, data: GoogleLinkSchema):
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HttpError(500, "Google sign-in isn't configured yet.")
+
+    user = request.user
+    if user.role == User.Role.STAFF:
+        raise HttpError(403, "Staff accounts can't link Google sign-in")
+
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            data.credential, google_requests.Request(), settings.GOOGLE_CLIENT_ID
+        )
+    except ValueError:
+        raise HttpError(400, "Invalid Google credential")
+
+    email = idinfo.get("email")
+    if not email:
+        raise HttpError(400, "Invalid Google credential")
+    if email.lower() != user.email.lower():
+        raise HttpError(400, "That Google account's email doesn't match your account email.")
+
+    google_id = idinfo.get("sub")
+    if User.objects.exclude(pk=user.pk).filter(google_id=google_id).exists():
+        raise HttpError(409, "That Google account is already linked to another user.")
+
+    user.google_id = google_id
+    user.auth_provider = "google"
+    user.save(update_fields=["google_id", "auth_provider"])
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Linked Google account")
+    return user
+
+
 # staff/admin login — the mirror image of the guard in login(): a correct
 # password for a patient/doctor account is rejected here too.
 @router.post("/staff/login", response=TokenOutSchema)
@@ -225,6 +575,10 @@ def login_staff(request, data: StaffLoginSchema):
 
     if user.role != User.Role.STAFF:
         raise HttpError(403, "This portal is for staff accounts only")
+
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
 
     log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
     refresh = RefreshToken.for_user(user)
@@ -241,9 +595,12 @@ def login_staff(request, data: StaffLoginSchema):
 # previous frontend-only mock that discarded the new password entirely.
 @router.post("/forgot-password/request")
 def request_password_reset(request, data: ForgotPasswordRequestSchema):
-    user = _find_user_by_identifier(data.identifier)
+    if data.credential_email and data.email.strip().lower() != data.credential_email.strip().lower():
+        raise HttpError(400, f"Email does not match login credential ({data.credential_email}).")
+
+    user = _find_user_by_email(data.email)
     if user is None:
-        raise HttpError(404, "No account found with that email or phone number.")
+        return {"detail": "If an account with that email exists, a verification code and link have been sent."}
 
     # Only the most recently requested code should ever work.
     PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
@@ -254,18 +611,26 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
         expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
     )
 
-    if not _send_otp_email(user, code) and not settings.DEBUG:
+    token = _generate_password_reset_token(user)
+    if not _send_otp_email(user, code, token) and not settings.DEBUG:
         raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
 
-    response = {"detail": "Verification code sent."}
-    if settings.DEBUG:
+    response = {"detail": "Verification code and link sent."}
+    # Only surface the code directly when there's no real mail provider behind
+    # it (console backend) - once EMAIL_HOST_USER is set, codes only ever go
+    # out via the actual email, same as production.
+    if settings.DEBUG and settings.EMAIL_BACKEND.endswith("console.EmailBackend"):
         response["debug_otp"] = code
     return response
 
 
 @router.post("/forgot-password/verify-otp")
 def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
-    user = _find_user_by_identifier(data.identifier)
+    user = _find_user_by_email(data.email)
+    if user is None:
+        raise HttpError(400, "Invalid or expired code.")
+    if data.token and not _verify_password_reset_token(data.token, user):
+        raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
@@ -274,13 +639,17 @@ def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
 
 @router.post("/forgot-password/confirm")
 def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
-    user = _find_user_by_identifier(data.identifier)
+    user = _find_user_by_email(data.email)
+    if user is None:
+        raise HttpError(400, "Invalid or expired reset request.")
+    if data.token and not _verify_password_reset_token(data.token, user):
+        raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
     if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
         raise HttpError(400, "Invalid or expired code.")
 
     if user.check_password(data.new_password):
-        raise HttpError(400, "Your new password must be different from your current password.")
+        raise HttpError(400, "That's your current password. Please choose a new one.")
 
     missing = _password_rule_errors(data.new_password)
     if missing:
@@ -293,6 +662,53 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     return {"detail": "Password updated successfully"}
 
 
+# Email verification (unauthenticated: verifies token sent upon registration)
+@router.post("/verify-email")
+def verify_email(request, data: VerifyEmailSchema):
+    signer = TimestampSigner(salt=VERIFICATION_SALT)
+    max_age_seconds = VERIFICATION_TOKEN_TTL_MINUTES * 60
+
+    token_str = (data.token or "").strip()
+    try:
+        try:
+            raw_val = signer.unsign(token_str, max_age=max_age_seconds)
+        except BadSignature:
+            # When token query params are decoded by browsers, '+' in email addresses may become ' '
+            if " " in token_str:
+                raw_val = signer.unsign(token_str.replace(" ", "+"), max_age=max_age_seconds)
+            else:
+                raise
+        user_id_str, email = raw_val.split(":", 1)
+        user = User.objects.filter(pk=int(user_id_str), email__iexact=email).first()
+        if not user:
+            raise HttpError(400, "Invalid verification token.")
+    except SignatureExpired:
+        raise HttpError(400, "Verification link has expired. Please request a new one.")
+    except (BadSignature, ValueError):
+        raise HttpError(400, "Invalid or broken verification token.")
+
+    if not user.is_verified:
+        user.is_verified = True
+        user.email_verified_at = timezone.now()
+        user.save(update_fields=["is_verified", "email_verified_at"])
+        log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Verified email address")
+
+    return {"detail": "Account verified successfully."}
+
+
+@router.post("/resend-verification")
+def resend_verification(request, data: ResendVerificationSchema):
+    user = _find_user_by_email(data.email)
+    if user is None:
+        return {"detail": "If an account with that email exists, a verification link has been sent."}
+
+    if user.is_verified:
+        return {"detail": "This account is already verified."}
+
+    _send_verification_email(user)
+    return {"detail": "Verification email sent. Please check your inbox."}
+
+
 # staff/admin dashboard — every figure here is a real query; anything the
 # app has no real data for (deletion history, infra monitoring, per-channel
 # consultation breakdown) is either genuinely empty/honest or left out
@@ -303,6 +719,8 @@ def get_staff_dashboard(request):
 
     total_patients = Patient.objects.count()
     total_doctors = Doctor.objects.count()
+    verified_doctors = Doctor.objects.filter(verification_status=True).count()
+    unverified_doctors = total_doctors - verified_doctors
     total_appointments = Appointment.objects.count()
     deleted_accounts = AccountDeletionLog.objects.count()
 
@@ -321,13 +739,12 @@ def get_staff_dashboard(request):
         # supported on Windows, so the day number is appended manually.
         appointment_trend.append({"label": f"{d.strftime('%b')} {d.day}", "count": counts_by_date.get(d, 0)})
 
-    specialization_rows = (
-        Doctor.objects.exclude(specialization="")
-        .values("specialization")
-        .annotate(count=Count("id"))
-        .order_by("-count")[:8]
-    )
-    specializations = [{"label": row["specialization"], "count": row["count"]} for row in specialization_rows]
+    # A doctor can hold several comma-separated specializations, so each one
+    # is counted on its own rather than grouping by the combined string.
+    specialization_counts = Counter()
+    for value in Doctor.objects.exclude(specialization="").values_list("specialization", flat=True):
+        specialization_counts.update({part.strip() for part in value.split(",") if part.strip()})
+    specializations = [{"label": label, "count": count} for label, count in specialization_counts.most_common(8)]
 
     role_counts = {row["role"]: row["n"] for row in User.objects.values("role").annotate(n=Count("id"))}
     user_overview = {
@@ -342,7 +759,12 @@ def get_staff_dashboard(request):
     return {
         "stats": {
             "total_patients": {"value": str(total_patients), "sub": "All registered patients"},
-            "total_doctors": {"value": str(total_doctors), "sub": "All registered doctors"},
+            "total_doctors": {
+                "value": str(total_doctors),
+                "sub": "All registered doctors",
+                "verified": verified_doctors,
+                "unverified": unverified_doctors,
+            },
             "total_appointments": {"value": str(total_appointments), "sub": "All time"},
             "deleted_accounts": {"value": str(deleted_accounts), "sub": "Logged deletions"},
         },
@@ -378,6 +800,58 @@ def update_my_staff_profile(request, data: StaffProfileUpdateSchema):
     return user
 
 
+@router.get("/staff/patient-ids", auth=JWTAuth())
+def list_patient_submitted_ids(request):
+    _require_staff(request)
+    patients = Patient.objects.select_related("user").prefetch_related("parental_consent").order_by("-user__created_at")
+    results = []
+    today = timezone.localdate()
+    for p in patients:
+        u = p.user
+        consent = getattr(p, "parental_consent", None)
+        consent_front = consent.id_image_front.url if (consent and consent.id_image_front) else None
+        consent_back = consent.id_image_back.url if (consent and consent.id_image_back) else None
+        patient_front = p.id_front.url if p.id_front else None
+        patient_back = p.id_back.url if p.id_back else None
+        has_id = bool(patient_front or patient_back or consent_front or consent_back)
+
+        dob = u.date_of_birth
+        age = None
+        is_minor = False
+        if dob:
+            age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+            is_minor = age < 18
+        elif consent:
+            is_minor = True
+
+        results.append({
+            "id": p.id,
+            "user_id": u.id,
+            "patient_name": f"{u.first_name} {u.last_name}".strip() or u.username or "Unnamed Patient",
+            "email": u.email,
+            "phone": u.phone or "—",
+            "date_of_birth": str(dob) if dob else "—",
+            "age": age,
+            "is_minor": is_minor,
+            "is_suspended": u.is_suspended,
+            "suspension_reason": u.suspension_reason,
+            "is_active": u.is_active,
+            "is_deleted": not u.is_active,
+            "has_consent": bool(consent and consent.consent_given),
+            "id_type": p.id_type or (consent.get_id_type_display() if consent else "—"),
+            "id_front": patient_front or consent_front,
+            "id_back": patient_back or consent_back,
+            "guardian_id_front": consent_front,
+            "guardian_id_back": consent_back,
+            "has_id": has_id,
+            "guardian_name": consent.guardian_name if consent else None,
+            "family_role": consent.get_family_role_display() if consent else None,
+            "consent_date": consent.created_at.isoformat() if (consent and consent.created_at) else None,
+            "registered_on": u.created_at.isoformat() if u.created_at else None,
+        })
+    return results
+
+
 # change password (doctor or patient)
 @router.post("/me/change-password", auth=JWTAuth())
 def change_password(request, data: ChangePasswordSchema):
@@ -385,7 +859,7 @@ def change_password(request, data: ChangePasswordSchema):
     if not user.check_password(data.current_password):
         raise HttpError(400, "Current password is incorrect")
     if user.check_password(data.new_password):
-        raise HttpError(400, "Your new password must be different from your current password.")
+        raise HttpError(400, "That's your current password. Please choose a new one.")
     missing = _password_rule_errors(data.new_password)
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
@@ -395,33 +869,132 @@ def change_password(request, data: ChangePasswordSchema):
     return {"detail": "Password updated successfully"}
 
 
+# set a first password (doctor or patient who signed up/linked via Google and
+# has no password yet) — no current password to verify, unlike change_password
+# above, so this only proceeds for accounts that are actually password-less.
+@router.post("/me/set-password", auth=JWTAuth())
+def set_password(request, data: SetPasswordSchema):
+    user = request.user
+    if user.has_usable_password():
+        raise HttpError(400, "This account already has a password. Use change password instead.")
+    missing = _password_rule_errors(data.new_password)
+    if missing:
+        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
+
+    user.set_password(data.new_password)
+    user.save()
+    return {"detail": "Password set successfully"}
+
+
+def _bookable_doctors():
+    # Only staff-verified, non-suspended doctors with an enabled payout method,
+    # configured consultation rate(s), and active schedule slots are visible
+    # and bookable by patients. distinct() guards against joins duplicating rows.
+    return (
+        Doctor.objects.select_related("user")
+        .prefetch_related("affiliations")
+        .filter(
+            verification_status=True,
+            user__is_suspended=False,
+            payout_details__is_enabled=True,
+            consultation_rates__isnull=False,
+            consultation_rates__rate_amount__isnull=False,
+            availability_slots__is_active=True,
+        )
+        .exclude(
+            user__deletion_requests__status__in=[
+                AccountDeletionRequest.Status.PENDING,
+                AccountDeletionRequest.Status.APPROVED,
+            ]
+        )
+        .distinct()
+    )
+
+
 # doctor listing (all)
 @router.get("/doctors", response=list[DoctorOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_doctors(request, search: str = None, specialization: str = None):
-    # Only staff-verified doctors are visible/bookable here — an unverified
-    # doctor is limited to profile setup and shouldn't be discoverable or
-    # bookable by patients yet.
-    qs = Doctor.objects.select_related("user").filter(verification_status=True).order_by("id")
+    qs = _bookable_doctors().order_by("id")
 
     if search:
         qs = qs.filter(
             Q(user__first_name__icontains=search) |
             Q(user__last_name__icontains=search) |
             Q(practice_location__icontains=search) |
-            Q(specialization__icontains=search)
-        )
+            Q(specialization__icontains=search) |
+            # Any hospital the doctor practices at, not only the primary one.
+            Q(affiliations__hospital_name__icontains=search) |
+            Q(affiliations__location__icontains=search)
+        ).distinct()
     
     if specialization:
         qs = qs.filter(specialization__icontains=specialization)
-    
+
     return qs
+
+# Distinct specialization / practice-location values across bookable doctors,
+# so the patient-facing search dropdowns only offer options that actually
+# have a doctor behind them. Both fields are free text, so the raw values are
+# returned as-is and the frontend maps them onto its canonical labels (same
+# keyword matching it filters the doctor list with). Declared before
+# /doctors/{id} so the literal path is never mistaken for an id.
+@router.get("/doctors/filter-options", response=DoctorFilterOptionsSchema)
+def doctor_filter_options(request):
+    specializations = set()
+    locations = set()
+    # The (specialization, location) pairs are kept together too, so picking
+    # one filter can narrow the other to combinations a doctor actually has.
+    combinations = set()
+    # A doctor counts for every region they have a hospital in, not only
+    # their primary one, so each affiliation's location is its own row.
+    for doctor in _bookable_doctors().order_by():
+        specialization = doctor.specialization.strip()
+        doctor_locations = {doctor.practice_location.strip()} | {
+            a.location.strip() for a in doctor.affiliations.all()
+        }
+        doctor_locations.discard("")
+        if specialization:
+            specializations.add(specialization)
+        locations |= doctor_locations
+        for practice_location in doctor_locations or {""}:
+            if specialization or practice_location:
+                combinations.add((specialization, practice_location))
+    return {
+        "specializations": sorted(specializations),
+        "locations": sorted(locations),
+        "combinations": [
+            {"specialization": specialization, "location": practice_location}
+            for specialization, practice_location in sorted(combinations)
+        ],
+    }
+
+
+# Lightweight presence lookup so a page already showing doctors can refresh
+# just their online dots without refetching every profile, schedule and rate.
+# NOTE: must stay registered before "/doctors/{id}" below, which would
+# otherwise swallow "online" as an id.
+MAX_PRESENCE_IDS = 200
+
+@router.get("/doctors/online", response=OnlineDoctorsOutSchema)
+def list_online_doctors(request, ids: str = ""):
+    doctor_ids = [int(part) for part in ids.split(",") if part.strip().isdigit()][:MAX_PRESENCE_IDS]
+    if not doctor_ids:
+        return {"online_ids": []}
+    online_ids = Doctor.objects.filter(
+        id__in=doctor_ids,
+        verification_status=True,
+        user__is_suspended=False,
+        user__last_seen_at__gte=online_cutoff(),
+    ).values_list("id", flat=True)
+    return {"online_ids": list(online_ids)}
+
 
 # doctor listing (single)
 
 @router.get("/doctors/{id}", response=DoctorOutSchema)
 def get_doctor(request, id: int):
-    doctor = Doctor.objects.select_related("user").filter(id=id, verification_status=True).first()
+    doctor = _bookable_doctors().filter(id=id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return doctor
@@ -447,6 +1020,16 @@ def update_my_patient_profile(request, data: PatientProfileUpdateSchema):
     if data.phone is not None:
         user.phone = data.phone
     if data.date_of_birth is not None:
+        today = timezone.localdate()
+        if data.date_of_birth > today:
+            raise HttpError(400, "Date of birth cannot be in the future.")
+        if user.date_of_birth:
+            old_dob = user.date_of_birth
+            old_age = today.year - old_dob.year - ((today.month, today.day) < (old_dob.month, old_dob.day))
+            new_dob = data.date_of_birth
+            new_age = today.year - new_dob.year - ((today.month, today.day) < (new_dob.month, new_dob.day))
+            if old_age < 18 and new_age >= 18:
+                raise HttpError(400, "Updating birth date from minor to adult status requires administrative review.")
         user.date_of_birth = data.date_of_birth
     if data.email is not None and data.email.lower() != user.email.lower():
         if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
@@ -467,3 +1050,333 @@ def upload_patient_profile_photo(request, file: UploadedFile = File(...)):
     patient.user.save()
     log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile photo", ActivityLog.Status.WARNING)
     return patient
+
+
+# Parental consent (minor patients) — submitted right after registration, while
+# the patient is still briefly authenticated (see register_patient()). Re-submitting
+# replaces the existing record rather than erroring, so a failed upload can be retried.
+@router.post("/patients/me/parental-consent", response=ParentalConsentOutSchema, auth=JWTAuth())
+def submit_parental_consent(
+    request,
+    data: ParentalConsentSchema = Form(...),
+    id_front: UploadedFile = File(...),
+    id_back: UploadedFile = File(...),
+):
+    patient = _require_patient(request)
+    if data.family_role not in ParentalConsent.FamilyRole.values:
+        raise HttpError(400, "Invalid family role")
+    if data.id_type not in ParentalConsent.IdType.values:
+        raise HttpError(400, "Invalid ID type")
+    if not data.consent_given:
+        raise HttpError(400, "Consent is required")
+
+    consent, _ = ParentalConsent.objects.update_or_create(
+        patient=patient,
+        defaults=dict(
+            guardian_name=data.guardian_name.strip(),
+            family_role=data.family_role,
+            id_type=data.id_type,
+            id_image_front=id_front,
+            id_image_back=id_back,
+            consent_given=True,
+        ),
+    )
+    log_activity(patient.user, ActivityLog.Action.UPDATED_PROFILE, "Submitted parental consent", ActivityLog.Status.WARNING)
+    return consent
+
+
+# ---------------------------------------------------------------------------
+# Account Suspension (Staff only)
+# ---------------------------------------------------------------------------
+@router.post("/staff/users/{user_id}/suspend", auth=JWTAuth())
+def suspend_user(request, user_id: int, data: SuspendUserSchema):
+    _require_staff(request)
+    target = User.objects.filter(id=user_id).first()
+    if not target:
+        raise HttpError(404, "User not found")
+    if target.role == User.Role.STAFF:
+        raise HttpError(400, "Cannot suspend staff accounts")
+
+    reason = data.reason.strip() if data.reason else "Violation of terms or suspicious activity."
+    target.is_suspended = True
+    target.suspension_reason = reason
+    target.suspended_at = timezone.now()
+    target.save()
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.SUSPENDED_USER,
+        f"Suspended {target.role} account ({target.email}): {reason}",
+        ActivityLog.Status.WARNING,
+    )
+    return {"detail": f"Account for {target.email} has been suspended.", "is_suspended": True, "suspension_reason": reason}
+
+
+@router.post("/staff/users/{user_id}/unsuspend", auth=JWTAuth())
+def unsuspend_user(request, user_id: int):
+    _require_staff(request)
+    target = User.objects.filter(id=user_id).first()
+    if not target:
+        raise HttpError(404, "User not found")
+
+    target.is_suspended = False
+    target.suspension_reason = ""
+    target.suspended_at = None
+    target.save()
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.UNSUSPENDED_USER,
+        f"Unsuspended {target.role} account ({target.email})",
+        ActivityLog.Status.SUCCESS,
+    )
+    return {"detail": f"Account for {target.email} has been reactivated.", "is_suspended": False, "suspension_reason": ""}
+
+
+# ---------------------------------------------------------------------------
+# Account Deletion Requests (30-day grace period)
+# ---------------------------------------------------------------------------
+@router.post("/me/deletion-request", response=DeletionRequestOutSchema, auth=JWTAuth())
+def create_deletion_request(request, data: DeletionRequestCreateSchema):
+    user = request.user
+    if user.role == User.Role.STAFF:
+        raise HttpError(400, "Staff accounts cannot request deletion here")
+
+    scheduled_date = timezone.now() + timedelta(days=30)
+    req, _ = AccountDeletionRequest.objects.update_or_create(
+        user=user,
+        status=AccountDeletionRequest.Status.PENDING,
+        defaults={
+            "request_type": AccountDeletionRequest.RequestType.DELETION,
+            "reason": data.reason.strip(),
+            "scheduled_deletion_date": scheduled_date,
+            "cancellation_reason": "",
+            "cancelled_at": None,
+        },
+    )
+    log_activity(
+        user,
+        ActivityLog.Action.UPDATED_PROFILE,
+        f"Requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')})",
+        ActivityLog.Status.WARNING,
+    )
+
+    user_name = f"{user.first_name} {user.last_name}".strip() or user.username or user.email
+    reason_str = data.reason.strip() or "No reason provided"
+    admin_users = User.objects.filter(
+        Q(role=User.Role.STAFF) | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct()
+
+    for staff_user in admin_users:
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.DELETION_REQUESTED,
+            title="Account Deletion Requested",
+            body=f"{user.role.capitalize()} {user_name} requested account deletion (scheduled for {scheduled_date.strftime('%B %d, %Y')}). Reason: {reason_str}",
+            link="/admin-settings?section=deletion_requests",
+            is_urgent=True,
+        )
+        if staff_user.email:
+            _send_admin_deletion_request_email(staff_user, user, data.reason, scheduled_date)
+
+    return req
+
+
+def _send_admin_deletion_request_email(admin_user, requesting_user, reason, scheduled_date):
+    user_name = f"{requesting_user.first_name} {requesting_user.last_name}".strip() or requesting_user.username or requesting_user.email
+    admin_name = admin_user.first_name or "Administrator"
+    subject = f"[Talk2Doc Alert] Account Deletion Requested by {requesting_user.role.capitalize()} {user_name}"
+    scheduled_str = scheduled_date.strftime("%B %d, %Y")
+    reason_str = reason.strip() or "No reason provided"
+
+    html_message = (
+        f"<p>Hello {admin_name},</p>"
+        f"<p>A user has submitted an account deletion request under the Data Privacy Act of 2012 (RA 10173):</p>"
+        f"<ul>"
+        f"<li><strong>User:</strong> {user_name} ({requesting_user.email})</li>"
+        f"<li><strong>Role:</strong> {requesting_user.role.capitalize()}</li>"
+        f"<li><strong>Reason:</strong> {reason_str}</li>"
+        f"<li><strong>Scheduled Deletion Date:</strong> {scheduled_str} (30-day grace period)</li>"
+        f"</ul>"
+        f"<p>You can review and manage this request in the <a href=\"{settings.FRONTEND_URL}/admin-settings?section=deletion_requests\">Admin Deletion Requests Panel</a>.</p>"
+        f"<p>— Talk2Doc System</p>"
+    )
+
+    message = (
+        f"Hello {admin_name},\n\n"
+        f"A user has submitted an account deletion request under the Data Privacy Act of 2012 (RA 10173):\n\n"
+        f"User: {user_name} ({requesting_user.email})\n"
+        f"Role: {requesting_user.role.capitalize()}\n"
+        f"Reason: {reason_str}\n"
+        f"Scheduled Deletion Date: {scheduled_str} (30-day grace period)\n\n"
+        f"Review this request at: {settings.FRONTEND_URL}/admin-settings?section=deletion_requests\n\n"
+        f"— Talk2Doc System"
+    )
+    try:
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [admin_user.email],
+            html_message=html_message,
+            fail_silently=True,
+        )
+    except Exception:
+        logger.exception("Failed to send admin deletion notification email to %s", admin_user.email)
+
+
+def _send_user_deletion_rejected_email(user, admin_notes):
+    name = user.first_name or "there"
+    subject = "[Talk2Doc] Update regarding your Account Deletion Request"
+    notes_str = admin_notes.strip() or "No specific rationale was provided."
+
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>Your account deletion request has been reviewed by the Talk2Doc administrative team and was <strong>rejected</strong>.</p>"
+        f"<p><strong>Administrator Notes:</strong> {notes_str}</p>"
+        f"<p>Your account remains active and available for use. If you have questions or need further clarification, you may reach out to our support team.</p>"
+        f"<p>— Talk2Doc Team</p>"
+    )
+
+    message = (
+        f"Hi {name},\n\n"
+        f"Your account deletion request has been reviewed by the Talk2Doc administrative team and was rejected.\n\n"
+        f"Administrator Notes: {notes_str}\n\n"
+        f"Your account remains active and available for use. If you have questions or need further clarification, you may reach out to our support team.\n\n"
+        f"— Talk2Doc Team"
+    )
+    try:
+        send_mail(
+            subject,
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            html_message=html_message,
+            fail_silently=True,
+        )
+    except Exception:
+        logger.exception("Failed to send deletion rejected email to user %s", user.id)
+
+
+@router.get("/me/deletion-request", auth=JWTAuth())
+def get_my_deletion_request(request):
+    user = request.user
+    req = user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).first()
+    if not req:
+        return None
+    return {
+        "id": req.id,
+        "request_type": req.request_type,
+        "reason": req.reason,
+        "status": req.status,
+        "scheduled_deletion_date": req.scheduled_deletion_date.isoformat(),
+        "created_at": req.created_at.isoformat(),
+    }
+
+
+@router.post("/me/cancel-deletion", auth=JWTAuth())
+def cancel_deletion_request(request, data: DeletionRequestCancelSchema):
+    user = request.user
+    req = user.deletion_requests.filter(
+        status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
+    ).first()
+    if not req:
+        raise HttpError(404, "No active deletion request found")
+    if not data.cancellation_reason.strip():
+        raise HttpError(400, "Cancellation reason is required")
+
+    req.status = AccountDeletionRequest.Status.CANCELLED
+    req.cancellation_reason = data.cancellation_reason.strip()
+    req.cancelled_at = timezone.now()
+    req.save()
+
+    log_activity(
+        user,
+        ActivityLog.Action.CANCELLED_DELETION,
+        f"Cancelled account deletion: {data.cancellation_reason.strip()}",
+        ActivityLog.Status.SUCCESS,
+    )
+
+    user_name = f"{user.first_name} {user.last_name}".strip() or user.username or user.email
+    admin_users = User.objects.filter(
+        Q(role=User.Role.STAFF) | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct()
+    for staff_user in admin_users:
+        notify(
+            recipient=staff_user,
+            notification_type=Notification.NotificationType.DELETION_CANCELLED,
+            title="Account Deletion Cancelled",
+            body=f"{user.role.capitalize()} {user_name} cancelled their account deletion request. Reason: {data.cancellation_reason.strip() or 'None specified'}",
+            link="/admin-settings?section=deletion_requests",
+            is_urgent=False,
+        )
+
+    return {"detail": "Account deletion request has been cancelled."}
+
+
+@router.get("/staff/deletion-requests", response=list[DeletionRequestOutSchema], auth=JWTAuth())
+def list_deletion_requests(request):
+    _require_staff(request)
+    return AccountDeletionRequest.objects.select_related("user", "reviewed_by").order_by("-created_at")
+
+
+@router.post("/staff/deletion-requests/{id}/review", auth=JWTAuth())
+def review_deletion_request(request, id: int, data: DeletionRequestReviewSchema):
+    _require_staff(request)
+    req = AccountDeletionRequest.objects.select_related("user").filter(id=id).first()
+    if not req:
+        raise HttpError(404, "Deletion request not found")
+
+    if data.decision == "approved":
+        req.reviewed_by = request.user
+        req.reviewed_at = timezone.now()
+        req.admin_notes = data.admin_notes.strip()
+
+        # Account deletion: account remains active for the remaining 30 days unless user cancels
+        req.status = AccountDeletionRequest.Status.APPROVED
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Approved deletion request for {req.user.email} (scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')})",
+            ActivityLog.Status.WARNING,
+        )
+        notify(
+            recipient=req.user,
+            notification_type=Notification.NotificationType.DELETION_APPROVED,
+            title="Account Deletion Request Approved",
+            body=f"Your account deletion request has been approved. Scheduled deletion date: {req.scheduled_deletion_date.strftime('%B %d, %Y')}.",
+            link="/settings?section=deletion",
+            is_urgent=True,
+        )
+        return {"detail": f"Account deletion scheduled for {req.scheduled_deletion_date.strftime('%B %d, %Y')}. User remains active during the 30-day period."}
+    elif data.decision == "rejected":
+        req.status = AccountDeletionRequest.Status.REJECTED
+        req.reviewed_by = request.user
+        req.reviewed_at = timezone.now()
+        req.admin_notes = data.admin_notes.strip()
+        req.save()
+        log_activity(
+            request.user,
+            ActivityLog.Action.REVIEWED_DELETION,
+            f"Rejected deletion request for {req.user.email}: {data.admin_notes}",
+            ActivityLog.Status.SUCCESS,
+        )
+
+        # Notify the user that their account deletion request was rejected
+        reason_text = f" Reason: {data.admin_notes.strip()}" if data.admin_notes.strip() else ""
+        notify(
+            recipient=req.user,
+            notification_type=Notification.NotificationType.DELETION_REJECTED,
+            title="Account Deletion Request Rejected",
+            body=f"Your account deletion request has been reviewed and rejected by the administrator.{reason_text}",
+            link="/settings?section=deletion",
+            is_urgent=True,
+        )
+        if req.user.email:
+            _send_user_deletion_rejected_email(req.user, data.admin_notes)
+
+        return {"detail": "Request marked as rejected and user has been notified."}
+    return {"detail": f"Request marked as {req.status}."}

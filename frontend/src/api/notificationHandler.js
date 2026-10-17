@@ -1,9 +1,5 @@
 import api from "./axios";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
+import { extractError } from "./extractError";
 
 // Fired whenever this tab marks a notification (or a whole thread) read, so
 // the navbar bell can re-poll immediately instead of waiting out its normal

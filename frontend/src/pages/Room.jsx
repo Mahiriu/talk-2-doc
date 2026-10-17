@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { getAppointmentDetail, startMeet, endMeet } from "../api/doctorAppointmentHandler";
+import { getAppointmentDetail, startMeet, endMeet, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -74,7 +74,7 @@ export default function Room() {
       if (prefetched) loadAppointment(); // revalidate in the background
       if (!active || !data || !data.room_available) return;
 
-      const amDoctor = user?.id === data.doctor_user_id;
+      const amDoctor = user?.role === "doctor" || (user?.id != null && Number(user.id) === Number(data.doctor_user_id));
       const otherUserId = amDoctor ? data.patient_user_id : data.doctor_user_id;
       try {
         const t = await openThread(otherUserId);
@@ -84,7 +84,11 @@ export default function Room() {
         if (active) setMessages(msgs);
         markThreadRead(t.id).catch(() => {}); // best-effort, doesn't block the chat
       } catch (err) {
-        if (active) setError(err.message);
+        // An archived (completed) appointment that never had a conversation
+        // opened during the live consultation has nothing to read — that's
+        // expected, not an error, so leave messages empty instead of
+        // surfacing a scary red banner.
+        if (active && data.status !== "completed") setError(err.message);
       }
     })();
 
@@ -130,26 +134,45 @@ export default function Room() {
     );
   }
 
-  const amDoctor = user?.id === appointment.doctor_user_id;
-  const otherName = thread
-    ? `${thread.other_participant.first_name} ${thread.other_participant.last_name}`.trim()
+  const amDoctor = user?.role === "doctor" || (user?.id != null && Number(user.id) === Number(appointment.doctor_user_id));
+  const otherName = thread?.other_participant
+    ? `${thread.other_participant.first_name || ""} ${thread.other_participant.last_name || ""}`.trim()
     : amDoctor
-    ? `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim()
-    : "Doctor";
-  const myName = user ? `${user.first_name} ${user.last_name}`.trim() : "You";
+    ? `${appointment.patient_first_name || ""} ${appointment.patient_last_name || ""}`.trim()
+    : appointment.doctor_name || (appointment.doctor_first_name ? `${appointment.doctor_first_name} ${appointment.doctor_last_name || ""}`.trim() : "Doctor");
+  const myName = user ? `${user.first_name || ""} ${user.last_name || ""}`.trim() : "You";
+  
+  const myPhotoRaw = user?.profile_picture || (amDoctor ? appointment.doctor_profile_picture : appointment.patient_profile_picture);
+  const myPhoto = myPhotoRaw ? resolveMediaUrl(myPhotoRaw) : null;
 
-  const roomUnavailableReason =
-    appointment.status === "cancelled"
-      ? "This appointment was cancelled."
-      : `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
+  const otherPhotoRaw = amDoctor
+    ? (appointment.patient_profile_picture || thread?.other_participant?.profile_picture)
+    : (appointment.doctor_profile_picture || thread?.other_participant?.profile_picture);
+  const otherPhoto = otherPhotoRaw ? resolveMediaUrl(otherPhotoRaw) : null;
+  // Activity status of the person on the other side of this room. Rides along
+  // on the appointment poll above, so it stays current with no extra request.
+  const otherOnline = Boolean(amDoctor ? appointment.patient_is_online : appointment.doctor_is_online);
 
+  let roomUnavailableReason = `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
+  if (appointment.status === "pending_confirmation") {
+    roomUnavailableReason = "This appointment is awaiting doctor confirmation. Room access is not available until your doctor accepts the request.";
+  } else if (appointment.status === "cancellation_requested") {
+    roomUnavailableReason = "Cancellation has been requested for this appointment. Room access is unavailable.";
+  } else if (appointment.status === "cancelled" || appointment.status === "canceled_refunded") {
+    roomUnavailableReason = "This appointment was cancelled.";
+  } else if (!appointment.is_paid) {
+    roomUnavailableReason = "This appointment has not been paid for.";
+  }
+
+  const patientPhotoRaw = appointment.patient_profile_picture || (!amDoctor ? user?.profile_picture : thread?.other_participant?.profile_picture);
   const patientDetails = {
-    name: `${appointment.patient_first_name} ${appointment.patient_last_name}`.trim(),
+    name: `${appointment.patient_first_name || ""} ${appointment.patient_last_name || ""}`.trim(),
     age: appointment.patient_age,
+    gender: appointment.patient_gender,
     reason: appointment.consultation_type,
     phone: appointment.patient_phone,
     email: appointment.patient_email,
-    photoUrl: appointment.patient_profile_picture ? resolveMediaUrl(appointment.patient_profile_picture) : null,
+    photoUrl: patientPhotoRaw ? resolveMediaUrl(patientPhotoRaw) : null,
     // Only present once the full detail fetch lands (list-view prefetch doesn't include it).
     lastConsultation: appointment.last_consultation,
   };
@@ -173,6 +196,14 @@ export default function Room() {
     setAppointment(await endMeet(appointmentId));
   };
 
+  const handleScribeConsent = async (consent) => {
+    setAppointment(await setScribeConsent(appointmentId, consent));
+  };
+
+  const handleCallPresence = async (inCall) => {
+    setAppointment(await setCallPresence(appointmentId, inCall));
+  };
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
       <header className="w-full" style={{ background: Colors.headerBg }}>
@@ -188,13 +219,17 @@ export default function Room() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 w-full min-w-0">
         <WaitingRoom
+          key={appointmentId}
           backTo="/appointments"
           roomAvailable={appointment.room_available}
           roomUnavailableReason={roomUnavailableReason}
           otherName={otherName}
           myName={myName}
+          myPhoto={myPhoto}
+          otherPhoto={otherPhoto}
+          otherOnline={otherOnline}
           currentUserId={user?.id}
           scheduleDate={appointment.schedule_date}
           scheduleTime={appointment.schedule_time}
@@ -211,6 +246,14 @@ export default function Room() {
           consultationFee={appointment.consultation_fee}
           currency={appointment.currency}
           isPaid={appointment.is_paid}
+          appointmentId={appointmentId}
+          scribeConsent={appointment.ai_scribe_consent}
+          onScribeConsent={handleScribeConsent}
+          doctorInCall={appointment.doctor_in_call}
+          patientInCall={appointment.patient_in_call}
+          onCallPresence={handleCallPresence}
+          hasEmr={appointment.has_emr}
+          emrId={appointment.emr_id}
         />
       </main>
     </div>

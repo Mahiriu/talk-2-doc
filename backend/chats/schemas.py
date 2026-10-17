@@ -29,3 +29,4 @@ class MessageOutSchema(Schema):
     sender_id: int
     message_text: str
     sent_at: datetime
+    is_read: bool

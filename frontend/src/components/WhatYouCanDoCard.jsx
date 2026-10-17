@@ -194,12 +194,12 @@ export default function WhatYouCanDoCard({ verification, license = null, existin
                 {previewSrc ? (
                   <img src={previewSrc} alt="Selected ID" className="h-full w-full object-cover" />
                 ) : previewFileName ? (
-                  <span className="flex flex-col items-center gap-1 px-1.5 text-center text-[10px]" style={{ color: Colors.textDark }}>
+                  <span className="flex flex-col items-center gap-1 px-1.5 text-center text-[0.625rem]" style={{ color: Colors.textDark }}>
                     <FileText size={18} style={{ color: Colors.textMute }} />
                     <span className="line-clamp-2 break-all">{previewFileName}</span>
                   </span>
                 ) : (
-                  <span className="flex flex-col items-center gap-1 px-1.5 text-center text-[11px]" style={{ color: Colors.textMute }}>
+                  <span className="flex flex-col items-center gap-1 px-1.5 text-center text-[0.6875rem]" style={{ color: Colors.textMute }}>
                     <UploadCloud size={18} />
                     Click to choose a file
                   </span>

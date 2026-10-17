@@ -3,9 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   X,
   VenusAndMars,
-  HeartHandshake,
   CalendarDays,
-  MapPin,
   Phone,
   Mail,
   Stethoscope,
@@ -16,6 +14,10 @@ import {
   FilePlus2,
   Pencil,
   Camera,
+  BadgeCheck,
+  Download,
+  Loader2,
+  ChevronDown,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -29,8 +31,10 @@ import {
   updateMyPatientProfile,
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
-import Navbar from "../components/Navbar";
+import { downloadEmrPdf } from "../utils/emrPdf";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
+import DatePicker from "../components/DatePicker";
+import { isValidPhone } from "../utils/validators";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -51,7 +55,7 @@ const TABS = [
   { key: "account", label: "Account" },
   { key: "doctor", label: "My Doctor" },
   { key: "prescription", label: "Prescription" },
-  { key: "notes", label: "Other notes" },
+  { key: "notes", label: "Notes" },
 ];
 
 function nicknames(name) {
@@ -91,11 +95,24 @@ function formatAppointment(date) {
   };
 }
 
+// Active statuses that can represent upcoming appointments
+const ACTIVE_APPOINTMENT_STATUSES = new Set([
+  "confirmed",
+  "in_progress",
+  "pending_confirmation",
+  "pending",
+  "rescheduled",
+]);
+
 // The API returns schedule_date + schedule_time as separate fields (no
 // combined timestamp), so every place that needs "when" combines them here.
+// Accounts for reschedule_date and reschedule_time when an appointment has been rescheduled.
 function appointmentDateTime(a) {
-  if (!a?.schedule_date) return null;
-  const d = new Date(`${a.schedule_date}T${a.schedule_time || "00:00:00"}`);
+  if (!a) return null;
+  const dateStr = a.is_reschedule && a.reschedule_date ? a.reschedule_date : a.schedule_date;
+  const timeStr = a.is_reschedule && a.reschedule_time ? a.reschedule_time : (a.schedule_time || "00:00:00");
+  if (!dateStr) return null;
+  const d = new Date(`${dateStr}T${timeStr}`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -160,7 +177,7 @@ function EmptyPanelState({ message }) {
       <p className="max-w-xs text-sm" style={{ color: Colors.textDark }}>
         {message}
       </p>
-      <Link to="/patient-overview" className="text-sm font-medium" style={{ color: Colors.blue }}>
+      <Link to="/find-doctors" className="text-sm font-medium" style={{ color: Colors.blue }}>
         Find a doctor?
       </Link>
     </div>
@@ -221,66 +238,287 @@ function DoctorRow({ doctor, info }) {
             {timeLabel}
           </p>
         </div>
-        <Link
-          to={`/room/${info.appointment.id}`}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition"
-          style={{ background: Colors.blue }}
-        >
-          <DoorOpen size={13} />
-          Go to Room
-        </Link>
+        {info.appointment.room_available ? (
+          <Link
+            to={`/room/${info.appointment.id}`}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition"
+            style={{ background: Colors.blue }}
+          >
+            <DoorOpen size={13} />
+            Go to Room
+          </Link>
+        ) : (
+          <span
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-slate-400 bg-slate-100 cursor-not-allowed"
+            title="Room access is only available once confirmed by the doctor"
+          >
+            <DoorOpen size={13} />
+            Go to Room
+          </span>
+        )}
       </div>
     </div>
   );
 }
 
-function PrescriptionRow({ prescription }) {
-  const meta = [prescription.dosage, prescription.frequency, prescription.duration].filter(Boolean).join(" • ");
+function PrescriptionRow({ prescription, onDownload, downloading = false }) {
   return (
-    <div className="flex flex-col gap-1 p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          {prescription.medication_name}
-        </p>
-        <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
-          {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-        </p>
+    <div className="flex flex-col gap-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 space-y-1">
+          <DetailLine label="Medicine Name" value={prescription.medication_name} />
+          <DetailLine label="Dosage" value={prescription.dosage} />
+          <DetailLine label="Frequency" value={prescription.frequency} />
+          <DetailLine label="Duration" value={prescription.duration} />
+          <DetailLine label="Instructions" value={prescription.instructions} />
+        </div>
+        <div className="flex items-center gap-2">
+          <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
+            {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          </p>
+          {onDownload && (
+            <button
+              type="button"
+              onClick={onDownload}
+              disabled={downloading}
+              aria-label="Download Prescription"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:cursor-default disabled:opacity-50 cursor-pointer"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+            >
+              {downloading ? (
+                <Loader2 size={13} className="animate-spin text-emerald-600" />
+              ) : (
+                <Download size={13} className="text-emerald-600" />
+              )}
+              <span>Download PDF</span>
+            </button>
+          )}
+        </div>
       </div>
-      {meta && (
-        <p className="text-xs" style={{ color: Colors.textMute }}>
-          {meta}
-        </p>
-      )}
-      {prescription.instructions && (
-        <p className="text-xs" style={{ color: Colors.textMute }}>
-          {prescription.instructions}
-        </p>
-      )}
       {prescription.doctor_name && (
-        <p className="mt-1 text-xs font-medium" style={{ color: Colors.blue }}>
+        <p className="text-xs font-medium" style={{ color: Colors.blue }}>
           From: {prescription.doctor_name}
         </p>
       )}
+
+      {/* Mobile Download Action Button — full-width, touch-friendly, high-contrast */}
+      {onDownload && (
+        <div className="mt-2 pt-2.5 border-t sm:hidden" style={{ borderColor: Colors.cardBorder }}>
+          <button
+            type="button"
+            onClick={onDownload}
+            disabled={downloading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 px-4 text-xs font-semibold shadow-xs transition active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+            style={{
+              borderColor: "#bbf7d0",
+              background: "#f0fdf4",
+              color: "#15803d",
+            }}
+          >
+            {downloading ? (
+              <>
+                <Loader2 size={15} className="animate-spin text-emerald-700" />
+                <span>Preparing Prescription PDF…</span>
+              </>
+            ) : (
+              <>
+                <Download size={15} className="text-emerald-700" />
+                <span>Download Prescription (PDF)</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-function NoteRow({ note }) {
+// Detail row used inside the expanded "full record" view — plain label/value
+// pairs so a patient with no medical background can still follow along.
+function DetailLine({ label, value }) {
+  if (!value) return null;
   return (
-    <div className="flex flex-col gap-1 p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>
-          {new Date(note.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-        </p>
-        {note.doctorName && (
-          <p className="shrink-0 text-xs font-medium" style={{ color: Colors.blue }}>
-            From: {note.doctorName}
-          </p>
-        )}
-      </div>
-      <p className="text-sm" style={{ color: Colors.textDark }}>
-        {note.text}
+    <p className="text-xs" style={{ color: Colors.textDark }}>
+      <span className="font-semibold" style={{ color: Colors.textMute }}>{label}: </span>
+      {value}
+    </p>
+  );
+}
+
+// Doctors' notes are usually written (or drafted by AI Scribe) as S.O.A.P.
+// notes: one run of text with "Subjective: … Objective: … Assessment: …
+// Plan: …" inside it. This splits that text at those four headings so each
+// part can be laid out on its own.
+//
+// Returns { intro, sections: [{ label, text }] }. `sections` is empty when
+// the notes aren't in that format (fewer than two headings found), and the
+// caller shows them as ordinary text.
+const SOAP_HEADING = /\b(Subjective|Objective|Assessment|Plan)\s*:/gi;
+
+const SOAP_ORDER = ["subjective", "objective", "assessment", "plan"];
+
+function parseSoapNotes(notes) {
+  // Only headings that come in S, O, A, P order count, so a stray "plan:"
+  // in the middle of a sentence doesn't start a section of its own.
+  const matches = [];
+  let nextRank = 0;
+  for (const m of notes.matchAll(SOAP_HEADING)) {
+    const rank = SOAP_ORDER.indexOf(m[1].toLowerCase());
+    if (rank >= nextRank) {
+      matches.push(m);
+      nextRank = rank + 1;
+    }
+  }
+  if (matches.length < 2) return { intro: notes.trim(), sections: [] };
+  return {
+    intro: notes.slice(0, matches[0].index).trim(),
+    sections: matches.map((m, i) => ({
+      label: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(),
+      text: notes.slice(m.index + m[0].length, matches[i + 1]?.index ?? notes.length).trim(),
+    })),
+  };
+}
+
+// The doctor's notes for one visit. S.O.A.P. notes get one block per part —
+// heading above, text below, room between them; anything else keeps its own
+// line breaks and gets the same comfortable line height.
+function NotesBlock({ notes }) {
+  if (!notes) return null;
+  const { intro, sections } = parseSoapNotes(notes);
+  const body = "whitespace-pre-line break-words text-xs leading-relaxed sm:text-sm sm:leading-relaxed";
+
+  return (
+    <div>
+      <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>
+        Notes
       </p>
+      {intro && (
+        <p className={`mt-1 ${body}`} style={{ color: Colors.textDark }}>
+          {intro}
+        </p>
+      )}
+      {sections.length > 0 && (
+        <dl className="mt-2 space-y-3 border-l-2 pl-3 sm:pl-4" style={{ borderColor: Colors.cardBorder }}>
+          {sections.map((section, i) => (
+            <div key={`${section.label}-${i}`}>
+              <dt className="text-xs font-semibold uppercase tracking-wide" style={{ color: Colors.blue }}>
+                {section.label}
+              </dt>
+              <dd className={`mt-0.5 ${body}`} style={{ color: Colors.textDark }}>
+                {section.text || "—"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+// A clean, plain-language summary card per visit — shows only what the
+// patient needs from the record: what was diagnosed, the doctor's notes,
+// and what was prescribed (everything else the doctor captured stays
+// internal to the doctor's own working copy of the EMR).
+function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, doctor = null }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+  const dateLabel = new Date(record.date).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      await downloadEmrPdf({
+        ...record,
+        prescriptions,
+        patient_name: record.patient_name || (patientProfile ? `${patientProfile.first_name} ${patientProfile.last_name}`.trim() : ""),
+        patient_birthdate: record.patient_birthdate || patientProfile?.date_of_birth,
+        patient_age: record.patient_age,
+        doctor_name: record.doctor_name || (doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : ""),
+        doctor_license_number: record.doctor_license_number || record.signed_by_license,
+        doctor_ptr_number: record.doctor_ptr_number || record.registration_number,
+      });
+    } catch (err) {
+      setDownloadError(err.message || "Could not generate the PDF. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold" style={{ color: Colors.textMute }}>{dateLabel}</p>
+          {record.doctor_name && (
+            <p className="text-xs font-medium" style={{ color: Colors.blue }}>{record.doctor_name}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {record.signed_at ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold"
+              style={{ background: Colors.greenTint, color: Colors.green }}
+            >
+              <BadgeCheck size={12} />
+              Signed by {record.signed_by_name || record.doctor_name} on{" "}
+              {new Date(record.signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </span>
+          ) : (
+            <span
+              className="rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold"
+              style={{ background: "#fef9c3", color: "#a16207" }}
+            >
+              Draft
+            </span>
+          )}
+          {record.signed_at && (
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={downloading}
+              aria-label="Download Medical Record"
+              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:cursor-default disabled:opacity-50 cursor-pointer"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+            >
+              {downloading ? (
+                <Loader2 size={13} className="animate-spin text-emerald-600" />
+              ) : (
+                <Download size={13} className="text-emerald-600" />
+              )}
+              <span className="hidden sm:inline">Download</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {downloadError && (
+        <p className="text-[0.6875rem]" style={{ color: "#dc2626" }}>{downloadError}</p>
+      )}
+
+      <div className="mt-1 space-y-3">
+        <DetailLine label="Diagnosis" value={record.diagnosis} />
+        <NotesBlock notes={record.notes} />
+      </div>
+
+      {prescriptions.length > 0 && (
+        <div className="mt-2 rounded-xl p-3" style={{ background: Colors.fieldBg }}>
+          <p className="mb-2 text-[0.6875rem] font-semibold uppercase tracking-wide" style={{ color: Colors.textMute }}>
+            Prescriptions
+          </p>
+          <div className="divide-y divide-slate-200">
+            {prescriptions.map((rx) => (
+              <div key={rx.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
+                <DetailLine label="Medicine Name" value={rx.medication_name} />
+                <DetailLine label="Dosage" value={rx.dosage} />
+                <DetailLine label="Frequency" value={rx.frequency} />
+                <DetailLine label="Duration" value={rx.duration} />
+                <DetailLine label="Instructions" value={rx.instructions} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -305,8 +543,15 @@ function EditProfileModal({ profile, onClose, onSaved }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const handleSave = async () => {
-    if (!form.first_name.trim() || !form.last_name.trim() || !form.email.trim()) {
-      setError("First name, last name, and email are required.");
+    if (!form.first_name.trim() || !form.last_name.trim()) {
+      setError("First name and last name are required.");
+      return;
+    }
+    // Checked here so the patient gets a clear message straight away. The
+    // number may be left blank (a Google sign-up has none yet), but a number
+    // that is typed has to be a real one.
+    if (form.phone && !isValidPhone(form.phone)) {
+      setError("Enter a valid mobile number: 11 digits starting with 09.");
       return;
     }
     setSaving(true);
@@ -318,10 +563,12 @@ function EditProfileModal({ profile, onClose, onSaved }) {
       const updated = await updateMyPatientProfile({
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
-        email: form.email.trim(),
+        email: form.email?.trim() || undefined,
         gender: form.gender,
         address: form.address,
-        phone: form.phone,
+        // Left out when blank: the server only accepts a complete number,
+        // and "no change" is what an empty box should mean.
+        phone: form.phone || undefined,
         date_of_birth: form.date_of_birth || null,
       });
       onSaved(updated);
@@ -408,30 +655,39 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             <label className={labelClass}>Last Name</label>
             <input className={inputClass} value={form.last_name} onChange={set("last_name")} />
           </div>
-          <div className="sm:col-span-2">
-            <label className={labelClass}>Email</label>
-            <input type="email" className={inputClass} value={form.email} onChange={set("email")} />
-          </div>
           <div>
             <label className={labelClass}>Gender</label>
-            <select className={inputClass} value={form.gender} onChange={set("gender")}>
-              <option value="">Select…</option>
-              <option value="Female">Female</option>
-              <option value="Male">Male</option>
-              <option value="Other">Other</option>
-            </select>
+            <div className="relative">
+              <select className={`${inputClass} appearance-none pr-9`} value={form.gender} onChange={set("gender")}>
+                <option value="">Select…</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
           </div>
           <div>
             <label className={labelClass}>Birthdate</label>
-            <input type="date" className={inputClass} value={form.date_of_birth || ""} onChange={set("date_of_birth")} />
+            <DatePicker
+              value={form.date_of_birth}
+              onChange={(iso) => setForm((f) => ({ ...f, date_of_birth: iso }))}
+              label="Birthdate"
+              maxDate={new Date().toISOString().slice(0, 10)}
+              triggerClassName={inputClass}
+            />
           </div>
           <div>
             <label className={labelClass}>Mobile Number</label>
-            <input className={inputClass} value={form.phone} onChange={set("phone")} />
-          </div>
-          <div>
-            <label className={labelClass}>Address</label>
-            <input className={inputClass} value={form.address} onChange={set("address")} />
+            <input
+              className={inputClass}
+              type="tel"
+              inputMode="numeric"
+              maxLength={11}
+              placeholder="09XXXXXXXXX"
+              value={form.phone}
+              // Digits only, so letters and spaces can never be typed in.
+              onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 11) }))}
+            />
           </div>
         </div>
 
@@ -569,6 +825,7 @@ export default function PatientProfile() {
   const nextAppointment = useMemo(() => {
     const now = new Date();
     const upcoming = appointments
+      .filter((a) => ACTIVE_APPOINTMENT_STATUSES.has(a.status))
       .map((a) => ({ a, date: appointmentDateTime(a) }))
       .filter((x) => x.date && x.date >= now)
       .sort((x, y) => x.date - y.date);
@@ -582,14 +839,23 @@ export default function PatientProfile() {
 
   // One row per doctor the patient has ever had an appointment with: the
   // soonest upcoming visit if there is one, otherwise the most recent past
-  // visit — this is what "My Doctor" lists.
+  // visit — this is what "My Doctor" lists. Cancelled, refunded, or rejected
+  // bookings are ignored so they never appear as upcoming consultations.
   const doctorSummaries = useMemo(() => {
     const now = new Date();
     const byDoctor = new Map();
     appointments.forEach((a) => {
+      if (
+        a.status === "cancelled" ||
+        a.status === "canceled_refunded" ||
+        a.status === "rejected" ||
+        a.status === "pending_payment"
+      ) {
+        return;
+      }
       const date = appointmentDateTime(a);
       if (!date) return;
-      const isUpcoming = date >= now;
+      const isUpcoming = ACTIVE_APPOINTMENT_STATUSES.has(a.status) && date >= now;
       const existing = byDoctor.get(a.doctor_id);
       if (!existing) {
         byDoctor.set(a.doctor_id, { appointment: a, date, isUpcoming });
@@ -630,11 +896,13 @@ export default function PatientProfile() {
 
   const doctorsLoading = loadingAppt || (doctorSummaries.length > 0 && loadingDoctors);
 
-  const notesList = useMemo(
+  // Every EMR the patient has (not just ones with a free-text note) is a
+  // "medical record" worth showing — the clean summary card renders
+  // whichever fields the doctor actually filled in.
+  const recordsList = useMemo(
     () =>
       emrList
-        .filter((e) => e.notes && e.notes.trim())
-        .map((e) => ({ id: e.id, text: e.notes, date: e.updated_at || e.created_at, doctorName: e.doctor_name }))
+        .map((e) => ({ ...e, date: e.updated_at || e.created_at }))
         .sort((a, b) => new Date(b.date) - new Date(a.date)),
     [emrList]
   );
@@ -649,7 +917,40 @@ export default function PatientProfile() {
   const filteredPrescriptions = prescriptions.filter(
     (p) => !q || `${p.medication_name} ${p.instructions}`.toLowerCase().includes(q)
   );
-  const filteredNotes = notesList.filter((n) => !q || n.text.toLowerCase().includes(q));
+  const filteredRecords = recordsList.filter(
+    (r) => !q || `${r.diagnosis} ${r.notes}`.toLowerCase().includes(q)
+  );
+  const prescriptionsByEmr = useMemo(() => {
+    const map = {};
+    prescriptions.forEach((p) => {
+      (map[p.emr_id] ??= []).push(p);
+    });
+    return map;
+  }, [prescriptions]);
+
+  const [downloadingPrescriptionId, setDownloadingPrescriptionId] = useState(null);
+
+  const handleDownloadPrescription = async (prescription) => {
+    setDownloadingPrescriptionId(prescription.id);
+    try {
+      const emr = emrList.find((e) => e.id === prescription.emr_id) || {};
+      const doc = doctorsById[emr.doctor_id];
+      await downloadEmrPdf({
+        ...emr,
+        prescriptions: [prescription],
+        patient_name: emr.patient_name || (user ? `${user.first_name} ${user.last_name}`.trim() : ""),
+        patient_birthdate: emr.patient_birthdate || user?.date_of_birth,
+        patient_age: emr.patient_age,
+        doctor_name: prescription.doctor_name || emr.doctor_name || (doc ? `Dr. ${doc.first_name} ${doc.last_name}`.trim() : ""),
+        doctor_license_number: emr.doctor_license_number || emr.signed_by_license,
+        doctor_ptr_number: emr.doctor_ptr_number || emr.registration_number,
+      });
+    } catch (err) {
+      console.error("Could not download prescription PDF:", err);
+    } finally {
+      setDownloadingPrescriptionId(null);
+    }
+  };
 
   const handleTabChange = (key) => {
     setTab(key);
@@ -664,13 +965,15 @@ export default function PatientProfile() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="profile" />
 
       {/* ===================== MAIN ===================== */}
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {/* Mobile heading + tabs */}
         <h1 className="mb-4 text-lg font-bold sm:hidden">Profile</h1>
-        <div className="mb-5 flex gap-5 overflow-x-auto border-b sm:hidden" style={{ borderColor: Colors.cardBorder }}>
+        {/* data-guide marks the tabs for the User Guide tour (see
+            constants/userGuide.js) — on both the mobile and desktop rows,
+            since only one of the two is ever visible. */}
+        <div data-guide="profile-tabs" className="mb-5 flex gap-5 overflow-x-auto border-b sm:hidden" style={{ borderColor: Colors.cardBorder }}>
           {TABS.map((t) => {
             const isActive = tab === t.key;
             return (
@@ -696,7 +999,7 @@ export default function PatientProfile() {
           <h1 className="pb-3 text-lg font-bold">
             MY<span style={{ color: Colors.green }}>Profile</span>
           </h1>
-          <div className="flex items-baseline gap-6">
+          <div data-guide="profile-tabs" className="flex items-baseline gap-6">
             {TABS.map((t) => {
               const isActive = tab === t.key;
               return (
@@ -760,9 +1063,7 @@ export default function PatientProfile() {
 
               <div className="mt-5 space-y-3">
                 <FieldRow icon={VenusAndMars} label="Gender" value={user?.gender} />
-                <FieldRow icon={HeartHandshake} label="Status" value={user?.status} />
                 <FieldRow icon={CalendarDays} label="Birthdate" value={formatBirthdate(user?.date_of_birth)} />
-                <FieldRow icon={MapPin} label="Address" value={user?.address} />
                 <FieldRow icon={Phone} label="Mobile Number" value={maskPhone(user?.phone)} />
                 <FieldRow icon={Mail} label="Email" value={user?.email} />
               </div>
@@ -771,7 +1072,7 @@ export default function PatientProfile() {
             {/* Sidebar cards */}
             <div className="flex flex-col gap-3 lg:gap-4">
               <Link
-                to="/patient-overview"
+                to="/find-doctors"
                 className="flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-white shadow-sm transition hover:brightness-95"
                 style={{ background: Colors.blue }}
               >
@@ -839,7 +1140,14 @@ export default function PatientProfile() {
                 {prescriptionsLoading ? (
                   <PanelLoading />
                 ) : filteredPrescriptions.length ? (
-                  filteredPrescriptions.map((p) => <PrescriptionRow key={p.id} prescription={p} />)
+                  filteredPrescriptions.map((p) => (
+                    <PrescriptionRow
+                      key={p.id}
+                      prescription={p}
+                      onDownload={() => handleDownloadPrescription(p)}
+                      downloading={downloadingPrescriptionId === p.id}
+                    />
+                  ))
                 ) : (
                   <EmptyPanelState message="You don't have any prescriptions yet. Consult a doctor first and they'll appear here." />
                 )}
@@ -848,17 +1156,25 @@ export default function PatientProfile() {
 
             {tab === "notes" && (
               <ListPanel
-                title="Other Notes"
+                title="Notes"
                 search={search}
                 onSearch={(e) => setSearch(e.target.value)}
-                isEmpty={!loadingEmr && filteredNotes.length === 0}
+                isEmpty={!loadingEmr && filteredRecords.length === 0}
               >
                 {loadingEmr ? (
                   <PanelLoading />
-                ) : filteredNotes.length ? (
-                  filteredNotes.map((n) => <NoteRow key={n.id} note={n} />)
+                ) : filteredRecords.length ? (
+                  filteredRecords.map((r) => (
+                    <MedicalRecordCard
+                      key={r.id}
+                      record={r}
+                      prescriptions={prescriptionsByEmr[r.id] || []}
+                      patientProfile={user}
+                      doctor={doctorsById[r.doctor_id]}
+                    />
+                  ))
                 ) : (
-                  <EmptyPanelState message="You don't have any notes yet. Consult a doctor first and they'll appear here." />
+                  <EmptyPanelState message="You don't have any medical records yet. Consult a doctor first and they'll appear here." />
                 )}
               </ListPanel>
             )}

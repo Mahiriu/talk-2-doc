@@ -32,5 +32,10 @@ urlpatterns = [
     path('api/', api.urls)
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+# Local development only. django.conf.urls.static.static() returns [] whenever
+# DEBUG is False, so this adds no route in production - do not rely on it to
+# serve uploads on Render. Deployed environments set the Supabase Storage
+# credentials instead (see config/settings.py), and .url then returns a signed
+# Supabase link that never touches this host.
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -161,7 +161,7 @@ export default function PhotoCropModal({ file, onCancel, onConfirm, accentColor 
             style={{ accentColor }}
           />
         </div>
-        <p className="mt-1 text-center text-[11px]" style={{ color: "#5c6166" }}>
+        <p className="mt-1 text-center text-[0.6875rem]" style={{ color: "#5c6166" }}>
           Drag the photo to reposition it, and use the slider to zoom.
         </p>
 

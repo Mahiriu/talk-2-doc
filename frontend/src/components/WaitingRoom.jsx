@@ -1,10 +1,16 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Send, Video, Stethoscope, Phone, Mail, History } from "lucide-react";
+import { Send, Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
+import ConnectionTest from "./ConnectionTest";
 import JoinCallModal from "./JoinCallModal";
+import ScribeConsentModal from "./ScribeConsentModal";
+import ScribeNotesModal from "./ScribeNotesModal";
+import Toast from "./Toast";
+import { PresenceDot, PresenceLabel } from "./PresenceBadge";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
+import { uploadScribeAudio, generateScribeNotes } from "../api/telehealthHandler";
 
 const Colors = {
   green: "#16a34a",
@@ -54,6 +60,27 @@ function formatMessageTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function isSameDay(d1, d2) {
+  return d1.getFullYear() === d2.getFullYear() &&
+         d1.getMonth() === d2.getMonth() &&
+         d1.getDate() === d2.getDate();
+}
+
+function formatMessageDateDivider(iso) {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  
+  if (isSameDay(d, today)) {
+    return `Today, ${formatMessageTime(iso)}`;
+  } else if (isSameDay(d, yesterday)) {
+    return `Yesterday, ${formatMessageTime(iso)}`;
+  } else {
+    return `${d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}, ${formatMessageTime(iso)}`;
+  }
+}
+
 function formatFee(amount, currency) {
   if (amount == null) return null;
   const n = Number(amount).toLocaleString();
@@ -62,6 +89,11 @@ function formatFee(amount, currency) {
 
 function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
   const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    setErrored(false);
+  }, [photoUrl]);
+
   if (!photoUrl || errored) {
     return (
       <span
@@ -84,18 +116,21 @@ function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
 
 function DetailRow({ icon: Icon, label, value }) {
   return (
-    <div className="flex items-start gap-2.5 py-2.5">
+    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full">
       <span
-        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
         style={{ background: Colors.tealTint, color: Colors.teal }}
       >
-        <Icon size={14} />
+        <Icon size={15} />
       </span>
-      <div className="min-w-0">
-        <p className="text-[11px] font-medium uppercase tracking-wide" style={{ color: Colors.textMute }}>
+      <div className="min-w-0 flex-1 max-w-full">
+        <p className="text-[0.6875rem] font-semibold uppercase tracking-wider" style={{ color: Colors.textMute }}>
           {label}
         </p>
-        <p className="truncate text-sm font-medium" style={{ color: Colors.textDark }}>
+        <p
+          className="mt-0.5 text-sm font-medium leading-relaxed break-words break-all [overflow-wrap:anywhere] max-w-full"
+          style={{ color: Colors.textDark }}
+        >
           {value || "Not on file"}
         </p>
       </div>
@@ -106,13 +141,17 @@ function DetailRow({ icon: Icon, label, value }) {
 // Reusable "meeting + chat" surface for an appointment (or, later, any other
 // scheduled pairing). Fully controlled — the caller owns data-fetching and
 // polling; this component only owns local, presentation-only state (whether
-// the call overlay is showing).
+// the call overlay is showing, and whether the call session itself is
+// joined — see the showCall/callJoined split below).
 export default function WaitingRoom({
   backTo = "/appointments",
   roomAvailable,
   roomUnavailableReason,
   otherName,
   myName,
+  myPhoto,
+  otherPhoto,
+  otherOnline = false,
   currentUserId,
   scheduleDate,
   scheduleTime,
@@ -129,13 +168,120 @@ export default function WaitingRoom({
   consultationFee,
   currency,
   isPaid,
+  appointmentId,
+  scribeConsent = "not_requested",
+  onScribeConsent,
+  doctorInCall = false,
+  patientInCall = false,
+  onCallPresence,
+  hasEmr,
+  emrId,
 }) {
   const [showCall, setShowCall] = useState(false);
+  // showCall is purely visual (is the full-screen call UI on top right now);
+  // callJoined is "have I actually joined this call session" — CallStub stays
+  // mounted (still ticking: elapsed timer, AI Scribe recording, mic/camera
+  // state, presence) whenever callJoined is true, even while showCall is
+  // false. That split is what lets the in-call "back" arrow return to this
+  // waiting-room view without ending anything — only the doctor's End
+  // Meeting (or the meeting ending from the other side) flips callJoined
+  // back to false; the patient has no leave button of their own.
+  const [callJoined, setCallJoined] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
   const [joinNotice, setJoinNotice] = useState(null);
+  const [showScribeConsent, setShowScribeConsent] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [showScribeNotes, setShowScribeNotes] = useState(false);
+  // idle -> uploading (transcribing the recorded call audio) -> generating
+  // (drafting the clinical note from that transcript) -> ready, or error at
+  // either step. lastBlobRef keeps the recorded audio around so a failed
+  // upload/generate step can be retried without re-recording anything.
+  const [scribeState, setScribeState] = useState({ status: "idle", transcript: "", notes: "", error: "" });
+  const lastScribeBlobRef = useRef(null);
+  const [localHasEmr, setLocalHasEmr] = useState(hasEmr);
+  const [localEmrId, setLocalEmrId] = useState(emrId);
+
+  useEffect(() => {
+    setLocalHasEmr(hasEmr);
+  }, [hasEmr]);
+
+  useEffect(() => {
+    setLocalEmrId(emrId);
+  }, [emrId]);
+
+  useEffect(() => {
+    setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+    lastScribeBlobRef.current = null;
+    setShowScribeNotes(false);
+  }, [appointmentId]);
+
+  const [toasts, setToasts] = useState([]);
   const scrollRef = useRef(null);
+  const prevConsentRef = useRef(scribeConsent);
+
+  const pushToast = (toast) => setToasts((list) => [...list, { id: `${Date.now()}-${Math.random()}`, ...toast }]);
+  const dismissToast = (id) => setToasts((list) => list.filter((t) => t.id !== id));
+
+  const handleEmrSaved = (savedEmr) => {
+    setLocalHasEmr(true);
+    if (savedEmr?.id) {
+      setLocalEmrId(savedEmr.id);
+    }
+    setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+    lastScribeBlobRef.current = null;
+    pushToast({
+      title: "Record saved",
+      message: `Consultation notes saved to ${patientDetails?.name || otherName}'s medical record.`,
+    });
+  };
+
+  // Detects the patient's consent decision arriving via the appointment poll
+  // (see Room.jsx) and surfaces it as a toast on the doctor's side only —
+  // the patient already knows what they just picked.
+  useEffect(() => {
+    if (isDoctor && prevConsentRef.current === "not_requested" && scribeConsent !== "not_requested") {
+      if (scribeConsent === "accepted") {
+        pushToast({ title: "AI Scribe allowed", message: `${otherName} agreed to let you use AI Scribe.` });
+      } else if (scribeConsent === "declined") {
+        pushToast({
+          title: "AI Scribe declined",
+          message: `${otherName} declined to be recorded. AI Scribe will be disabled for this session.`,
+          variant: "error",
+        });
+      }
+    }
+    prevConsentRef.current = scribeConsent;
+  }, [scribeConsent, isDoctor, otherName]);
+
+  // For rooms, instead of being archived right after the appointment ended,
+  // it remains visible for 3 days so patient and doctor can message each other.
+  // After those 3 days have elapsed, the room is archived.
+  const isPostBufferExpired = () => {
+    if (!scheduleDate) return false;
+    const meetDate = new Date(`${scheduleDate}T00:00:00`);
+    const expiry = new Date(meetDate);
+    expiry.setDate(expiry.getDate() + 3);
+    expiry.setHours(23, 59, 59, 999);
+    return new Date() > expiry;
+  };
+  const isArchived = !roomAvailable || (status === "completed" && isPostBufferExpired());
+
+  // Whichever side has joined the call (whether they're currently looking at
+  // it or stepped back to this waiting-room view) needs to be kicked out the
+  // moment the *other* side ends the meeting (or the appointment gets
+  // cancelled from under it) — otherwise the patient (who has no leave button)
+  // would be stuck with a call session running in the background forever.
+  // The doctor's own "End Meeting" click already closes their own session
+  // directly (see handleEnd); this effect is what closes it for whoever
+  // didn't click that button.
+  useEffect(() => {
+    if (callJoined && (status === "completed" || status === "cancelled")) {
+      setShowCall(false);
+      setCallJoined(false);
+    }
+  }, [status, callJoined]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -144,7 +290,7 @@ export default function WaitingRoom({
   if (!roomAvailable) {
     return (
       <div className="rounded-2xl bg-white p-6 text-center shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is no longer available.</p>
+        <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is not available.</p>
         <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{roomUnavailableReason}</p>
         <Link to={backTo} className="mt-4 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
           Back to Appointments
@@ -158,11 +304,26 @@ export default function WaitingRoom({
   // Checked at click time (rather than just disabling the button) so the
   // user gets a clear reason instead of an inert button.
   const describeJoinBlock = () => {
-    if (status === "cancelled") {
+    if (status === "pending_confirmation") {
+      return {
+        title: "Awaiting Doctor Confirmation",
+        message: "You cannot join the consultation until the doctor accepts the appointment request.",
+      };
+    }
+    if (status === "cancellation_requested") {
+      return {
+        title: "Cancellation Requested",
+        message: "This appointment has a pending cancellation request.",
+      };
+    }
+    if (status === "cancelled" || status === "canceled_refunded") {
       return { title: "Appointment cancelled", message: "This appointment was cancelled and can no longer be joined." };
     }
     if (status === "completed") {
-      return { title: "Session already ended", message: "This consultation has already been completed." };
+      return {
+        title: "Consultation ended",
+        message: "The video consultation has ended. You can still message each other here for 3 days following the visit.",
+      };
     }
     if (status === "in_progress") return null;
 
@@ -200,6 +361,10 @@ export default function WaitingRoom({
     setMeetError("");
     try {
       await onStartMeet();
+      setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+      lastScribeBlobRef.current = null;
+      setShowScribeNotes(false);
+      setCallJoined(true);
       setShowCall(true);
     } catch (err) {
       setMeetError(err.message);
@@ -214,15 +379,77 @@ export default function WaitingRoom({
       setJoinNotice(block);
       return;
     }
+    // Ask permission once per appointment — once the patient has answered,
+    // rejoining (e.g. after a dropped connection) goes straight through.
+    if (scribeConsent === "not_requested") {
+      setShowScribeConsent(true);
+      return;
+    }
+    setCallJoined(true);
     setShowCall(true);
   };
 
-  const handleEnd = async () => {
+  const handleScribeDecision = async (consent) => {
+    setConsentBusy(true);
+    try {
+      await onScribeConsent?.(consent);
+    } finally {
+      setConsentBusy(false);
+      setShowScribeConsent(false);
+      setCallJoined(true);
+      setShowCall(true);
+    }
+  };
+
+  // Runs the actual AI Scribe pipeline against the backend: upload the
+  // recorded call audio for transcription, then draft a clinical note from
+  // that transcript. Split into two awaited calls (rather than one) so the
+  // modal can show which step is in flight — transcription alone can take
+  // up to ~2 minutes for a long call.
+  const runScribePipeline = async (audioBlob) => {
+    setScribeState({ status: "uploading", transcript: "", notes: "", error: "" });
+    try {
+      const transcriptResult = await uploadScribeAudio(appointmentId, audioBlob);
+      const text = transcriptResult.transcript_text || "";
+      const wordCount = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+      
+      if (wordCount < 5) {
+        setScribeState((s) => ({ ...s, status: "error", transcript: text, error: "No audible conversation was detected in this call." }));
+        return;
+      }
+
+      setScribeState((s) => ({ ...s, status: "generating", transcript: text }));
+      const notesResult = await generateScribeNotes(appointmentId);
+      setScribeState({ status: "ready", transcript: notesResult.transcript_text, notes: notesResult.notes_text, error: "" });
+    } catch (err) {
+      setScribeState((s) => ({ ...s, status: "error", error: err.message }));
+    }
+  };
+
+  const handleEnd = async (audioBlob) => {
     setMeetBusy(true);
     setMeetError("");
     try {
       await onEndMeet();
       setShowCall(false);
+      setCallJoined(false);
+      if (isDoctor) {
+        if (audioBlob && audioBlob instanceof Blob && audioBlob.size > 0) {
+          lastScribeBlobRef.current = audioBlob;
+          setShowScribeNotes(true);
+          runScribePipeline(audioBlob);
+        } else {
+          // AI Scribe was disabled due to consent rejection, or wasn't opened during the meet
+          setScribeState({
+            status: "manual",
+            transcript: "",
+            notes: "",
+            error: "",
+            reason: scribeConsent === "declined" ? "declined" : "not_opened",
+          });
+          setShowScribeNotes(true);
+        }
+      }
     } catch (err) {
       setMeetError(err.message);
     } finally {
@@ -242,26 +469,32 @@ export default function WaitingRoom({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.4fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] w-full max-w-full min-w-0">
         {/* Patient details panel — always the patient's own info, since that's
             the context relevant to the visit regardless of who's viewing. */}
-        <div className="flex h-fit flex-col rounded-2xl bg-white p-4 shadow-sm sm:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <h2 className="mb-3 text-sm font-semibold" style={{ color: Colors.textDark }}>
-            Patient Details
-          </h2>
-          <div className="flex items-center gap-3 border-b pb-4" style={{ borderColor: Colors.cardBorder }}>
-            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+        <div className="flex h-fit flex-col rounded-2xl bg-white p-5 shadow-sm sm:p-6 min-w-0 max-w-full overflow-hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Patient Details
+            </h2>
+          </div>
+          <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
+            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
                 {patientDetails?.name || "—"}
               </p>
-              <p className="text-xs" style={{ color: Colors.textMute }}>
-                {patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}
-              </p>
+              <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-500">
+                <span>{patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}</span>
+                {patientDetails?.gender && <span>· {patientDetails.gender}</span>}
+              </div>
             </div>
           </div>
           <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
             <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
+            {patientDetails?.gender && (
+              <DetailRow icon={User} label="Sex / Gender" value={patientDetails?.gender} />
+            )}
             <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
             <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
             <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
@@ -273,14 +506,28 @@ export default function WaitingRoom({
         <div className="flex h-[32rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={otherName} size="h-10 w-10" />
+              <span className="relative shrink-0">
+                <Avatar name={otherName} photoUrl={otherPhoto} size="h-10 w-10" />
+                <PresenceDot online={otherOnline} size="h-3 w-3" />
+              </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+                <div className="flex min-w-0 items-center gap-2">
+                  <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+                  <PresenceLabel online={otherOnline} />
+                </div>
                 <p className="text-xs" style={{ color: Colors.textMute }}>
                   {formatLongDate(scheduleDate)} · {formatTime(scheduleTime)}
                 </p>
               </div>
             </div>
+            {isArchived && (
+              <span
+                className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium"
+                style={{ background: "#f3f4f6", color: Colors.textMute }}
+              >
+                Archived
+              </span>
+            )}
             {formatFee(consultationFee, currency) && (
               <span
                 className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
@@ -298,16 +545,37 @@ export default function WaitingRoom({
                 No messages yet — say hello while you wait.
               </p>
             ) : (
-              messages.map((m) => {
+              messages.map((m, index) => {
                 const mine = m.sender_id === currentUserId;
+                const prevMessage = index > 0 ? messages[index - 1] : null;
+                const showDateDivider = !prevMessage || !isSameDay(new Date(m.sent_at), new Date(prevMessage.sent_at));
+
                 return (
-                  <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                    <div
-                      className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
-                      style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
-                    >
-                      <p>{m.message_text}</p>
-                      <p className="mt-0.5 text-[10px] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                  <div key={m.id}>
+                    {showDateDivider && (
+                      <div className="my-4 text-center">
+                        <span className="text-[0.625rem] font-medium text-gray-400">
+                          {formatMessageDateDivider(m.sent_at)}
+                        </span>
+                      </div>
+                    )}
+                    <div className={`mb-2 flex flex-col ${mine ? "items-end" : "items-start"}`}>
+                      <div
+                        className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
+                        style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                      >
+                        <p>{m.message_text}</p>
+                      </div>
+                      <div className="mt-1 flex items-center gap-1 px-1 text-[0.625rem] text-gray-400">
+                        <span>{formatMessageTime(m.sent_at)}</span>
+                        {mine && (
+                          <>
+                            <span>•</span>
+                            {/* m.is_read relies on future backend implementation */}
+                            <span>{m.is_read ? "Seen" : "Sent"}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -315,22 +583,31 @@ export default function WaitingRoom({
             )}
           </div>
 
-          <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
-            <input
-              value={messageInput}
-              onChange={(e) => setMessageInput(e.target.value)}
-              placeholder="Type a message…"
-              className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={sending || !messageInput.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
-              style={{ background: Colors.teal }}
+          {isArchived ? (
+            <p
+              className="border-t px-4 py-3 text-center text-xs"
+              style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
             >
-              <Send size={16} />
-            </button>
-          </form>
+              This conversation is archived — read only.
+            </p>
+          ) : (
+            <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
+              <input
+                value={messageInput}
+                onChange={(e) => setMessageInput(e.target.value)}
+                placeholder="Type a message…"
+                className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sending || !messageInput.trim()}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
+                style={{ background: Colors.teal }}
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          )}
 
           <div className="border-t px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="mb-2.5">
@@ -347,12 +624,22 @@ export default function WaitingRoom({
               <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{meetError}</p>
             )}
 
+            {/* Offered until the consultation is over, but not while this
+                side is in the call — the test needs the camera and mic. */}
+            {!callJoined && !["completed", "cancelled"].includes(status) && <ConnectionTest />}
+
             {isDoctor ? (
               canRejoinAsDoctor ? (
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowCall(true)}
+                    onClick={() => {
+                      setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+                      lastScribeBlobRef.current = null;
+                      setShowScribeNotes(false);
+                      setCallJoined(true);
+                      setShowCall(true);
+                    }}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
                     style={{ background: Colors.teal }}
                   >
@@ -370,9 +657,30 @@ export default function WaitingRoom({
                   </button>
                 </div>
               ) : ["completed", "cancelled"].includes(status) ? (
-                <p className="text-xs" style={{ color: Colors.textMute }}>
-                  {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
-                </p>
+                <div className="space-y-2">
+                  <p className="text-xs" style={{ color: Colors.textMute }}>
+                    {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
+                  </p>
+                  {status === "completed" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScribeState({
+                          status: "manual",
+                          transcript: "",
+                          notes: "",
+                          error: "",
+                          reason: scribeConsent === "declined" ? "declined" : "not_opened",
+                        });
+                        setShowScribeNotes(true);
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      <FileText size={14} className="text-teal-600" />
+                      {localHasEmr ? "Add / Append Consultation Notes" : "Add Consultation Notes"}
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -404,15 +712,32 @@ export default function WaitingRoom({
         </div>
       </div>
 
-      {showCall && (
-        <CallStub
-          myName={myName}
-          otherName={otherName}
-          startedAt={meetingStartedAt}
-          isDoctor={isDoctor}
-          onEnd={handleEnd}
-          onLeave={() => setShowCall(false)}
-        />
+      {callJoined && (
+        // Hidden (not unmounted) while showCall is false, so stepping back to
+        // this view via CallStub's back arrow doesn't reset the elapsed
+        // timer, mic/camera state, chat dock, or AI Scribe's recording —
+        // everything just keeps running off-screen until the meeting ends.
+        <div className={showCall ? undefined : "hidden"}>
+          <CallStub
+            myName={myName}
+            otherName={otherName}
+            myPhoto={myPhoto}
+            otherPhoto={otherPhoto}
+            otherOnline={otherOnline}
+            startedAt={meetingStartedAt}
+            isDoctor={isDoctor}
+            onEnd={handleEnd}
+            onBack={() => setShowCall(false)}
+            messages={messages}
+            onSendMessage={onSendMessage}
+            sending={sending}
+            currentUserId={currentUserId}
+            appointmentId={appointmentId}
+            otherInCall={isDoctor ? patientInCall : doctorInCall}
+            scribeConsent={scribeConsent}
+            onPresenceChange={onCallPresence}
+          />
+        </div>
       )}
 
       <JoinCallModal
@@ -421,6 +746,48 @@ export default function WaitingRoom({
         message={joinNotice?.message}
         onClose={() => setJoinNotice(null)}
       />
+
+      <ScribeConsentModal
+        open={showScribeConsent}
+        doctorName={otherName}
+        busy={consentBusy}
+        onAccept={() => handleScribeDecision("accepted")}
+        onDecline={() => handleScribeDecision("declined")}
+      />
+
+      {isDoctor && (
+        <ScribeNotesModal
+          open={showScribeNotes}
+          onClose={() => {
+            setShowScribeNotes(false);
+            setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+            lastScribeBlobRef.current = null;
+          }}
+          appointmentId={appointmentId}
+          hasEmr={localHasEmr}
+          emrId={localEmrId}
+          patientName={patientDetails?.name || otherName}
+          status={scribeState.status}
+          transcript={scribeState.transcript}
+          notes={scribeState.notes}
+          scribeError={scribeState.error}
+          reason={scribeState.reason}
+          defaultDate={scheduleDate}
+          onRetry={() => lastScribeBlobRef.current && runScribePipeline(lastScribeBlobRef.current)}
+          onSwitchToManual={() =>
+            setScribeState({
+              status: "manual",
+              transcript: scribeState.transcript || "",
+              notes: "",
+              error: "",
+              reason: "error_fallback",
+            })
+          }
+          onSaved={handleEmrSaved}
+        />
+      )}
+
+      <Toast toasts={toasts} onDismiss={dismissToast} />
     </>
   );
 }

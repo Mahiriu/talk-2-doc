@@ -1,21 +1,25 @@
 from datetime import date, timedelta
+from dateutil.relativedelta import relativedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from ninja_jwt.authentication import JWTAuth
 from django.db.models import Avg, Count, OuterRef, Subquery
 from django.utils import timezone
-from accounts.models import Doctor, User
+from accounts.models import Doctor, DoctorAffiliation, User, clean_languages
 from appointments.models import Appointment
 from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
 from ninja.pagination import paginate, PageNumberPagination
+from django.db import transaction
 from django.db.models import Q
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
+from .image_utils import clean_license_image
 from .requirements import REQUIREMENT_CHOICES, REQUIREMENT_LABELS, VALID_REQUIREMENT_CODES
 from .schemas import (
+    DoctorAffiliationInSchema,
     DoctorLicenseCreateSchema, DoctorLicenseOutSchema,
     IdentityVerificationCreateSchema, IdentityVerificationOutSchema, IdentityVerificationReviewSchema,
     AvailabilityCreateSchema, AvailabilityOutSchema,
@@ -58,6 +62,8 @@ DELETE /me/rates/{id}               - doctor deletes a consultation rate
 
 GET    /me/profile                  - doctor views own full profile (fields + stats + chart data)
 PATCH  /me/profile                  - doctor updates own editable fields
+PUT    /me/affiliations             - doctor saves the full list of hospitals they practice at
+GET    /hospital-suggestions        - hospital names other doctors have entered (for consistent spelling)
 POST   /me/profile/photo            - doctor uploads/replaces profile picture
 
 GET    /me/dashboard                - doctor views dashboard stats, weekly patient chart, and today's appointments
@@ -73,8 +79,15 @@ def _require_doctor(request):
 
 def _require_verified_doctor(request):
     doctor = _require_doctor(request)
-    if not doctor.verification_status:
+    is_verified = bool(
+        doctor.verification_status
+        or doctor.identity_verifications.filter(status=DoctorIdentityVerification.Status.APPROVED).exists()
+    )
+    if not is_verified:
         raise HttpError(403, "Only verified doctors can manage their schedule")
+    if not doctor.verification_status and is_verified:
+        doctor.verification_status = True
+        doctor.save(update_fields=["verification_status"])
     return doctor
 
 def _require_staff(request):
@@ -104,23 +117,60 @@ def submit_license(
     license_back: UploadedFile = File(...),
 ):
     doctor = _require_doctor(request)
+    lic_num = (data.license_number or "").strip()
+    reg_num = (data.registration_number or "").strip()
+    if not lic_num or not lic_num.isdigit() or len(lic_num) > 7:
+        raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+    if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
+        raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+
+    if data.registration_date and data.expiry_date:
+        if data.expiry_date <= data.registration_date:
+            raise HttpError(400, "Expiry date must be after registration date.")
+        if data.expiry_date > data.registration_date + relativedelta(years=3):
+            raise HttpError(400, "Medical license validity cannot exceed 3 years from the date of registration.")
+
+    license_front = clean_license_image(license_front, "front")
+    license_back = clean_license_image(license_back, "back")
+
+    has_prior_license = doctor.licenses.exists()
+
     license = DoctorLicense.objects.create(
         doctor=doctor,
-        license_number=data.license_number,
-        registration_number=data.registration_number,
+        license_number=lic_num,
+        registration_number=reg_num,
         license_image=license_front,
         license_image_back=license_back,
         registration_date=data.registration_date,
-        valid_from=data.valid_from,
+        valid_from=data.valid_from or data.registration_date,
         expiry_date=data.expiry_date,
         issuing_authority=data.issuing_authority,
     )
-    _notify_staff(
-        notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
-        title="License details updated",
-        body=f"Dr. {doctor.user.get_full_name()} updated their license details.",
-        link=f"/staff-verifications/{doctor.id}",
-    )
+    doctor_name = doctor.user.get_full_name()
+    if has_prior_license:
+        # Create a pending identity verification row so the renewed license appears for staff review
+        DoctorIdentityVerification.objects.create(
+            doctor=doctor,
+            license=license,
+            status=DoctorIdentityVerification.Status.PENDING,
+        )
+        doctor.verification_status = False
+        doctor.save(update_fields=["verification_status"])
+        _notify_staff(
+            notification_type=Notification.NotificationType.LICENSE_RENEWED,
+            title="Medical License Renewed",
+            body=f"Dr. {doctor_name} submitted a renewed PRC medical license ({lic_num}) for verification.",
+            link=f"/admin-verifications/{doctor.id}",
+            is_urgent=True,
+        )
+    else:
+        _notify_staff(
+            notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+            title="Verification Requirements Submitted",
+            body=f"Dr. {doctor_name} submitted license requirements for verification.",
+            link=f"/admin-verifications/{doctor.id}",
+            is_urgent=True,
+        )
     return license
 
 @router.get("/me/license", response=list[DoctorLicenseOutSchema])
@@ -157,13 +207,13 @@ def submit_verification(request, data:IdentityVerificationCreateSchema):
     doctor_name = doctor.user.get_full_name()
     _notify_staff(
         notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
-        title="Verification requested" if not is_resubmission else "Verification resubmitted",
+        title="Verification Requirements Submitted" if not is_resubmission else "Verification Requirements Resubmitted",
         body=(
-            f"Dr. {doctor_name} resubmitted their verification for review."
+            f"Dr. {doctor_name} resubmitted requirements for verification."
             if is_resubmission
-            else f"Dr. {doctor_name} submitted their verification for review."
+            else f"Dr. {doctor_name} submitted requirements for verification."
         ),
-        link=f"/staff-verifications/{doctor.id}",
+        link=f"/admin-verifications/{doctor.id}",
         is_urgent=True,
     )
     return verification
@@ -187,10 +237,11 @@ def upload_verification_document(request, document_type: str = Form(...), file: 
         defaults={"file": file, "original_filename": file.name},
     )
     _notify_staff(
-        notification_type=Notification.NotificationType.VERIFICATION_DOCUMENT_UPDATED,
-        title="Verification document updated",
-        body=f"Dr. {doctor.user.get_full_name()} updated their {document.get_document_type_display()}.",
-        link=f"/staff-verifications/{doctor.id}",
+        notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+        title="Verification Requirements Submitted",
+        body=f"Dr. {doctor.user.get_full_name()} submitted {document.get_document_type_display()} for verification.",
+        link=f"/admin-verifications/{doctor.id}",
+        is_urgent=True,
     )
     return document
 
@@ -329,6 +380,26 @@ def review_verification(request, id: int, data: IdentityVerificationReviewSchema
         is_urgent=data.status != DoctorIdentityVerification.Status.APPROVED,
     )
 
+    action_map = {
+        DoctorIdentityVerification.Status.APPROVED: ActivityLog.Action.APPROVED_VERIFICATION,
+        DoctorIdentityVerification.Status.REJECTED: ActivityLog.Action.REJECTED_VERIFICATION,
+        DoctorIdentityVerification.Status.NEEDS_MORE_INFO: ActivityLog.Action.REQUESTED_REQUIREMENTS,
+    }
+    if data.status in action_map:
+        log_activity(
+            user=request.user,
+            action=action_map[data.status],
+            entity_type="Doctor",
+            entity_id=doctor.id,
+            metadata={
+                "doctor_name": doctor.user.get_full_name(),
+                "license_number": license.license_number if license else "",
+                "review_notes": data.review_notes,
+                "requested_requirements": requirements,
+            },
+            request=request,
+        )
+
     return _attach_latest_license_and_verification(doctor)
 
 # Availability
@@ -360,6 +431,29 @@ def _validate_availability_times(data):
         raise HttpError(400, "session_length_minutes must be between 5 and 240")
     if data.session_length_minutes > span_minutes:
         raise HttpError(400, "session_length_minutes must fit within the start/end time frame")
+
+@router.put("/me/availability", response=list[AvailabilityOutSchema])
+def batch_save_availability(request, data: list[AvailabilityCreateSchema]):
+    doctor = _require_verified_doctor(request)
+    for item in data:
+        _validate_availability_times(item)
+
+    with transaction.atomic():
+        doctor.availability_slots.all().delete()
+        new_slots = [
+            DoctorAvailability(
+                doctor=doctor,
+                day_of_week=item.day_of_week,
+                start_time=item.start_time,
+                end_time=item.end_time,
+                session_length_minutes=item.session_length_minutes,
+                is_active=True,
+            )
+            for item in data
+        ]
+        DoctorAvailability.objects.bulk_create(new_slots)
+
+    return doctor.availability_slots.all()
 
 @router.post("/me/availability", response=AvailabilityOutSchema)
 def create_availability(request, data: AvailabilityCreateSchema):
@@ -426,9 +520,19 @@ def list_doctor_rates(request, doctor_id: int):
     return doctor.consultation_rates.all()
 
 
+def _validate_rate_data(data: ConsultationRateCreateSchema):
+    if data.rate_amount < 0:
+        raise HttpError(400, "rate_amount cannot be negative")
+    if data.rate_amount > 1_000_000:
+        raise HttpError(400, "rate_amount exceeds maximum limit")
+    if not (5 <= data.duration_minutes <= 480):
+        raise HttpError(400, "duration_minutes must be between 5 and 480")
+
+
 @router.post("/me/rates", response=ConsultationRateOutSchema)
 def create_rate(request, data: ConsultationRateCreateSchema):
     doctor = _require_doctor(request)
+    _validate_rate_data(data)
     rate = ConsultationRate.objects.create(
         doctor=doctor,
         label=data.label,
@@ -445,6 +549,7 @@ def update_rate(request, id: int, data: ConsultationRateCreateSchema):
     if rate is None:
         raise HttpError(404, "Rate not found")
 
+    _validate_rate_data(data)
     rate.label = data.label
     rate.duration_minutes = data.duration_minutes
     rate.rate_amount = data.rate_amount
@@ -471,10 +576,6 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
     doctor = _require_doctor(request)
     user = doctor.user
 
-    if data.first_name is not None:
-        user.first_name = data.first_name
-    if data.last_name is not None:
-        user.last_name = data.last_name
     if data.gender is not None:
         user.gender = data.gender
     if data.address is not None:
@@ -488,22 +589,34 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
 
     if data.specialization is not None:
         doctor.specialization = data.specialization
+    if data.languages is not None:
+        try:
+            doctor.languages = clean_languages(data.languages)
+        except ValueError as exc:
+            raise HttpError(400, str(exc))
     if data.work_experience_years is not None:
         doctor.work_experience_years = data.work_experience_years
     if data.education is not None:
         doctor.education = data.education
+    if data.practice_location is not None:
+        doctor.practice_location = data.practice_location
+    if data.hospital_name is not None:
+        doctor.hospital_name = data.hospital_name
     doctor.save()
 
     if data.license_number is not None:
+        clean_license = data.license_number.strip()
+        if clean_license and (not clean_license.isdigit() or len(clean_license) > 7):
+            raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
         license = doctor.licenses.order_by("-created_at").first()
         if license is not None:
-            license.license_number = data.license_number
+            license.license_number = clean_license
             license.save()
         else:
             today = date.today()
             DoctorLicense.objects.create(
                 doctor=doctor,
-                license_number=data.license_number,
+                license_number=clean_license,
                 license_image="",
                 registration_date=today,
                 valid_from=today,
@@ -513,6 +626,58 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
 
     log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
     return doctor
+
+# Hospital affiliations are saved as one list, in the order given: simpler
+# and safer than add/edit/remove calls, since "exactly one primary" and the
+# cap are checked against the whole list at once.
+@router.put("/me/affiliations", response=DoctorProfileOutSchema)
+def save_my_affiliations(request, data: list[DoctorAffiliationInSchema]):
+    doctor = _require_doctor(request)
+    if len(data) > DoctorAffiliation.MAX_PER_DOCTOR:
+        raise HttpError(400, f"You can list up to {DoctorAffiliation.MAX_PER_DOCTOR} hospitals.")
+
+    cleaned = []
+    seen = set()
+    for item in data:
+        name = " ".join(item.hospital_name.split())
+        location = item.location.strip()
+        if not name:
+            raise HttpError(400, "Each hospital needs a name.")
+        if not location:
+            raise HttpError(400, f"Choose a region for {name}.")
+        if name.lower() in seen:
+            raise HttpError(400, f"{name} is listed more than once.")
+        seen.add(name.lower())
+        cleaned.append({"hospital_name": name, "location": location, "role": item.role.strip(), "is_primary": item.is_primary})
+
+    # Exactly one primary: the first one marked, or the first in the list.
+    primary_index = next((i for i, c in enumerate(cleaned) if c["is_primary"]), 0)
+
+    with transaction.atomic():
+        doctor.affiliations.all().delete()
+        DoctorAffiliation.objects.bulk_create([
+            DoctorAffiliation(
+                doctor=doctor,
+                hospital_name=c["hospital_name"],
+                location=c["location"],
+                role=c["role"],
+                is_primary=(i == primary_index),
+                position=i,
+            )
+            for i, c in enumerate(cleaned)
+        ])
+        DoctorAffiliation.sync_primary(doctor)
+
+    log_activity(doctor.user, ActivityLog.Action.UPDATED_PROFILE, "Updated hospital affiliations", ActivityLog.Status.WARNING)
+    return Doctor.objects.get(pk=doctor.pk)
+
+# Names already on Talk2Doc, so two doctors at the same hospital end up with
+# the same spelling. Doctors only; never tied back to who entered them.
+@router.get("/hospital-suggestions", response=list[str])
+def hospital_suggestions(request):
+    _require_doctor(request)
+    names = DoctorAffiliation.objects.values_list("hospital_name", flat=True).distinct().order_by("hospital_name")
+    return list(names[:200])
 
 @router.post("/me/profile/photo", response=DoctorProfileOutSchema)
 def upload_profile_photo(request, file: UploadedFile = File(...)):
@@ -549,8 +714,11 @@ def get_my_dashboard(request):
         for i in range(7)
     ]
 
-    appointments = [
-        {
+    appointments = []
+    for a in today_qs.select_related("patient__user").order_by("schedule_time"):
+        pfp = a.patient.user.profile_picture
+        pfp_url = str(pfp) if pfp and str(pfp).startswith("http") else (pfp.url if pfp else None)
+        appointments.append({
             "id": a.id,
             "name": f"{a.patient.user.first_name} {a.patient.user.last_name}".strip(),
             "reason": a.consultation_type,
@@ -558,9 +726,8 @@ def get_my_dashboard(request):
             "status": a.get_status_display(),
             "consultation_fee": a.consultation_fee,
             "currency": a.currency,
-        }
-        for a in today_qs.select_related("patient__user").order_by("schedule_time")
-    ]
+            "profile_picture": pfp_url,
+        })
 
     return {
         "stats": {

@@ -1,32 +1,48 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Mail,
   Phone,
   Search,
-  Ticket,
   Globe,
   Calendar,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  Wallet,
+  CreditCard,
+  Landmark,
+  Download,
+  ShieldAlert,
+  Compass,
 } from "lucide-react";
 
+import api from "../api/axios";
 import {
   getCurrentUser,
   saveUser,
-  logout,
   extractError,
   changePassword,
+  setPassword,
+  linkGoogleAccount,
+  requestAccountDeletion,
+  getMyDeletionRequest,
+  cancelAccountDeletion,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useUserGuide } from "../hooks/useUserGuide";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
-import Navbar from "../components/Navbar";
+import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
 import StatusModal from "../components/StatusModal";
-import LogoutConfirmModal from "../components/LogoutConfirmModal";
+import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
+import GoogleAuthButton from "../components/GoogleAuthButton";
+import DatePicker from "../components/DatePicker";
+import GuideTopics from "../components/GuideTopics";
+import TextSizeSetting from "../components/TextSizeSetting";
+import { isValidPhone } from "../utils/validators";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -56,12 +72,26 @@ function GoogleIcon() {
 // caller's own role — a doctor never sees "History Logs" wording/patient
 // data and a patient never sees "Audit Logs" wording/doctor data.
 function getSections(role) {
-  return [
+  const sections = [
     { key: "account", label: "Account information" },
     { key: "password", label: "Password" },
-    { key: "support", label: "Support Center" },
-    { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" },
   ];
+  if (role === "doctor") {
+    sections.push({ key: "payment", label: "Payment Methods" });
+  }
+  sections.push(
+    { key: "backup", label: "Data Backup" },
+    { key: "deletion", label: "Account Deletion" }
+  );
+  if (role === "patient") {
+    sections.push({ key: "support", label: "Support Center" });
+  }
+  sections.push(
+    { key: "display", label: "Text Size" },
+    { key: "guide", label: "User Guide" },
+    { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
+  );
+  return sections;
 }
 
 const pillInput =
@@ -82,7 +112,7 @@ function SettingsRow({ label, children }) {
 
 function PanelHeader({ title, description, onCancel, onContinue, continueLabel = "Continue", continueDisabled = false }) {
   return (
-    <div className="mb-2 flex items-start justify-between gap-4">
+    <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div>
         <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
           {title}
@@ -92,7 +122,7 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
         </p>
       </div>
       {(onCancel || onContinue) && (
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-2 self-end sm:self-auto">
           <button
             type="button"
             onClick={onCancel}
@@ -128,12 +158,14 @@ function AccountPanel({ user, role, onSaved }) {
       lastName: user?.last_name || "",
       email: user?.email || "",
       phone: user?.phone || "",
+      gender: user?.gender || "",
     }),
     [user]
   );
   const [form, setForm] = useState(initial);
   const [verifyMsg, setVerifyMsg] = useState("");
   const [linkMsg, setLinkMsg] = useState("");
+  const [linking, setLinking] = useState(false);
   const [modal, setModal] = useState({ open: false });
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -141,6 +173,25 @@ function AccountPanel({ user, role, onSaved }) {
   const handleCancel = () => {
     setForm(initial);
     setVerifyMsg("");
+  };
+
+  // Verifies the Google credential server-side and attaches it to this
+  // already-logged-in account (POST /accounts/me/link-google) — only
+  // succeeds if the Google account's email matches this account's email.
+  const handleGoogleLinkSuccess = async (credentialResponse) => {
+    setLinkMsg("");
+    setLinking(true);
+    try {
+      const updatedUser = await linkGoogleAccount(credentialResponse.credential);
+      const merged = { ...user, ...updatedUser };
+      saveUser(merged);
+      onSaved(merged);
+      setLinkMsg("Google account linked.");
+    } catch (err) {
+      setLinkMsg(extractError(err));
+    } finally {
+      setLinking(false);
+    }
   };
 
   const handleSave = async () => {
@@ -152,14 +203,19 @@ function AccountPanel({ user, role, onSaved }) {
       setModal({ open: true, status: "error", title: "Invalid email", message: "Enter a valid email address." });
       return;
     }
+    // Optional, but a number that is typed has to be a real one.
+    if (form.phone.trim() && !isValidPhone(form.phone)) {
+      setModal({ open: true, status: "error", title: "Invalid phone number", message: "Enter a valid mobile number: 11 digits starting with 09." });
+      return;
+    }
 
     setModal({ open: true, status: "loading", title: "Saving changes…" });
     try {
       let updatedUser;
       if (role === "doctor") {
+        // Name is deliberately omitted — doctors can't change it once
+        // registered, so there's nothing for this call to send for it.
         const updated = await updateMyDoctorProfile({
-          first_name: form.firstName.trim(),
-          last_name: form.lastName.trim(),
           email: form.email.trim(),
         });
         updatedUser = {
@@ -174,7 +230,9 @@ function AccountPanel({ user, role, onSaved }) {
           first_name: form.firstName.trim(),
           last_name: form.lastName.trim(),
           email: form.email.trim(),
-          phone: form.phone.trim(),
+          // Left out when blank: the server only accepts a complete number.
+          phone: form.phone.trim() || undefined,
+          gender: form.gender,
         });
         updatedUser = {
           ...user,
@@ -182,6 +240,7 @@ function AccountPanel({ user, role, onSaved }) {
           last_name: updated.last_name,
           email: updated.email,
           phone: updated.phone,
+          gender: updated.gender,
         };
       }
       saveUser(updatedUser);
@@ -198,26 +257,40 @@ function AccountPanel({ user, role, onSaved }) {
 
       <div className="divide-y divide-[#eef0f2]">
         <SettingsRow label="Name">
-          <div className="grid grid-cols-2 gap-3">
+          {role === "doctor" ? (
             <div>
-              <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                First name
-              </label>
-              <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.firstName} onChange={set("firstName")} />
+              <p className="text-sm font-medium" style={{ color: Colors.textDark }}>
+                {form.firstName} {form.lastName}
+              </p>
+              <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+                Your name was set during registration and can't be changed.
+              </p>
             </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium" style={{ color: Colors.textMute }}>
-                Last name
-              </label>
-              <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.lastName} onChange={set("lastName")} />
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+                  First name
+                </label>
+                <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.firstName} onChange={set("firstName")} />
+              </div>
+              <div>
+                <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+                  Last name
+                </label>
+                <input className={pillInput} style={{ borderColor: Colors.cardBorder }} value={form.lastName} onChange={set("lastName")} />
+              </div>
             </div>
-          </div>
+          )}
         </SettingsRow>
 
         <SettingsRow label="Email address">
           <div className="relative">
             <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="email" className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.email} onChange={set("email")} />
+            <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+          </div>
+          <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
+            Emails cannot be changed after registration.
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -239,7 +312,7 @@ function AccountPanel({ user, role, onSaved }) {
         <SettingsRow label="Phone number">
           <div className="relative">
             <Phone size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="tel" className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} onChange={set("phone")} placeholder="Add a phone number" />
+            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} inputMode="numeric" onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 11) }))} placeholder="Add a phone number" />
           </div>
           {form.phone && (
             <p className="mt-1 text-xs font-medium" style={{ color: Colors.green }}>
@@ -248,27 +321,63 @@ function AccountPanel({ user, role, onSaved }) {
           )}
         </SettingsRow>
 
-        <SettingsRow label="Quick Log In">
-          <div>
-            <p className="mb-1.5 text-[11px] font-medium" style={{ color: Colors.textMute }}>
-              Link Google
-            </p>
-            <button
-              type="button"
-              onClick={() => setLinkMsg("Google sign-in isn't available yet.")}
-              className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition hover:bg-slate-50"
-              style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
-            >
-              <GoogleIcon />
-              Link your Google account
-            </button>
-            {linkMsg && (
-              <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>
-                {linkMsg}
+        {role === "patient" && (
+          <SettingsRow label="Sex / Gender">
+            <div className="relative">
+              <select
+                className={`${pillInput} appearance-none pr-9 bg-white cursor-pointer`}
+                style={{ borderColor: Colors.cardBorder }}
+                value={form.gender}
+                onChange={set("gender")}
+              >
+                <option value="">Select Sex / Gender…</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            </div>
+            <div className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+              Used for clinical consultations and demographic health records.
+            </div>
+          </SettingsRow>
+        )}
+
+        {role === "patient" && (
+          <SettingsRow label="Quick Log In">
+            <div>
+              <p className="mb-1.5 text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+                Link Google
               </p>
-            )}
-          </div>
-        </SettingsRow>
+              {user?.auth_provider === "google" ? (
+                <div
+                  className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.green, background: Colors.greenTint }}
+                >
+                  <GoogleIcon />
+                  Google account linked
+                </div>
+              ) : linking ? (
+                <div
+                  className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                >
+                  Linking…
+                </div>
+              ) : (
+                <GoogleAuthButton
+                  text="continue_with"
+                  onSuccess={handleGoogleLinkSuccess}
+                  onError={() => setLinkMsg("Google sign-in failed. Please try again.")}
+                />
+              )}
+              {linkMsg && (
+                <p className="mt-1 text-xs" style={{ color: user?.auth_provider === "google" ? Colors.green : Colors.textMute }}>
+                  {linkMsg}
+                </p>
+              )}
+            </div>
+          </SettingsRow>
+        )}
       </div>
 
       <StatusModal
@@ -301,13 +410,19 @@ const PASSWORD_RULES = [
 // password, so a wrong current password or any other server-side rejection
 // surfaces as an error instead of a false "Password updated."
 // --------------------------------------------------------------------------
-function PasswordPanel() {
+function PasswordPanel({ user, onSaved }) {
+  // Google sign-up/link accounts start with no password at all (the backend
+  // sets an unusable password for them) — has_password comes from
+  // UserOutSchema.has_usable_password(). Only treat it as "needs a first
+  // password" when the field is explicitly false, so a stale cached user
+  // object (missing the field) falls back to the normal update flow.
+  const needsPassword = user?.has_password === false;
+
   const empty = { current: "", next: "", confirm: "" };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tfaEnabled, setTfaEnabled] = useState(false);
 
   const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
   const rulesMet = rules.every((r) => r.ok);
@@ -325,12 +440,16 @@ function PasswordPanel() {
 
   const handleSave = async () => {
     setSuccess(false);
-    if (!form.current) {
+    if (!needsPassword && !form.current) {
       setError("Enter your current password.");
       return;
     }
     if (!rulesMet) {
       setError("Your new password does not meet all requirements.");
+      return;
+    }
+    if (!needsPassword && form.next === form.current) {
+      setError("That's your current password. Please choose a new one.");
       return;
     }
     if (form.next !== form.confirm) {
@@ -341,7 +460,14 @@ function PasswordPanel() {
     setError("");
     setSaving(true);
     try {
-      await changePassword(form.current, form.next);
+      if (needsPassword) {
+        await setPassword(form.next);
+        const updatedUser = { ...user, has_password: true };
+        saveUser(updatedUser);
+        onSaved?.(updatedUser);
+      } else {
+        await changePassword(form.current, form.next);
+      }
       setSuccess(true);
       setForm(empty);
     } catch (err) {
@@ -354,27 +480,33 @@ function PasswordPanel() {
   return (
     <div>
       <PanelHeader
-        title="Update password"
-        description="Update your password for enhanced security."
+        title={needsPassword ? "Add a password" : "Update password"}
+        description={
+          needsPassword
+            ? "You signed in with Google — set a password so you can also log in with your email."
+            : "Update your password for enhanced security."
+        }
         onCancel={handleCancel}
         onContinue={handleSave}
         continueLabel={saving ? "Saving..." : "Continue"}
         continueDisabled={saving}
       />
 
-      <div className="mt-4">
-        <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Your password
-        </label>
-        <input
-          type="password"
-          className={softInput}
-          style={{ borderColor: Colors.cardBorder }}
-          placeholder="Current password"
-          value={form.current}
-          onChange={set("current")}
-        />
-      </div>
+      {!needsPassword && (
+        <div className="mt-4">
+          <label className="mb-1.5 block text-sm font-semibold" style={{ color: Colors.textDark }}>
+            Your password
+          </label>
+          <input
+            type="password"
+            className={softInput}
+            style={{ borderColor: Colors.cardBorder }}
+            placeholder="Current password"
+            value={form.current}
+            onChange={set("current")}
+          />
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
@@ -423,37 +555,287 @@ function PasswordPanel() {
       )}
       {success && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.green }}>
-          Password updated.
+          {needsPassword ? "Password set." : "Password updated."}
         </p>
       )}
+    </div>
+  );
+}
 
-      <div className="mt-6 border-t pt-5" style={{ borderColor: Colors.cardBorder }}>
-        <h3 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-          Two-factor authentication (2FA)
-        </h3>
-        <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>
-          Enable two-factor authentication
+const METHOD_ICONS = { gcash: Wallet, maya: CreditCard, bank: Landmark };
+
+// --------------------------------------------------------------------------
+// Payment Methods (doctor) — the doctor's preferred payout methods, from
+// GET/PUT /payments/payout-details (a fixed 3-method set: gcash/maya/bank,
+// each independently enable-able with its own account details). Enabling a
+// method here is what makes it selectable (instead of grayed out) on the
+// patient's booking payment step — see PatientBooking.jsx. Earnings totals
+// and history live on the dashboard instead — see DoctorEarningsPanel.jsx.
+// --------------------------------------------------------------------------
+function PaymentMethodsPanel() {
+  const [methods, setMethods] = useState([]);
+  const [originalMethods, setOriginalMethods] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [modal, setModal] = useState({ open: false });
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError("");
+    getPayoutDetails()
+      .then((data) => {
+        if (!active) return;
+        setMethods(data);
+        setOriginalMethods(data);
+      })
+      .catch((err) => {
+        if (active) setLoadError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateMethod = (method, patch) => {
+    setMethods((prev) => prev.map((m) => (m.method === method ? { ...m, ...patch } : m)));
+  };
+
+  const handleCancel = () => setMethods(originalMethods);
+
+  const handleSave = async () => {
+    for (const m of methods) {
+      if (!m.is_enabled) continue;
+      if (!m.account_name?.trim() || !m.account_number?.trim()) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Missing account details",
+          message: `Enter the account name and number for ${m.label} before enabling it.`,
+        });
+        return;
+      }
+      if (!/^\d+$/.test(m.account_number.trim())) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Invalid account number",
+          message: `The account number for ${m.label} must contain only numbers.`,
+        });
+        return;
+      }
+      if (m.account_number.trim().length > 11) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Invalid account number",
+          message: `The account number for ${m.label} cannot exceed 11 digits.`,
+        });
+        return;
+      }
+      if ((m.method === "gcash" || m.method === "maya") && m.account_number.trim().length !== 11) {
+        setModal({
+          open: true,
+          status: "error",
+          title: "Invalid account number",
+          message: `The account number for ${m.label} must be exactly 11 digits (e.g. 09XXXXXXXXX).`,
+        });
+        return;
+      }
+      if (m.method === "bank" && !m.bank_name?.trim()) {
+        setModal({ open: true, status: "error", title: "Missing bank name", message: "Enter the bank name before enabling Bank Transfer." });
+        return;
+      }
+    }
+
+    setSaving(true);
+    setModal({ open: true, status: "loading", title: "Saving payment methods…" });
+    try {
+      const updated = await savePayoutDetails(
+        methods.map((m) => ({
+          method: m.method,
+          is_enabled: m.is_enabled,
+          account_name: m.account_name || "",
+          account_number: m.account_number || "",
+          bank_name: m.bank_name || "",
+        }))
+      );
+      setMethods(updated);
+      setOriginalMethods(updated);
+      setModal({
+        open: true,
+        status: "success",
+        title: "Payment methods updated",
+        message: "Patients booking with you will now see these choices.",
+      });
+    } catch (err) {
+      setModal({ open: true, status: "error", title: "Could not save", message: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div>
+        <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+          Payment Methods
+        </h2>
+        <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+          Loading your payment methods…
         </p>
-        <button
-          type="button"
-          onClick={() => setTfaEnabled((v) => !v)}
-          className="mt-3 rounded-full border px-5 py-2 text-sm font-semibold transition hover:bg-green-50"
-          style={{ borderColor: Colors.green, color: Colors.green }}
-        >
-          {tfaEnabled ? "Disable 2FA" : "Enable 2FA"}
-        </button>
       </div>
+    );
+  }
+  if (loadError) {
+    return (
+      <div>
+        <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+          Payment Methods
+        </h2>
+        <p className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
+          {loadError}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    // data-guide marks this panel for the User Guide tour (see constants/userGuide.js).
+    <div data-guide="payment-methods">
+      <PanelHeader
+        title="Payment Methods"
+        description="Enable the methods you accept and fill in your account details. Patients booking with you will only be able to choose from what you enable here — the rest show as unavailable."
+        onCancel={handleCancel}
+        onContinue={handleSave}
+        continueLabel={saving ? "Saving..." : "Save changes"}
+        continueDisabled={saving}
+      />
+
+      <div className="mt-3 space-y-3">
+        {methods.map((m) => {
+          const Icon = METHOD_ICONS[m.method] || Wallet;
+          return (
+            <div key={m.method} className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                    style={{ background: Colors.greenTint, color: Colors.green }}
+                  >
+                    <Icon size={16} />
+                  </span>
+                  <span className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+                    {m.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={m.is_enabled}
+                  onClick={() => updateMethod(m.method, { is_enabled: !m.is_enabled })}
+                  className="relative h-6 w-11 shrink-0 rounded-full transition"
+                  style={{ background: m.is_enabled ? Colors.green : "#d1d5db" }}
+                >
+                  <span
+                    className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
+                    style={{ transform: m.is_enabled ? "translateX(1.375rem)" : "translateX(0)" }}
+                  />
+                </button>
+              </div>
+
+              {m.is_enabled && (
+                <div
+                  className="mt-3 grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2"
+                  style={{ borderColor: Colors.cardBorder }}
+                >
+                  <div>
+                    <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+                      Account name
+                    </label>
+                    <input
+                      className={softInput}
+                      style={{ borderColor: Colors.cardBorder }}
+                      value={m.account_name || ""}
+                      onChange={(e) => updateMethod(m.method, { account_name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+                      Account number
+                    </label>
+                    <input
+                      className={softInput}
+                      style={{ borderColor: Colors.cardBorder }}
+                      value={m.account_number || ""}
+                      maxLength={11}
+                      inputMode="numeric"
+                      placeholder={m.method === "gcash" || m.method === "maya" ? "09XXXXXXXXX" : "11-digit account number"}
+                      onChange={(e) => {
+                        const numeric = e.target.value.replace(/\D/g, "").slice(0, 11);
+                        updateMethod(m.method, { account_number: numeric });
+                      }}
+                    />
+                  </div>
+                  {m.method === "bank" && (
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[0.6875rem] font-medium" style={{ color: Colors.textMute }}>
+                        Bank name
+                      </label>
+                      <input
+                        className={softInput}
+                        style={{ borderColor: Colors.cardBorder }}
+                        value={m.bank_name || ""}
+                        onChange={(e) => updateMethod(m.method, { bank_name: e.target.value })}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <StatusModal
+        open={modal.open}
+        status={modal.status}
+        title={modal.title}
+        message={modal.message}
+        accent={Colors.green}
+        onClose={() => setModal({ open: false })}
+      />
     </div>
   );
 }
 
 // --------------------------------------------------------------------------
 // Support Center — search filters the cards live (client-side, instant).
-// There's no ticketing backend, so "sending" a ticket just confirms receipt
-// locally instead of claiming it reached a server.
 // --------------------------------------------------------------------------
+const FAQ_ITEMS = [
+  {
+    q: "How do I reset my password?",
+    a: "On the login page, click 'Forgot Password?', enter your registered email address to receive a 6-digit verification code, and choose your new password. You can also update your password anytime under the Password tab in Settings.",
+  },
+  {
+    q: "How do I book a consultation with a doctor?",
+    a: "Browse doctors from your dashboard, review their verified credentials and consultation fees, and select any open schedule slot to book your appointment.",
+  },
+  {
+    q: "Is my medical data and personal information secure?",
+    a: "Yes. In strict compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission regulations, all clinical records, consultation notes, and attachments are encrypted at rest and in transit. Access is limited strictly to you and your attending healthcare professional.",
+  },
+  {
+    q: "How does the 30-day account deletion process work?",
+    a: "When you request account deletion, Talk2Doc grants a statutory 30-day cooling-off grace period. During these 30 days, your account is queued for review and you can cancel the request at any time directly in Settings by providing a cancellation reason. Health records remain archived pursuant to Philippine statutory medical retention regulations.",
+  },
+];
+
 const SUPPORT_CARDS = [
-  { key: "ticket", Icon: Ticket, title: "Ticket Support", description: "Reach out to our dedicated support team.", meta: "Reply within 24 hours" },
   {
     key: "how",
     Icon: Globe,
@@ -467,29 +849,66 @@ const SUPPORT_CARDS = [
     Icon: Globe,
     title: "Frequently Asked Questions",
     description: "Search frequently asked questions about Talk2Doc.",
-    detail:
-      "Q: How do I book an appointment? Pick a doctor from the dashboard and choose an open time slot. Q: Is my data secure? Yes, records are only visible to you and your care team.",
   },
 ];
 
-function SupportPanel() {
-  const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(null);
-  const [ticketForm, setTicketForm] = useState({ subject: "", message: "" });
-  const [ticketSent, setTicketSent] = useState(false);
+function BackupPanel() {
+  const [downloading, setDownloading] = useState(false);
 
-  const filtered = SUPPORT_CARDS.filter((c) => `${c.title} ${c.description}`.toLowerCase().includes(query.toLowerCase()));
+  const handleBackup = async () => {
+    setDownloading(true);
+    try {
+      const response = await api.get("/core/backup", {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Talk2Doc_Prescription_and_Clinical_Summary.pdf";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error(error);
+      alert("Failed to download prescription and clinical summary.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div>
+      <PanelHeader
+        title="Prescription and Clinical Summary Export"
+        description="Download a comprehensive, readable PDF copy of your prescriptions and clinical summary for your personal records or physician."
+      />
+      <div className="mt-6 flex flex-col items-center justify-center rounded-xl bg-slate-50 p-8 text-center border border-slate-200">
+        <div className="mb-4 rounded-full bg-teal-100 p-4 text-teal-700">
+          <Download size={32} />
+        </div>
+        <h3 className="mb-2 text-lg font-bold">Prescription and Clinical Summary (PDF)</h3>
+        <p className="mb-6 max-w-md text-sm text-slate-500">
+          Generate and download a clean, human-readable PDF document summarizing your prescriptions and clinical summary.
+        </p>
+        <button
+          onClick={handleBackup}
+          disabled={downloading}
+          className="rounded-lg bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+        >
+          {downloading ? "Generating PDF…" : "Download Prescription and Clinical Summary (PDF)"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SupportPanel() {
+  const [expanded, setExpanded] = useState(null);
 
   const handleCardClick = (key) => {
     setExpanded((prev) => (prev === key ? null : key));
-    if (key !== "ticket") setTicketSent(false);
-  };
-
-  const handleSendTicket = (e) => {
-    e.preventDefault();
-    if (!ticketForm.subject.trim() || !ticketForm.message.trim()) return;
-    setTicketSent(true);
-    setTicketForm({ subject: "", message: "" });
   };
 
   return (
@@ -498,22 +917,11 @@ function SupportPanel() {
         Support Center
       </h2>
       <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-        The Support Center is where you can get help with your account and services. You can submit appeals, report issues, and contact support for assistance. Our team will review your request and respond as soon as possible.
+        The Support Center is where you can learn more about how Talk2Doc works and browse frequently asked questions.
       </p>
 
-      <div className="relative mt-5">
-        <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search here"
-          className={`${pillInput} pl-10`}
-          style={{ borderColor: Colors.cardBorder }}
-        />
-      </div>
-
-      <div className="mt-4 space-y-3">
-        {filtered.map(({ key, Icon, title, description, meta, detail }) => (
+      <div className="mt-5 space-y-3">
+        {SUPPORT_CARDS.map(({ key, Icon, title, description, meta, detail }) => (
           <div key={key} className="rounded-xl border p-4" style={{ borderColor: Colors.cardBorder }}>
             <button type="button" onClick={() => handleCardClick(key)} className="flex w-full items-start gap-3 text-left">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: Colors.greenTint, color: Colors.green }}>
@@ -535,47 +943,332 @@ function SupportPanel() {
               {expanded === key ? <ChevronUp size={16} style={{ color: Colors.textMute }} /> : <ChevronDown size={16} style={{ color: Colors.textMute }} />}
             </button>
 
-            {expanded === key && key === "ticket" && (
-              <form onSubmit={handleSendTicket} className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: Colors.cardBorder }}>
-                <input
-                  value={ticketForm.subject}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
-                  placeholder="Subject"
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <textarea
-                  value={ticketForm.message}
-                  onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
-                  placeholder="Describe your issue"
-                  rows={3}
-                  className={softInput}
-                  style={{ borderColor: Colors.cardBorder }}
-                />
-                <button type="submit" className="rounded-full px-5 py-2 text-sm font-semibold text-white transition active:brightness-90" style={{ background: Colors.green }}>
-                  Send
-                </button>
-                {ticketSent && (
-                  <p className="text-xs font-medium" style={{ color: Colors.green }}>
-                    Thanks — we've received your message and typically reply within 24 hours.
-                  </p>
-                )}
-              </form>
+            {expanded === key && key === "faq" && (
+              <div className="mt-4 border-t pt-4 space-y-3" style={{ borderColor: Colors.cardBorder }}>
+                {FAQ_ITEMS.map((item, idx) => (
+                  <div key={idx} className="rounded-xl bg-slate-50 p-4 border border-slate-200/70 transition hover:bg-slate-100/60">
+                    <p className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 font-bold text-[0.625rem]">Q</span>
+                      {item.q}
+                    </p>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600 pl-7">
+                      {item.a}
+                    </p>
+                  </div>
+                ))}
+              </div>
             )}
 
-            {expanded === key && key !== "ticket" && (
-              <p className="mt-3 border-t pt-3 text-xs" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
+            {expanded === key && key !== "faq" && (
+              <p className="mt-3 border-t pt-3 text-xs leading-relaxed" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
                 {detail}
               </p>
             )}
           </div>
         ))}
-        {!filtered.length && (
-          <p className="py-6 text-center text-sm" style={{ color: Colors.textMute }}>
-            No results for "{query}".
-          </p>
-        )}
       </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
+// User Guide — the same guide the navbar's "?" button opens, readable in
+// place here. "Start guided tour" (and each topic's "Show me where") hands
+// over to the tour, which walks the user through the real pages and then
+// brings them back to this section.
+// --------------------------------------------------------------------------
+const GUIDE_SECTION_PATH = "/settings?section=guide";
+
+function UserGuidePanel() {
+  const { topics, startTour } = useUserGuide();
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div>
+          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
+            User Guide
+          </h2>
+          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
+            Everything you can do on Talk2Doc, one topic at a time. Open a topic to read about it, or take the
+            guided tour to be shown each one on the real pages.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => startTour({ returnTo: GUIDE_SECTION_PATH })}
+          className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
+        >
+          <Compass size={16} />
+          Start guided tour
+        </button>
+      </div>
+
+      <GuideTopics topics={topics} onShow={(topicKey) => startTour({ topicKey, returnTo: GUIDE_SECTION_PATH })} />
+    </div>
+  );
+}
+
+function AccountDeletionPanel({ user }) {
+  const [loading, setLoading] = useState(true);
+  const [activeRequest, setActiveRequest] = useState(null);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+
+  const fetchActiveRequest = async () => {
+    setLoading(true);
+    try {
+      const data = await getMyDeletionRequest();
+      if (data && (data.status === "pending" || data.status === "approved")) {
+        setActiveRequest(data);
+      } else {
+        setActiveRequest(null);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchActiveRequest();
+  }, []);
+
+  const handleConfirmDelete = async (confirmedReason) => {
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    try {
+      const result = await requestAccountDeletion({
+        request_type: "deletion",
+        reason: confirmedReason.trim(),
+      });
+      setActiveRequest(result);
+      setReason("");
+      setDeleteConfirmOpen(false);
+      setSuccess(
+        "Your deletion request has been submitted. Your account is scheduled for deletion with a 30-day grace period, and you can cancel anytime."
+      );
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmCancel = async (e) => {
+    e.preventDefault();
+    if (!cancelReason.trim()) {
+      setCancelError("Please explain why you are cancelling this request.");
+      return;
+    }
+    setCancelError("");
+    setCancelSubmitting(true);
+    try {
+      await cancelAccountDeletion({ cancellation_reason: cancelReason.trim() });
+      setCancelModalOpen(false);
+      setCancelReason("");
+      setActiveRequest(null);
+      setSuccess("Your account deletion request has been cancelled. Your reason was recorded and forwarded to administrators.");
+    } catch (err) {
+      setCancelError(extractError(err));
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+        Checking account status...
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PanelHeader
+        title="Account Deletion"
+        description="Submit a request to permanently delete your account in accordance with DPA 2012 data privacy rights. Requests enter a 30-day grace period before final deletion."
+      />
+
+      {success && (
+        <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 text-xs font-medium text-green-800">
+          {success}
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-800">
+          {error}
+        </div>
+      )}
+
+      {activeRequest ? (
+        <div className="mt-6 rounded-2xl border border-red-500 bg-white p-5 sm:p-6 shadow-xs">
+          <div>
+            <h3 className="text-base font-bold text-black">
+              Account Deletion {activeRequest.status === "approved" ? "Approved & Scheduled" : "Pending Review"}
+            </h3>
+            <p className="mt-1 text-xs sm:text-sm text-black leading-relaxed">
+              {activeRequest.status === "approved"
+                ? "Your request was approved by the administration. Your account will remain active for the remaining 30-day grace period, scheduled for execution on:"
+                : "Your request is currently awaiting administrator review. You are protected by a 30-day grace period, scheduled for final execution on:"}
+            </p>
+            <div className="mt-2 inline-block text-xs sm:text-sm font-bold text-black">
+              {activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at
+                ? new Date(activeRequest.scheduled_deletion_date || activeRequest.scheduled_deletion_at).toLocaleDateString(undefined, { dateStyle: "full" })
+                : "In 30 days"}
+            </div>
+
+            <div className="mt-4">
+              <p className="text-[0.6875rem] font-semibold text-black uppercase tracking-wider">Your Submitted Reason</p>
+              <p className="mt-1 text-xs text-black italic">"{activeRequest.reason}"</p>
+            </div>
+
+            <div className="mt-4 text-xs text-black leading-relaxed space-y-1.5">
+              <p className="font-bold text-black flex items-center gap-1.5">
+                <ShieldAlert size={15} className="text-red-600" />
+                Active Account Restrictions:
+              </p>
+              <p className="text-black font-medium">
+                {user?.role === "doctor"
+                  ? "• You cannot accept any appointments and your profile is hidden from patients."
+                  : "• You cannot book appointments with any doctors across the platform."}
+              </p>
+              <p className="text-[0.6875rem] text-black pt-1">
+                <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+              </p>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelReason("");
+                  setCancelError("");
+                  setCancelModalOpen(true);
+                }}
+                className="rounded-full bg-red-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 cursor-pointer"
+              >
+                Cancel Deletion Request
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDeleteConfirmOpen(true);
+          }}
+          className="mt-6 space-y-5"
+        >
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">30-Day Grace Period Protection</h4>
+            <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+              In compliance with the Data Privacy Act of 2012 (RA 10173), account deletion requests enter a 30-day cooling-off period before permanent deletion, allowing you to cancel anytime if you change your mind.
+            </p>
+            <p className="mt-2 text-xs font-semibold text-amber-800">
+              {user?.role === "doctor"
+                ? "Note: While scheduled for deletion, you cannot accept appointments and your profile will be hidden from patients."
+                : "Note: While scheduled for deletion, you will not be able to book any appointments with doctors."}
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Reason for deletion
+            </label>
+            <textarea
+              rows={4}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Please explain why you want to delete your account..."
+              className={softInput}
+              style={{ borderColor: Colors.cardBorder }}
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="rounded-full bg-red-600 px-6 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 active:scale-95 cursor-pointer"
+            >
+              Delete Account
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Cancellation Modal with required reason */}
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <h3 className="text-base font-bold text-slate-900">Cancel Account Deletion</h3>
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              We're glad you're staying! Please tell us why you decided to cancel your deletion request. Your reason will be logged for administrative review and quality assurance.
+            </p>
+
+            {cancelError && (
+              <p className="mt-3 text-xs font-semibold text-red-600">{cancelError}</p>
+            )}
+
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Reason for cancellation <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. My concern was addressed, I decided to keep my health records, etc."
+                className={softInput}
+                style={{ borderColor: Colors.cardBorder }}
+              />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                disabled={cancelSubmitting}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={cancelSubmitting}
+                className="rounded-full bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+              >
+                {cancelSubmitting ? "Cancelling..." : "Confirm & Undo Deletion"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Account Deletion Confirmation & Restrictions Modal */}
+      <DeleteAccountConfirmModal
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        onConfirm={handleConfirmDelete}
+        role={user?.role}
+        initialReason={reason}
+        submitting={submitting}
+      />
     </div>
   );
 }
@@ -594,18 +1287,16 @@ function SupportPanel() {
 // --------------------------------------------------------------------------
 const ACTIVITY_ACTIONS = {
   doctor: [
-    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Records" },
-    { value: "viewed_prescription", label: "Viewed Prescription", module: "Prescription" },
+    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Medical Record" },
     { value: "uploaded_prescription_result", label: "Upload Prescription result", module: "Prescription" },
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
   ],
   patient: [
+    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Medical Record" },
     { value: "booked_appointment", label: "Booked Appointment", module: "Appointment" },
     { value: "rescheduled_appointment", label: "Rescheduled Appointment", module: "Appointment" },
-    { value: "viewed_prescription", label: "Viewed Prescription", module: "Prescription" },
-    { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Records" },
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
@@ -642,7 +1333,7 @@ function pageWindow(current, total) {
 
 const PAGE_SIZE = 10;
 
-function AuditLogsPage({ user, role, onBack }) {
+function AuditLogsPage({ role, onBack }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [draftFrom, setDraftFrom] = useState("");
@@ -660,13 +1351,6 @@ function AuditLogsPage({ user, role, onBack }) {
   const title = role === "doctor" ? "Audit Logs" : "History Logs";
   const actionOptions = ACTIVITY_ACTIONS[role] ?? ACTIVITY_ACTIONS.patient;
   const modules = useMemo(() => Array.from(new Set(actionOptions.map((a) => a.module))), [actionOptions]);
-
-  const displayName = user
-    ? `${role === "doctor" ? "Dr. " : ""}${user.first_name} ${user.last_name}`.trim()
-    : role === "doctor"
-      ? "Doctor"
-      : "Patient";
-  const email = user?.email || "";
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -707,7 +1391,6 @@ function AuditLogsPage({ user, role, onBack }) {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <button type="button" onClick={onBack} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
@@ -732,9 +1415,28 @@ function AuditLogsPage({ user, role, onBack }) {
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 rounded-full border bg-white px-3 py-2 text-xs" style={{ borderColor: Colors.cardBorder }}>
               <Calendar size={14} style={{ color: Colors.textMute }} />
-              <input type="date" value={draftFrom} onChange={(e) => setDraftFrom(e.target.value)} className="bg-transparent outline-none" />
+              <DatePicker
+                value={draftFrom}
+                onChange={setDraftFrom}
+                label="From Date"
+                format="short"
+                showIcon={false}
+                placeholder="From"
+                maxDate={draftTo || undefined}
+                triggerClassName="bg-transparent outline-none"
+              />
               <span style={{ color: Colors.textMute }}>-</span>
-              <input type="date" value={draftTo} onChange={(e) => setDraftTo(e.target.value)} className="bg-transparent outline-none" />
+              <DatePicker
+                value={draftTo}
+                onChange={setDraftTo}
+                label="To Date"
+                format="short"
+                showIcon={false}
+                placeholder="To"
+                minDate={draftFrom || undefined}
+                maxDate={new Date().toISOString().slice(0, 10)}
+                triggerClassName="bg-transparent outline-none"
+              />
             </div>
 
             <select
@@ -768,13 +1470,11 @@ function AuditLogsPage({ user, role, onBack }) {
         </div>
 
         <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[820px] text-left text-sm">
+          <table className="w-full min-w-[600px] text-left text-sm">
             <thead>
               <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>User</th>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Action</th>
-                <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Module</th>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Details</th>
                 <th className="px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Status</th>
               </tr>
@@ -782,13 +1482,13 @@ function AuditLogsPage({ user, role, onBack }) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={4} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
                     Loading…
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
+                  <td colSpan={4} className="py-10 text-center text-sm" style={{ color: Colors.danger }}>
                     {error}
                   </td>
                 </tr>
@@ -798,12 +1498,7 @@ function AuditLogsPage({ user, role, onBack }) {
                     <td className="whitespace-nowrap px-5 py-3.5" style={{ color: Colors.textDark }}>
                       {formatLogDate(row.created_at)}
                     </td>
-                    <td className="px-5 py-3.5">
-                      <p className="font-semibold" style={{ color: Colors.textDark }}>{displayName}</p>
-                      <p className="text-xs" style={{ color: Colors.textMute }}>{email}</p>
-                    </td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textDark }}>{row.action_label}</td>
-                    <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.module}</td>
                     <td className="px-5 py-3.5" style={{ color: Colors.textMute }}>{row.details}</td>
                     <td className="px-5 py-3.5">
                       <span
@@ -817,7 +1512,7 @@ function AuditLogsPage({ user, role, onBack }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={4} className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>
                     No matching entries.
                   </td>
                 </tr>
@@ -877,8 +1572,21 @@ export default function Settings() {
   useRoleGuard(["patient", "doctor"]);
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getCurrentUser());
-  const [section, setSection] = useState("account");
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [searchParams] = useSearchParams();
+  const initialSection = searchParams.get("section") || "account";
+  const [section, setSection] = useState(initialSection);
+  // On mobile each section is its own full-screen view (list, then detail);
+  // on md+ screens the list and detail panel always show side by side, so
+  // this flag only ever matters below the md breakpoint.
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(searchParams.get("section")));
+
+  useEffect(() => {
+    const s = searchParams.get("section");
+    if (s) {
+      setSection(s);
+      setMobileDetailOpen(true);
+    }
+  }, [searchParams]);
 
   // Single source of truth for the role gate: every role-specific label,
   // dataset, and action below reads from this, not from `user.role`
@@ -889,63 +1597,66 @@ export default function Settings() {
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const sections = getSections(role);
 
-  const confirmLogout = () => {
-    logout();
-    navigate("/login");
-  };
-
   if (section === "audit") {
-    return <AuditLogsPage user={user} role={role} onBack={() => setSection("account")} />;
+    return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
   }
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        <button type="button" onClick={() => navigate(-1)} className="mb-5 text-sm text-slate-500 transition hover:text-slate-700">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-5 text-sm text-slate-500 transition hover:text-slate-700`}
+        >
           ← Back
         </button>
 
-        <h1 className="mb-6 text-xl font-bold sm:text-2xl">Settings</h1>
+        <h1 className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-6 text-xl font-bold sm:text-2xl`} style={{ color: Colors.green }}>
+          Settings
+        </h1>
 
         <div className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm md:flex-row" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <nav className="flex gap-1 overflow-x-auto border-b p-3 sm:p-4 md:w-56 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:p-5" style={{ borderColor: Colors.cardBorder }}>
+          <nav
+            className={`${mobileDetailOpen ? "hidden md:flex" : "flex"} flex-col gap-0.5 border-b p-2 sm:p-3 md:w-56 md:shrink-0 md:border-b-0 md:border-r md:p-5`}
+            style={{ borderColor: Colors.cardBorder }}
+          >
             {sections.map(({ key, label }) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setSection(key)}
-                className="shrink-0 rounded-lg px-3 py-2 text-left text-sm font-semibold transition hover:bg-slate-50 md:w-full"
+                onClick={() => { setSection(key); setMobileDetailOpen(true); }}
+                className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-slate-50 md:px-3 md:py-2 md:text-sm"
                 style={{ color: section === key ? Colors.green : Colors.textDark }}
               >
                 {label}
               </button>
             ))}
-            <div className="my-2 hidden border-t md:block" style={{ borderColor: Colors.cardBorder }} />
-            <button
-              type="button"
-              onClick={() => setShowLogoutConfirm(true)}
-              className="shrink-0 rounded-lg px-3 py-2 text-left text-sm font-semibold transition hover:bg-red-50 md:w-full"
-              style={{ color: Colors.danger }}
-            >
-              Log Out
-            </button>
           </nav>
 
-          <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+          <div className={`${mobileDetailOpen ? "block" : "hidden md:block"} min-w-0 flex-1 p-4 sm:p-6 lg:p-8`}>
+            <button
+              type="button"
+              onClick={() => setMobileDetailOpen(false)}
+              className="mb-4 flex items-center gap-1 text-sm font-semibold md:hidden"
+              style={{ color: Colors.textDark }}
+            >
+              <ChevronLeft size={18} />
+              Back to Settings
+            </button>
+
             {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
-            {section === "password" && <PasswordPanel />}
-            {section === "support" && <SupportPanel />}
+            {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
+            {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
+            {section === "backup" && <BackupPanel />}
+            {section === "deletion" && <AccountDeletionPanel user={user} />}
+            {section === "support" && role === "patient" && <SupportPanel />}
+            {section === "display" && <TextSizeSetting />}
+            {section === "guide" && <UserGuidePanel />}
           </div>
         </div>
       </main>
-
-      <LogoutConfirmModal
-        open={showLogoutConfirm}
-        onCancel={() => setShowLogoutConfirm(false)}
-        onConfirm={confirmLogout}
-      />
     </div>
   );
 }

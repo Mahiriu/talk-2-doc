@@ -9,34 +9,181 @@ def _age_from_dob(dob):
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
+# Social history — nested shape stored as JSON on Emr.
+class SocialHistorySchema(Schema):
+    tobacco_packs_per_day: str = ""
+    tobacco_years: str = ""
+    alcohol_drinks_per: str = ""
+    alcohol_period: str = ""  # "day" or "month"
+    drugs: str = ""
+
+
+class PatientHealthHistoryInSchema(Schema):
+    doctor_id: int | None = None
+    patient_id: int | None = None
+    pharmacy: str = ""
+    room: str = ""
+    is_pregnant: bool | None = None
+    is_breastfeeding: bool | None = None
+    lmp: date | None = None
+    allergies: str = ""
+    nkda: bool = False
+    past_medical_surgical: str = ""
+    social_history: SocialHistorySchema = SocialHistorySchema()
+
+
+class PatientHealthHistoryOutSchema(Schema):
+    id: int
+    patient_id: int
+    doctor_id: int
+    pharmacy: str
+    room: str
+    is_pregnant: bool | None
+    is_breastfeeding: bool | None
+    lmp: date | None
+    allergies: str
+    nkda: bool
+    past_medical_surgical: str
+    social_history: SocialHistorySchema
+    updated_at: datetime
+
+
 # EMR
 class EmrCreateSchema(Schema):
-    appointment_id: int
+    # Exactly one of these must be given — appointment_id for the existing
+    # "write up this specific booked visit" flow, patient_id for a
+    # standalone record (doctor's "Add EMR" with no meeting, or an AI Scribe
+    # insert). See create_emr.
+    appointment_id: int | None = None
+    patient_id: int | None = None
+    name: str = ""
+    visit_date: date | None = None
+    patient_type: str = ""
+    facility: str = ""
+    room: str = ""
+    pharmacy: str = ""
+    is_pregnant: bool | None = None
+    is_breastfeeding: bool | None = None
+    lmp: date | None = None
+    chief_complaint: str = ""
+    hpi_onset: str = ""
+    hpi_description: str = ""
+    hpi_severity: int | None = None
+    hpi_worse_when: str = ""
+    hpi_better_when: str = ""
+    allergies: str = ""
+    nkda: bool = False
+    past_medical_surgical: str = ""
+    review_of_systems: str = ""
+    social_history: SocialHistorySchema = SocialHistorySchema()
     diagnosis: str = ""
-    treatment_plan: str = ""
     notes: str = ""
 
 class EmrUpdateSchema(Schema):
+    name: str | None = None
+    visit_date: date | None = None
+    patient_type: str | None = None
+    facility: str | None = None
+    room: str | None = None
+    pharmacy: str | None = None
+    is_pregnant: bool | None = None
+    is_breastfeeding: bool | None = None
+    lmp: date | None = None
+    chief_complaint: str | None = None
+    hpi_onset: str | None = None
+    hpi_description: str | None = None
+    hpi_severity: int | None = None
+    hpi_worse_when: str | None = None
+    hpi_better_when: str | None = None
+    allergies: str | None = None
+    nkda: bool | None = None
+    past_medical_surgical: str | None = None
+    review_of_systems: str | None = None
+    social_history: SocialHistorySchema | None = None
     diagnosis: str | None = None
-    treatment_plan: str | None = None
     notes: str | None = None
+
+from core.encryption import decrypt_value
 
 class EmrOutSchema(Schema):
     id: int
-    appointment_id: int
+    appointment_id: int | None
     doctor_id: int
     doctor_name: str
+    doctor_license_number: str
+    doctor_ptr_number: str = ""
     patient_id: int
+    patient_name: str
+    patient_birthdate: date | None
+    patient_age: int | None
+    patient_gender: str
+    name: str
+    visit_date: date | None
+    patient_type: str
+    facility: str
+    room: str
+    pharmacy: str
+    is_pregnant: bool | None
+    is_breastfeeding: bool | None
+    lmp: date | None
+    chief_complaint: str
+    hpi_onset: str
+    hpi_description: str
+    hpi_severity: int | None
+    hpi_worse_when: str
+    hpi_better_when: str
+    allergies: str
+    nkda: bool
+    past_medical_surgical: str
+    review_of_systems: str
+    social_history: SocialHistorySchema
     diagnosis: str
-    treatment_plan: str
     notes: str
+    signature_url: str | None
+    signed_at: datetime | None
+    signed_by_name: str
+    signed_by_license: str
     current_version: int
     created_at: datetime
     updated_at: datetime
 
     @staticmethod
+    def resolve_notes(obj):
+        return decrypt_value(obj.notes)
+
+    @staticmethod
     def resolve_doctor_name(obj):
         return f"Dr. {obj.doctor.user.first_name} {obj.doctor.user.last_name}".strip()
+
+    @staticmethod
+    def resolve_doctor_license_number(obj):
+        license = obj.doctor.licenses.order_by("-created_at").first()
+        return license.license_number if license else ""
+
+    @staticmethod
+    def resolve_doctor_ptr_number(obj):
+        license = obj.doctor.licenses.order_by("-created_at").first()
+        return license.registration_number if (license and license.registration_number) else ""
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        return f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip()
+
+    @staticmethod
+    def resolve_patient_birthdate(obj):
+        return obj.patient.user.date_of_birth
+
+    @staticmethod
+    def resolve_patient_age(obj):
+        return _age_from_dob(obj.patient.user.date_of_birth)
+
+    @staticmethod
+    def resolve_patient_gender(obj):
+        return obj.patient.user.gender
+
+    @staticmethod
+    def resolve_signature_url(obj):
+        return obj.signature_image.url if obj.signature_image else None
 
 # Prescription
 class PrescriptionCreateSchema(Schema):
@@ -92,7 +239,14 @@ class PatientListOutSchema(Schema):
 
     @staticmethod
     def resolve_profile_picture(obj):
-        return obj.user.profile_picture.url if obj.user.profile_picture else None
+        if not obj.user.profile_picture:
+            return None
+        # A Google sign-in stores the photo as a full URL, not an uploaded
+        # file — same handling as the other profile-picture resolvers.
+        val = str(obj.user.profile_picture)
+        if val.startswith("http"):
+            return val
+        return obj.user.profile_picture.url
 
     @staticmethod
     def resolve_status(obj):
@@ -101,19 +255,24 @@ class PatientListOutSchema(Schema):
 
 class EncounterOutSchema(Schema):
     id: int
-    appointment_id: int
+    appointment_id: int | None
+    name: str
     consultation_type: str
-    schedule_date: date
+    schedule_date: date | None
     diagnosis: str
     current_version: int
+    signed_at: datetime | None
 
+    # Standalone EMRs (appointment is None — see medical_records.api.create_emr)
+    # have no consultation_type/schedule_date of their own, so this and
+    # resolve_schedule_date below fall back to the record's own name/visit_date.
     @staticmethod
     def resolve_consultation_type(obj):
-        return obj.appointment.consultation_type
+        return obj.appointment.consultation_type if obj.appointment_id else (obj.name or "Standalone Record")
 
     @staticmethod
     def resolve_schedule_date(obj):
-        return obj.appointment.schedule_date
+        return obj.appointment.schedule_date if obj.appointment_id else obj.visit_date
 
 
 class PatientDetailOutSchema(Schema):

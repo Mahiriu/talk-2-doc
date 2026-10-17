@@ -1,10 +1,6 @@
 import api from "./axios";
+import { extractError } from "./extractError";
 import { announceNotificationsChanged } from "./notificationHandler";
-
-const extractError = (error) =>
-  error.response?.data?.detail ||
-  error.response?.data?.message ||
-  "Something went wrong. Please try again.";
 
 // POST get-or-create a conversation thread with another user (must share an
 // appointment). Returns { id, other_participant, created_at }.

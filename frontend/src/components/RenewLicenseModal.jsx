@@ -8,6 +8,8 @@ import {
   isValidDate,
   isDateAfter,
 } from "../utils/validators";
+import DatePicker from "./DatePicker";
+import { prepareLicenseImage, IMAGE_ACCEPT } from "../utils/imageProcessing";
 
 const TEAL = "#14b8a6";
 const TEXT_DARK = "#1f2731";
@@ -40,6 +42,18 @@ function useFilePreview(file) {
 function DocumentUploadBox({ label, file, onSelect }) {
   const inputRef = useRef(null);
   const preview = useFilePreview(file);
+  const [fileError, setFileError] = useState("");
+
+  // Same rule as registration: JPEG, PNG or WEBP only, shrunk before upload.
+  const pick = async (picked) => {
+    if (!picked) return;
+    try {
+      setFileError("");
+      onSelect(await prepareLicenseImage(picked));
+    } catch (err) {
+      setFileError(err.message);
+    }
+  };
 
   return (
     <div>
@@ -59,7 +73,7 @@ function DocumentUploadBox({ label, file, onSelect }) {
             <span className="text-xs font-semibold" style={{ color: TEAL }}>
               Click to upload
             </span>
-            <span className="text-[11px] text-gray-400">Max file size: 10 MB</span>
+            <span className="text-[0.6875rem] text-gray-400">JPG, PNG, WEBP · Max 10 MB</span>
           </>
         )}
       </button>
@@ -67,12 +81,16 @@ function DocumentUploadBox({ label, file, onSelect }) {
         ref={inputRef}
         type="file"
         className="hidden"
-        accept="image/*,.pdf"
-        onChange={(e) => onSelect(e.target.files?.[0] || null)}
+        accept={IMAGE_ACCEPT}
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          e.target.value = ""; // lets the same file be picked again after an error
+        }}
       />
-      {file && (
+      {file && !fileError && (
         <p className="mt-1 truncate text-xs text-gray-500">{file.name}</p>
       )}
+      {fileError && <p className="mt-1 text-xs text-red-500">{fileError}</p>}
     </div>
   );
 }
@@ -111,6 +129,15 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
 
   if (!open) return null;
 
+  const maxExpiryDateIso = form.registration_date
+    ? (() => {
+        const d = new Date(form.registration_date);
+        if (Number.isNaN(d.getTime())) return undefined;
+        const maxD = new Date(d.getFullYear() + 3, d.getMonth(), d.getDate());
+        return maxD.toISOString().slice(0, 10);
+      })()
+    : undefined;
+
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const validate = () => {
@@ -123,7 +150,7 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
       return "Please fill in all required fields.";
     }
     if (!isValidLicenseNumber(form.license_number) || !isValidLicenseNumber(form.registration_number)) {
-      return "License and registration numbers can only contain letters, numbers, and hyphens.";
+      return "License and registration numbers must be numbers with a maximum of 7 digits.";
     }
     if (!isPastOrPresentDate(form.registration_date)) {
       return "Please enter a valid date of registration.";
@@ -133,6 +160,12 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
     }
     if (!isDateAfter(form.expiry_date, form.registration_date)) {
       return "Expiry date must be after the date of registration.";
+    }
+    const regDate = new Date(form.registration_date);
+    const maxExpiry = new Date(regDate.getFullYear() + 3, regDate.getMonth(), regDate.getDate());
+    const expDate = new Date(form.expiry_date);
+    if (expDate > maxExpiry) {
+      return "Medical license validity cannot exceed 3 years from the date of registration.";
     }
     if (!frontFile || !backFile) {
       return "Please upload both the front and back of your renewed license.";
@@ -198,25 +231,55 @@ export default function RenewLicenseModal({ open, currentLicense, onClose, onRen
 
         <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>Medical License Number</label>
-            <input className={inputClass} value={form.license_number} onChange={set("license_number")} />
+            <label className={labelClass}>Medical License Number (PRC)</label>
+            <input
+              className={inputClass}
+              value={form.license_number}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+                setForm((f) => ({ ...f, license_number: val }));
+              }}
+              maxLength={7}
+              inputMode="numeric"
+              placeholder="e.g. 1234567"
+            />
+            <p className="mt-1 text-xs" style={{ color: TEXT_MUTE }}>Max 7 digits</p>
           </div>
           <div>
             <label className={labelClass}>Registration Number</label>
-            <input className={inputClass} value={form.registration_number} onChange={set("registration_number")} />
+            <input
+              className={inputClass}
+              value={form.registration_number}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 7);
+                setForm((f) => ({ ...f, registration_number: val }));
+              }}
+              maxLength={7}
+              inputMode="numeric"
+              placeholder="e.g. 1234567"
+            />
+            <p className="mt-1 text-xs" style={{ color: TEXT_MUTE }}>Max 7 digits</p>
           </div>
           <div>
             <label className={labelClass}>Date of Registration</label>
-            <input
-              type="date"
-              className={inputClass}
+            <DatePicker
               value={form.registration_date}
-              onChange={set("registration_date")}
+              onChange={(iso) => setForm((f) => ({ ...f, registration_date: iso }))}
+              label="Date of Registration"
+              maxDate={new Date().toISOString().slice(0, 10)}
+              triggerClassName={inputClass}
             />
           </div>
           <div>
             <label className={labelClass}>Expiry Date</label>
-            <input type="date" className={inputClass} value={form.expiry_date} onChange={set("expiry_date")} />
+            <DatePicker
+              value={form.expiry_date}
+              onChange={(iso) => setForm((f) => ({ ...f, expiry_date: iso }))}
+              label="Expiry Date"
+              minDate={form.registration_date || undefined}
+              maxDate={maxExpiryDateIso}
+              triggerClassName={inputClass}
+            />
           </div>
           <div className="sm:col-span-2">
             <label className={labelClass}>Issuing Authority</label>

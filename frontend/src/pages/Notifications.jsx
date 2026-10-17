@@ -24,8 +24,7 @@ import {
 } from "../api/notificationHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getCurrentUser } from "../api/authService";
-import Navbar from "../components/Navbar";
-import StaffHeader from "../components/StaffHeader";
+import AdminHeader from "../components/AdminHeader";
 
 const NOTIFICATIONS_POLL_MS = 30000;
 
@@ -57,6 +56,15 @@ const TYPE_META = {
   verification_reviewed: { Icon: ShieldCheck, bg: "#ccfbf1", color: "#0d9488" },
   verification_submitted: { Icon: ShieldQuestion, bg: Colors.blueTint, color: Colors.blue },
   verification_document_updated: { Icon: UploadCloud, bg: "#ede9fe", color: "#7c3aed" },
+  license_renewed: { Icon: ShieldCheck, bg: "#ede9fe", color: "#7c3aed" },
+  refund_requested: { Icon: Banknote, bg: "#ede9fe", color: "#7c3aed" },
+  refund_approved: { Icon: Banknote, bg: "#dcfce7", color: Colors.green },
+  refund_rejected: { Icon: Banknote, bg: Colors.dangerTint, color: Colors.danger },
+  deletion_requested: { Icon: AlertCircle, bg: Colors.dangerTint, color: Colors.danger },
+  deletion_cancelled: { Icon: Bell, bg: Colors.blueTint, color: Colors.blue },
+  deletion_rejected: { Icon: AlertCircle, bg: Colors.dangerTint, color: Colors.danger },
+  deletion_approved: { Icon: ShieldCheck, bg: "#dcfce7", color: Colors.green },
+  support_ticket_submitted: { Icon: MessageCircle, bg: "#ccfbf1", color: "#0d9488" },
 };
 const DEFAULT_META = { Icon: Bell, bg: "#f3f4f6", color: Colors.textMute };
 
@@ -95,15 +103,15 @@ function StatCard({ filter, count, active, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-1 items-center gap-3 rounded-xl border bg-white p-4 text-left transition"
+      className="flex flex-col items-center gap-1.5 rounded-xl border bg-white p-3 text-center transition sm:flex-1 sm:flex-row sm:gap-3 sm:p-4 sm:text-left"
       style={{ borderColor: active ? color : Colors.cardBorder, boxShadow: active ? `0 0 0 1px ${color}` : "none" }}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: bg, color }}>
-        <Icon size={18} />
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9" style={{ background: bg, color }}>
+        <Icon size={16} />
       </span>
       <div className="min-w-0">
-        <p className="text-xs" style={{ color: Colors.textMute }}>{label}</p>
-        <p className="text-lg font-bold" style={{ color: Colors.textDark }}>{count}</p>
+        <p className="truncate text-[0.6875rem] sm:text-xs" style={{ color: Colors.textMute }}>{label}</p>
+        <p className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>{count}</p>
       </div>
     </button>
   );
@@ -112,8 +120,15 @@ function StatCard({ filter, count, active, onClick }) {
 function NotificationRow({ n, onMarkRead, onView }) {
   const meta = TYPE_META[n.notification_type] || DEFAULT_META;
   const { Icon, bg, color } = meta;
+  const hasLink = Boolean(n.link) && n.title !== "Invoice Sent to Email";
+
   return (
-    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+    <div
+      onClick={() => hasLink && onView(n)}
+      className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 transition hover:bg-slate-50/70 ${
+        hasLink ? "cursor-pointer" : ""
+      }`}
+    >
       <div className="flex min-w-0 items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: bg, color }}>
           <Icon size={16} />
@@ -126,28 +141,33 @@ function NotificationRow({ n, onMarkRead, onView }) {
           {n.body && (
             <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>{n.body}</p>
           )}
-          <p className="mt-1 text-[11px]" style={{ color: Colors.textMute }}>{formatRelativeTime(n.created_at)}</p>
+          <p className="mt-1 text-[0.6875rem]" style={{ color: Colors.textMute }}>{formatRelativeTime(n.created_at)}</p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+      <div
+        className="flex shrink-0 items-center gap-2 self-end sm:self-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {!n.is_read && (
           <button
             type="button"
             onClick={() => onMarkRead(n.id)}
-            className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-slate-50"
+            className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-slate-50 cursor-pointer"
             style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
           >
             Mark as read
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => onView(n)}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95"
-          style={{ background: Colors.blue }}
-        >
-          View
-        </button>
+        {hasLink && (
+          <button
+            type="button"
+            onClick={() => onView(n)}
+            className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition active:scale-95 cursor-pointer"
+            style={{ background: Colors.blue }}
+          >
+            View
+          </button>
+        )}
       </div>
     </div>
   );
@@ -220,7 +240,9 @@ export default function Notifications() {
         // non-fatal — still navigate even if marking read failed
       }
     }
-    navigate(n.link || (isStaff ? "/staff-verifications" : "/appointments"));
+    let dest = n.link || (isStaff ? "/admin-verifications" : "/appointments");
+    if (dest.startsWith("/staff-")) dest = dest.replace("/staff-", "/admin-");
+    navigate(dest);
   };
 
   const filter = FILTERS.find((f) => f.key === activeFilter);
@@ -228,7 +250,7 @@ export default function Notifications() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      {isStaff ? <StaffHeader active="alerts" /> : <Navbar active="alerts" />}
+      {isStaff && <AdminHeader active="alerts" />}
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex items-start justify-between gap-3">
@@ -249,7 +271,7 @@ export default function Notifications() {
           )}
         </div>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-6 grid grid-cols-3 gap-2 sm:flex sm:flex-row sm:gap-3">
           {FILTERS.map((f) => (
             <StatCard
               key={f.key}

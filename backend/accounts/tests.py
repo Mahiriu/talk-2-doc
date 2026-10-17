@@ -1,3 +1,526 @@
+import json
+from unittest.mock import MagicMock, patch
+
+import requests
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
-# Create your tests here.
+from doctors.testing import license_photo
+
+
+class DoctorRegistrationPrcTests(TestCase):
+    def _post_doctor(self, license_number, front=None):
+        front = front or license_photo("front.jpg")
+        back = license_photo("back.jpg")
+        return self.client.post(
+            "/api/accounts/register/doctor",
+            data={
+                "email": f"doc_{license_number}@example.com",
+                "password": "Password123!",
+                "first_name": "John",
+                "last_name": "Doe",
+                "date_of_birth": "1980-01-01",
+                "phone": "09123456789",
+                "practice_location": "NCR",
+                "license_number": license_number,
+                "registration_number": license_number,
+                "registration_date": "2020-01-01",
+                "expiry_date": "2027-01-01",
+                "license_front": front,
+                "license_back": back,
+            },
+        )
+
+    def test_register_doctor_valid_7_digits_prc(self):
+        resp = self._post_doctor("1234567")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_register_doctor_rejects_over_7_digits_prc(self):
+        resp = self._post_doctor("12345678")
+        self.assertIn(resp.status_code, (400, 422))
+
+    def test_register_doctor_rejects_letters_prc(self):
+        resp = self._post_doctor("ABC1234")
+        self.assertIn(resp.status_code, (400, 422))
+
+    def test_register_doctor_rejects_non_image_license(self):
+        fake = SimpleUploadedFile("front.jpg", b"not an image", content_type="image/jpeg")
+        resp = self._post_doctor("1234567", front=fake)
+        self.assertEqual(resp.status_code, 400)
+
+
+class DoctorLicenseScanTests(TestCase):
+    URL = "/api/accounts/register/doctor/scan-license"
+
+    def setUp(self):
+        cache.clear()  # the scan throttle keeps its count in the cache
+
+    def _scan(self, front=None, back=None):
+        return self.client.post(self.URL, data={
+            "license_front": front or license_photo("front.jpg"),
+            "license_back": back or license_photo("back.jpg"),
+        })
+
+    def _openai_reply(self, mock_requests, fields):
+        mock_requests.post.return_value = MagicMock(
+            ok=True,
+            json=lambda: {"choices": [{"message": {"content": json.dumps(fields)}}]},
+        )
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_returns_license_fields(self, mock_requests):
+        self._openai_reply(mock_requests, {
+            "is_prc_id": True, "registration_number": "0123456",
+            "registration_date": "2024-03-15", "expiry_date": "2027-03-15",
+            "first_name": "Juan", "last_name": "Dela Cruz", "profession": "Physician",
+        })
+        resp = self._scan()
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["is_prc_id"])
+        self.assertEqual(data["registration_number"], "0123456")
+        self.assertEqual(data["registration_date"], "2024-03-15")
+        self.assertEqual(data["expiry_date"], "2027-03-15")
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_blanks_values_in_the_wrong_format(self, mock_requests):
+        self._openai_reply(mock_requests, {
+            "is_prc_id": True, "registration_number": "12345678",
+            "registration_date": "15/03/2024", "expiry_date": "2027-03-15",
+        })
+        data = self._scan().json()
+        self.assertEqual(data["registration_number"], "")
+        self.assertEqual(data["registration_date"], "")
+        self.assertEqual(data["expiry_date"], "2027-03-15")
+
+    def test_scan_rejects_pdf(self):
+        pdf = SimpleUploadedFile("front.pdf", b"%PDF-1.4 fake", content_type="application/pdf")
+        self.assertEqual(self._scan(front=pdf).status_code, 400)
+
+    def test_scan_rejects_tiny_image(self):
+        tiny = license_photo("front.jpg", size=(150, 100))
+        self.assertEqual(self._scan(front=tiny).status_code, 400)
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_returns_502_when_openai_fails(self, mock_requests):
+        mock_requests.post.side_effect = requests.Timeout("timed out")
+        self.assertEqual(self._scan().status_code, 502)
+
+
+class EmailVerificationSubaddressTests(TestCase):
+    def setUp(self):
+        from accounts.models import User
+        self.user = User.objects.create_user(
+            username="talk2doc.capstone+patient2@gmail.com",
+            email="talk2doc.capstone+patient2@gmail.com",
+            password="Password123!",
+            first_name="Jane",
+            last_name="Doe",
+            role=User.Role.PATIENT,
+        )
+
+    def test_verify_email_with_subaddress_token(self):
+        from accounts.api import _generate_verification_token
+        import json
+
+        token = _generate_verification_token(self.user)
+        self.assertIn("+", token)
+
+        resp = self.client.post(
+            "/api/accounts/verify-email",
+            data=json.dumps({"token": token}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_verified)
+        self.assertIsNotNone(self.user.email_verified_at)
+
+    def test_verify_email_with_browser_decoded_spaces(self):
+        from accounts.api import _generate_verification_token
+        import json
+
+        token = _generate_verification_token(self.user)
+        token_with_spaces = token.replace("+", " ")
+        self.assertIn(" ", token_with_spaces)
+
+        resp = self.client.post(
+            "/api/accounts/verify-email",
+            data=json.dumps({"token": token_with_spaces}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_verified)
+
+    def test_standard_email_verification(self):
+        from accounts.models import User
+        from accounts.api import _generate_verification_token
+        import json
+
+        std_user = User.objects.create_user(
+            username="normal_patient@gmail.com",
+            email="normal_patient@gmail.com",
+            password="Password123!",
+            first_name="Normal",
+            last_name="Patient",
+            role=User.Role.PATIENT,
+        )
+        token = _generate_verification_token(std_user)
+        resp = self.client.post(
+            "/api/accounts/verify-email",
+            data=json.dumps({"token": token}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        std_user.refresh_from_db()
+        self.assertTrue(std_user.is_verified)
+
+
+def _auth_header(user):
+    from ninja_jwt.tokens import RefreshToken
+
+    token = RefreshToken.for_user(user).access_token
+    return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+
+class ActivityStatusTests(TestCase):
+    def setUp(self):
+        from accounts.models import Doctor, User
+
+        self.doctor_user = User.objects.create_user(
+            username="presence_doc@test.com", email="presence_doc@test.com", password="Password123!",
+            first_name="Gregory", last_name="House", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+
+    def _set_last_seen(self, user, when):
+        from accounts.models import User
+
+        User.objects.filter(pk=user.pk).update(last_seen_at=when)
+        user.refresh_from_db()
+
+    def test_user_is_offline_until_first_heartbeat(self):
+        self.assertIsNone(self.doctor_user.last_seen_at)
+        self.assertFalse(self.doctor_user.is_online)
+
+    def test_heartbeat_marks_user_online(self):
+        resp = self.client.post("/api/accounts/me/heartbeat", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        self.doctor_user.refresh_from_db()
+        self.assertTrue(self.doctor_user.is_online)
+
+    def test_heartbeat_requires_authentication(self):
+        resp = self.client.post("/api/accounts/me/heartbeat")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_heartbeat_does_not_bump_updated_at(self):
+        before = self.doctor_user.updated_at
+        self.client.post("/api/accounts/me/heartbeat", **_auth_header(self.doctor_user))
+        self.doctor_user.refresh_from_db()
+        self.assertEqual(self.doctor_user.updated_at, before)
+
+    def test_user_goes_offline_once_the_online_window_lapses(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import ONLINE_WINDOW
+
+        self._set_last_seen(self.doctor_user, timezone.now() - ONLINE_WINDOW + timedelta(seconds=10))
+        self.assertTrue(self.doctor_user.is_online)
+
+        self._set_last_seen(self.doctor_user, timezone.now() - ONLINE_WINDOW - timedelta(seconds=1))
+        self.assertFalse(self.doctor_user.is_online)
+
+    def test_offline_endpoint_marks_user_offline_immediately(self):
+        self.client.post("/api/accounts/me/heartbeat", **_auth_header(self.doctor_user))
+        resp = self.client.post("/api/accounts/me/offline", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        self.doctor_user.refresh_from_db()
+        self.assertFalse(self.doctor_user.is_online)
+
+    def test_online_doctors_lookup_returns_only_online_ids(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import Doctor, User, ONLINE_WINDOW
+
+        stale_user = User.objects.create_user(
+            username="presence_stale@test.com", email="presence_stale@test.com", password="Password123!",
+            role=User.Role.DOCTOR,
+        )
+        stale_doctor = Doctor.objects.create(user=stale_user, verification_status=True)
+        never_user = User.objects.create_user(
+            username="presence_never@test.com", email="presence_never@test.com", password="Password123!",
+            role=User.Role.DOCTOR,
+        )
+        never_doctor = Doctor.objects.create(user=never_user, verification_status=True)
+
+        self._set_last_seen(self.doctor_user, timezone.now())
+        self._set_last_seen(stale_user, timezone.now() - ONLINE_WINDOW - timedelta(minutes=5))
+
+        # Public on purpose: the doctor list this decorates is open to guests too.
+        resp = self.client.get(
+            f"/api/accounts/doctors/online?ids={self.doctor.id},{stale_doctor.id},{never_doctor.id}"
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"online_ids": [self.doctor.id]})
+
+    def test_online_doctors_lookup_tolerates_missing_and_malformed_ids(self):
+        self.assertEqual(self.client.get("/api/accounts/doctors/online").json(), {"online_ids": []})
+        resp = self.client.get("/api/accounts/doctors/online?ids=abc,,9x, ,-3")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"online_ids": []})
+
+    def test_online_doctors_lookup_never_reports_unlisted_doctors(self):
+        from django.utils import timezone
+        from accounts.models import Doctor, User
+
+        unverified_user = User.objects.create_user(
+            username="presence_unverified@test.com", email="presence_unverified@test.com",
+            password="Password123!", role=User.Role.DOCTOR,
+        )
+        unverified = Doctor.objects.create(user=unverified_user, verification_status=False)
+        self._set_last_seen(unverified_user, timezone.now())
+
+        resp = self.client.get(f"/api/accounts/doctors/online?ids={unverified.id}")
+        self.assertEqual(resp.json(), {"online_ids": []})
+
+    def test_doctor_profile_reports_is_online(self):
+        from django.utils import timezone
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+
+        # Everything a doctor needs to be publicly listed (see list_doctors).
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=1000, duration_minutes=30)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="08:00:00", end_time="18:00:00", is_active=True,
+        )
+
+        resp = self.client.get(f"/api/accounts/doctors/{self.doctor.id}")
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["is_online"])
+
+        self._set_last_seen(self.doctor_user, timezone.now())
+        self.assertTrue(self.client.get(f"/api/accounts/doctors/{self.doctor.id}").json()["is_online"])
+        listed = self.client.get("/api/accounts/doctors").json()["items"]
+        self.assertEqual([d["is_online"] for d in listed if d["id"] == self.doctor.id], [True])
+
+
+class UserGuideCompletionTests(TestCase):
+    def setUp(self):
+        from accounts.models import Patient, User
+
+        self.user = User.objects.create_user(
+            username="guide_patient@test.com", email="guide_patient@test.com", password="Password123!",
+            first_name="Jane", last_name="Doe", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.user)
+
+    def test_new_account_has_not_completed_the_guide(self):
+        import json
+
+        resp = self.client.post(
+            "/api/accounts/login",
+            data=json.dumps({"email": "guide_patient@test.com", "password": "Password123!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["user"]["guide_completed"])
+
+    def test_guide_complete_is_recorded_once(self):
+        resp = self.client.post("/api/accounts/me/guide-complete", **_auth_header(self.user))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["guide_completed"])
+        self.user.refresh_from_db()
+        first_completed_at = self.user.guide_completed_at
+        self.assertIsNotNone(first_completed_at)
+
+        # Re-opening the guide later and finishing it again keeps the original timestamp.
+        self.client.post("/api/accounts/me/guide-complete", **_auth_header(self.user))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.guide_completed_at, first_completed_at)
+        self.assertTrue(self.client.get("/api/accounts/me", **_auth_header(self.user)).json()["guide_completed"])
+
+    def test_guide_complete_requires_authentication(self):
+        resp = self.client.post("/api/accounts/me/guide-complete")
+        self.assertEqual(resp.status_code, 401)
+
+
+# Hospital affiliations: a doctor lists the hospitals they practice at (one
+# primary), and patients see them on the doctor search and the doctor's page.
+class DoctorAffiliationTests(TestCase):
+    URL = "/api/doctors/me/affiliations"
+
+    def setUp(self):
+        from accounts.models import Doctor, User
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+
+        self.doctor_user = User.objects.create_user(
+            username="aff_doc@test.com", email="aff_doc@test.com", password="Password123!",
+            first_name="Meredith", last_name="Grey", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(
+            user=self.doctor_user, verification_status=True, specialization="Cardiology",
+            practice_location="National Capital Region (NCR)",
+        )
+        # Everything a doctor needs to be publicly listed (see list_doctors).
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=1000, duration_minutes=30)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="08:00:00", end_time="18:00:00", is_active=True,
+        )
+
+    def _save(self, items, user=None):
+        return self.client.put(
+            self.URL, data=items, content_type="application/json", **_auth_header(user or self.doctor_user)
+        )
+
+    def test_saving_lists_primary_first_and_mirrors_it_onto_the_doctor(self):
+        resp = self._save([
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+            {"hospital_name": "  St.  Luke's Medical Center ", "location": "National Capital Region (NCR)",
+             "role": "Consultant", "is_primary": True},
+        ])
+        self.assertEqual(resp.status_code, 200)
+        affiliations = resp.json()["affiliations"]
+        self.assertEqual([a["hospital_name"] for a in affiliations],
+                         ["St. Luke's Medical Center", "Mexico Community Hospital"])
+        self.assertEqual([a["is_primary"] for a in affiliations], [True, False])
+        self.assertEqual(affiliations[0]["role"], "Consultant")
+
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.hospital_name, "St. Luke's Medical Center")
+        self.assertEqual(self.doctor.practice_location, "National Capital Region (NCR)")
+
+    def test_first_hospital_is_primary_when_none_is_marked(self):
+        resp = self._save([
+            {"hospital_name": "A Hospital", "location": "Region I – Ilocos Region"},
+            {"hospital_name": "B Hospital", "location": "Region II – Cagayan Valley"},
+        ])
+        self.assertEqual([a["is_primary"] for a in resp.json()["affiliations"]], [True, False])
+
+    def test_saving_replaces_the_previous_list(self):
+        self._save([{"hospital_name": "Old Hospital", "location": "Region I – Ilocos Region"}])
+        resp = self._save([{"hospital_name": "New Hospital", "location": "Region II – Cagayan Valley"}])
+        self.assertEqual([a["hospital_name"] for a in resp.json()["affiliations"]], ["New Hospital"])
+        self.assertEqual(self.doctor.affiliations.count(), 1)
+
+    def test_removing_every_hospital_clears_the_name_but_keeps_the_region(self):
+        self._save([{"hospital_name": "Only Hospital", "location": "Region III – Central Luzon"}])
+        resp = self._save([])
+        self.assertEqual(resp.status_code, 200)
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.hospital_name, "")
+        self.assertEqual(self.doctor.practice_location, "Region III – Central Luzon")
+
+    def test_invalid_lists_are_rejected(self):
+        region = "Region III – Central Luzon"
+        too_many = [{"hospital_name": f"Hospital {i}", "location": region} for i in range(6)]
+        self.assertEqual(self._save(too_many).status_code, 400)
+        duplicate = [{"hospital_name": "Same", "location": region}, {"hospital_name": "same ", "location": region}]
+        self.assertEqual(self._save(duplicate).status_code, 400)
+        self.assertEqual(self._save([{"hospital_name": "No Region", "location": " "}]).status_code, 400)
+        self.assertEqual(self._save([{"hospital_name": "   ", "location": region}]).status_code, 400)
+        # Nothing was saved by any of the rejected attempts.
+        self.assertEqual(self.doctor.affiliations.count(), 0)
+
+    def test_only_doctors_can_save_affiliations(self):
+        from accounts.models import Patient, User
+
+        patient_user = User.objects.create_user(
+            username="aff_pat@test.com", email="aff_pat@test.com", password="Password123!",
+            first_name="Pat", last_name="Ient", role=User.Role.PATIENT,
+        )
+        Patient.objects.create(user=patient_user)
+        resp = self._save([{"hospital_name": "X", "location": "Y"}], user=patient_user)
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(self.client.put(self.URL, data=[], content_type="application/json").status_code, 401)
+
+    def test_patients_see_every_hospital_and_can_search_by_any_of_them(self):
+        self._save([
+            {"hospital_name": "St. Luke's Medical Center", "location": "National Capital Region (NCR)"},
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+        ])
+        detail = self.client.get(f"/api/accounts/doctors/{self.doctor.id}").json()
+        self.assertEqual([a["hospital_name"] for a in detail["affiliations"]],
+                         ["St. Luke's Medical Center", "Mexico Community Hospital"])
+
+        # The second hospital is not the primary one, but still finds the doctor.
+        found = self.client.get("/api/accounts/doctors?search=Mexico Community").json()["items"]
+        self.assertEqual([d["id"] for d in found], [self.doctor.id])
+        self.assertEqual(self.client.get("/api/accounts/doctors?search=Nowhere Clinic").json()["items"], [])
+
+    def test_region_filter_options_cover_every_hospital(self):
+        self._save([
+            {"hospital_name": "St. Luke's Medical Center", "location": "National Capital Region (NCR)"},
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+        ])
+        options = self.client.get("/api/accounts/doctors/filter-options").json()
+        self.assertIn("Region III – Central Luzon", options["locations"])
+        self.assertIn({"specialization": "Cardiology", "location": "Region III – Central Luzon"},
+                      options["combinations"])
+
+    def test_hospital_suggestions_are_distinct_and_doctors_only(self):
+        self._save([
+            {"hospital_name": "St. Luke's Medical Center", "location": "National Capital Region (NCR)"},
+            {"hospital_name": "Mexico Community Hospital", "location": "Region III – Central Luzon"},
+        ])
+        resp = self.client.get("/api/doctors/hospital-suggestions", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.json(), ["Mexico Community Hospital", "St. Luke's Medical Center"])
+        self.assertEqual(self.client.get("/api/doctors/hospital-suggestions").status_code, 401)
+
+
+# Languages a doctor consults in: picked on their profile, shown to patients.
+class DoctorLanguagesTests(TestCase):
+    URL = "/api/doctors/me/profile"
+
+    def setUp(self):
+        from accounts.models import Doctor, User
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+
+        self.doctor_user = User.objects.create_user(
+            username="lang_doc@test.com", email="lang_doc@test.com", password="Password123!",
+            first_name="Cristina", last_name="Yang", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        # Everything a doctor needs to be publicly listed (see list_doctors).
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=1000, duration_minutes=30)
+        DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="08:00:00", end_time="18:00:00", is_active=True,
+        )
+
+    def _save(self, languages):
+        return self.client.patch(
+            self.URL, data={"languages": languages}, content_type="application/json", **_auth_header(self.doctor_user)
+        )
+
+    def test_languages_are_saved_in_standard_order_without_duplicates(self):
+        resp = self._save("Kapampangan, English,  Filipino (Tagalog), English")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["languages"], "English, Filipino (Tagalog), Kapampangan")
+
+    def test_an_unknown_language_is_rejected(self):
+        self._save("English")
+        resp = self._save("English, Klingon")
+        self.assertEqual(resp.status_code, 400)
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.languages, "English")
+
+    def test_languages_can_be_cleared_and_are_untouched_when_not_sent(self):
+        self._save("English, Ilocano")
+        other = self.client.patch(
+            self.URL, data={"education": "UP Manila"}, content_type="application/json", **_auth_header(self.doctor_user)
+        )
+        self.assertEqual(other.json()["languages"], "English, Ilocano")
+        self.assertEqual(self._save("").json()["languages"], "")
+
+    def test_patients_see_the_doctors_languages(self):
+        self._save("English, Cebuano (Bisaya)")
+        detail = self.client.get(f"/api/accounts/doctors/{self.doctor.id}").json()
+        self.assertEqual(detail["languages"], "English, Cebuano (Bisaya)")
+        listed = self.client.get("/api/accounts/doctors").json()["items"]
+        self.assertEqual(listed[0]["languages"], "English, Cebuano (Bisaya)")
