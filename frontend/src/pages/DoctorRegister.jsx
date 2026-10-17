@@ -321,8 +321,8 @@ function ScanStatus({ scan, form }) {
   if (!issues.length) return null;
   return (
     <div className="mt-3 text-xs" role="status">
-      <p className="font-medium text-amber-700">Please check before continuing:</p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-700">
+      <p className="font-medium text-red-500">Please check before continuing:</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-red-500">
         {issues.map((issue) => (
           <li key={issue}>{issue}</li>
         ))}
