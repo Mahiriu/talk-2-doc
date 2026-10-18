@@ -846,3 +846,17 @@ html[data-theme="dark"] .t2d-chart-card {
   background-color: var(--sn-gray) !important;
   background-image: linear-gradient(150deg, #323a49 0%, var(--sn-gray) 45%, #1c222d 100%) !important;
 }
+
+/* Outline buttons that fill with teal on hover or keyboard focus (the
+   patient dashboard's View / Notes / prescription buttons). Their resting
+   bg-white and text-teal-700 have dark rules above that would otherwise win
+   over Tailwind's hover classes, so the fill and white text are restated. */
+html[data-theme="dark"] .hover\:bg-teal-600:hover,
+html[data-theme="dark"] .focus-visible\:bg-teal-600:focus-visible {
+  background-color: var(--color-teal-600);
+}
+
+html[data-theme="dark"] .hover\:text-white:hover,
+html[data-theme="dark"] .focus-visible\:text-white:focus-visible {
+  color: #fff;
+}

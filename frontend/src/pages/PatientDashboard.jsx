@@ -125,9 +125,14 @@ const STATUS_CHIPS = {
 const TONE_STYLES = {
   amber: { background: "#fef3c7", color: "#b45309" },
   red: { background: "#fee2e2", color: Colors.danger },
-  slate: { background: "#e2e8f0", color: "#475569" },
+  blue: { background: "#dbeafe", color: "#1d4ed8" },
   teal: { background: Colors.tealTint, color: Colors.tealDeep },
 };
+
+// Small outline buttons on the dashboard's lists (View, Notes, prescriptions):
+// on hover they fill with teal and their text and icon turn white.
+const TEAL_HOVER =
+  "transition-colors hover:border-teal-600 hover:bg-teal-600 hover:text-white focus-visible:border-teal-600 focus-visible:bg-teal-600 focus-visible:text-white focus-visible:outline-none";
 
 function StatusChip({ a }) {
   const key = a.status === "pending_confirmation" && a.is_reschedule ? "reschedule_pending" : a.status;
@@ -436,7 +441,7 @@ export default function PatientDashboard() {
         items.push({
           key: `refund-${a.id}`,
           Icon: ReceiptText,
-          tone: "slate",
+          tone: "blue",
           title: `Refund for your ${formatDay(appointmentDateTime(a))} appointment is being reviewed`,
           text: "An admin is checking the request. You'll get a notification with the result.",
           to: "/appointments?tab=cancelled",
@@ -736,7 +741,7 @@ export default function PatientDashboard() {
                       </div>
                       <Link
                         to={item.to}
-                        className="inline-flex shrink-0 items-center justify-center self-end rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:self-auto"
+                        className={`inline-flex shrink-0 items-center justify-center self-end rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 sm:self-auto ${TEAL_HOVER}`}
                       >
                         {item.action}
                       </Link>
@@ -816,7 +821,7 @@ export default function PatientDashboard() {
                       <div className="mt-2 flex flex-wrap gap-2">
                         <Link
                           to="/patient-profile?tab=notes"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 ${TEAL_HOVER}`}
                         >
                           <NotebookPen size={13} />
                           Notes
@@ -824,7 +829,7 @@ export default function PatientDashboard() {
                         {r.prescriptions.length > 0 && (
                           <Link
                             to="/patient-profile?tab=prescription"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                            className={`inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 ${TEAL_HOVER}`}
                           >
                             <Pill size={13} />
                             {r.prescriptions.length} {r.prescriptions.length === 1 ? "prescription" : "prescriptions"}
