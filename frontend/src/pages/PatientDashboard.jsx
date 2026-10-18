@@ -103,6 +103,14 @@ const Colors = {
 
 const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
 
+// Colors for the .t2d-pulse-btn buttons (index.css): solid at rest, white
+// with a colored border, text and pulsing ring on hover.
+const PULSE = {
+  book: { "--btn-bg": "#14b8a6", "--btn-fg": "#fff", "--btn-hover-fg": "#0f766e", "--btn-hover-border": "#16a34a", "--btn-pulse": "rgba(22, 163, 74, 0.45)" },
+  room: { "--btn-bg": "#2563eb", "--btn-fg": "#fff", "--btn-hover-fg": "#2563eb", "--btn-hover-border": "#2563eb", "--btn-pulse": "rgba(37, 99, 235, 0.45)" },
+  cancel: { "--btn-hover-fg": "#dc2626", "--btn-hover-border": "#dc2626", "--btn-pulse": "rgba(220, 38, 38, 0.4)" },
+};
+
 // Stands in for a list that has not loaded yet. One shared empty array (not a
 // new [] each render), so memos that depend on it don't rerun for nothing.
 const NONE = [];
@@ -267,12 +275,16 @@ function RoomButton({ a, onBlocked, large = false }) {
       <Link
         to={`/room/${a.id}`}
         state={{ appointment: a }}
-        className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-semibold text-white transition hover:brightness-95 active:scale-95 ${size}`}
-        style={{ background: Colors.blue }}
+        className={`t2d-pulse-btn group inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-semibold active:scale-95 ${size}`}
+        style={PULSE.room}
       >
         <DoorOpen size={large ? 16 : 13} />
         Go to Room
-        {isLive(a) && <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-xs font-bold leading-none">Live</span>}
+        {isLive(a) && (
+          <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-xs font-bold leading-none group-hover:bg-blue-100 group-focus-visible:bg-blue-100">
+            Live
+          </span>
+        )}
       </Link>
     );
   }
@@ -524,8 +536,8 @@ export default function PatientDashboard() {
           </h1>
           <button
             onClick={() => navigate("/find-doctors")}
-            className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-95 sm:self-auto"
-            style={{ background: Colors.teal }}
+            className="t2d-pulse-btn inline-flex items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold shadow-sm active:scale-95 sm:self-auto"
+            style={PULSE.book}
           >
             <CalendarPlus size={16} />
             Book Appointment
@@ -599,7 +611,8 @@ export default function PatientDashboard() {
                   <RoomButton a={next} onBlocked={handleBlockedRoom} large />
                   <Link
                     to="/appointments"
-                    className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                    className="t2d-pulse-btn inline-flex items-center justify-center whitespace-nowrap rounded-lg border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 active:scale-95"
+                    style={PULSE.cancel}
                   >
                     Reschedule or cancel
                   </Link>

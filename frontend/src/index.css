@@ -203,6 +203,47 @@ html[data-theme="dark"] {
   animation: t2d-option-pulse 1.4s ease-in-out infinite;
 }
 
+/* Solid buttons that turn into outlined ones on hover or keyboard focus:
+   white background, colored border and text, and a ring of the same color
+   pulsing out. Each button sets its colors as CSS variables:
+     --btn-bg / --btn-fg          resting fill and text (default: none / inherit)
+     --btn-hover-fg               text and icon on hover
+     --btn-hover-border           border on hover
+     --btn-pulse                  the ring's color (a translucent rgba)
+   The :root prefix lets the hover beat dark-theme.css's color rules for the
+   same element (e.g. a resting text-slate-700). */
+@keyframes t2d-btn-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--btn-pulse);
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* In the components layer, so a button's own utility classes (a resting
+   border-slate-200, text-slate-700) still win at rest. */
+@layer components {
+  .t2d-pulse-btn {
+    border: 1px solid var(--btn-bg, transparent);
+    background-color: var(--btn-bg, transparent);
+    color: var(--btn-fg, inherit);
+    transition: background-color 0.2s, color 0.2s, border-color 0.2s, transform 0.15s;
+  }
+}
+
+:root .t2d-pulse-btn:hover,
+:root .t2d-pulse-btn:focus-visible {
+  outline: none;
+  border-color: var(--btn-hover-border);
+  background-color: #fff;
+  color: var(--btn-hover-fg);
+  animation: t2d-btn-pulse 1.4s ease-out infinite;
+}
+
 /* A list that scrolls inside its own card (the patient dashboard's
    "Available doctors"): a thin green scrollbar instead of the browser's
    wide gray one. */
@@ -480,6 +521,8 @@ html[data-theme="dark"] {
   .t2d-guide-topic-open,
   .t2d-option-pulse:hover,
   .t2d-option-pulse:focus-visible,
+  :root .t2d-pulse-btn:hover,
+  :root .t2d-pulse-btn:focus-visible,
   .t2d-guide-searching,
   .t2d-fade-in,
   .t2d-fade-out,
@@ -487,6 +530,11 @@ html[data-theme="dark"] {
   .t2d-check-circle,
   .t2d-check-mark {
     animation: none;
+  }
+  /* No pulsing: a steady ring instead. */
+  :root .t2d-pulse-btn:hover,
+  :root .t2d-pulse-btn:focus-visible {
+    box-shadow: 0 0 0 3px var(--btn-pulse);
   }
   /* No drawing animation: show the checkmark already drawn. */
   .t2d-check-circle,
