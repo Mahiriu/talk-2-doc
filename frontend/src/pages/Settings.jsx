@@ -823,9 +823,11 @@ function PaymentMethodsPanel() {
                   className="relative h-6 w-11 shrink-0 rounded-full transition"
                   style={{ background: m.is_enabled ? Colors.green : "#d1d5db" }}
                 >
+                  {/* Knob: 20px in a 44px track, 2px from either end, so on
+                      it moves 44 - 20 - 2 - 2 = 20px (1.25rem). */}
                   <span
                     className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
-                    style={{ transform: m.is_enabled ? "translateX(1.375rem)" : "translateX(0)" }}
+                    style={{ transform: m.is_enabled ? "translateX(1.25rem)" : "translateX(0)" }}
                   />
                 </button>
               </div>
