@@ -58,6 +58,28 @@ const TABS = [
   { key: "notes", label: "Notes" },
 ];
 
+// One profile tab: a rounded pill with even padding and centered text, so its
+// hover ring is round. The active underline is a separate bar that sits on
+// the tab row's bottom border (8px margin + 1px border below the pill), where
+// the old border-bottom underline was.
+function ProfileTab({ label, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative mb-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-sm font-medium transition"
+      style={{ color: active ? Colors.blue : Colors.textMute, "--btn-pulse": "rgba(101, 143, 234, 0.45)" }}
+    >
+      {label}
+      <span
+        aria-hidden="true"
+        className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full"
+        style={{ background: active ? Colors.blue : "transparent" }}
+      />
+    </button>
+  );
+}
+
 function nicknames(name) {
   const parts = name.split(" ").filter((p) => !p.includes(".") && p.length > 1);
   const pick = parts.length ? parts : name.split(" ");
@@ -593,7 +615,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <h2 className="text-lg font-bold" style={{ color: Colors.textDark }}>
             Edit Profile
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600">
+          <button type="button" onClick={onClose} aria-label="Close" className="-m-1 flex items-center justify-center rounded-full p-1 text-slate-400 hover:text-slate-600">
             <X size={20} />
           </button>
         </div>
@@ -974,25 +996,14 @@ export default function PatientProfile() {
         {/* data-guide marks the tabs for the User Guide tour (see
             constants/userGuide.js) — on both the mobile and desktop rows,
             since only one of the two is ever visible. */}
-        <div data-guide="profile-tabs" className="mb-5 flex gap-5 overflow-x-auto border-b sm:hidden" style={{ borderColor: Colors.cardBorder }}>
-          {TABS.map((t) => {
-            const isActive = tab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => handleTabChange(t.key)}
-                className="shrink-0 whitespace-nowrap pb-3 text-sm font-medium transition"
-                style={{
-                  color: isActive ? Colors.blue : Colors.textMute,
-                  borderBottom: isActive ? `2px solid ${Colors.blue}` : "2px solid transparent",
-                  marginBottom: "-1px",
-                }}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+        {/* Each tab is a rounded pill (so the hover ring is round) with the
+            active underline drawn as its own bar on the row's bottom border.
+            The row scrolls sideways on narrow phones; its padding keeps the
+            ring from being clipped. */}
+        <div data-guide="profile-tabs" className="mb-5 flex gap-2 overflow-x-auto border-b px-1 pt-2 sm:hidden" style={{ borderColor: Colors.cardBorder }}>
+          {TABS.map((t) => (
+            <ProfileTab key={t.key} label={t.label} active={tab === t.key} onClick={() => handleTabChange(t.key)} />
+          ))}
         </div>
 
         {/* Desktop heading + tabs */}
@@ -1000,25 +1011,10 @@ export default function PatientProfile() {
           <h1 className="pb-3 text-lg font-bold">
             MY<span style={{ color: Colors.green }}>Profile</span>
           </h1>
-          <div data-guide="profile-tabs" className="flex items-baseline gap-6">
-            {TABS.map((t) => {
-              const isActive = tab === t.key;
-              return (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => handleTabChange(t.key)}
-                  className="pb-3 text-sm font-medium transition"
-                  style={{
-                    color: isActive ? Colors.blue : Colors.textMute,
-                    borderBottom: isActive ? `2px solid ${Colors.blue}` : "2px solid transparent",
-                    marginBottom: "-1px",
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
+          <div data-guide="profile-tabs" className="flex items-baseline gap-3">
+            {TABS.map((t) => (
+              <ProfileTab key={t.key} label={t.label} active={tab === t.key} onClick={() => handleTabChange(t.key)} />
+            ))}
           </div>
         </div>
 

@@ -36,7 +36,9 @@ html {
 
 /* Every clickable control pulses a soft ring on hover and keyboard focus —
    buttons, links styled as buttons (the rounded ones; plain text links are
-   left alone), switches, tabs, menu items, checkboxes, radios and selects.
+   left alone), switches, tabs, menu items, checkboxes and selects. Not radio
+   buttons: Chrome keeps a native radio's corners square, so its ring would
+   be a square around a circle.
    Disabled controls don't.
 
    The ring is a box-shadow, which takes no space: no layout moves or grows
@@ -67,7 +69,6 @@ html {
       input[type="submit"],
       input[type="button"],
       input[type="checkbox"],
-      input[type="radio"],
       select,
       summary,
       a[href][class*="rounded"]
@@ -89,7 +90,6 @@ html {
       input[type="submit"],
       input[type="button"],
       input[type="checkbox"],
-      input[type="radio"],
       select,
       summary,
       a[href][class*="rounded"]
@@ -108,7 +108,6 @@ html {
         input[type="submit"],
         input[type="button"],
         input[type="checkbox"],
-        input[type="radio"],
         select,
         summary,
         a[href][class*="rounded"]
@@ -333,7 +332,9 @@ html[data-theme="dark"] {
 /* Hover looks by kind (utils/hoverKinds.js tags the control): it turns white
    with a colored outline and text, and pulses in the same color family.
    The outline is an inset box-shadow, not a border, so no button changes
-   size. !important because many of these buttons set their color inline. */
+   size. !important because many of these buttons set their color inline,
+   and the :root prefix so these also beat dark-theme.css's !important color
+   rules (e.g. a Cancel whose inline dark text dark mode turns white). */
 @keyframes t2d-btn-pulse-outlined {
   0% {
     box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 var(--btn-pulse);
@@ -364,7 +365,7 @@ html[data-theme="dark"] {
   --btn-pulse: rgba(220, 38, 38, 0.4);
 }
 
-[data-hover-kind]:is(:hover, :focus-visible) {
+:root [data-hover-kind]:is(:hover, :focus-visible) {
   outline: none;
   border-color: var(--hover-outline) !important;
   background-color: #fff !important;
@@ -376,7 +377,7 @@ html[data-theme="dark"] {
 
 /* Text and icons inside follow the button's new color (e.g. a white "Ready"
    or "Live" badge in Go to Room would vanish on white otherwise). */
-[data-hover-kind]:is(:hover, :focus-visible) :where(*) {
+:root [data-hover-kind]:is(:hover, :focus-visible) :where(*) {
   color: inherit !important;
 }
 
@@ -665,7 +666,7 @@ html[data-theme="dark"] {
   .t2d-option-pulse:focus-visible,
   :root .t2d-pulse-btn:hover,
   :root .t2d-pulse-btn:focus-visible,
-  [data-hover-kind]:is(:hover, :focus-visible),
+  :root [data-hover-kind]:is(:hover, :focus-visible),
   :where(input[type="search"], input[placeholder^="Search" i]):hover,
   .t2d-guide-searching,
   .t2d-fade-in,
@@ -681,7 +682,7 @@ html[data-theme="dark"] {
   :where(input[type="search"], input[placeholder^="Search" i]):hover {
     box-shadow: 0 0 0 3px var(--btn-pulse);
   }
-  [data-hover-kind]:is(:hover, :focus-visible) {
+  :root [data-hover-kind]:is(:hover, :focus-visible) {
     box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 3px var(--btn-pulse);
   }
   /* No drawing animation: show the checkmark already drawn. */

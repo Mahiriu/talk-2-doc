@@ -511,7 +511,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <h2 className="text-lg font-bold" style={{ color: DocDash.textDark }}>
             Edit Profile
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600">
+          <button type="button" onClick={onClose} aria-label="Close" className="-m-1 flex items-center justify-center rounded-full p-1 text-slate-400 hover:text-slate-600">
             <X size={20} />
           </button>
         </div>
@@ -1071,7 +1071,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
             <button
               type="button"
               onClick={() => setShowIdModal(true)}
-              className="hover:underline focus:outline-none"
+              className="-mx-1 rounded-md px-1 text-center hover:underline focus:outline-none"
               style={{ color: DocDash.blue }}
             >
               Learn more
