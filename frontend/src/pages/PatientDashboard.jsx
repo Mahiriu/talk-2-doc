@@ -138,7 +138,8 @@ const TONE_STYLES = {
 };
 
 // Small outline buttons on the dashboard's lists (View, Notes, prescriptions):
-// on hover they fill with teal and their text and icon turn white.
+// on hover they fill with teal and their text and icon turn white (the teal
+// ring that pulses out is the app-wide one in index.css).
 const TEAL_HOVER =
   "transition-colors hover:border-teal-600 hover:bg-teal-600 hover:text-white focus-visible:border-teal-600 focus-visible:bg-teal-600 focus-visible:text-white focus-visible:outline-none";
 

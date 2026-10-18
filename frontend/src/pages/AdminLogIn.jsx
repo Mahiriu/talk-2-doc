@@ -119,7 +119,7 @@ export default function AdminLogIn() {
     };
 
     return (
-        <div className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
+        <div data-portal="admin" className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
         style={{ background: page_color }}>
 
       <div className="absolute left-5 top-5 sm:left-8 sm:top-6">

@@ -82,7 +82,7 @@ function HeaderNav({ active, unreadCount, refundCount, onOpenGuide, dark }) {
       {NAV_ITEMS.map(({ key, label, Icon, to }) => {
         const isActive = key === active;
         return (
-          <Link key={key} to={to} aria-label={label} className="group relative flex h-9 w-9 items-center justify-center">
+          <Link key={key} to={to} aria-label={label} className="group relative flex h-9 w-9 items-center justify-center rounded-full">
             <span
               className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
                 isActive ? "bg-white shadow-sm" : "text-slate-500 hover:bg-white/70 hover:text-blue-600"
@@ -110,7 +110,7 @@ function HeaderNav({ active, unreadCount, refundCount, onOpenGuide, dark }) {
         onClick={onOpenGuide}
         aria-label="User Guide"
         data-guide="nav-guide"
-        className="group relative flex h-9 w-9 cursor-pointer items-center justify-center"
+        className="group relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full"
       >
         <span className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/70 hover:text-blue-600">
           <CircleHelp size={17} />
@@ -131,7 +131,7 @@ function HeaderNav({ active, unreadCount, refundCount, onOpenGuide, dark }) {
         aria-label={dark ? "Dark mode is on. Switch to light mode" : "Light mode is on. Switch to dark mode"}
         onClick={() => saveTheme(dark ? "light" : "dark")}
         data-guide="admin-theme"
-        className="group relative flex h-9 w-9 cursor-pointer items-center justify-center"
+        className="group relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full"
       >
         <span className="relative flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/70">
           <ThemeIcon dark={dark} size={17} />
@@ -225,6 +225,7 @@ export default function AdminHeader({ active }) {
   return (
     <header
       ref={rootRef}
+      data-portal="admin"
       className="relative z-40 border-b"
       style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}
     >

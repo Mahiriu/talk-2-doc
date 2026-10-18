@@ -34,6 +34,91 @@ html {
   }
 }
 
+/* Every clickable control pulses a soft ring on hover and keyboard focus —
+   buttons, links styled as buttons (the rounded ones; plain text links are
+   left alone), switches, tabs, menu items, checkboxes, radios and selects.
+   Disabled controls don't.
+
+   The ring is a box-shadow, which takes no space: no layout moves or grows
+   a scrollbar because of it. Everything here is in the base layer with zero
+   specificity (:where), so any component that styles its own hover wins —
+   an animate-* utility, the languages dropdown's own pulse, or the
+   dashboard's .t2d-pulse-btn buttons.
+
+   Color: teal in the patient/doctor app, the admin portal's blue on its
+   pages, red on danger-styled controls. A control can set its own with
+   --btn-pulse. */
+@layer base {
+  :root {
+    --t2d-pulse: rgba(13, 148, 136, 0.42);
+  }
+
+  :root:has([data-portal="admin"]) {
+    --t2d-pulse: rgba(37, 99, 235, 0.42);
+  }
+
+  :where(
+      button,
+      [role="button"],
+      [role="switch"],
+      [role="tab"],
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      input[type="submit"],
+      input[type="button"],
+      input[type="checkbox"],
+      input[type="radio"],
+      select,
+      summary,
+      a[href][class*="rounded"]
+    ) {
+    --btn-pulse-auto: var(--t2d-pulse);
+  }
+
+  :where([class*="text-red-"], [class*="bg-red-"], [class*="border-red-"], [class*="text-rose-"], [class*="bg-rose-"]) {
+    --btn-pulse-auto: rgba(220, 38, 38, 0.4);
+  }
+
+  :where(
+      button,
+      [role="button"],
+      [role="switch"],
+      [role="tab"],
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      input[type="submit"],
+      input[type="button"],
+      input[type="checkbox"],
+      input[type="radio"],
+      select,
+      summary,
+      a[href][class*="rounded"]
+    ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible) {
+    animation: t2d-btn-pulse 1.4s ease-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(
+        button,
+        [role="button"],
+        [role="switch"],
+        [role="tab"],
+        [role="menuitem"],
+        [role="menuitemcheckbox"],
+        input[type="submit"],
+        input[type="button"],
+        input[type="checkbox"],
+        input[type="radio"],
+        select,
+        summary,
+        a[href][class*="rounded"]
+      ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible) {
+      animation: none;
+      box-shadow: 0 0 0 3px var(--btn-pulse, var(--btn-pulse-auto));
+    }
+  }
+}
+
 /* Page background, light mode: one color for the whole system, #F8F9FA.
    Pages used to pick their own (a near-white, plain white, a slate tint, or
    a faint white-to-teal gradient), so the backdrop shifted from page to
@@ -214,7 +299,7 @@ html[data-theme="dark"] {
    same element (e.g. a resting text-slate-700). */
 @keyframes t2d-btn-pulse {
   0% {
-    box-shadow: 0 0 0 0 var(--btn-pulse);
+    box-shadow: 0 0 0 0 var(--btn-pulse, var(--btn-pulse-auto));
   }
   70% {
     box-shadow: 0 0 0 8px transparent;
