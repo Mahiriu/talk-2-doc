@@ -106,7 +106,7 @@ const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
 // Colors for the .t2d-pulse-btn buttons (index.css): solid at rest, white
 // with a colored border, text and pulsing ring on hover.
 const PULSE = {
-  book: { "--btn-bg": "#14b8a6", "--btn-fg": "#fff", "--btn-hover-fg": "#0f766e", "--btn-hover-border": "#16a34a", "--btn-pulse": "rgba(22, 163, 74, 0.45)" },
+  book: { "--btn-bg": "#14b8a6", "--btn-fg": "#fff", "--btn-hover-fg": "#0f766e", "--btn-hover-border": "#16a34a", "--btn-pulse": "rgba(13, 148, 136, 0.45)" },
   room: { "--btn-bg": "#2563eb", "--btn-fg": "#fff", "--btn-hover-fg": "#2563eb", "--btn-hover-border": "#2563eb", "--btn-pulse": "rgba(37, 99, 235, 0.45)" },
   cancel: { "--btn-hover-fg": "#dc2626", "--btn-hover-border": "#dc2626", "--btn-pulse": "rgba(220, 38, 38, 0.4)" },
 };

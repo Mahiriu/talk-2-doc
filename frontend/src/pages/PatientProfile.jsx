@@ -603,7 +603,8 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             aria-label="Change profile photo"
-            className="relative h-20 w-20 shrink-0"
+            className="relative h-20 w-20 shrink-0 rounded-full"
+            style={{ "--btn-pulse": "rgba(37, 99, 235, 0.42)" }}
           >
             <span className="block h-20 w-20 overflow-hidden rounded-full border border-dashed border-gray-300 bg-gray-50">
               {currentPhoto ? (

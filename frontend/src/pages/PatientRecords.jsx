@@ -152,7 +152,7 @@ export default function PatientRecords() {
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
+            <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
             <input
               type="text"
               value={search}

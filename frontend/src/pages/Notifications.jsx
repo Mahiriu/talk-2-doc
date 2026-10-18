@@ -92,19 +92,20 @@ function formatRelativeTime(iso) {
 }
 
 const FILTERS = [
-  { key: "unread", label: "Unread", Icon: Bell, color: Colors.blue, bg: Colors.blueTint, match: (n) => !n.is_read },
-  { key: "today", label: "Today", Icon: Clock, color: Colors.amberText, bg: Colors.amberBg, match: (n) => isToday(n.created_at) },
-  { key: "urgent", label: "Urgent", Icon: AlertCircle, color: Colors.danger, bg: Colors.dangerTint, match: (n) => n.is_urgent },
+  { key: "unread", label: "Unread", Icon: Bell, color: Colors.blue, bg: Colors.blueTint, pulse: "rgba(37, 99, 235, 0.42)", match: (n) => !n.is_read },
+  { key: "today", label: "Today", Icon: Clock, color: Colors.amberText, bg: Colors.amberBg, pulse: "rgba(234, 179, 8, 0.5)", match: (n) => isToday(n.created_at) },
+  { key: "urgent", label: "Urgent", Icon: AlertCircle, color: Colors.danger, bg: Colors.dangerTint, pulse: "rgba(220, 38, 38, 0.4)", match: (n) => n.is_urgent },
 ];
 
 function StatCard({ filter, count, active, onClick }) {
-  const { Icon, label, color, bg } = filter;
+  const { Icon, label, color, bg, pulse } = filter;
   return (
     <button
       type="button"
       onClick={onClick}
       className="flex flex-col items-center gap-1.5 rounded-xl border bg-white p-3 text-center transition sm:flex-1 sm:flex-row sm:gap-3 sm:p-4 sm:text-left"
-      style={{ borderColor: active ? color : Colors.cardBorder, boxShadow: active ? `0 0 0 1px ${color}` : "none" }}
+      // Hover pulses in the card's own color: blue Unread, yellow Today, red Urgent.
+      style={{ borderColor: active ? color : Colors.cardBorder, boxShadow: active ? `0 0 0 1px ${color}` : undefined, "--btn-pulse": pulse }}
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9" style={{ background: bg, color }}>
         <Icon size={16} />

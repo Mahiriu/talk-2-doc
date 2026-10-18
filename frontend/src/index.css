@@ -329,6 +329,63 @@ html[data-theme="dark"] {
   animation: t2d-btn-pulse 1.4s ease-out infinite;
 }
 
+
+/* Hover looks by kind (utils/hoverKinds.js tags the control): it turns white
+   with a colored outline and text, and pulses in the same color family.
+   The outline is an inset box-shadow, not a border, so no button changes
+   size. !important because many of these buttons set their color inline. */
+@keyframes t2d-btn-pulse-outlined {
+  0% {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 var(--btn-pulse);
+  }
+  70% {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 transparent;
+  }
+}
+
+[data-hover-kind="blue"] {
+  --hover-outline: #2563eb;
+  --hover-text: #2563eb;
+  --btn-pulse: rgba(37, 99, 235, 0.42);
+}
+
+[data-hover-kind="green"] {
+  --hover-outline: #16a34a;
+  --hover-text: #0f766e;
+  --btn-pulse: rgba(13, 148, 136, 0.42);
+}
+
+[data-hover-kind="danger"] {
+  --hover-outline: #dc2626;
+  --hover-text: #dc2626;
+  --btn-pulse: rgba(220, 38, 38, 0.4);
+}
+
+[data-hover-kind]:is(:hover, :focus-visible) {
+  outline: none;
+  border-color: var(--hover-outline) !important;
+  background-color: #fff !important;
+  background-image: none !important;
+  color: var(--hover-text) !important;
+  opacity: 1 !important;
+  animation: t2d-btn-pulse-outlined 1.4s ease-out infinite;
+}
+
+/* Text and icons inside follow the button's new color (e.g. a white "Ready"
+   or "Live" badge in Go to Room would vanish on white otherwise). */
+[data-hover-kind]:is(:hover, :focus-visible) :where(*) {
+  color: inherit !important;
+}
+
+/* Search bars: a green pulse on hover. */
+:where(input[type="search"], input[placeholder^="Search" i]):hover {
+  --btn-pulse: rgba(22, 163, 74, 0.4);
+  animation: t2d-btn-pulse 1.4s ease-out infinite;
+}
+
 /* A list that scrolls inside its own card (the patient dashboard's
    "Available doctors"): a thin green scrollbar instead of the browser's
    wide gray one. */
@@ -608,6 +665,8 @@ html[data-theme="dark"] {
   .t2d-option-pulse:focus-visible,
   :root .t2d-pulse-btn:hover,
   :root .t2d-pulse-btn:focus-visible,
+  [data-hover-kind]:is(:hover, :focus-visible),
+  :where(input[type="search"], input[placeholder^="Search" i]):hover,
   .t2d-guide-searching,
   .t2d-fade-in,
   .t2d-fade-out,
@@ -618,8 +677,12 @@ html[data-theme="dark"] {
   }
   /* No pulsing: a steady ring instead. */
   :root .t2d-pulse-btn:hover,
-  :root .t2d-pulse-btn:focus-visible {
+  :root .t2d-pulse-btn:focus-visible,
+  :where(input[type="search"], input[placeholder^="Search" i]):hover {
     box-shadow: 0 0 0 3px var(--btn-pulse);
+  }
+  [data-hover-kind]:is(:hover, :focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 3px var(--btn-pulse);
   }
   /* No drawing animation: show the checkmark already drawn. */
   .t2d-check-circle,
