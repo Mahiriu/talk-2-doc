@@ -18,14 +18,17 @@ services:
         value: "False"
       - key: SECRET_KEY
         generateValue: true
+      # The custom domains (api.talk2doc.online for this service,
+      # www.talk2doc.online for the frontend) sit alongside the original
+      # .onrender.com addresses, which keep working as a fallback.
       - key: ALLOWED_HOSTS
-        value: talk2doc-backend-sg.onrender.com
+        value: talk2doc-backend-sg.onrender.com,api.talk2doc.online
       - key: CORS_ALLOWED_ORIGINS
-        value: https://talk2doc-frontend.onrender.com
+        value: https://talk2doc-frontend.onrender.com,https://talk2doc.online,https://www.talk2doc.online
       - key: CSRF_TRUSTED_ORIGINS
-        value: https://talk2doc-backend-sg.onrender.com
+        value: https://talk2doc-backend-sg.onrender.com,https://api.talk2doc.online
       - key: FRONTEND_URL
-        value: https://talk2doc-frontend.onrender.com
+        value: https://www.talk2doc.online
       # Free Postgres from an external host (e.g. Supabase) instead of
       # Render's own Postgres add-on, which auto-deletes free databases after
       # a fixed window. Use Supabase's "Session pooler" URI (port 5432, host
@@ -106,6 +109,6 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_URL
-        value: https://talk2doc-backend-sg.onrender.com
+        value: https://api.talk2doc.online
       - key: VITE_GOOGLE_CLIENT_ID
         sync: false
