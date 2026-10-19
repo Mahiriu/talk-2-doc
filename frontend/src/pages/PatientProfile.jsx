@@ -748,10 +748,11 @@ function EditProfileModal({ profile, onClose, onSaved }) {
 export default function PatientProfile() {
   useRoleGuard(["patient"]);
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  // The open tab lives in the address (?tab=), so the sidebar's My Records
+  // links, the dashboard and search can all open one directly.
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const initialTab = TABS.some((t) => t.key === requestedTab) ? requestedTab : "account";
-  const [tab, setTab] = useState(initialTab);
+  const tab = TABS.some((t) => t.key === requestedTab) ? requestedTab : "account";
   const [search, setSearch] = useState("");
 
   const [appointments, setAppointments] = useState([]);
@@ -976,15 +977,9 @@ export default function PatientProfile() {
   };
 
   const handleTabChange = (key) => {
-    setTab(key);
+    setSearchParams(key === "account" ? {} : { tab: key });
     setSearch("");
   };
-
-  useEffect(() => {
-    if (requestedTab && TABS.some((t) => t.key === requestedTab)) {
-      setTab(requestedTab);
-    }
-  }, [requestedTab]);
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
@@ -1006,12 +1001,14 @@ export default function PatientProfile() {
           ))}
         </div>
 
-        {/* Desktop heading + tabs */}
+        {/* Desktop heading + tabs. From tablets up, My Doctor, Prescription
+            and Notes are in the sidebar (My Records), so the row just names
+            the page — or the record that's open. */}
         <div className="mb-6 hidden items-baseline gap-6 border-b sm:flex" style={{ borderColor: Colors.cardBorder }}>
           <h1 className="pb-3 text-lg font-bold">
-            MY<span style={{ color: Colors.green }}>Profile</span>
+            MY<span style={{ color: Colors.green }}>{tab === "account" ? "Profile" : TABS.find((t) => t.key === tab)?.label.replace(/^My /, "")}</span>
           </h1>
-          <div data-guide="profile-tabs" className="flex items-baseline gap-3">
+          <div data-guide="profile-tabs" className="flex items-baseline gap-3 md:hidden">
             {TABS.map((t) => (
               <ProfileTab key={t.key} label={t.label} active={tab === t.key} onClick={() => handleTabChange(t.key)} />
             ))}

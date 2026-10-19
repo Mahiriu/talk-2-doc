@@ -358,7 +358,7 @@ export const PATIENT_GUIDE = [
         route: "/patient-profile?tab=prescription",
         target: "profile-tabs",
         title: "Prescriptions and doctor's notes",
-        body: "Open your profile from your photo at the top right, then use these tabs:",
+        body: "On a computer or tablet they're under My Records in the sidebar. On a phone, open your profile from your photo at the top right and use the tabs:",
         items: [
           ["Prescription", "Your medicines and how to take them. You can download each as a PDF."],
           ["Notes", "Your doctor's diagnosis and notes for each visit."],

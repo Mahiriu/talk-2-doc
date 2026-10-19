@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   FileText,
@@ -7,6 +7,9 @@ import {
   Menu,
   X,
   CircleHelp,
+  Stethoscope,
+  Pill,
+  NotebookPen,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
@@ -16,6 +19,7 @@ import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
 import AppSidebar, { SidebarButton } from "./AppSidebar";
+import BackButton from "./BackButton";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -55,6 +59,14 @@ const PATIENT_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/patient-dashboard" },
   { key: "appointments", label: "My Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
+];
+
+// The patient's records, kept as their own group in the sidebar: each opens
+// that tab of the profile page (PatientProfile.jsx reads ?tab=).
+const PATIENT_RECORD_ITEMS = [
+  { key: "records-doctor", tab: "doctor", label: "My Doctor", Icon: Stethoscope, to: "/patient-profile?tab=doctor" },
+  { key: "records-prescription", tab: "prescription", label: "Prescription", Icon: Pill, to: "/patient-profile?tab=prescription" },
+  { key: "records-notes", tab: "notes", label: "Notes", Icon: NotebookPen, to: "/patient-profile?tab=notes" },
 ];
 
 // `tip` is the tooltip: these links already show their name, so it says
@@ -161,6 +173,16 @@ export default function Navbar({ active, sidebarOnly = false }) {
   const navItems = role === "doctor" ? DOCTOR_NAV_ITEMS : PATIENT_NAV_ITEMS;
   const photoUrl = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined;
 
+  // On the profile page, the open records tab lights up its sidebar link.
+  const { pathname, search } = useLocation();
+  const openRecord = pathname === "/patient-profile" ? PATIENT_RECORD_ITEMS.find((i) => i.tab === new URLSearchParams(search).get("tab")) : null;
+  const sidebarActive = openRecord ? openRecord.key : active;
+  const showGuestBack = !authed && pathname === "/patient-overview";
+  const sections =
+    role === "patient"
+      ? [{ key: "records", title: "My Records", guide: "profile-tabs", items: PATIENT_RECORD_ITEMS }]
+      : [];
+
   useEffect(() => {
     function handleOutsideClick(e) {
       // Only the menu itself and the button that toggles it count as
@@ -196,7 +218,8 @@ export default function Navbar({ active, sidebarOnly = false }) {
       <AppSidebar
         homeTo={navItems[0].to}
         items={navItems.map((item) => ({ ...item, badge: item.key === "alerts" ? unreadCount : 0 }))}
-        active={active}
+        active={sidebarActive}
+        sections={sections}
         footer={
           <>
             <SidebarButton label="User Guide" onClick={openGuide} data-guide="nav-guide" icon={<CircleHelp size={19} className="shrink-0" aria-hidden="true" />} />
@@ -214,9 +237,15 @@ export default function Navbar({ active, sidebarOnly = false }) {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         {/* Logged-in users can't return to the landing page (see LandingRoute
             in App.jsx), so their logo goes to their dashboard instead. */}
-        <Link to={user ? navItems[0].to : "/"} className="shrink-0" onClick={() => setMenuOpen(false)}>
-          <LogoDisplay />
-        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          {/* Guests browsing the doctor list get the same Back button as the
+              log-in and register pages: back where they came from, or to
+              the landing page when the list was opened directly. */}
+          {showGuestBack && <BackButton fallback="/" className="shrink-0" />}
+          <Link to={user ? navItems[0].to : "/"} className="shrink-0" onClick={() => setMenuOpen(false)}>
+            <LogoDisplay />
+          </Link>
+        </div>
 
         {/* Desktop row: nav icons and the avatar are one group so they stay
             clustered together on the right instead of `justify-between`
