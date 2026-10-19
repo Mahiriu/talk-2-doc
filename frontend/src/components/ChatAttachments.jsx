@@ -227,16 +227,11 @@ export function ChatComposer({ onSendText, onSendFile, sending, placeholder = "T
             <span>
               {selected.length} of {items.length} selected
             </span>
-            <span className="flex items-center gap-3">
-              <button type="button" onClick={() => setAll(!anySelected)} disabled={disabled} className="font-semibold text-teal-700 hover:underline">
-                {anySelected ? "Unselect all" : "Select all"}
-              </button>
-              <button type="button" onClick={() => drop(items.map((it) => it.id))} disabled={disabled} className="font-semibold hover:underline">
-                Remove all
-              </button>
-            </span>
+            <button type="button" onClick={() => setAll(!anySelected)} disabled={disabled} className="font-semibold text-teal-700 hover:underline">
+              {anySelected ? "Unselect all" : "Select all"}
+            </button>
           </div>
-          <ul className="t2d-scroll flex max-h-[11.5rem] flex-wrap gap-x-2.5 gap-y-2 overflow-y-auto pr-2 pt-2">
+          <ul className="t2d-scroll flex gap-2.5 overflow-x-auto pb-1.5 pr-2 pt-2">
             {items.map((it) => (
               <PendingTile key={it.id} item={it} disabled={disabled} onToggle={() => toggle(it.id)} onRemove={() => drop([it.id])} />
             ))}
@@ -342,14 +337,16 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-black/40 px-4 py-6"
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-black/40 sm:px-4 sm:py-6"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="t2d-shared-title"
-        className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl animate-modal-in"
+        // One fixed size whatever the tab holds: the whole screen on phones,
+        // a 36rem-tall window otherwise. Only the list inside scrolls.
+        className="flex h-dvh w-full flex-col overflow-hidden bg-white shadow-xl animate-modal-in sm:h-[min(36rem,calc(100dvh-3rem))] sm:max-w-lg sm:rounded-2xl"
       >
         <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: BORDER }}>
           <h2 id="t2d-shared-title" className="text-base font-bold" style={{ color: DARK }}>Shared in this chat</h2>
@@ -379,7 +376,7 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
             );
           })}
         </div>
-        <div className="min-h-[14rem] flex-1 overflow-y-auto p-4">
+        <div className="t2d-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4">
           {state.loading ? (
             <p className="py-10 text-center text-sm" style={{ color: MUTED }}>Loading…</p>
           ) : state.error ? (
@@ -398,9 +395,18 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
                     <a href={url} target="_blank" rel="noopener noreferrer" title={`${m.attachment_name} · ${who(m.sender_id)} · ${formatDay(m.sent_at)}`} className="block aspect-square overflow-hidden rounded-lg bg-gray-100">
                       {top === "image" ? (
                         <img src={url} alt={m.attachment_name || "Shared photo"} loading="lazy" className="h-full w-full object-cover" />
+                      ) : top === "video" ? (
+                        <span className="relative block h-full w-full">
+                          <video src={url} muted preload="metadata" className="h-full w-full object-cover" />
+                          <span className="absolute inset-0 flex items-center justify-center">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white">
+                              <Video size={16} />
+                            </span>
+                          </span>
+                        </span>
                       ) : (
                         <span className="flex h-full w-full flex-col items-center justify-center gap-1 px-1 text-center text-[0.625rem]" style={{ color: MUTED }}>
-                          <ImageIcon size={18} />
+                          <Music size={18} />
                           <span className="line-clamp-2 break-all">{m.attachment_name}</span>
                         </span>
                       )}

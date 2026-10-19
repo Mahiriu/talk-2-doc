@@ -469,7 +469,7 @@ export default function WaitingRoom({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] w-full max-w-full min-w-0">
         {/* Patient details panel — always the patient's own info, since that's
             the context relevant to the visit regardless of who's viewing. */}
-        <div className="flex h-fit flex-col rounded-2xl bg-white p-5 shadow-sm sm:p-6 min-w-0 max-w-full overflow-hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+        <div className="flex flex-col rounded-2xl bg-white p-5 shadow-sm sm:p-6 min-w-0 max-w-full overflow-hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Patient Details
@@ -499,8 +499,11 @@ export default function WaitingRoom({
         </div>
 
         {/* Doctor / chat / join panel — one unified card: who you're meeting,
-            live chat, and the meet action, all in one place. */}
-        <div className="flex h-[32rem] flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+            live chat, and the meet action, all in one place. The two cards
+            share one height on desktops; the messages take whatever room is
+            left (at least their own fixed height, so files waiting to be
+            sent never push the card's buttons out of it). */}
+        <div className="flex min-w-0 flex-col rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="flex min-w-0 items-center gap-3">
               <span className="relative shrink-0">
@@ -539,7 +542,7 @@ export default function WaitingRoom({
             </div>
           </div>
 
-          <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+          <div ref={scrollRef} className="h-72 grow space-y-2 overflow-y-auto px-4 py-3 sm:h-[22rem]">
             {messages.length === 0 ? (
               <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>
                 No messages yet — say hello while you wait.
