@@ -23,6 +23,7 @@ import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointment
 import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods, getFeeQuote } from "../api/paymentHandler";
 import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
+import TestModeBanner from "../components/TestModeBanner";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getPatientHealthHistory, savePatientHealthHistory } from "../api/emrHandler";
 import { isValidPhone } from "../utils/validators";
@@ -1370,6 +1371,7 @@ export default function PatientBooking() {
                 </button>
 
                 <h2 className="text-lg font-bold mb-4">Booking Fees</h2>
+                <TestModeBanner className="mb-4" />
 
                 <div className="rounded-lg border" style={{ borderColor: Colors.panelBorder }}>
                   {(feeLines.length ? feeLines : [{ key: "consultation", label: "Consultation Fee", amount: bookingFee }]).map(

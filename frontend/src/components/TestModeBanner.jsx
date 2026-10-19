@@ -5,8 +5,8 @@ import { getPaymentsConfig } from "../api/paymentHandler";
 const CACHE_KEY = "t2d:payments-mode";
 
 const LABELS = {
-  test: "Test mode: payments use PayMongo's test environment. No real money is charged or refunded.",
-  simulation: "Simulation mode: payments and refunds are simulated inside Talk2Doc. No real money moves.",
+  test: "Test mode: this payment uses PayMongo's test environment. No real money is charged or refunded.",
+  simulation: "Simulation mode: this payment is simulated inside Talk2Doc. No real money moves.",
 };
 
 function readCachedMode() {
@@ -17,9 +17,10 @@ function readCachedMode() {
   }
 }
 
-// Thin strip at the top of every page while payments aren't live, so a
-// test checkout or receipt is never mistaken for a real one.
-export default function TestModeBanner() {
+// Notice shown where a patient pays (checkout summary, payment result
+// pages) while payments aren't live, so a test payment is never mistaken
+// for a real one. Renders nothing in live mode.
+export default function TestModeBanner({ className = "" }) {
   const [mode, setMode] = useState(readCachedMode);
 
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function TestModeBanner() {
         try {
           sessionStorage.setItem(CACHE_KEY, config.mode);
         } catch {
-          // Storage blocked: the banner still shows for this page view.
+          // Storage blocked: the notice still shows for this page view.
         }
       })
       .catch(() => {});
@@ -44,9 +45,9 @@ export default function TestModeBanner() {
   return (
     <div
       role="status"
-      className="flex items-center justify-center gap-2 bg-amber-100 px-4 py-1.5 text-center text-xs font-semibold text-amber-900"
+      className={`flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-900 ${className}`}
     >
-      <FlaskConical size={14} className="shrink-0" aria-hidden="true" />
+      <FlaskConical size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span>{LABELS[mode]}</span>
     </div>
   );

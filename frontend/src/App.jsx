@@ -77,7 +77,6 @@ import Room from "./pages/Room";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentCancel from "./pages/PaymentCancel";
 import PaymentSimulate from "./pages/PaymentSimulate";
-import TestModeBanner from "./components/TestModeBanner";
 import Notifications from "./pages/Notifications";
 import Settings from "./pages/Settings";
 import ContactUs from "./pages/ContactUs";
@@ -177,7 +176,6 @@ function App  () {
         <UserGuideProvider>
         <ScrollToTop/>
         <ToastNotifications/>
-        <TestModeBanner/>
         <Routes>
             {/* Pages with the shared navbar. */}
             <Route element={<NavbarLayout/>}>
