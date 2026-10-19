@@ -527,84 +527,7 @@ export default function DoctorDashboard() {
           />
         )}
 
-        {/* Pending Actions — first, because booking requests expire.
-            data-guide attributes on this page mark what the User Guide tour
-            points at (see constants/userGuide.js). */}
-        <section data-guide="dashboard-attention" className={`${card} mb-5`} style={cardStyle}>
-          <SectionHeader title="Pending Actions" to="/appointments" linkLabel="All appointments" />
-          {actionError && (
-            <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#fef2f2", color: DocDash.danger }}>
-              {actionError}
-            </p>
-          )}
-          {queueLoading ? (
-            <EmptyNote>Loading…</EmptyNote>
-          ) : actions.length ? (
-            <ul className="space-y-2">
-              {actions.slice(0, ACTION_PREVIEW).map((item) => (
-                <li
-                  key={item.key}
-                  className="flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between"
-                  style={{ background: DocDash.panel }}
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span
-                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                      style={TONE_STYLES[item.tone]}
-                    >
-                      <item.Icon size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">{item.title}</p>
-                      <p className="text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
-                        {item.text}
-                      </p>
-                    </div>
-                  </div>
-                  {item.kind === "request" ? (
-                    <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-                      <button
-                        type="button"
-                        disabled={acceptingId === item.appointment.id}
-                        onClick={() => handleAccept(item.appointment.id)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
-                      >
-                        {acceptingId === item.appointment.id && <Loader2 size={13} className="animate-spin" />}
-                        Accept
-                      </button>
-                      {/* Declining needs a reason, so it happens on the appointment itself. */}
-                      <Link
-                        to="/appointments"
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                      >
-                        Decline…
-                      </Link>
-                    </div>
-                  ) : (
-                    <Link
-                      to={item.to}
-                      className="inline-flex shrink-0 items-center justify-center self-end whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:self-auto"
-                    >
-                      {item.action}
-                    </Link>
-                  )}
-                </li>
-              ))}
-              {actions.length > ACTION_PREVIEW && (
-                <li className="pt-1 text-center text-xs" style={{ color: DocDash.textMute }}>
-                  +{actions.length - ACTION_PREVIEW} more in{" "}
-                  <Link to="/appointments" className="font-medium text-teal-700 hover:underline">
-                    Appointments
-                  </Link>
-                </li>
-              )}
-            </ul>
-          ) : (
-            <EmptyNote>You're all caught up. New booking requests will appear here.</EmptyNote>
-          )}
-        </section>
-
-        {/* Stat cards — 2 across on a phone, 4 from lg up */}
+        {/* The day at a glance first: stat cards — 2 across on a phone, 4 from lg up */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
           <StatCard
             label="Today's appointments"
@@ -757,6 +680,83 @@ export default function DoctorDashboard() {
             </dl>
           </section>
         </div>
+
+        {/* Pending Actions — right under the day's overview.
+            data-guide attributes on this page mark what the User Guide tour
+            points at (see constants/userGuide.js). */}
+        <section data-guide="dashboard-attention" className={`${card} mt-5`} style={cardStyle}>
+          <SectionHeader title="Pending Actions" to="/appointments" linkLabel="All appointments" />
+          {actionError && (
+            <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#fef2f2", color: DocDash.danger }}>
+              {actionError}
+            </p>
+          )}
+          {queueLoading ? (
+            <EmptyNote>Loading…</EmptyNote>
+          ) : actions.length ? (
+            <ul className="space-y-2">
+              {actions.slice(0, ACTION_PREVIEW).map((item) => (
+                <li
+                  key={item.key}
+                  className="flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between"
+                  style={{ background: DocDash.panel }}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span
+                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      style={TONE_STYLES[item.tone]}
+                    >
+                      <item.Icon size={16} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{item.title}</p>
+                      <p className="text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
+                        {item.text}
+                      </p>
+                    </div>
+                  </div>
+                  {item.kind === "request" ? (
+                    <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        disabled={acceptingId === item.appointment.id}
+                        onClick={() => handleAccept(item.appointment.id)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                      >
+                        {acceptingId === item.appointment.id && <Loader2 size={13} className="animate-spin" />}
+                        Accept
+                      </button>
+                      {/* Declining needs a reason, so it happens on the appointment itself. */}
+                      <Link
+                        to="/appointments"
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        Decline…
+                      </Link>
+                    </div>
+                  ) : (
+                    <Link
+                      to={item.to}
+                      className="inline-flex shrink-0 items-center justify-center self-end whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:self-auto"
+                    >
+                      {item.action}
+                    </Link>
+                  )}
+                </li>
+              ))}
+              {actions.length > ACTION_PREVIEW && (
+                <li className="pt-1 text-center text-xs" style={{ color: DocDash.textMute }}>
+                  +{actions.length - ACTION_PREVIEW} more in{" "}
+                  <Link to="/appointments" className="font-medium text-teal-700 hover:underline">
+                    Appointments
+                  </Link>
+                </li>
+              )}
+            </ul>
+          ) : (
+            <EmptyNote>You're all caught up. New booking requests will appear here.</EmptyNote>
+          )}
+        </section>
 
         {/* My Earnings — totals and a paginated recent-earnings table. It
             fetches independently of the rest of this dashboard. The id is

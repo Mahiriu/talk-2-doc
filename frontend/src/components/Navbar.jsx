@@ -141,7 +141,9 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
 // Pass `active` (a nav item `key`) to highlight the current page.
 const UNREAD_POLL_MS = 30000;
 
-export default function Navbar({ active }) {
+// sidebarOnly: just the tablet/desktop sidebar, for pages that bring their
+// own phone header (the consultation room).
+export default function Navbar({ active, sidebarOnly = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const rootRef = useRef(null);
@@ -203,6 +205,7 @@ export default function Navbar({ active }) {
         }
       />
     )}
+    {!sidebarOnly && (
     <header
       ref={rootRef}
       className={`sticky top-0 z-40 border-b border-slate-200/70 shadow-xs ${authed ? "md:hidden" : ""}`}
@@ -325,6 +328,7 @@ export default function Navbar({ active }) {
         </div>
       )}
     </header>
+    )}
     </>
   );
 }

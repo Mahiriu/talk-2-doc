@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, FileText, FolderOpen, Image as ImageIcon, Link2, Paperclip, Send, X } from "lucide-react";
+import { Check, Download, FileText, FolderOpen, Image as ImageIcon, Link2, Music, Paperclip, Send, Video, X } from "lucide-react";
 import { resolveMediaUrl } from "../api/axios";
 import { useQuery } from "@tanstack/react-query";
 import { getSharedItems } from "../api/chatHandler";
-import { CHAT_ATTACH_EXTENSIONS, chatFileError, formatBytes } from "../utils/chatFiles";
+import { CHAT_ATTACH_EXTENSIONS, MAX_PENDING_FILES, chatFileError, formatBytes } from "../utils/chatFiles";
 
 // Attachments in the room chat (waiting room and in-call): what a message
 // shows, the composer with its paperclip, and the Media / Files / Links panel.
@@ -43,15 +43,16 @@ export function ChatMessageContent({ m, mine }) {
   const url = resolveMediaUrl(m.attachment_url);
   const top = mediaTop(m);
   const linkClass = mine ? "text-white" : "text-teal-700";
+  const gap = m.message_text ? "mb-1" : "";
   return (
     <div className="min-w-0">
       {url && top === "image" && (
-        <a href={url} target="_blank" rel="noopener noreferrer" className="mb-1 block overflow-hidden rounded-xl" aria-label={`Open ${m.attachment_name}`}>
-          <img src={url} alt={m.attachment_name || "Shared photo"} loading="lazy" className="max-h-60 w-full max-w-[16rem] object-cover" />
+        <a href={url} target="_blank" rel="noopener noreferrer" className={`${gap} block overflow-hidden rounded-2xl`} aria-label={`Open ${m.attachment_name}`}>
+          <img src={url} alt={m.attachment_name || "Shared photo"} loading="lazy" className="block max-h-60 w-full max-w-[16rem] object-cover" />
         </a>
       )}
       {url && top === "video" && (
-        <video src={url} controls preload="metadata" className="mb-1 max-h-60 w-full max-w-[16rem] rounded-xl bg-black" />
+        <video src={url} controls preload="metadata" className={`${gap} block max-h-60 w-full max-w-[16rem] rounded-2xl bg-black`} />
       )}
       {url && top === "audio" && <audio src={url} controls preload="metadata" className="mb-1 w-56 max-w-full" />}
       {url && !["image", "video", "audio"].includes(top) && (
@@ -79,34 +80,136 @@ export function ChatMessageContent({ m, mine }) {
   );
 }
 
-// The message box: a paperclip to pick a file, the picked file shown as a
-// chip above the box, and send. Sends text, or the file with the text as its
-// caption. Errors (a refused file, a failed upload) show above the box.
+let pendingSeq = 0;
+
+// One file waiting to be sent: a small preview (the picture or video itself,
+// or an icon for other files). Clicking it selects or unselects it; the x
+// removes it.
+function PendingTile({ item, onToggle, onRemove, disabled }) {
+  const { file } = item;
+  const top = (file.type || "").split("/")[0];
+  const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".") + 1).toUpperCase() : "FILE";
+  const Icon = top === "video" ? Video : top === "audio" ? Music : FileText;
+  return (
+    <li className="relative w-[4.75rem] shrink-0">
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={disabled}
+        aria-pressed={item.selected}
+        aria-label={`${item.selected ? "Unselect" : "Select"} ${file.name}`}
+        title={`${file.name} · ${formatBytes(file.size)}`}
+        className={`relative block h-[4.75rem] w-[4.75rem] overflow-hidden rounded-xl border-2 transition ${
+          item.selected ? "border-teal-500" : "border-transparent opacity-50 grayscale"
+        }`}
+        style={{ background: "#f3f4f6" }}
+      >
+        {top === "image" ? (
+          <img src={item.preview} alt="" className="h-full w-full object-cover" />
+        ) : top === "video" ? (
+          <video src={item.preview} muted preload="metadata" className="h-full w-full object-cover" />
+        ) : (
+          <span className="flex h-full w-full flex-col items-center justify-center gap-1" style={{ color: TEAL }}>
+            <Icon size={22} />
+            <span className="text-[0.625rem] font-semibold" style={{ color: MUTED }}>{ext}</span>
+          </span>
+        )}
+        <span
+          aria-hidden="true"
+          className={`absolute left-1 top-1 flex h-4 w-4 items-center justify-center rounded-full border ${
+            item.selected ? "border-teal-500 bg-teal-500 text-white" : "border-gray-400 bg-white"
+          }`}
+        >
+          {item.selected && <Check size={11} strokeWidth={3} />}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        disabled={disabled}
+        aria-label={`Remove ${file.name}`}
+        className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow"
+        style={{ color: MUTED }}
+      >
+        <X size={12} />
+      </button>
+      <span className="mt-0.5 block truncate text-center text-[0.625rem]" style={{ color: MUTED }}>{file.name}</span>
+    </li>
+  );
+}
+
+// The message box: a paperclip to pick one or more files, which wait above
+// the box as small previews. Each can be selected or unselected; send posts
+// the text, or every selected file (the text goes with the first as its
+// caption). Unselected files stay for later. Errors show above the box.
 export function ChatComposer({ onSendText, onSendFile, sending, placeholder = "Type a message…" }) {
   const [text, setText] = useState("");
-  const [file, setFile] = useState(null);
+  const [items, setItems] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
+  // Preview links still open, freed when the chat box goes away.
+  const previewsRef = useRef(new Set());
 
-  const pick = (picked) => {
-    if (!picked) return;
-    const problem = chatFileError(picked);
-    setError(problem);
-    setFile(problem ? null : picked);
+  useEffect(() => {
+    const previews = previewsRef.current;
+    return () => previews.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  const drop = (ids) =>
+    setItems((list) =>
+      list.filter((it) => {
+        if (!ids.includes(it.id)) return true;
+        URL.revokeObjectURL(it.preview);
+        previewsRef.current.delete(it.preview);
+        return false;
+      })
+    );
+
+  const pick = (fileList) => {
+    const picked = Array.from(fileList || []);
+    if (!picked.length) return;
+    const problems = [];
+    const fresh = [];
+    for (const f of picked) {
+      const problem = chatFileError(f);
+      if (problem) problems.push(`${f.name}: ${problem}`);
+      else if (items.length + fresh.length >= MAX_PENDING_FILES) problems.push(`${f.name}: up to ${MAX_PENDING_FILES} files at a time.`);
+      else {
+        const preview = URL.createObjectURL(f);
+        previewsRef.current.add(preview);
+        fresh.push({ id: ++pendingSeq, file: f, selected: true, preview });
+      }
+    }
+    setError(problems.join(" "));
+    if (fresh.length) setItems((list) => [...list, ...fresh]);
   };
+
+  const selected = items.filter((it) => it.selected);
+  const anySelected = selected.length > 0;
+  const setAll = (value) => setItems((list) => list.map((it) => ({ ...it, selected: value })));
+  const toggle = (id) => setItems((list) => list.map((it) => (it.id === id ? { ...it, selected: !it.selected } : it)));
 
   const submit = async (e) => {
     e.preventDefault();
     const value = text.trim();
-    if (!file && !value) return;
+    if (!anySelected && !value) return;
     setError("");
     setBusy(true);
     try {
-      if (file) await onSendFile(file, value);
-      else await onSendText(value);
-      setText("");
-      setFile(null);
+      if (anySelected) {
+        // One at a time, in the order picked; each leaves the tray once sent.
+        let caption = value;
+        for (const it of selected) {
+          await onSendFile(it.file, caption);
+          if (caption) setText("");
+          caption = "";
+          drop([it.id]);
+        }
+      } else {
+        await onSendText(value);
+        setText("");
+      }
     } catch (err) {
       setError(err?.message || "Couldn't send. Please try again.");
     } finally {
@@ -118,22 +221,34 @@ export function ChatComposer({ onSendText, onSendFile, sending, placeholder = "T
   return (
     <form onSubmit={submit} className="border-t px-3 py-2.5" style={{ borderColor: BORDER }}>
       {error && <p className="mb-2 text-xs text-red-500" role="alert">{error}</p>}
-      {file && (
-        <div className="mb-2 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs" style={{ borderColor: BORDER, color: DARK }}>
-          <Paperclip size={14} className="shrink-0" style={{ color: TEAL }} />
-          <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
-          <span className="shrink-0" style={{ color: MUTED }}>{formatBytes(file.size)}</span>
-          <button type="button" onClick={() => setFile(null)} aria-label="Remove attachment" className="flex shrink-0 items-center justify-center rounded-full p-0.5" style={{ color: MUTED }}>
-            <X size={14} />
-          </button>
+      {items.length > 0 && (
+        <div className="mb-2">
+          <div className="mb-1 flex items-center justify-between gap-2 text-xs" style={{ color: MUTED }}>
+            <span>
+              {selected.length} of {items.length} selected
+            </span>
+            <span className="flex items-center gap-3">
+              <button type="button" onClick={() => setAll(!anySelected)} disabled={disabled} className="font-semibold text-teal-700 hover:underline">
+                {anySelected ? "Unselect all" : "Select all"}
+              </button>
+              <button type="button" onClick={() => drop(items.map((it) => it.id))} disabled={disabled} className="font-semibold hover:underline">
+                Remove all
+              </button>
+            </span>
+          </div>
+          <ul className="t2d-scroll flex max-h-[11.5rem] flex-wrap gap-x-2.5 gap-y-2 overflow-y-auto pr-2 pt-2">
+            {items.map((it) => (
+              <PendingTile key={it.id} item={it} disabled={disabled} onToggle={() => toggle(it.id)} onRemove={() => drop([it.id])} />
+            ))}
+          </ul>
         </div>
       )}
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={disabled}
-          aria-label="Attach a file"
+          disabled={disabled || items.length >= MAX_PENDING_FILES}
+          aria-label="Attach files"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-200 disabled:opacity-50"
           style={{ color: TEAL }}
         >
@@ -142,24 +257,25 @@ export function ChatComposer({ onSendText, onSendFile, sending, placeholder = "T
         <input
           ref={inputRef}
           type="file"
+          multiple
           className="hidden"
           accept={CHAT_ATTACH_EXTENSIONS.join(",")}
           onChange={(e) => {
-            pick(e.target.files?.[0]);
+            pick(e.target.files);
             e.target.value = "";
           }}
         />
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={file ? "Add a caption (optional)…" : placeholder}
+          placeholder={anySelected ? "Add a caption (optional)…" : placeholder}
           className="min-w-0 flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
           style={{ color: DARK }}
         />
         <button
           type="submit"
-          disabled={disabled || (!file && !text.trim())}
-          aria-label={file ? "Send attachment" : "Send message"}
+          disabled={disabled || (!anySelected && !text.trim())}
+          aria-label={anySelected ? `Send ${selected.length} ${selected.length === 1 ? "attachment" : "attachments"}` : "Send message"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
           style={{ background: TEAL }}
         >

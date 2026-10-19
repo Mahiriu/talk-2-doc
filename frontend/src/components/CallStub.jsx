@@ -19,6 +19,7 @@ import {
 import { getCallToken } from "../api/telehealthHandler";
 import { PresenceLabel } from "./PresenceBadge";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
+import { isBareMedia } from "../utils/chatFiles";
 
 // Same palette as WaitingRoom's chat panel, so the in-call chat reads as the
 // same product even though it's floating over the dark call surface.
@@ -118,11 +119,11 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
             return (
               <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
-                  className="max-w-[80%] rounded-2xl px-3 py-2 text-sm"
-                  style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                  className={`max-w-[80%] rounded-2xl text-sm ${isBareMedia(m) ? "" : "px-3 py-2"}`}
+                  style={isBareMedia(m) ? { color: Colors.textMute } : { background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
                 >
                   <ChatMessageContent m={m} mine={mine} />
-                  <p className="mt-0.5 text-[0.625rem] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                  <p className={`mt-0.5 text-[0.625rem] opacity-70 ${isBareMedia(m) ? (mine ? "px-1 text-right" : "px-1") : ""}`}>{formatMessageTime(m.sent_at)}</p>
                 </div>
               </div>
             );

@@ -10,6 +10,7 @@ import ScribeNotesModal from "./ScribeNotesModal";
 import Toast from "./Toast";
 import { PresenceDot, PresenceLabel } from "./PresenceBadge";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
+import { isBareMedia } from "../utils/chatFiles";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
 import { uploadScribeAudio, generateScribeNotes } from "../api/telehealthHandler";
 
@@ -516,6 +517,7 @@ export default function WaitingRoom({
                 </p>
               </div>
             </div>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
             <SharedItemsButton onClick={() => setSharedOpen(true)} disabled={!threadId} />
             {isArchived && (
               <span
@@ -534,6 +536,7 @@ export default function WaitingRoom({
                 {isPaid ? " · Paid" : " · Unpaid"}
               </span>
             )}
+            </div>
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
@@ -558,8 +561,8 @@ export default function WaitingRoom({
                     )}
                     <div className={`mb-2 flex flex-col ${mine ? "items-end" : "items-start"}`}>
                       <div
-                        className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
-                        style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                        className={`max-w-[75%] rounded-2xl text-sm ${isBareMedia(m) ? "" : "px-3 py-2"}`}
+                        style={isBareMedia(m) ? undefined : { background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
                       >
                         <ChatMessageContent m={m} mine={mine} />
                       </div>

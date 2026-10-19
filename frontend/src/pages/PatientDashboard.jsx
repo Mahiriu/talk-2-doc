@@ -540,6 +540,63 @@ export default function PatientDashboard() {
           </div>
         )}
 
+        {/* Latest from your doctors — first: their notes and prescriptions,
+            side by side (one row of up to three on desktops). */}
+        <section data-guide="dashboard-records" className={`${card} mb-5`} style={cardStyle}>
+          <SectionHeader title="Latest from your doctors" to="/patient-profile?tab=notes" />
+          {recordsLoading ? (
+            <EmptyNote>Loading…</EmptyNote>
+          ) : records.length ? (
+            <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {records.map((r) => (
+                <li key={r.id} className="flex flex-col rounded-xl p-3" style={{ background: Colors.panel }}>
+                  {/* The doctor who wrote it, with their photo (from the
+                      doctor list; initials if they are no longer listed). */}
+                  <div className="flex items-start gap-2.5">
+                    <Avatar
+                      name={recordDoctorName(r)}
+                      photoUrl={doctorsById[r.doctor_id]?.photoUrl}
+                      online={isDoctorOnline(r.doctor_id, doctorsById[r.doctor_id]?.isOnline)}
+                      size="h-9 w-9"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 truncate text-sm font-semibold">{recordDoctorName(r)}</p>
+                        <span className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
+                          {formatDay(new Date(r.visit_date ? `${r.visit_date}T00:00:00` : r.created_at))}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed" style={{ color: Colors.textMute }}>
+                        {r.diagnosis || r.chief_complaint || "Consultation notes"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-auto flex flex-wrap gap-2 pt-2">
+                    <Link
+                      to="/patient-profile?tab=notes"
+                      className={`inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 ${TEAL_HOVER}`}
+                    >
+                      <NotebookPen size={13} />
+                      Notes
+                    </Link>
+                    {r.prescriptions.length > 0 && (
+                      <Link
+                        to="/patient-profile?tab=prescription"
+                        className={`inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 ${TEAL_HOVER}`}
+                      >
+                        <Pill size={13} />
+                        {r.prescriptions.length} {r.prescriptions.length === 1 ? "prescription" : "prescriptions"}
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyNote>Notes and prescriptions from your doctors will appear here after your first consultation.</EmptyNote>
+          )}
+        </section>
+
         {/* Next consultation — the one thing most patients open the app for.
             data-guide attributes on this page mark what the User Guide tour
             points at (see constants/userGuide.js). */}
@@ -622,9 +679,11 @@ export default function PatientDashboard() {
           )}
         </section>
 
+        {/* Two cards side by side on desktops, stretched to the same height so
+            the row ends evenly. */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <div className="space-y-5 lg:col-span-2">
-            <section data-guide="dashboard-attention" className={card} style={cardStyle}>
+          <div className="lg:col-span-2">
+            <section data-guide="dashboard-attention" className={`${card} h-full`} style={cardStyle}>
               <SectionHeader title="Updates & Reminders" />
               {loading ? (
                 <EmptyNote>Loading…</EmptyNote>
@@ -673,8 +732,8 @@ export default function PatientDashboard() {
             </section>
           </div>
 
-          <aside className="space-y-5">
-            <section className={card} style={cardStyle}>
+          <aside>
+            <section className={`${card} h-full`} style={cardStyle}>
               <SectionHeader title="Your Overview" />
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
                 <GlanceTile
@@ -698,61 +757,6 @@ export default function PatientDashboard() {
                   value={loading ? "—" : refundsInReview}
                 />
               </div>
-            </section>
-
-            <section data-guide="dashboard-records" className={card} style={cardStyle}>
-              <SectionHeader title="Latest from your doctors" to="/patient-profile?tab=notes" />
-              {recordsLoading ? (
-                <EmptyNote>Loading…</EmptyNote>
-              ) : records.length ? (
-                <ul className="space-y-2.5">
-                  {records.map((r) => (
-                    <li key={r.id} className="rounded-xl p-3" style={{ background: Colors.panel }}>
-                      {/* The doctor who wrote it, with their photo (from the
-                          doctor list; initials if they are no longer listed). */}
-                      <div className="flex items-start gap-2.5">
-                        <Avatar
-                          name={recordDoctorName(r)}
-                          photoUrl={doctorsById[r.doctor_id]?.photoUrl}
-                          online={isDoctorOnline(r.doctor_id, doctorsById[r.doctor_id]?.isOnline)}
-                          size="h-9 w-9"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="min-w-0 truncate text-sm font-semibold">{recordDoctorName(r)}</p>
-                            <span className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
-                              {formatDay(new Date(r.visit_date ? `${r.visit_date}T00:00:00` : r.created_at))}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed" style={{ color: Colors.textMute }}>
-                            {r.diagnosis || r.chief_complaint || "Consultation notes"}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <Link
-                          to="/patient-profile?tab=notes"
-                          className={`inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 ${TEAL_HOVER}`}
-                        >
-                          <NotebookPen size={13} />
-                          Notes
-                        </Link>
-                        {r.prescriptions.length > 0 && (
-                          <Link
-                            to="/patient-profile?tab=prescription"
-                            className={`inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 ${TEAL_HOVER}`}
-                          >
-                            <Pill size={13} />
-                            {r.prescriptions.length} {r.prescriptions.length === 1 ? "prescription" : "prescriptions"}
-                          </Link>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyNote>Notes and prescriptions from your doctors will appear here after your first consultation.</EmptyNote>
-              )}
             </section>
           </aside>
         </div>

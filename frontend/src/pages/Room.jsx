@@ -8,6 +8,7 @@ import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import WaitingRoom from "../components/WaitingRoom";
+import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -220,7 +221,10 @@ export default function Room() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <header className="w-full" style={{ background: Colors.headerBg }}>
+      {/* Tablets and desktops: the app's sidebar; phones keep this slim bar
+          with its way back to Appointments. */}
+      <Navbar active="appointments" sidebarOnly />
+      <header className="w-full md:hidden" style={{ background: Colors.headerBg }}>
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link to="/appointments" className="flex items-center gap-1 text-sm font-medium" style={{ color: Colors.textDark }}>
             <ArrowLeft size={18} />

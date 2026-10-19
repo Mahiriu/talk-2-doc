@@ -19,6 +19,16 @@ export function chatFileError(file) {
   return "";
 }
 
+// Up to this many files wait in the chat box at once.
+export const MAX_PENDING_FILES = 10;
+
+// A photo or video with no caption is shown on its own, without the
+// colored message bubble around it.
+export function isBareMedia(m) {
+  const top = (m?.attachment_type || "").split("/")[0];
+  return Boolean(m?.attachment_url) && (top === "image" || top === "video") && !m?.message_text;
+}
+
 export function formatBytes(n) {
   if (n == null) return "";
   if (n < 1024) return `${n} B`;
