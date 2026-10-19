@@ -146,7 +146,7 @@ export const startMeet = async (appointmentId) => {
   }
 };
 
-// PATCH doctor ends the meet (in_progress -> completed).
+// PATCH doctor ends the meet (in_progress -> completed, or patient_no_show if they never joined).
 export const endMeet = async (appointmentId) => {
   try {
     const { data } = await api.patch(`/appointments/${appointmentId}/end-meet`);
@@ -188,7 +188,7 @@ export const acceptAppointment = async (appointmentId) => {
   }
 };
 
-// POST doctor rejects pending booking -> auto-refund -> canceled_refunded
+// POST doctor declines a pending booking -> cancelled, patient refunded automatically
 export const rejectAppointment = async (appointmentId, { reason = "" } = {}) => {
   try {
     const { data } = await api.post(`/appointments/${appointmentId}/reject`, { reason });
@@ -208,13 +208,39 @@ export const reviewReschedule = async (appointmentId, { decision, reason = "" })
   }
 };
 
-// POST doctor approves cancellation request -> void payment / auto-refund -> canceled_refunded
+// POST doctor approves a (legacy) cancellation request -> patient refunded automatically
 export const voidPayment = async (appointmentId, { notes = "" } = {}) => {
   try {
     const { data } = await api.post(`/appointments/${appointmentId}/void-payment`, { notes });
     return data;
   } catch (error) {
     throw new Error(extractError(error));
+  }
+};
+
+// POST doctor proposes a new time for a confirmed booking; the patient
+// accepts or declines (declining refunds them in full).
+export const proposeReschedule = async (appointmentId, { schedule_date, schedule_time, reason = "" }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/propose-reschedule`, {
+      schedule_date,
+      schedule_time,
+      reason,
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST doctor records that the patient never joined (only after the grace
+// period, with the session started). No refund; payout after review window.
+export const markPatientNoShow = async (appointmentId) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/mark-patient-no-show`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
   }
 };
 

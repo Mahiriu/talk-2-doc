@@ -322,7 +322,7 @@ export const PATIENT_GUIDE = [
           ["3. Health history", "Allergies and past conditions. Only this doctor sees it."],
           ["4. Payment", "Check the fee, then press Proceed to Payment."],
         ],
-        note: "After you pay, the doctor has 24 hours to accept. If they do not, a refund is requested for you.",
+        note: "After you pay, the doctor has 24 hours to accept. If they do not, you are refunded in full automatically.",
         missing: "No doctors listed right now. Each doctor will have a Book Now button.",
       },
     ],
@@ -341,7 +341,7 @@ export const PATIENT_GUIDE = [
         items: [
           ["Go to Room", "Chat with your doctor and join the video call."],
           ["Reschedule", "Ask to move to another time. No extra fee."],
-          ["Cancel", "Cancel or ask for a refund within 24 hours of booking. You get 3 per month."],
+          ["Cancel", "Cancel within 24 hours of booking for a full refund. You get 3 per month. After that, only for an emergency."],
           ["Rate Doctor", "Archive tab: rate a finished visit."],
         ],
         missing: "No appointments here yet. The buttons appear once you book a doctor.",

@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import sys
+from decimal import Decimal
 import dj_database_url
 from pathlib import Path
 from dotenv import load_dotenv
@@ -228,6 +230,87 @@ PAYMONGO_PAYMENT_METHOD_TYPES = [
     for m in os.getenv("PAYMONGO_PAYMENT_METHOD_TYPES", "qrph").split(",")
     if m.strip()
 ]
+
+# Which payment rail the app runs on:
+#   "test"       - real PayMongo calls with an sk_test_ key, no real money
+#   "simulation" - no PayMongo calls at all; checkout/refunds are faked locally
+#   "live"       - real money (sk_live_ key)
+# Left blank, it follows the secret key's prefix (no key = simulation).
+PAYMENTS_MODE = (os.getenv("PAYMENTS_MODE", "").strip().lower() or (
+    "live" if PAYMONGO_SECRET_KEY.startswith("sk_live_")
+    else "test" if PAYMONGO_SECRET_KEY.startswith("sk_test_")
+    else "simulation"
+))
+# An explicit mode must match the key, so "test" can never quietly run on a
+# live key (real money) or "live" on a test key.
+if PAYMENTS_MODE == "test" and PAYMONGO_SECRET_KEY.startswith("sk_live_") or (
+    PAYMENTS_MODE == "live" and PAYMONGO_SECRET_KEY.startswith("sk_test_")
+):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured(
+        f"PAYMENTS_MODE={PAYMENTS_MODE} doesn't match PAYMONGO_SECRET_KEY. Use an sk_test_ key for test "
+        "mode and an sk_live_ key for live mode, or leave PAYMENTS_MODE blank to follow the key."
+    )
+# The test suite must never reach PayMongo, whatever key backend/.env holds.
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    PAYMENTS_MODE = "simulation"
+
+
+def _optional_decimal_env(name):
+    """A percentage from the environment, or None while it hasn't been
+    decided yet (blank/missing). None calculates as zero everywhere."""
+    raw = os.getenv(name, "").strip()
+    return Decimal(raw) if raw else None
+
+
+# FEES AND TAX — rates are percentages and stay blank until the BIR
+# interview settles them. Every payment saves the values in force when it was
+# made, so changing these later never alters an existing receipt.
+PLATFORM_FEE_RATE = _optional_decimal_env("PLATFORM_FEE_RATE")
+TRANSFER_FEE_RATE = _optional_decimal_env("TRANSFER_FEE_RATE")
+TAX_RATE = _optional_decimal_env("TAX_RATE")
+# Withheld from the doctor's payout (shown on payout records, never on the
+# patient's receipt).
+WITHHOLDING_TAX_RATE = _optional_decimal_env("WITHHOLDING_TAX_RATE")
+# "doctor" = deducted from the doctor's earning, "patient" = added to the
+# patient's total.
+PLATFORM_FEE_PAID_BY = os.getenv("PLATFORM_FEE_PAID_BY", "doctor")
+# "platform" = absorbed by Talk2Doc, "doctor" or "patient" as above.
+TRANSFER_FEE_PAID_BY = os.getenv("TRANSFER_FEE_PAID_BY", "platform")
+# What the tax is applied to: "none", "platform_fee", "consultation" or
+# "subtotal" (consultation + fees the patient pays).
+TAX_BASE = os.getenv("TAX_BASE", "none")
+# "exclusive" = tax added on top of the base, "inclusive" = already inside it.
+TAX_PRICING = os.getenv("TAX_PRICING", "exclusive")
+# Who keeps the fee when a refund is rejected after a cancellation (no session
+# took place): "platform" voids the doctor's earning, "doctor" releases it.
+FORFEITED_FEE_GOES_TO = os.getenv("FORFEITED_FEE_GOES_TO", "platform")
+# Who bears PayMongo's transfer fee on a full refund: "platform" refunds the
+# patient in full, "patient" refunds the total minus the transfer fee.
+REFUND_TRANSFER_FEE_PAID_BY = os.getenv("REFUND_TRANSFER_FEE_PAID_BY", "platform")
+
+# PAYMENT/REFUND TIMING — shorten these in a test environment to exercise the
+# rules without waiting in real time.
+DOCTOR_NO_SHOW_GRACE_MINUTES = int(os.getenv("DOCTOR_NO_SHOW_GRACE_MINUTES", "15"))
+PATIENT_NO_SHOW_GRACE_MINUTES = int(os.getenv("PATIENT_NO_SHOW_GRACE_MINUTES", "15"))
+# How long after a completed session / patient no-show the doctor's earning
+# stays on hold, so the patient can still ask for a review before payout.
+EARNING_RELEASE_DELAY_HOURS = int(os.getenv("EARNING_RELEASE_DELAY_HOURS", "48"))
+# A session nobody ended is closed this long after its scheduled end once both
+# sides have left, or after the hard limit regardless.
+AUTO_COMPLETE_BUFFER_MINUTES = int(os.getenv("AUTO_COMPLETE_BUFFER_MINUTES", "30"))
+AUTO_COMPLETE_HARD_LIMIT_MINUTES = int(os.getenv("AUTO_COMPLETE_HARD_LIMIT_MINUTES", "180"))
+# Doctor is warned this long before the booked end when another patient follows.
+OVERRUN_WARNING_MINUTES = int(os.getenv("OVERRUN_WARNING_MINUTES", "5"))
+# PayMongo: QR Ph refund claim links last 3 days; refunds allowed within 30
+# days of payment.
+REFUND_CLAIM_LINK_DAYS = int(os.getenv("REFUND_CLAIM_LINK_DAYS", "3"))
+REFUND_WINDOW_DAYS = int(os.getenv("REFUND_WINDOW_DAYS", "30"))
+# How many times an expired/declined claim link is re-issued automatically
+# before the refund goes to the admin queue for a manual transfer.
+REFUND_MAX_REISSUES = int(os.getenv("REFUND_MAX_REISSUES", "1"))
+# Minimum seconds between status checks with PayMongo for one refund.
+REFUND_SYNC_INTERVAL_SECONDS = int(os.getenv("REFUND_SYNC_INTERVAL_SECONDS", "60"))
 
 # GOOGLE SIGN-IN
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")

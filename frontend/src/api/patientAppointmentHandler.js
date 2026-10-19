@@ -85,12 +85,36 @@ export const requestReschedule = async (appointmentId, { schedule_date, schedule
   }
 };
 
-// POST patient requests cancellation -> cancellation_requested
-export const requestCancellation = async (appointmentId, { reason }) => {
+// POST patient cancels a confirmed booking. Within 24h of booking it's
+// cancelled and refunded automatically; after that only with
+// emergency=true, and the refund goes to an admin for review.
+export const requestCancellation = async (appointmentId, { reason, emergency = false }) => {
   try {
-    const { data } = await api.post(`/appointments/${appointmentId}/request-cancellation`, { reason });
+    const { data } = await api.post(`/appointments/${appointmentId}/request-cancellation`, { reason, emergency });
     return data;
   } catch (error) {
-    throw new Error(extractError(error));
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST patient accepts ("accept") or declines ("reject") a new time the
+// doctor proposed. Declining cancels the booking with a full refund.
+export const respondToReschedule = async (appointmentId, { decision, reason = "" }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/reschedule-response`, { decision, reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST patient asks an admin to review a no-show (e.g. an emergency) or a
+// problem with a completed session, inside the review window.
+export const requestRefundReview = async (appointmentId, { reason }) => {
+  try {
+    const { data } = await api.post(`/appointments/${appointmentId}/refund-review`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
   }
 };

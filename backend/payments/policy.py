@@ -1,0 +1,50 @@
+"""Payment/refund policy values, read from settings at call time so tests
+(and a test deployment) can change them without touching code. See the
+"FEES AND TAX" and "PAYMENT/REFUND TIMING" blocks in config/settings.py."""
+from datetime import timedelta
+from django.conf import settings
+
+MODE_TEST = "test"
+MODE_SIMULATION = "simulation"
+MODE_LIVE = "live"
+
+
+def payments_mode():
+    mode = getattr(settings, "PAYMENTS_MODE", MODE_SIMULATION)
+    return mode if mode in (MODE_TEST, MODE_SIMULATION, MODE_LIVE) else MODE_SIMULATION
+
+
+def is_simulation():
+    return payments_mode() == MODE_SIMULATION
+
+
+def setting(name, default=None):
+    return getattr(settings, name, default)
+
+
+def doctor_no_show_grace():
+    return timedelta(minutes=setting("DOCTOR_NO_SHOW_GRACE_MINUTES", 15))
+
+
+def patient_no_show_grace():
+    return timedelta(minutes=setting("PATIENT_NO_SHOW_GRACE_MINUTES", 15))
+
+
+def earning_release_delay():
+    return timedelta(hours=setting("EARNING_RELEASE_DELAY_HOURS", 48))
+
+
+def auto_complete_buffer():
+    return timedelta(minutes=setting("AUTO_COMPLETE_BUFFER_MINUTES", 30))
+
+
+def auto_complete_hard_limit():
+    return timedelta(minutes=setting("AUTO_COMPLETE_HARD_LIMIT_MINUTES", 180))
+
+
+def refund_claim_link_lifetime():
+    return timedelta(days=setting("REFUND_CLAIM_LINK_DAYS", 3))
+
+
+def refund_window():
+    return timedelta(days=setting("REFUND_WINDOW_DAYS", 30))

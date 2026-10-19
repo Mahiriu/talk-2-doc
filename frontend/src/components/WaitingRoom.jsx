@@ -163,6 +163,11 @@ export default function WaitingRoom({
   isDoctor,
   onStartMeet,
   onEndMeet,
+  onMarkNoShow,
+  patientJoined = false,
+  noShowAvailableAt = null,
+  nextAppointmentStart = null,
+  overrunWarningMinutes = 5,
   messages,
   onSendMessage,
   onSendAttachment,
@@ -282,7 +287,7 @@ export default function WaitingRoom({
   // directly (see handleEnd); this effect is what closes it for whoever
   // didn't click that button.
   useEffect(() => {
-    if (callJoined && (status === "completed" || status === "cancelled")) {
+    if (callJoined && ["completed", "cancelled", "canceled_refunded", "patient_no_show", "doctor_no_show"].includes(status)) {
       setShowCall(false);
       setCallJoined(false);
     }
@@ -323,6 +328,9 @@ export default function WaitingRoom({
     }
     if (status === "cancelled" || status === "canceled_refunded") {
       return { title: "Appointment cancelled", message: "This appointment was cancelled and can no longer be joined." };
+    }
+    if (status === "doctor_no_show" || status === "patient_no_show") {
+      return { title: "Consultation missed", message: "This consultation didn't take place and can no longer be joined." };
     }
     if (status === "completed") {
       return {
@@ -455,6 +463,22 @@ export default function WaitingRoom({
           setShowScribeNotes(true);
         }
       }
+    } catch (err) {
+      setMeetError(err.message);
+    } finally {
+      setMeetBusy(false);
+    }
+  };
+
+  // The doctor waited out the grace period and the patient never joined:
+  // record a no-show (no refund) instead of a completed consultation.
+  const handleNoShow = async () => {
+    setMeetBusy(true);
+    setMeetError("");
+    try {
+      await onMarkNoShow();
+      setShowCall(false);
+      setCallJoined(false);
     } catch (err) {
       setMeetError(err.message);
     } finally {
@@ -719,6 +743,15 @@ export default function WaitingRoom({
             startedAt={meetingStartedAt}
             isDoctor={isDoctor}
             onEnd={handleEnd}
+            onMarkNoShow={onMarkNoShow ? handleNoShow : undefined}
+            endError={meetError}
+            patientJoined={patientJoined}
+            noShowAvailableAt={noShowAvailableAt}
+            scheduleDate={scheduleDate}
+            scheduleTime={scheduleTime}
+            durationMinutes={durationMinutes}
+            nextAppointmentStart={nextAppointmentStart}
+            overrunWarningMinutes={overrunWarningMinutes}
             onBack={() => setShowCall(false)}
             messages={messages}
             onSendMessage={onSendMessage}

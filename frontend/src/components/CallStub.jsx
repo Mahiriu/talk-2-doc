@@ -20,6 +20,7 @@ import { getCallToken } from "../api/telehealthHandler";
 import { PresenceLabel } from "./PresenceBadge";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { isBareMedia } from "../utils/chatFiles";
+import { getMeetingWindow } from "../utils/meetingWindow";
 
 // Same palette as WaitingRoom's chat panel, so the in-call chat reads as the
 // same product even though it's floating over the dark call surface.
@@ -941,6 +942,15 @@ export default function CallStub({
   startedAt,
   isDoctor,
   onEnd,
+  onMarkNoShow,
+  endError = "",
+  patientJoined = false,
+  noShowAvailableAt = null,
+  scheduleDate,
+  scheduleTime,
+  durationMinutes,
+  nextAppointmentStart = null,
+  overrunWarningMinutes = 5,
   onBack,
   messages = [],
   onSendMessage,
@@ -970,6 +980,8 @@ export default function CallStub({
   // panel) never restarts or interrupts an in-progress recording.
   const [scribeStarted, setScribeStarted] = useState(false);
   const [ending, setEnding] = useState(false);
+  // "End Meeting" asks first — ending is final for both sides.
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const scribeRecording = useScribeRecording({
     active: isDoctor && scribeStarted,
     remoteAudioTrack: call.remoteAudioTrack,
@@ -1076,6 +1088,27 @@ export default function CallStub({
 
   const unreadCount = chatOpen ? 0 : Math.max(0, messages.length - seenCount);
   const elapsed = startedAt ? now - new Date(startedAt).getTime() : 0;
+
+  // Time left in the booked slot, then how far over it the session is running.
+  // Running over is allowed (at the doctor's discretion, no extra charge); the
+  // doctor is only warned when another patient is booked right after.
+  const bookedEnd =
+    scheduleDate && scheduleTime ? getMeetingWindow(scheduleDate, scheduleTime, durationMinutes || 30).end.getTime() : null;
+  const msLeft = bookedEnd != null ? bookedEnd - now : null;
+  const nextStart = nextAppointmentStart ? new Date(nextAppointmentStart).getTime() : null;
+  const showOverrunWarning =
+    isDoctor && nextStart != null && msLeft != null && msLeft <= overrunWarningMinutes * 60_000;
+  const noShowReady =
+    isDoctor && !patientJoined && !otherInCall && noShowAvailableAt && now >= new Date(noShowAvailableAt).getTime();
+
+  const confirmAndEnd = async () => {
+    setConfirmEnd(false);
+    if (noShowReady && onMarkNoShow) {
+      onMarkNoShow();
+      return;
+    }
+    await handleEnd();
+  };
   const dockMounted = chatMounted || scribeMounted;
   const dockVisible = chatOpen || scribeOpen;
   const stacked = chatMounted && scribeMounted;
@@ -1125,8 +1158,34 @@ export default function CallStub({
             </button>
           )}
         </div>
-        <span className="font-mono text-sm">{formatElapsed(elapsed)}</span>
+        <span className="text-right font-mono text-sm">
+          {formatElapsed(elapsed)}
+          {msLeft != null && (
+            <span className={`block text-[0.6875rem] ${msLeft < 0 ? "text-red-300" : "text-white/60"}`}>
+              {msLeft >= 0
+                ? `${Math.ceil(msLeft / 60_000)} min left`
+                : `Over by ${Math.floor(-msLeft / 60_000)} min`}
+            </span>
+          )}
+        </span>
       </div>
+
+      {showOverrunWarning && (
+        <div
+          role="status"
+          className="mx-4 rounded-xl bg-amber-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm"
+        >
+          Your next consultation starts at{" "}
+          {new Date(nextStart).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Please wrap up; if more
+          time is needed, suggest a follow-up booking.
+        </div>
+      )}
+
+      {isDoctor && endError && (
+        <div role="alert" className="mx-4 mt-2 rounded-xl bg-red-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm">
+          {endError}
+        </div>
+      )}
 
       {call.status === "joined" && call.reconnecting && (
         <div
@@ -1328,7 +1387,7 @@ export default function CallStub({
         {isDoctor && (
           <button
             type="button"
-            onClick={handleEnd}
+            onClick={() => setConfirmEnd(true)}
             disabled={ending}
             className="flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold disabled:opacity-60"
             style={{ background: Colors.danger }}
@@ -1338,6 +1397,40 @@ export default function CallStub({
           </button>
         )}
       </div>
+
+      {confirmEnd && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-6 text-slate-800 shadow-2xl">
+            <h3 className="text-base font-bold text-slate-900">
+              {noShowReady ? "Record a patient no-show?" : "End the consultation?"}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              {noShowReady
+                ? `${otherName} never joined. Ending now records a no-show: the fee isn't refunded unless an admin approves the patient's appeal.`
+                : !patientJoined && !otherInCall
+                ? `${otherName} hasn't joined yet. You can only end the call once they join, or record a no-show after the grace period.`
+                : "This ends the call for both of you and marks the consultation completed."}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmEnd(false)}
+                className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Keep Going
+              </button>
+              <button
+                type="button"
+                onClick={confirmAndEnd}
+                className="rounded-full px-4 py-2 text-sm font-semibold text-white"
+                style={{ background: Colors.danger }}
+              >
+                {noShowReady ? "Record No-Show" : "End Meeting"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Real-time notice modal when doctor opens AI Scribe */}
       {!isDoctor && call.remoteScribeNotice && (

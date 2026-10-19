@@ -1,181 +1,200 @@
 import logging
-import requests
-from decimal import Decimal, ROUND_HALF_UP
-from django.conf import settings
+from decimal import Decimal
+
+from django.db.models import Q
 from django.utils import timezone
 
-from .constants import PLATFORM_FEE_PERCENT
-from .models import DoctorEarning, Payment, RefundRequest
-from .paymongo import (
-    create_refund,
-    get_payment_id_from_checkout_session,
-    get_payment_id_from_payment_intent,
-)
+from appointments.models import Appointment
+from .fees import compute_fee_breakdown
+from .models import DoctorEarning, Payment, PaymentTransaction, RefundRequest
+from .policy import earning_release_delay
 
 logger = logging.getLogger(__name__)
 
+# Appointment outcomes after which the doctor is owed their earning: the
+# session took place, or the doctor attended and the patient didn't.
+EARNING_RELEASE_STATUSES = (Appointment.Status.COMPLETED, Appointment.Status.PATIENT_NO_SHOW)
 
-def record_earning(appointment):
-    """Creates the doctor's earning row as soon as the patient's payment
-    succeeds. Called from payments.api._mark_paid, right after it flips
-    appointment.is_paid to True — never for a late/refund-pending payment
-    (an already-cancelled appointment never reaches that branch). Guards on
-    is_paid directly (rather than trusting the caller alone) so a mis-wired
-    or future call site can't turn an unpaid appointment into an earning.
-    Idempotent: safe to call more than once for the same appointment."""
+
+def apply_fee_snapshot(payment, consultation_fee):
+    """Saves the fee/tax lines in force right now onto a new payment and sets
+    the amount PayMongo charges. Returns the full breakdown."""
+    breakdown = compute_fee_breakdown(consultation_fee)
+    for field in (
+        "consultation_amount", "platform_fee_rate", "platform_fee_amount", "platform_fee_paid_by",
+        "transfer_fee_rate", "transfer_fee_amount", "transfer_fee_paid_by",
+        "tax_rate", "tax_base", "tax_base_amount", "tax_amount", "tax_pricing", "total_amount",
+    ):
+        setattr(payment, field, breakdown[field])
+    return breakdown
+
+
+def payment_total(payment):
+    """Pesos the patient paid. Older payments made before fee snapshots only
+    have `amount` (centavos)."""
+    if payment.total_amount:
+        return Decimal(payment.total_amount)
+    return Decimal(payment.amount or 0) / Decimal(100)
+
+
+def record_earning(appointment, payment=None):
+    """Creates the doctor's earning when the patient's payment succeeds — ON
+    HOLD. It only becomes payable once the session completes or the patient
+    is marked a no-show (see schedule_earning_release), so no doctor is paid
+    for a consultation that hasn't happened.
+    Guards on is_paid so a mis-wired call site can't turn an unpaid
+    appointment into an earning. Idempotent."""
     if not appointment.is_paid:
-        return
-    if DoctorEarning.objects.filter(appointment=appointment).exists():
-        return
+        return None
+    existing = DoctorEarning.objects.filter(appointment=appointment).first()
+    if existing:
+        return existing
 
-    gross = Decimal(appointment.consultation_fee)
-    fee = (gross * Decimal(PLATFORM_FEE_PERCENT) / Decimal(100)).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    DoctorEarning.objects.create(
+    if payment is None:
+        payment = appointment.payments.filter(status=Payment.Status.PAID).order_by("-created_at").first()
+
+    if payment is not None and payment.consultation_amount:
+        # Use the figures saved at checkout, so the doctor's side matches the
+        # patient's receipt even if rates changed since.
+        gross = Decimal(payment.consultation_amount)
+        platform_cut = Decimal(payment.platform_fee_amount) if payment.platform_fee_paid_by == "doctor" else Decimal("0.00")
+        transfer_cut = Decimal(payment.transfer_fee_amount) if payment.transfer_fee_paid_by == "doctor" else Decimal("0.00")
+        withholding = compute_fee_breakdown(gross)["withholding_tax"]
+    else:
+        breakdown = compute_fee_breakdown(appointment.consultation_fee)
+        gross = breakdown["consultation_amount"]
+        platform_cut = breakdown["platform_fee_amount"] if breakdown["platform_fee_paid_by"] == "doctor" else Decimal("0.00")
+        transfer_cut = breakdown["transfer_fee_amount"] if breakdown["transfer_fee_paid_by"] == "doctor" else Decimal("0.00")
+        withholding = breakdown["withholding_tax"]
+
+    return DoctorEarning.objects.create(
         appointment=appointment,
         doctor=appointment.doctor,
         gross_amount=gross,
-        platform_fee=fee,
-        net_amount=gross - fee,
+        platform_fee=platform_cut,
+        transfer_fee=transfer_cut,
+        withholding_tax=withholding,
+        net_amount=gross - platform_cut - transfer_cut - withholding,
         currency=appointment.currency,
+        status=DoctorEarning.Status.HELD,
     )
 
 
-def create_refund_request(appointment, reason, cancelled_by="", reason_code=""):
-    """Creates the RefundRequest for a cancelled, paid appointment in PENDING status
-    and flips its Payment to REFUND_PENDING. Refunds require explicit admin approval
-    before funds are released and marked refunded. Idempotent and returns None if
-    the appointment was never actually paid — nothing to refund.
-    `cancelled_by` / `reason_code` record who ended the appointment and why, as
-    determined by the calling code path (RefundRequest.CancelledBy / ReasonCode)."""
-    if hasattr(appointment, "refund_request"):
-        return appointment.refund_request
-
-    payment = appointment.payments.filter(
-        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
-    ).order_by("-created_at").first()
-    if payment is None:
+def schedule_earning_release(appointment):
+    """Called when the session completes or the patient is marked a no-show:
+    the earning becomes payable after the review window
+    (EARNING_RELEASE_DELAY_HOURS), or straight away when that is 0."""
+    earning = DoctorEarning.objects.filter(appointment=appointment, status=DoctorEarning.Status.HELD).first()
+    if earning is None:
         return None
-
-    fee = appointment.consultation_fee
-    if fee is None and payment.amount:
-        fee = Decimal(payment.amount) / Decimal(100)
-    elif fee is None:
-        fee = Decimal("0.00")
-
-    refund_request = RefundRequest.objects.create(
-        appointment=appointment,
-        payment=payment,
-        patient=appointment.patient,
-        doctor=appointment.doctor,
-        amount=fee,
-        currency=appointment.currency,
-        reason=reason,
-        cancelled_by=cancelled_by,
-        reason_code=reason_code,
-        status=RefundRequest.Status.PENDING,
-    )
-    payment.status = Payment.Status.REFUND_PENDING
-    payment.save(update_fields=["status", "updated_at"])
-    return refund_request
+    if earning.release_after is None:
+        # Set once, when the session ends; a rejected review doesn't restart it.
+        earning.release_after = timezone.now() + earning_release_delay()
+        earning.save(update_fields=["release_after"])
+    release_due_earnings(appointment=appointment)
+    earning.refresh_from_db()
+    return earning
 
 
-def process_gateway_refund(appointment, reason="Doctor declined or cancelled", staff_user=None):
-    """Releases funds back to patient's payment channel:
-    - Finds the paid Payment for this appointment.
-    - If live PayMongo credentials and an online transaction ID exist, calls create_refund API.
-      Handles simulation, mock, test tokens, QR Ph, or already-refunded conditions cleanly.
-    - Marks payment.status = Payment.Status.REFUNDED.
-    - Voids any DoctorEarning for this appointment (earning.status = VOID).
-    - Sets appointment.is_paid = False.
-    - Creates or updates RefundRequest with status APPROVED.
-    Returns the RefundRequest object."""
-    payment = appointment.payments.filter(
-        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
-    ).order_by("-created_at").first()
+def release_earning_now(appointment):
+    """Makes a held earning payable straight away (e.g. a forfeited fee the
+    policy gives to the doctor)."""
+    earning = DoctorEarning.objects.filter(appointment=appointment, status=DoctorEarning.Status.HELD).first()
+    if earning is None:
+        return None
+    now = timezone.now()
+    earning.status = DoctorEarning.Status.PENDING
+    earning.release_after = now
+    earning.released_at = now
+    earning.save(update_fields=["status", "release_after", "released_at"])
+    return earning
 
-    if not payment:
-        payment = appointment.payments.filter(status=Payment.Status.REFUNDED).first()
-        if not payment:
-            payment = appointment.payments.order_by("-created_at").first()
 
-    if payment:
-        is_simulation = bool(
-            payment.provider in ("simulation", "test", "mock")
-            or (payment.checkout_session_id and any(payment.checkout_session_id.startswith(p) for p in ("cs_test", "mock_", "sim_", "test_")))
-            or (payment.payment_intent_id and any(payment.payment_intent_id.startswith(p) for p in ("pi_test", "pay_test", "mock_", "sim_", "test_")))
-        )
-
-        if not is_simulation and getattr(settings, "PAYMONGO_SECRET_KEY", ""):
-            payment_id = None
-            if payment.checkout_session_id:
-                try:
-                    payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
-                except Exception as exc:
-                    logger.warning("Could not retrieve checkout session from PayMongo: %s", exc)
-
-            if not payment_id and payment.payment_intent_id:
-                if payment.payment_intent_id.startswith("pay_"):
-                    payment_id = payment.payment_intent_id
-                elif payment.payment_intent_id.startswith("pi_"):
-                    try:
-                        payment_id = get_payment_id_from_payment_intent(payment.payment_intent_id)
-                    except Exception as exc:
-                        logger.warning("Could not retrieve payment intent from PayMongo: %s", exc)
-
-            if payment_id:
-                refund_amount = payment.amount or int((appointment.consultation_fee or 0) * 100)
-                refund_notes = f"Refund for Appointment #{appointment.id}: {reason}"[:250]
-                try:
-                    create_refund(
-                        amount=refund_amount,
-                        payment_id=payment_id,
-                        reason="requested_by_customer",
-                        notes=refund_notes,
-                    )
-                except requests.HTTPError as exc:
-                    err_str = str(exc).lower()
-                    if "already been refunded" in err_str or "already refunded" in err_str:
-                        logger.info("Payment %s already refunded in PayMongo gateway.", payment_id)
-                    elif "qrph" in err_str or "not allowed for payments with source type" in err_str:
-                        logger.info("Payment %s is QR Ph; processed in ledger.", payment_id)
-                    else:
-                        logger.warning("PayMongo refund error for payment %s: %s", payment_id, exc)
-                except Exception as exc:
-                    logger.warning("Gateway error during refund for appointment %s: %s", appointment.id, exc)
-
-        payment.status = Payment.Status.REFUNDED
-        payment.save(update_fields=["status", "updated_at"])
-
+def hold_earning(appointment):
+    """Pulls a not-yet-paid-out earning back on hold (e.g. while a refund is
+    reviewed). Returns the earning, or None if it was already paid out."""
     earning = DoctorEarning.objects.filter(appointment=appointment).first()
-    if earning and earning.status != DoctorEarning.Status.VOID:
+    if earning is None or earning.status == DoctorEarning.Status.PAID:
+        return None
+    if earning.status == DoctorEarning.Status.PENDING:
+        earning.status = DoctorEarning.Status.HELD
+        earning.released_at = None
+        earning.save(update_fields=["status", "released_at"])
+    return earning
+
+
+def void_earning(appointment):
+    earning = DoctorEarning.objects.filter(appointment=appointment).first()
+    if earning is None:
+        return None
+    if earning.status == DoctorEarning.Status.PAID:
+        # Paid out before the refund: needs a manual deduction. The release
+        # delay normally prevents this.
+        logger.warning("Refund on appointment %s whose earning was already paid out.", appointment.id)
+        return earning
+    if earning.status != DoctorEarning.Status.VOID:
         earning.status = DoctorEarning.Status.VOID
         earning.save(update_fields=["status"])
+    return earning
 
-    appointment.is_paid = False
-    appointment.save(update_fields=["is_paid", "updated_at"])
 
-    refund_request = getattr(appointment, "refund_request", None)
-    if not refund_request and payment:
-        refund_request = RefundRequest.objects.create(
-            appointment=appointment,
-            payment=payment,
-            patient=appointment.patient,
-            doctor=appointment.doctor,
-            amount=appointment.consultation_fee or 0,
-            currency=appointment.currency,
-            reason=reason,
-            status=RefundRequest.Status.APPROVED,
-            reviewed_by=staff_user,
-            reviewed_at=timezone.now(),
-        )
-    elif refund_request:
-        refund_request.status = RefundRequest.Status.APPROVED
-        if staff_user and not refund_request.reviewed_by:
-            refund_request.reviewed_by = staff_user
-        if not refund_request.reviewed_at:
-            refund_request.reviewed_at = timezone.now()
-        refund_request.save(update_fields=["status", "reviewed_by", "reviewed_at"])
+def release_due_earnings(appointment=None):
+    """Makes HELD earnings payable once their release time has passed, the
+    session outcome allows it, and no refund review is open on them."""
+    now = timezone.now()
+    due = DoctorEarning.objects.filter(
+        status=DoctorEarning.Status.HELD,
+        release_after__isnull=False,
+        release_after__lte=now,
+        appointment__status__in=EARNING_RELEASE_STATUSES,
+    ).exclude(
+        appointment__refund_request__status=RefundRequest.Status.PENDING,
+    ).exclude(
+        # An approved refund still going out — it'll be voided when it lands.
+        Q(appointment__refund_request__status=RefundRequest.Status.APPROVED)
+        & ~Q(appointment__refund_request__disbursement_status=RefundRequest.DisbursementStatus.NOT_APPLICABLE),
+    )
+    if appointment is not None:
+        due = due.filter(appointment=appointment)
+    count = 0
+    for earning in due:
+        earning.status = DoctorEarning.Status.PENDING
+        earning.released_at = now
+        earning.save(update_fields=["status", "released_at"])
+        count += 1
+    return count
 
-    return refund_request
+
+def issue_receipt_number(payment):
+    """Numbers and dates the receipt once, at payment. Re-opening the
+    receipt later always shows the same number and date."""
+    if payment.receipt_number:
+        return payment.receipt_number
+    issued = payment.paid_at or timezone.now()
+    payment.receipt_issued_at = issued
+    payment.receipt_number = f"INV-{timezone.localtime(issued).year}-{payment.id:05d}"
+    payment.save(update_fields=["receipt_number", "receipt_issued_at", "updated_at"])
+    return payment.receipt_number
+
+
+def record_transaction(kind, amount, *, payment=None, refund=None, payout=None, original=None,
+                       reference="", description="", currency="PHP", mode=None):
+    """Adds one row to the append-only ledger."""
+    if mode is None:
+        mode = payment.mode if payment is not None else (refund.payment.mode if refund is not None else "live")
+    return PaymentTransaction.objects.create(
+        kind=kind,
+        amount=Decimal(amount),
+        currency=currency,
+        mode=mode,
+        payment=payment,
+        refund=refund,
+        payout=payout,
+        original=original,
+        reference=reference[:255],
+        description=description[:255],
+    )
+
+
+def charge_transaction_for(payment):
+    return PaymentTransaction.objects.filter(payment=payment, kind=PaymentTransaction.Kind.CHARGE).first()

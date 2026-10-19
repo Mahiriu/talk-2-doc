@@ -27,6 +27,19 @@ class DoctorLicense(models.Model):
     def __str__(self):
         return f"{self.license_number}({self.doctor.user.get_full_name()})"
 
+    @classmethod
+    def number_taken_by_another_doctor(cls, license_number, doctor=None):
+        """A PRC license number belongs to one doctor. Not a DB unique
+        constraint because a renewal adds a new row for the same doctor with
+        the same number; blank numbers (no license submitted yet) are exempt."""
+        number = (license_number or "").strip()
+        if not number:
+            return False
+        rows = cls.objects.filter(license_number=number)
+        if doctor is not None:
+            rows = rows.exclude(doctor=doctor)
+        return rows.exists()
+
 class DoctorIdentityVerification(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

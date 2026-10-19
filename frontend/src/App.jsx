@@ -76,6 +76,8 @@ import Appointments from "./pages/Appointments";
 import Room from "./pages/Room";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentCancel from "./pages/PaymentCancel";
+import PaymentSimulate from "./pages/PaymentSimulate";
+import TestModeBanner from "./components/TestModeBanner";
 import Notifications from "./pages/Notifications";
 import Settings from "./pages/Settings";
 import ContactUs from "./pages/ContactUs";
@@ -175,6 +177,7 @@ function App  () {
         <UserGuideProvider>
         <ScrollToTop/>
         <ToastNotifications/>
+        <TestModeBanner/>
         <Routes>
             {/* Pages with the shared navbar. */}
             <Route element={<NavbarLayout/>}>
@@ -192,6 +195,7 @@ function App  () {
                 <Route path="/appointments" element={<Appointments/>}/>
                 <Route path="/payment/success" element={<PaymentSuccess/>}/>
                 <Route path="/payment/cancel" element={<PaymentCancel/>}/>
+                <Route path="/payment/simulate" element={<PaymentSimulate/>}/>
                 <Route path="/notifications" element={<Notifications/>}/>
                 <Route path="/patient-overview" element={<PatientOverviewRoute/>}/>
                 <Route path="/find-doctors" element={<PatientDoctors/>}/>

@@ -123,6 +123,8 @@ def submit_license(
         raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
     if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
         raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+    if DoctorLicense.number_taken_by_another_doctor(lic_num, doctor):
+        raise HttpError(409, "This PRC license number is already registered to another doctor.")
 
     if data.registration_date and data.expiry_date:
         if data.expiry_date <= data.registration_date:
@@ -603,6 +605,8 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
         clean_license = data.license_number.strip()
         if clean_license and (not clean_license.isdigit() or len(clean_license) > 7):
             raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
+        if DoctorLicense.number_taken_by_another_doctor(clean_license, doctor):
+            raise HttpError(409, "This PRC license number is already registered to another doctor.")
         license = doctor.licenses.order_by("-created_at").first()
         if license is not None:
             license.license_number = clean_license

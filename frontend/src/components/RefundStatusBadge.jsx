@@ -3,30 +3,43 @@ const Colors = {
   green: "#16a34a",
   amberBg: "#fef9c3",
   amberText: "#a16207",
+  blueTint: "#dbeafe",
+  blue: "#2563eb",
   dangerBg: "#fee2e2",
   danger: "#dc2626",
 };
 
-function refundStatusMeta(status) {
-  switch (status) {
-    case "approved":
-      return { label: "Approved", bg: Colors.greenTint, color: Colors.green };
+// `status` is the review decision (pending/approved/rejected); `disbursement`
+// is where the money is (not_started/processing/awaiting_claim/refunded/
+// failed). An approved refund only reads "Refunded" once the money has
+// actually gone back. `staff` shows the admin wording for a failed transfer.
+function refundStatusMeta(status, disbursement, staff) {
+  if (status === "rejected") return { label: "Declined", bg: Colors.dangerBg, color: Colors.danger };
+  if (status === "pending" || !status) return { label: "In Review", bg: Colors.amberBg, color: Colors.amberText };
+  switch (disbursement) {
     case "refunded":
       return { label: "Refunded", bg: Colors.greenTint, color: Colors.green };
-    case "rejected":
-      return { label: "Declined", bg: Colors.dangerBg, color: Colors.danger };
-    case "pending":
+    case "awaiting_claim":
+      return { label: "Ready to Claim", bg: Colors.blueTint, color: Colors.blue };
+    case "failed":
+      return staff
+        ? { label: "Needs Manual Transfer", bg: Colors.dangerBg, color: Colors.danger }
+        : { label: "Processing", bg: Colors.amberBg, color: Colors.amberText };
+    case "processing":
+    case "not_started":
+      return { label: "Processing", bg: Colors.amberBg, color: Colors.amberText };
     default:
-      return { label: "Pending", bg: Colors.amberBg, color: Colors.amberText };
+      // Older rows without money tracking.
+      return { label: "Approved", bg: Colors.greenTint, color: Colors.green };
   }
 }
 
 // Small status pill for a refund request, reused on the patient/doctor
 // appointment card and on the staff refund list/detail pages. Renders
 // nothing when there's no refund request for the appointment yet.
-export default function RefundStatusBadge({ status }) {
+export default function RefundStatusBadge({ status, disbursement, staff = false }) {
   if (!status) return null;
-  const { label, bg, color } = refundStatusMeta(status);
+  const { label, bg, color } = refundStatusMeta(status, disbursement, staff);
   return (
     <span
       className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"

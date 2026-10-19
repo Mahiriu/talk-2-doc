@@ -98,15 +98,42 @@ def expire_stale_pending_payment(doctor=None):
     return count
 
 
+def _aware(dt):
+    return timezone.make_aware(dt, timezone.get_current_timezone()) if timezone.is_naive(dt) else dt
+
+
+def appointment_start(appointment):
+    return _aware(datetime.combine(appointment.schedule_date, appointment.schedule_time))
+
+
+def appointment_end(appointment):
+    return appointment_start(appointment) + timedelta(minutes=appointment.duration_minutes)
+
+
+def doctor_no_show_at(appointment):
+    """When an unstarted confirmed session counts as a doctor no-show."""
+    from payments.policy import doctor_no_show_grace
+    return appointment_start(appointment) + doctor_no_show_grace()
+
+
+def patient_no_show_available_at(appointment):
+    """When the doctor may mark a patient who never joined as a no-show."""
+    from payments.policy import patient_no_show_grace
+    return appointment_start(appointment) + patient_no_show_grace()
+
+
+def patient_has_joined(appointment):
+    return bool(appointment.patient_joined_at or appointment.patient_in_call)
+
+
 def expire_stale_pending_confirmation(doctor=None):
     """Step 2 Path B: Auto-expiration
     If an appointment in PENDING_CONFIRMATION (with is_reschedule=False)
-    is not confirmed by the doctor within 24 hours of creation OR its scheduled start time has passed:
-    - Creates a pending refund request for admin review.
-    - Status updates to CANCELLED."""
+    is not confirmed by the doctor within 24 hours of creation OR its
+    scheduled start time has passed, it is cancelled and — the patient not
+    being at fault — refunded automatically."""
     from payments.models import RefundRequest
-    from payments.services import create_refund_request
-    from accounts.models import User
+    from payments.refunds import open_refund, patient_refund_note
 
     now = timezone.now()
     created_cutoff = now - timedelta(hours=CONFIRMATION_TTL_HOURS)
@@ -120,75 +147,262 @@ def expire_stale_pending_confirmation(doctor=None):
 
     count = 0
     for appt in stale:
-        appt_start_dt = datetime.combine(appt.schedule_date, appt.schedule_time)
-        if timezone.is_naive(appt_start_dt):
-            appt_start_dt = timezone.make_aware(appt_start_dt, timezone.get_current_timezone())
-        is_past_time = now >= appt_start_dt
-        is_past_ttl = appt.created_at < created_cutoff
+        if not (now >= appointment_start(appt) or appt.created_at < created_cutoff):
+            continue
 
-        if is_past_time or is_past_ttl:
-            refund_reason = "Booking confirmation request expired without doctor review"
-            refund_request = None
-            has_paid_payment = appt.payments.filter(
-                status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
-            ).exists()
-            if appt.is_paid or has_paid_payment:
-                refund_request = create_refund_request(
-                    appt,
-                    reason=refund_reason,
-                    cancelled_by=RefundRequest.CancelledBy.SYSTEM,
-                    reason_code=RefundRequest.ReasonCode.BOOKING_EXPIRED,
-                )
+        refund_reason = "Booking confirmation request expired without doctor review"
+        appt.status = Appointment.Status.CANCELLED
+        appt.cancellation_reason = refund_reason
+        appt.cancelled_by = Appointment.Party.SYSTEM
+        appt.save(update_fields=["status", "cancellation_reason", "cancelled_by", "updated_at"])
 
+        AppointmentStatusHistory.objects.create(
+            appointment=appt,
+            changed_by=None,
+            old_status=Appointment.Status.PENDING_CONFIRMATION,
+            new_status=Appointment.Status.CANCELLED,
+            reason="Request expired without doctor confirmation",
+        )
+
+        refund_request = open_refund(
+            appt,
+            reason=refund_reason,
+            reason_code=RefundRequest.ReasonCode.BOOKING_EXPIRED,
+            cancelled_by=RefundRequest.CancelledBy.SYSTEM,
+        )
+
+        notify(
+            recipient=appt.patient.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Appointment request expired",
+            body=f"Your booking on {appt.schedule_date} was not confirmed in time and has been cancelled. {patient_refund_note(refund_request)}".strip(),
+            link="/appointments",
+        )
+        notify(
+            recipient=appt.doctor.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Appointment request expired",
+            body=f"The unconfirmed appointment on {appt.schedule_date} with {appt.patient.user.get_full_name()} expired and was cancelled.",
+            link="/appointments",
+        )
+        count += 1
+
+    return count
+
+
+def mark_doctor_no_shows(doctor=None):
+    """A confirmed session the doctor still hasn't started once the grace
+    period after its start time is over: the doctor didn't attend, so the
+    patient is refunded in full automatically. Also covers neither side
+    showing up — the doctor's absence takes priority."""
+    from payments.models import RefundRequest
+    from payments.refunds import open_refund, patient_refund_note
+
+    now = timezone.now()
+    candidates = Appointment.objects.filter(
+        status=Appointment.Status.CONFIRMED,
+        meeting_started_at__isnull=True,
+        schedule_date__lte=timezone.localdate(),
+    )
+    if doctor is not None:
+        candidates = candidates.filter(doctor=doctor)
+
+    count = 0
+    for appt in candidates:
+        if now < doctor_no_show_at(appt):
+            continue
+        reason = "The doctor did not start the session within the grace period"
+        appt.status = Appointment.Status.DOCTOR_NO_SHOW
+        appt.cancellation_reason = reason
+        appt.cancelled_by = Appointment.Party.SYSTEM
+        appt.save(update_fields=["status", "cancellation_reason", "cancelled_by", "updated_at"])
+        AppointmentStatusHistory.objects.create(
+            appointment=appt, changed_by=None,
+            old_status=Appointment.Status.CONFIRMED,
+            new_status=Appointment.Status.DOCTOR_NO_SHOW,
+            reason=reason,
+        )
+        refund_request = open_refund(
+            appt,
+            reason=reason,
+            reason_code=RefundRequest.ReasonCode.DOCTOR_NO_SHOW,
+            cancelled_by=RefundRequest.CancelledBy.SYSTEM,
+        )
+        notify(
+            recipient=appt.patient.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Your doctor didn't join",
+            body=f"Dr. {appt.doctor.user.get_full_name()} didn't start your {appt.schedule_date} session in time. {patient_refund_note(refund_request)}".strip(),
+            link="/appointments?tab=cancelled",
+            is_urgent=True,
+        )
+        notify(
+            recipient=appt.doctor.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Missed session",
+            body=f"You didn't start the {appt.schedule_date} session with {appt.patient.user.get_full_name()} in time. It was recorded as a doctor no-show and the patient was refunded.",
+            link="/appointments?tab=cancelled",
+            is_urgent=True,
+        )
+        count += 1
+    return count
+
+
+def expire_unanswered_reschedules(doctor=None):
+    """Pending reschedules nobody answered:
+    - asked by the patient, doctor never replied by the original start time:
+      it reverts to the original slot (and the doctor no-show rule then
+      applies to that slot).
+    - proposed by the doctor, patient never replied by whichever time comes
+      first: treated as the doctor cancelling, refunded automatically."""
+    from payments.models import RefundRequest
+    from payments.refunds import open_refund, patient_refund_note
+
+    now = timezone.now()
+    pending = Appointment.objects.filter(status=Appointment.Status.PENDING_CONFIRMATION, is_reschedule=True)
+    if doctor is not None:
+        pending = pending.filter(doctor=doctor)
+
+    count = 0
+    for appt in pending:
+        original_start = appointment_start(appt)
+        if appt.reschedule_requested_by == Appointment.Party.DOCTOR:
+            proposed_start = original_start
+            if appt.reschedule_date and appt.reschedule_time:
+                proposed_start = _aware(datetime.combine(appt.reschedule_date, appt.reschedule_time))
+            if now < min(original_start, proposed_start):
+                continue
+            reason = "The patient did not answer the doctor's proposed new time"
             appt.status = Appointment.Status.CANCELLED
-            appt.cancellation_reason = refund_reason
-            appt.save(update_fields=["status", "cancellation_reason", "updated_at"])
-
+            appt.is_reschedule = False
+            appt.cancellation_reason = reason
+            appt.cancelled_by = Appointment.Party.DOCTOR
+            appt.save(update_fields=["status", "is_reschedule", "cancellation_reason", "cancelled_by", "updated_at"])
             AppointmentStatusHistory.objects.create(
-                appointment=appt,
-                changed_by=None,
+                appointment=appt, changed_by=None,
                 old_status=Appointment.Status.PENDING_CONFIRMATION,
                 new_status=Appointment.Status.CANCELLED,
-                reason="Request expired without doctor confirmation (refund pending admin approval)",
+                reason=reason,
             )
-
-            patient_name = appt.patient.user.get_full_name()
-
-            if refund_request:
-                patient_body = (
-                    f"Your booking on {appt.schedule_date} was not confirmed in time. "
-                    f"A refund request has been created and is pending admin approval."
-                )
-            else:
-                patient_body = f"Your booking on {appt.schedule_date} was not confirmed in time and has been cancelled."
-
+            refund_request = open_refund(
+                appt,
+                reason=reason,
+                reason_code=RefundRequest.ReasonCode.DOCTOR_RESCHEDULE_UNANSWERED,
+                cancelled_by=RefundRequest.CancelledBy.DOCTOR,
+            )
             notify(
                 recipient=appt.patient.user,
                 notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-                title="Appointment request expired",
-                body=patient_body,
-                link="/appointments",
+                title="Appointment cancelled",
+                body=f"Your doctor's proposed new time wasn't answered in time, so the appointment was cancelled. {patient_refund_note(refund_request)}".strip(),
+                link="/appointments?tab=cancelled",
+                is_urgent=True,
             )
             notify(
                 recipient=appt.doctor.user,
                 notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-                title="Appointment request expired",
-                body=f"The unconfirmed appointment on {appt.schedule_date} with {patient_name} expired and was cancelled.",
-                link="/appointments",
+                title="Proposed time not answered",
+                body=f"{appt.patient.user.get_full_name()} didn't answer your proposed new time, so the appointment was cancelled and refunded.",
+                link="/appointments?tab=cancelled",
             )
-
-            if refund_request:
-                fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
-                for staff_user in User.objects.filter(role=User.Role.STAFF):
-                    notify(
-                        recipient=staff_user,
-                        notification_type=Notification.NotificationType.REFUND_REQUESTED,
-                        title="Refund requested (Booking expired)",
-                        body=f"Appointment #{appt.id} with Dr. {appt.doctor.user.get_full_name()} expired without confirmation. Refund of {fee_label} is pending review.",
-                        link=f"/admin-refunds/{refund_request.id}",
-                        is_urgent=True,
-                    )
-
-            count += 1
-
+        else:
+            if now < original_start:
+                continue
+            appt.status = Appointment.Status.CONFIRMED
+            appt.is_reschedule = False
+            appt.reschedule_date = None
+            appt.reschedule_time = None
+            appt.reschedule_reason = ""
+            appt.reschedule_requested_by = ""
+            appt.save()
+            AppointmentStatusHistory.objects.create(
+                appointment=appt, changed_by=None,
+                old_status=Appointment.Status.PENDING_CONFIRMATION,
+                new_status=Appointment.Status.CONFIRMED,
+                reason="Reschedule request not answered before the original time; kept the original slot",
+            )
+            for user, body in (
+                (appt.patient.user, f"Your reschedule request wasn't answered in time, so your appointment stays at the original time ({appt.schedule_date} {appt.schedule_time.strftime('%I:%M %p').lstrip('0')})."),
+                (appt.doctor.user, f"{appt.patient.user.get_full_name()}'s reschedule request expired; the appointment stays at its original time and is starting now."),
+            ):
+                notify(
+                    recipient=user,
+                    notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
+                    title="Reschedule request expired",
+                    body=body,
+                    link="/appointments",
+                    is_urgent=True,
+                )
+        count += 1
     return count
+
+
+def finish_session(appointment, *, changed_by=None, reason="Meeting ended"):
+    """Closes an in-progress session as COMPLETED when the patient joined,
+    or PATIENT_NO_SHOW when they never did, and starts the earning's release
+    clock either way."""
+    from payments.services import schedule_earning_release
+    from telehealth.services import delete_room_for_appointment
+
+    old_status = appointment.status
+    completed = patient_has_joined(appointment)
+    appointment.status = Appointment.Status.COMPLETED if completed else Appointment.Status.PATIENT_NO_SHOW
+    appointment.meeting_ended_at = timezone.now()
+    appointment.doctor_in_call = False
+    appointment.patient_in_call = False
+    if not completed:
+        appointment.cancelled_by = Appointment.Party.PATIENT
+        appointment.cancellation_reason = "The patient did not join the session"
+    appointment.save()
+    delete_room_for_appointment(appointment)
+    AppointmentStatusHistory.objects.create(
+        appointment=appointment,
+        changed_by=changed_by,
+        old_status=old_status,
+        new_status=appointment.status,
+        reason=reason if completed else f"{reason}: the patient never joined",
+    )
+    schedule_earning_release(appointment)
+    return appointment
+
+
+def auto_complete_sessions(doctor=None):
+    """Closes sessions nobody ended: once both sides have left and the
+    buffer after the booked end has passed, or after the hard limit
+    regardless (a crashed browser can leave a presence flag stuck on)."""
+    from payments.policy import auto_complete_buffer, auto_complete_hard_limit
+
+    now = timezone.now()
+    live = Appointment.objects.filter(status=Appointment.Status.IN_PROGRESS)
+    if doctor is not None:
+        live = live.filter(doctor=doctor)
+
+    count = 0
+    for appt in live:
+        end = appointment_end(appt)
+        if appt.meeting_started_at:
+            end = max(end, appt.meeting_started_at + timedelta(minutes=appt.duration_minutes))
+        someone_in_call = appt.doctor_in_call or appt.patient_in_call
+        if now >= end + auto_complete_hard_limit() or (now >= end + auto_complete_buffer() and not someone_in_call):
+            finish_session(appt, reason="Session closed automatically after its scheduled end")
+            count += 1
+    return count
+
+
+def run_all_sweeps(doctor=None):
+    """Every time-based rule, in dependency order. Called lazily from the
+    appointment list/detail reads (there is no scheduler on the free hosting
+    plan), from POST /appointments/sweeps/run and from
+    `manage.py run_payment_sweeps`."""
+    from payments.refunds import sync_open_refunds
+    from payments.services import release_due_earnings
+
+    return {
+        "expired_unpaid": expire_stale_pending_payment(doctor),
+        "expired_unconfirmed": expire_stale_pending_confirmation(doctor),
+        "expired_reschedules": expire_unanswered_reschedules(doctor),
+        "doctor_no_shows": mark_doctor_no_shows(doctor),
+        "auto_completed": auto_complete_sessions(doctor),
+        "earnings_released": release_due_earnings(),
+        "refunds_checked": sync_open_refunds(),
+    }

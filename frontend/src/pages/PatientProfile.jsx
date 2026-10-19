@@ -872,6 +872,8 @@ export default function PatientProfile() {
       if (
         a.status === "cancelled" ||
         a.status === "canceled_refunded" ||
+        a.status === "doctor_no_show" ||
+        a.status === "patient_no_show" ||
         a.status === "rejected" ||
         a.status === "pending_payment"
       ) {

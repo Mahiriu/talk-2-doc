@@ -1,6 +1,5 @@
 import json
 import logging
-import requests
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
@@ -10,56 +9,73 @@ from django.http import HttpResponse
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Sum, Count, Q
-from datetime import timedelta, datetime
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import timedelta
+from decimal import Decimal
 
 from accounts.models import Doctor
 from appointments.models import Appointment, AppointmentStatusHistory
+from doctors.models import ConsultationRate
 from notifications.models import Notification
 from notifications.services import notify
-from .constants import UNPAID_TTL_MINUTES, PLATFORM_FEE_PERCENT
-from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, RefundRequest
+from .constants import UNPAID_TTL_MINUTES
+from .fees import compute_fee_breakdown, to_centavos
+from .models import Payment, DoctorPayoutDetail, DoctorEarning, Payout, PaymentTransaction, RefundRequest
 from .paymongo import (
     create_checkout_session,
+    payment_method_from_session,
     retrieve_checkout_session,
     verify_webhook_signature,
-    create_refund,
-    get_payment_id_from_checkout_session,
-    get_payment_id_from_payment_intent,
 )
-from .services import record_earning
+from .policy import MODE_SIMULATION, payments_mode
+from .refunds import (
+    approve_refund,
+    mark_refund_sent_manually,
+    money_label,
+    open_refund,
+    process_refund,
+    reject_refund,
+    sync_refund,
+)
+from .services import apply_fee_snapshot, issue_receipt_number, payment_total, record_earning, record_transaction
 from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
 from core.encryption import encrypt_value, decrypt_value
 from core.models import ActivityLog
 from core.services import log_activity
 from .schemas import (
     InvoiceOutSchema,
-    CheckoutOutSchema, PaymentStatusOutSchema,
+    CheckoutOutSchema, PaymentStatusOutSchema, PaymentsConfigOutSchema, FeeQuoteOutSchema, SimulatePaymentInSchema,
     PayoutMethodsInSchema, PayoutMethodSchema, DoctorPaymentMethodOutSchema,
     EarningOutSchema, DoctorRefundOutSchema, EarningsSummaryOutSchema, StaffDoctorEarningsSchema,
     OwedDoctorSchema, PayoutCreateSchema, PayoutOutSchema,
-    RefundRequestOutSchema, RefundReviewInSchema,
+    RefundRequestOutSchema, RefundReviewInSchema, RefundMarkSentInSchema,
     TransactionFeeLogOutSchema, TransactionFeeSummaryOutSchema,
 )
 
 """
 API Endpoints
 
+GET     /config                                 public      Payment mode (test/simulation/live) for the test banner
+GET     /fee-quote?consultation_rate_id=        patient     Fee/tax lines a booking would be charged
+POST    /appointments/{id}/checkout             patient     Start (or resume) paying for an appointment
+POST    /{payment_id}/simulate                  patient     Simulation mode only: finish a fake checkout
 GET	    /payout-details	                        doctor	    View own payout methods
 PUT	    /payout-details	                        doctor	    Set/update own payout methods
 GET	    /doctors/{id}/payment-methods           patient     Which methods this doctor accepts
 GET	    /earnings	                            doctor	    View own earnings
 GET	    /earnings/summary                      doctor      View own earnings totals
-GET	    /payouts/owed	                        staff	    Who's owed what
+GET	    /payouts/owed	                        staff	    Who's owed what (released earnings only)
 GET	    /payouts/overall                       staff       Overall earnings of every verified doctor
 GET	    /doctors/{id}/earnings-summary          staff       One doctor's earnings totals
 GET	    /doctors/{id}/earnings                 staff       One doctor's individual earnings
 POST	/payouts	                            staff	    Record a payout to a doctor
 GET	    /payouts	                            staff	    Payout history
-GET	    /refunds	                            staff	    List refund requests (?status=)
-GET	    /refunds/pending-count                  staff	    Count of not-yet-reviewed refund requests
+GET	    /refunds	                            staff	    List refund requests (?status=, ?disbursement_status=)
+GET	    /refunds/pending-count                  staff	    Count of refunds needing staff action
 GET	    /refunds/{id}	                        staff	    View one refund request
 PATCH	/refunds/{id}/review	                staff	    Approve/reject a refund request
+POST    /refunds/{id}/retry                     staff       Try sending a failed refund through PayMongo again
+POST    /refunds/{id}/sync                      staff       Check an in-flight refund with PayMongo now
+POST    /refunds/{id}/mark-sent                 staff       Record a refund sent manually (with its reference)
 """
 
 logger = logging.getLogger(__name__)
@@ -86,9 +102,10 @@ def start_checkout(request, appointment_id: int):
     if not (appointment.patient.user.phone or "").strip():
         raise HttpError(400, "Please add a phone number to your profile before paying — GCash, GrabPay, and Maya all require one.")
 
+    mode = payments_mode()
     recent_cutoff = timezone.now() - timedelta(minutes=UNPAID_TTL_MINUTES)
     payment = (
-        appointment.payments.filter(status=Payment.Status.PENDING, created_at__gte=recent_cutoff)
+        appointment.payments.filter(status=Payment.Status.PENDING, created_at__gte=recent_cutoff, mode=mode)
         .exclude(checkout_url="")
         .order_by("-created_at")
         .first()
@@ -96,16 +113,29 @@ def start_checkout(request, appointment_id: int):
     if payment:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
 
-    amount_centavos = appointment.consultation_fee * 100
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
     patient_user = appointment.patient.user
 
-    payment = Payment.objects.create(
+    payment = Payment(
         appointment=appointment,
-        amount=amount_centavos,
         currency=appointment.currency,
         status=Payment.Status.PENDING,
+        mode=mode,
+        provider="simulation" if mode == MODE_SIMULATION else "paymongo",
     )
+    breakdown = apply_fee_snapshot(payment, appointment.consultation_fee)
+    amount_centavos = to_centavos(breakdown["total_amount"])
+    payment.amount = amount_centavos
+    payment.save()
+
+    if mode == MODE_SIMULATION:
+        # No PayMongo: send the patient to the app's own fake checkout page.
+        payment.checkout_session_id = f"sim_cs_{payment.id}"
+        payment.checkout_url = (
+            f"{settings.FRONTEND_URL}/payment/simulate?appointment={appointment_id}&payment={payment.id}"
+        )
+        payment.save(update_fields=["checkout_session_id", "checkout_url", "updated_at"])
+        return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
 
     try:
         session = create_checkout_session(
@@ -144,7 +174,7 @@ def payment_status(request, appointment_id: int):
     if appointment is None:
         raise HttpError(404, "Appointment not found")
 
-    if not appointment.is_paid:
+    if not appointment.is_paid and payments_mode() != MODE_SIMULATION:
         _sync_from_paymongo(appointment)
 
     return {
@@ -153,6 +183,17 @@ def payment_status(request, appointment_id: int):
         "status": appointment.status,
     }
 
+
+
+def _invoice_payment(appointment):
+    """The payment a receipt is for. A refund doesn't remove the receipt —
+    it stays available, with the refund shown on it."""
+    payment = appointment.payments.filter(
+        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED]
+    ).exclude(paid_at__isnull=True).order_by("-paid_at", "-id").first()
+    if not payment:
+        raise HttpError(400, "Invoice is not available for unpaid appointments")
+    return payment
 
 
 @router.get("/appointments/{appointment_id}/invoice", response=InvoiceOutSchema)
@@ -166,9 +207,7 @@ def get_invoice(request, appointment_id: int):
     elif request.user.role == "doctor" and appointment.doctor.user != request.user:
         raise HttpError(403, "Forbidden")
         
-    payment = appointment.payments.filter(status=Payment.Status.PAID).first()
-    if not payment:
-        raise HttpError(400, "Invoice is not available for unpaid appointments")
+    payment = _invoice_payment(appointment)
         
     return build_invoice_data(appointment, payment)
 
@@ -184,9 +223,7 @@ def download_invoice_pdf(request, appointment_id: int):
     elif request.user.role == "doctor" and appointment.doctor.user != request.user:
         raise HttpError(403, "Forbidden")
         
-    payment = appointment.payments.filter(status=Payment.Status.PAID).first()
-    if not payment:
-        raise HttpError(400, "Invoice is not available for unpaid appointments")
+    payment = _invoice_payment(appointment)
         
     invoice_data = build_invoice_data(appointment, payment)
     pdf_bytes = generate_invoice_pdf(invoice_data)
@@ -207,9 +244,7 @@ def resend_invoice_email(request, appointment_id: int):
     elif request.user.role == "doctor" and appointment.doctor.user != request.user:
         raise HttpError(403, "Forbidden")
         
-    payment = appointment.payments.filter(status=Payment.Status.PAID).first()
-    if not payment:
-        raise HttpError(400, "Invoice is not available for unpaid appointments")
+    payment = _invoice_payment(appointment)
         
     sent = send_invoice_email(appointment, payment)
     if not sent:
@@ -223,7 +258,9 @@ def _sync_from_paymongo(appointment):
     endpoint): ask PayMongo directly whether the pending checkout session
     was paid, and mark it paid here if so. The webhook remains the primary,
     faster path when it is reachable."""
-    payment = appointment.payments.filter(status=Payment.Status.PENDING).order_by("-created_at").first()
+    payment = appointment.payments.filter(
+        status=Payment.Status.PENDING, mode=payments_mode()
+    ).order_by("-created_at").first()
     if payment is None or not payment.checkout_session_id:
         return
     try:
@@ -232,7 +269,7 @@ def _sync_from_paymongo(appointment):
         return
     session_payments = session.get("attributes", {}).get("payments") or []
     if any(p.get("attributes", {}).get("status") == "paid" for p in session_payments):
-        _mark_paid(payment)
+        _mark_paid(payment, method_used=payment_method_from_session(session))
         appointment.refresh_from_db()
 
 @router.post("/webhook", auth=None)
@@ -254,10 +291,35 @@ def paymongo_webhook(request):
     if payment is None:
         return {"received": True}
     
-    _mark_paid(payment)
+    _mark_paid(payment, method_used=payment_method_from_session(resource))
     return {"received": True}
 
-def _mark_paid(payment):
+
+@router.post("/{payment_id}/simulate", response=PaymentStatusOutSchema)
+def simulate_payment(request, payment_id: int, data: SimulatePaymentInSchema):
+    """Simulation mode's stand-in for PayMongo's hosted checkout: the fake
+    checkout page posts here with the outcome the tester picked."""
+    if payments_mode() != MODE_SIMULATION:
+        raise HttpError(400, "Simulated payments are only available in simulation mode")
+    payment = Payment.objects.filter(
+        id=payment_id, appointment__patient__user=request.user, mode=MODE_SIMULATION
+    ).select_related("appointment").first()
+    if payment is None:
+        raise HttpError(404, "Payment not found")
+    if data.outcome == "paid":
+        _mark_paid(payment, method_used="simulation")
+    elif data.outcome == "failed":
+        if payment.status == Payment.Status.PENDING:
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=["status", "updated_at"])
+    else:
+        raise HttpError(400, "outcome must be 'paid' or 'failed'")
+    appointment = payment.appointment
+    appointment.refresh_from_db()
+    return {"appointment_id": appointment.id, "is_paid": appointment.is_paid, "status": appointment.status}
+
+
+def _mark_paid(payment, method_used=""):
     with transaction.atomic():
         payment = Payment.objects.select_for_update().get(pk=payment.pk)
         if payment.status in (
@@ -272,7 +334,22 @@ def _mark_paid(payment):
 
         payment.status = Payment.Status.REFUND_PENDING if is_late else Payment.Status.PAID
         payment.paid_at = timezone.now()
-        payment.save(update_fields=["status", "paid_at", "updated_at"])
+        if method_used:
+            payment.payment_method_used = method_used[:30]
+        if not payment.total_amount:
+            # Checkout started before fee snapshots existed.
+            payment.total_amount = Decimal(payment.amount or 0) / Decimal(100)
+            payment.consultation_amount = payment.total_amount
+        payment.save()
+        issue_receipt_number(payment)
+        record_transaction(
+            PaymentTransaction.Kind.CHARGE,
+            payment_total(payment),
+            payment=payment,
+            reference=payment.checkout_session_id,
+            description=f"Payment for appointment #{appointment.id}",
+            currency=payment.currency,
+        )
 
         if not is_late:
             old_status = appointment.status
@@ -281,7 +358,7 @@ def _mark_paid(payment):
             if appointment.status == Appointment.Status.PENDING_PAYMENT:
                 appointment.status = Appointment.Status.PENDING_CONFIRMATION
             appointment.save()
-            record_earning(appointment)
+            record_earning(appointment, payment)
 
             if old_status != appointment.status:
                 AppointmentStatusHistory.objects.create(
@@ -293,7 +370,14 @@ def _mark_paid(payment):
                 )
 
     if is_late:
-        _notify_late_payment(appointment)
+        # The slot was already released, so the money goes straight back.
+        refund_request = open_refund(
+            appointment,
+            reason="Payment arrived after the booking had expired",
+            reason_code=RefundRequest.ReasonCode.LATE_PAYMENT,
+            cancelled_by=RefundRequest.CancelledBy.SYSTEM,
+        )
+        _notify_late_payment(appointment, refund_request)
         return False
 
     _notify_payment_confirmed(appointment)
@@ -349,7 +433,8 @@ def _notify_payment_confirmed(appointment):
 
 
 
-def _notify_late_payment(appointment):
+def _notify_late_payment(appointment, refund_request=None):
+    from .refunds import patient_refund_note
     notify(
         recipient=appointment.patient.user,
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
@@ -357,7 +442,7 @@ def _notify_late_payment(appointment):
         body=(
             f"Your booking on {appointment.schedule_date} was already cancelled when your "
             f"payment of {_fee_label(appointment)} arrived, so the slot was released. "
-            f"We'll refund you in full."
+            f"{patient_refund_note(refund_request) or 'You will be refunded in full.'}"
         ),
         link="/appointments",
         is_urgent=True,
@@ -366,6 +451,34 @@ def _notify_late_payment(appointment):
 def _require_role(request, role):
     if request.user.role != role:
         raise HttpError(403, f"Only {role}s can do this")
+
+
+@router.get("/config", response=PaymentsConfigOutSchema, auth=None)
+def payments_config(request):
+    """Lets the frontend show a "test mode" banner and the fee lines."""
+    breakdown = compute_fee_breakdown(0)
+    return {
+        "mode": payments_mode(),
+        "is_test": payments_mode() != "live",
+        "rates_configured": breakdown["rates_configured"],
+    }
+
+
+@router.get("/fee-quote", response=FeeQuoteOutSchema)
+def fee_quote(request, consultation_rate_id: int = None, amount: Decimal = None):
+    """The fee/tax lines a booking would be charged right now, for the
+    checkout summary. Pass the consultation rate being booked (or a raw
+    amount)."""
+    currency = "PHP"
+    if consultation_rate_id is not None:
+        rate = ConsultationRate.objects.filter(id=consultation_rate_id).first()
+        if rate is None:
+            raise HttpError(404, "Consultation rate not found")
+        amount = rate.rate_amount
+        currency = rate.currency
+    if amount is None:
+        raise HttpError(400, "Pass consultation_rate_id or amount")
+    return {**compute_fee_breakdown(amount), "currency": currency}
 
 # for doctor (managing of own payout methods) — always returns all 3 methods
 # (GCash/Maya/Bank), merging in the doctor's saved rows so the frontend can
@@ -389,7 +502,7 @@ def _all_methods_for(doctor):
 def list_transaction_fee_logs(request):
     _require_role(request, "staff")
     payments = (
-        Payment.objects.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUNDED])
+        Payment.objects.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED])
         .select_related("appointment__patient__user", "appointment__doctor__user")
         .order_by("-paid_at", "-created_at")
     )
@@ -406,23 +519,23 @@ def list_transaction_fee_logs(request):
         doctor_user = getattr(appt.doctor, "user", None) if appt and appt.doctor else None
         doctor_name = doctor_user.get_full_name() if doctor_user else "Doctor"
 
-        amount_pesos = (Decimal(p.amount) / Decimal(100)).quantize(Decimal("0.01"))
-        transfer_fee = (amount_pesos * Decimal("0.015")).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        amount_pesos = payment_total(p).quantize(Decimal("0.01"))
+        # The rate saved on the payment at checkout — blank until the BIR
+        # interview sets TRANSFER_FEE_RATE.
+        transfer_fee = Decimal(p.transfer_fee_amount or 0).quantize(Decimal("0.01"))
 
-        if p.status == Payment.Status.PAID:
+        if p.status != Payment.Status.REFUNDED:
             total_gross += amount_pesos
             total_fees += transfer_fee
 
-        provider_raw = (p.provider or "").lower()
-        if provider_raw in ("paymongo", "qrph"):
+        method_raw = (p.payment_method_used or p.provider or "").lower()
+        if method_raw == "qrph" or method_raw == "paymongo":
             payment_method = "PayMongo (QR Ph)"
-        elif provider_raw == "gcash":
+        elif method_raw == "gcash":
             payment_method = "GCash"
-        elif provider_raw == "maya":
+        elif method_raw in ("maya", "paymaya"):
             payment_method = "Maya"
-        elif provider_raw in ("simulation", "mock", "test"):
+        elif method_raw in ("simulation", "mock", "test"):
             payment_method = "Simulation (Test)"
         else:
             payment_method = "PayMongo (QR Ph / E-Wallet)"
@@ -433,8 +546,11 @@ def list_transaction_fee_logs(request):
             "patient_name": patient_name,
             "doctor_name": doctor_name,
             "amount": amount_pesos,
-            "fee_percent": 1.5,
+            "fee_percent": float(p.transfer_fee_rate) if p.transfer_fee_rate is not None else None,
             "transfer_fee": transfer_fee,
+            "platform_fee": Decimal(p.platform_fee_amount or 0).quantize(Decimal("0.01")),
+            "tax_amount": Decimal(p.tax_amount or 0).quantize(Decimal("0.01")),
+            "mode": p.mode,
             "payment_method": payment_method,
             "status": p.status,
             "paid_at": p.paid_at or p.created_at,
@@ -445,7 +561,7 @@ def list_transaction_fee_logs(request):
     return {
         "total_gross_volume": total_gross,
         "total_transfer_fees": total_fees,
-        "transaction_count": len([l for l in logs if l["status"] == Payment.Status.PAID]),
+        "transaction_count": len([l for l in logs if l["status"] != Payment.Status.REFUNDED]),
         "currency": "PHP",
         "logs": logs,
     }
@@ -514,17 +630,23 @@ def my_earnings(request):
     return DoctorEarning.objects.filter(doctor=request.user.doctor_profile).select_related("appointment__refund_request")
 
 def _earnings_summary_for(doctor):
+    """Net amounts (what the doctor is actually owed after any deductions),
+    split by where each earning is: on hold (session not done yet, or still in
+    its review window), available for payout, or paid out."""
     rows = DoctorEarning.objects.filter(doctor=doctor).exclude(status=DoctorEarning.Status.VOID)
     totals = rows.aggregate(
-        pending=Sum("gross_amount", filter=Q(status=DoctorEarning.Status.PENDING)),
-        paid=Sum("gross_amount", filter=Q(status=DoctorEarning.Status.PAID)),
+        held=Sum("net_amount", filter=Q(status=DoctorEarning.Status.HELD)),
+        pending=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PENDING)),
+        paid=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PAID)),
         count=Count("id"),
     )
+    held = totals["held"] or Decimal("0.00")
     pending = totals["pending"] or Decimal("0.00")
     paid = totals["paid"] or Decimal("0.00")
     currency = rows.values_list("currency", flat=True).first() or "PHP"
     return {
-        "total_earned": pending + paid,
+        "total_earned": held + pending + paid,
+        "on_hold": held,
         "pending_payout": pending,
         "paid_out": paid,
         "currency": currency,
@@ -546,17 +668,26 @@ def my_refunds(request):
 
 # for staff (see who is owed to pay them out, also for viewing of history)
 
-@router.get("/payouts/owed", response=list[OwedDoctorSchema])
-def payouts_owed(request):
-    _require_role(request, "staff")
+def _payable_earnings(doctor=None):
+    """Released earnings only: the session completed (or the patient didn't
+    show) and its review window has passed. HELD earnings never qualify."""
     pending_refund_app_ids = RefundRequest.objects.filter(
         status=RefundRequest.Status.PENDING
     ).values_list("appointment_id", flat=True)
+    qs = DoctorEarning.objects.filter(status=DoctorEarning.Status.PENDING).exclude(
+        appointment_id__in=pending_refund_app_ids
+    )
+    if doctor is not None:
+        qs = qs.filter(doctor=doctor)
+    return qs
+
+@router.get("/payouts/owed", response=list[OwedDoctorSchema])
+def payouts_owed(request):
+    _require_role(request, "staff")
     rows = (
-        DoctorEarning.objects.filter(status=DoctorEarning.Status.PENDING)
-        .exclude(appointment_id__in=pending_refund_app_ids)
+        _payable_earnings()
         .values("doctor", "currency")
-        .annotate(total_owed=Sum("gross_amount"), pending_count=Count("id"))
+        .annotate(total_owed=Sum("net_amount"), pending_count=Count("id"))
     )
     out = []
     for r in rows:
@@ -625,20 +756,13 @@ def create_payout(request, data: PayoutCreateSchema):
         raise HttpError(404, "Doctor not found")
 
     with transaction.atomic():
-        pending_refund_app_ids = RefundRequest.objects.filter(
-            status=RefundRequest.Status.PENDING
-        ).values_list("appointment_id", flat=True)
-        earnings = list(
-            DoctorEarning.objects.select_for_update().filter(
-                doctor=doctor, status=DoctorEarning.Status.PENDING
-            ).exclude(
-                appointment_id__in=pending_refund_app_ids
-            )
-        )
+        earnings = list(_payable_earnings(doctor).select_for_update())
         if not earnings:
-            raise HttpError(400, "This doctor has no pending earnings")
+            raise HttpError(400, "This doctor has no earnings released for payout yet")
 
-        total = sum((e.gross_amount for e in earnings), Decimal("0.00"))
+        # Net, not gross: platform/transfer fees and withholding the doctor
+        # bears are kept back.
+        total = sum((e.net_amount for e in earnings), Decimal("0.00"))
         if data.method:
             detail = doctor.payout_details.filter(is_enabled=True, method=data.method).first() or doctor.payout_details.filter(is_enabled=True).first()
         else:
@@ -661,6 +785,15 @@ def create_payout(request, data: PayoutCreateSchema):
             e.status = DoctorEarning.Status.PAID
             e.payout = payout
             e.save(update_fields=["status", "payout"])
+        record_transaction(
+            PaymentTransaction.Kind.PAYOUT,
+            total,
+            payout=payout,
+            reference=payout.reference,
+            description=f"Payout #{payout.id} to Dr. {doctor.user.get_full_name()} for {len(earnings)} consultation(s)",
+            currency=payout.currency,
+            mode=payments_mode(),
+        )
 
     method_str = f" to your {detail.get_method_display()}" if detail else ""
     notify(
@@ -679,53 +812,57 @@ def list_payouts(request):
     return Payout.objects.select_related("doctor__user").all()
 
 
-def _refund_fee_label(refund_request):
-    if refund_request.currency == "PHP":
-        return f"₱{refund_request.amount}"
-    return f"{refund_request.currency} {refund_request.amount}"
+_REFUND_RELATED = ("appointment", "payment", "patient__user", "doctor__user", "reviewed_by")
 
 
-@router.get("/refunds", response=list[RefundRequestOutSchema])
-@paginate(PageNumberPagination, page_size=10)
-def list_refund_requests(request, status: str = None):
-    _require_role(request, "staff")
-    qs = RefundRequest.objects.select_related(
-        "appointment", "patient__user", "doctor__user"
-    ).order_by("-requested_at")
-    if status:
-        qs = qs.filter(status=status)
-    return qs
-
-
-@router.get("/refunds/pending-count")
-def refund_pending_count(request):
-    # For the staff-header badge (mirrors notifications/api.py's unread_count).
-    # Only PENDING requests count — the badge is meant to reflect requests
-    # still awaiting a decision, and it drops back down as soon as each one
-    # is approved or rejected via review_refund_request below.
-    _require_role(request, "staff")
-    return {"count": RefundRequest.objects.filter(status=RefundRequest.Status.PENDING).count()}
-
-
-@router.get("/refunds/{id}", response=RefundRequestOutSchema)
-def get_refund_request(request, id: int):
-    _require_role(request, "staff")
-    refund_request = RefundRequest.objects.select_related(
-        "appointment", "patient__user", "doctor__user"
-    ).filter(id=id).first()
+def _staff_refund(id):
+    refund_request = RefundRequest.objects.select_related(*_REFUND_RELATED).filter(id=id).first()
     if refund_request is None:
         raise HttpError(404, "Refund request not found")
     return refund_request
 
 
+def _needs_staff_action():
+    """Waiting for a decision, or approved but the money couldn't be sent."""
+    return Q(status=RefundRequest.Status.PENDING) | Q(
+        status=RefundRequest.Status.APPROVED, disbursement_status=RefundRequest.DisbursementStatus.FAILED
+    )
+
+
+@router.get("/refunds", response=list[RefundRequestOutSchema])
+@paginate(PageNumberPagination, page_size=10)
+def list_refund_requests(request, status: str = None, disbursement_status: str = None):
+    _require_role(request, "staff")
+    qs = RefundRequest.objects.select_related(*_REFUND_RELATED).order_by("-requested_at")
+    if status == "needs_action":
+        qs = qs.filter(_needs_staff_action())
+    elif status:
+        qs = qs.filter(status=status)
+    if disbursement_status:
+        qs = qs.filter(disbursement_status=disbursement_status)
+    return qs
+
+
+@router.get("/refunds/pending-count")
+def refund_pending_count(request):
+    # For the staff-header badge (mirrors notifications/api.py's unread_count):
+    # refunds still awaiting a decision, plus approved ones whose money
+    # couldn't go out automatically and need a manual transfer.
+    _require_role(request, "staff")
+    return {"count": RefundRequest.objects.filter(_needs_staff_action()).count()}
+
+
+@router.get("/refunds/{id}", response=RefundRequestOutSchema)
+def get_refund_request(request, id: int):
+    _require_role(request, "staff")
+    sync_refund(_staff_refund(id))
+    return _staff_refund(id)
+
+
 @router.patch("/refunds/{id}/review", response=RefundRequestOutSchema)
 def review_refund_request(request, id: int, data: RefundReviewInSchema):
     _require_role(request, "staff")
-    refund_request = RefundRequest.objects.select_related(
-        "appointment", "payment", "patient__user", "doctor__user"
-    ).filter(id=id).first()
-    if refund_request is None:
-        raise HttpError(404, "Refund request not found")
+    refund_request = _staff_refund(id)
 
     if refund_request.status != RefundRequest.Status.PENDING:
         raise HttpError(400, "This refund request has already been reviewed")
@@ -736,186 +873,94 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
     if data.decision == RefundRequest.Status.REJECTED and not (data.staff_notes or "").strip():
         raise HttpError(400, "staff_notes is required when rejecting")
 
-    patient_user = getattr(refund_request.patient, "user", None) if refund_request.patient else None
-    patient_name = patient_user.get_full_name() if patient_user else "Patient"
-    doctor_user = getattr(refund_request.doctor, "user", None) if refund_request.doctor else None
-    doctor_label = f"Dr. {doctor_user.get_full_name()}" if doctor_user else "Doctor"
-    fee_label = _refund_fee_label(refund_request)
-    request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y") if refund_request.requested_at else "recent"
+    patient_user = refund_request.patient.user
+    patient_name = patient_user.get_full_name()
+    doctor_user = refund_request.doctor.user
+    doctor_label = f"Dr. {doctor_user.get_full_name()}"
+    fee_label = money_label(refund_request.amount, refund_request.currency)
 
     if data.decision == RefundRequest.Status.APPROVED:
-        # Option B: Automated via PayMongo Refund API (One-click in Talk2Doc)
-        # When staff clicks "Approve Refund", backend calls PayMongo's POST /v1/refunds
-        payment = refund_request.payment
-        is_simulation = bool(
-            payment and (
-                payment.provider in ("simulation", "test", "mock")
-                or (payment.checkout_session_id and any(payment.checkout_session_id.startswith(p) for p in ("cs_test", "mock_", "sim_", "test_")))
-                or (payment.payment_intent_id and any(payment.payment_intent_id.startswith(p) for p in ("pi_test", "pay_test", "mock_", "sim_", "test_")))
-            )
+        refund_request = approve_refund(refund_request, request.user, data.staff_notes)
+        log_activity(
+            request.user,
+            ActivityLog.Action.APPROVED_REFUND,
+            f"Approved refund of {fee_label} for {patient_name} ({doctor_label})",
+            ActivityLog.Status.SUCCESS,
+        )
+        # Completion/claim-link notifications come from the refund service
+        # once money actually moves; this one just reports the decision.
+        notify(
+            recipient=patient_user,
+            notification_type=Notification.NotificationType.REFUND_APPROVED,
+            title="Refund approved",
+            body=f"Your {fee_label} refund for your consultation with {doctor_label} was approved.",
+            link="/appointments?tab=cancelled",
+            is_urgent=True,
+        )
+    else:
+        refund_request = reject_refund(refund_request, request.user, data.staff_notes)
+        log_activity(
+            request.user,
+            ActivityLog.Action.REJECTED_REFUND,
+            f"Rejected refund of {fee_label} for {patient_name} ({doctor_label}): {refund_request.staff_notes}",
+            ActivityLog.Status.WARNING,
+        )
+        request_date = timezone.localtime(refund_request.requested_at).strftime("%B %d, %Y")
+        notify(
+            recipient=patient_user,
+            notification_type=Notification.NotificationType.REFUND_REJECTED,
+            title="Refund request declined",
+            body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}"[:500],
+            link="/appointments",
+            is_urgent=True,
+        )
+        notify(
+            recipient=doctor_user,
+            notification_type=Notification.NotificationType.REFUND_REJECTED,
+            title="Refund request declined",
+            body=f"The refund request from {patient_name} (requested {request_date}) was declined.",
+            link="/appointments",
         )
 
-        if is_simulation:
-            logger.info("Simulation payment detected for refund request %s. Approving refund directly in Talk2Doc ledger.", id)
-        elif getattr(settings, "PAYMONGO_SECRET_KEY", "") and payment:
-            # Only attempt automated PayMongo refund if an online payment ID exists
-            if payment.checkout_session_id or payment.payment_intent_id:
-                payment_id = None
-                if payment.checkout_session_id:
-                    try:
-                        payment_id = get_payment_id_from_checkout_session(payment.checkout_session_id)
-                    except Exception as exc:
-                        logger.warning("Could not retrieve checkout session from PayMongo (may be simulated): %s", exc)
+    return _staff_refund(refund_request.id)
 
-                if not payment_id and payment.payment_intent_id:
-                    if payment.payment_intent_id.startswith("pay_"):
-                        payment_id = payment.payment_intent_id
-                    elif payment.payment_intent_id.startswith("pi_"):
-                        try:
-                            payment_id = get_payment_id_from_payment_intent(payment.payment_intent_id)
-                        except Exception as exc:
-                            logger.warning("Could not retrieve payment intent from PayMongo: %s", exc)
 
-                if not payment_id:
-                    logger.info("No online payment ID found for refund request %s. Approving in Talk2Doc ledger.", id)
-                else:
-                    refund_amount = payment.amount or int(refund_request.amount * 100)
-                    refund_notes = f"Refund approved for Appointment #{refund_request.appointment_id}: {refund_request.reason}"[:250]
+@router.post("/refunds/{id}/retry", response=RefundRequestOutSchema)
+def retry_refund(request, id: int):
+    _require_role(request, "staff")
+    refund_request = _staff_refund(id)
+    if refund_request.status != RefundRequest.Status.APPROVED:
+        raise HttpError(400, "Only an approved refund can be sent")
+    if refund_request.disbursement_status != RefundRequest.DisbursementStatus.FAILED:
+        raise HttpError(400, "Only a failed refund can be retried")
+    refund_request.disbursement_status = RefundRequest.DisbursementStatus.NOT_STARTED
+    refund_request.save(update_fields=["disbursement_status"])
+    process_refund(refund_request)
+    return _staff_refund(id)
 
-                    try:
-                        create_refund(
-                            amount=refund_amount,
-                            payment_id=payment_id,
-                            reason="requested_by_customer",
-                            notes=refund_notes,
-                        )
-                    except requests.HTTPError as exc:
-                        err_str = str(exc).lower()
-                        if "already been refunded" in err_str or "already refunded" in err_str:
-                            logger.info("Payment %s was already refunded in PayMongo. Proceeding with approval in Talk2Doc.", payment_id)
-                        elif "qrph" in err_str or "not allowed for payments with source type" in err_str:
-                            logger.info(
-                                "Payment %s is a QR Ph transaction (InstaPay rail) which does not support automated API reversals. "
-                                "Approving refund in Talk2Doc ledger for manual disbursement.",
-                                payment_id,
-                            )
-                        elif "not found" in err_str or "resource_not_found" in err_str or "test" in err_str or "sandbox" in err_str:
-                            logger.info(
-                                "Payment %s not found in live PayMongo gateway (simulation/sandbox transaction). "
-                                "Approving refund in Talk2Doc ledger.",
-                                payment_id,
-                            )
-                        else:
-                            raise HttpError(400, f"Refund request could not be processed: {exc}")
-                    except Exception as exc:
-                        logger.warning("Gateway communication error (%s) on refund request %s; processing in ledger.", exc, id)
 
-        refund_request.status = RefundRequest.Status.APPROVED
-        refund_request.staff_notes = (data.staff_notes or "").strip()
-        refund_request.reviewed_by = request.user
-        refund_request.reviewed_at = timezone.now()
-        refund_request.save()
-        if refund_request.payment:
-            refund_request.payment.status = Payment.Status.REFUNDED
-            refund_request.payment.save()
+@router.post("/refunds/{id}/sync", response=RefundRequestOutSchema)
+def sync_refund_now(request, id: int):
+    _require_role(request, "staff")
+    sync_refund(_staff_refund(id), force=True)
+    return _staff_refund(id)
 
-        # Deduct from doctor's earnings: void any DoctorEarning for this appointment
-        # so it no longer counts towards the doctor's pending payout or total earnings.
-        earning = DoctorEarning.objects.filter(appointment=refund_request.appointment).first()
-        if not earning and refund_request.payment:
-            earning = DoctorEarning.objects.filter(appointment=refund_request.payment.appointment).first()
-        if earning and earning.status != DoctorEarning.Status.VOID:
-            earning.status = DoctorEarning.Status.VOID
-            earning.save(update_fields=["status"])
 
-        # Update appointment status to CANCELED_REFUNDED and is_paid to False
-        appointment = refund_request.appointment
-        if appointment:
-            old_status = appointment.status
-            appointment.is_paid = False
-            appointment.status = Appointment.Status.CANCELED_REFUNDED
-            appointment.save(update_fields=["is_paid", "status", "updated_at"])
-            if old_status != Appointment.Status.CANCELED_REFUNDED:
-                AppointmentStatusHistory.objects.create(
-                    appointment=appointment,
-                    old_status=old_status,
-                    new_status=Appointment.Status.CANCELED_REFUNDED,
-                    changed_by=request.user,
-                    reason=f"Refund approved: {refund_request.reason}",
-                )
-
-        try:
-            log_activity(
-                request.user,
-                ActivityLog.Action.APPROVED_REFUND,
-                f"Approved refund of {refund_request.currency} {refund_request.amount} for {patient_name} ({doctor_label})",
-                ActivityLog.Status.SUCCESS,
-            )
-        except Exception as exc:
-            logger.warning("Could not log activity for refund approval: %s", exc)
-
-        try:
-            if patient_user:
-                notify(
-                    recipient=patient_user,
-                    notification_type=Notification.NotificationType.REFUND_APPROVED,
-                    title="Refund Successful",
-                    body=f"Your {fee_label} refund for your consultation with {doctor_label} was successful.",
-                    link="/appointments",
-                    is_urgent=True,
-                )
-            if doctor_user:
-                notify(
-                    recipient=doctor_user,
-                    notification_type=Notification.NotificationType.REFUND_APPROVED,
-                    title="Refund Approved - Funds Deducted",
-                    body=f"A refund of {fee_label} for {patient_name} has been approved and deducted from your earnings.",
-                    link="/doctor-dashboard",
-                    is_urgent=True,
-                )
-        except Exception as exc:
-            logger.warning("Could not send notifications for refund approval: %s", exc)
-    else:
-        refund_request.status = RefundRequest.Status.REJECTED
-        refund_request.staff_notes = (data.staff_notes or "").strip()
-        refund_request.reviewed_by = request.user
-        refund_request.reviewed_at = timezone.now()
-        refund_request.save()
-
-        if refund_request.payment:
-            refund_request.payment.status = Payment.Status.PAID
-            refund_request.payment.save()
-
-        try:
-            log_activity(
-                request.user,
-                ActivityLog.Action.REJECTED_REFUND,
-                f"Rejected refund of {refund_request.currency} {refund_request.amount} for {patient_name} ({doctor_label}): {refund_request.staff_notes}",
-                ActivityLog.Status.WARNING,
-            )
-        except Exception as exc:
-            logger.warning("Could not log activity for refund rejection: %s", exc)
-
-        try:
-            if patient_user:
-                notify(
-                    recipient=patient_user,
-                    notification_type=Notification.NotificationType.REFUND_REJECTED,
-                    title="Refund request declined",
-                    body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}",
-                    link="/appointments",
-                    is_urgent=True,
-                )
-            if doctor_user:
-                notify(
-                    recipient=doctor_user,
-                    notification_type=Notification.NotificationType.REFUND_REJECTED,
-                    title="Refund request declined",
-                    body=f"The refund request from {patient_name} (requested {request_date}) was declined. No change to your earnings.",
-                    link="/appointments",
-                )
-        except Exception as exc:
-            logger.warning("Could not send notifications for refund rejection: %s", exc)
-
-    return refund_request
-
+@router.post("/refunds/{id}/mark-sent", response=RefundRequestOutSchema)
+def mark_refund_sent(request, id: int, data: RefundMarkSentInSchema):
+    _require_role(request, "staff")
+    refund_request = _staff_refund(id)
+    reference = (data.reference or "").strip()
+    if not reference:
+        raise HttpError(400, "Enter the GCash/bank reference number of the transfer")
+    try:
+        mark_refund_sent_manually(refund_request, request.user, reference, data.notes or "")
+    except ValueError as exc:
+        raise HttpError(400, str(exc))
+    log_activity(
+        request.user,
+        ActivityLog.Action.APPROVED_REFUND,
+        f"Recorded manual refund of {money_label(refund_request.amount, refund_request.currency)} (ref {reference})",
+        ActivityLog.Status.SUCCESS,
+    )
+    return _staff_refund(id)

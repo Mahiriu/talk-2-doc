@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react';
 import Logo from "../assets/logo.png";
+import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
 
 const Colors = {
   green: "#2bb673",
@@ -8,11 +9,22 @@ const Colors = {
 };
 
 const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
+  const refunded = invoice.refund_status === "refunded";
+  const refundInProgress = ["not_started", "processing", "awaiting_claim", "failed"].includes(invoice.refund_status);
   return (
     <div ref={ref} className="bg-white text-sm" style={{ color: Colors.ink }}>
-      {/* PAID WATERMARK */}
-      <div className="absolute top-16 right-12 opacity-10 pointer-events-none transform rotate-[-15deg] select-none text-[5rem] font-black tracking-widest border-[6px] border-green-500 text-green-500 rounded-lg px-8 py-2">
-        PAID
+      {invoice.is_test && (
+        <div className="mb-4 rounded-md border border-amber-400 bg-amber-100 px-3 py-2 text-center text-xs font-bold text-amber-900">
+          TEST MODE — no real money was charged. This is not an official receipt.
+        </div>
+      )}
+      {/* PAID / REFUNDED WATERMARK */}
+      <div
+        className={`absolute top-16 right-12 opacity-10 pointer-events-none transform rotate-[-15deg] select-none text-[5rem] font-black tracking-widest border-[6px] rounded-lg px-8 py-2 ${
+          refunded ? "border-slate-500 text-slate-500" : "border-green-500 text-green-500"
+        }`}
+      >
+        {refunded ? "REFUNDED" : "PAID"}
       </div>
       
       {/* HEADER */}
@@ -83,8 +95,8 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
               <p className="text-xs mt-0.5" style={{ color: Colors.mute }}>{invoice.consultation_type} with {invoice.doctor_name}</p>
             </td>
             <td className="py-4 text-center font-mono text-xs">1</td>
-            <td className="py-4 text-right font-mono text-xs">₱{invoice.unit_price}</td>
-            <td className="py-4 text-right font-mono font-bold text-sm">₱{invoice.gross_amount}</td>
+            <td className="py-4 text-right font-mono text-xs">{formatPesoAmount(invoice.unit_price)}</td>
+            <td className="py-4 text-right font-mono font-bold text-sm">{formatPesoAmount(invoice.unit_price)}</td>
           </tr>
         </tbody>
       </table>
@@ -107,15 +119,35 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
         
         <div className="flex-1">
           <div className="space-y-3 text-xs mb-4">
-            <div className="flex justify-between"><span style={{ color: Colors.mute }}>Consultation Fee:</span> <span className="font-mono">₱{invoice.unit_price}</span></div>
-            <div className="flex justify-between"><span style={{ color: Colors.mute }}>Discount:</span> <span className="font-mono">₱{invoice.discount}</span></div>
+            {buildFeeLines(invoice).map((line) => (
+              <div key={line.key} className="flex justify-between gap-3">
+                <span style={{ color: Colors.mute }}>{line.label}:</span>
+                <span className="font-mono shrink-0">{formatPesoAmount(line.amount)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between"><span style={{ color: Colors.mute }}>Discount:</span> <span className="font-mono">{formatPesoAmount(invoice.discount)}</span></div>
           </div>
           <div className="flex justify-between items-center border-t border-b-2 py-3" style={{ borderColor: Colors.ink }}>
             <span className="font-bold tracking-wide">TOTAL AMOUNT PAID:</span>
-            <span className="font-mono font-bold text-lg" style={{ color: Colors.green }}>₱{invoice.gross_amount}</span>
+            <span className="font-mono font-bold text-lg" style={{ color: Colors.green }}>{formatPesoAmount(invoice.gross_amount)}</span>
           </div>
         </div>
       </div>
+
+      {/* REFUND linked to this receipt — the original charge stays on record */}
+      {refunded && (
+        <div className="mb-8 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+          <strong>Refunded</strong> — Refund No. {invoice.refund_number || "N/A"}: {formatPesoAmount(invoice.refund_amount)} returned
+          {invoice.refund_processed_at ? ` on ${new Date(invoice.refund_processed_at).toLocaleString()}` : ""}
+          {invoice.refund_method ? ` via ${invoice.refund_method}` : ""}
+          {invoice.refund_reference ? ` (ref ${invoice.refund_reference})` : ""}.
+        </div>
+      )}
+      {refundInProgress && (
+        <div className="mb-8 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <strong>Refund in progress</strong> for this payment.
+        </div>
+      )}
 
       {/* FOOTER */}
       <div className="flex justify-between items-end mt-12 pt-6 border-t" style={{ borderColor: "#e5e7eb" }}>

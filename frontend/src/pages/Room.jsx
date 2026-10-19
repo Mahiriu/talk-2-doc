@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { getAppointmentDetail, startMeet, endMeet, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
+import { getAppointmentDetail, startMeet, endMeet, markPatientNoShow, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, sendAttachment, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -161,6 +161,10 @@ export default function Room() {
     roomUnavailableReason = "Cancellation has been requested for this appointment. Room access is unavailable.";
   } else if (appointment.status === "cancelled" || appointment.status === "canceled_refunded") {
     roomUnavailableReason = "This appointment was cancelled.";
+  } else if (appointment.status === "doctor_no_show") {
+    roomUnavailableReason = "The doctor didn't start this consultation in time, so it was cancelled and refunded.";
+  } else if (appointment.status === "patient_no_show") {
+    roomUnavailableReason = "This consultation was recorded as a patient no-show.";
   } else if (!appointment.is_paid) {
     roomUnavailableReason = "This appointment has not been paid for.";
   }
@@ -211,6 +215,10 @@ export default function Room() {
     setAppointment(await endMeet(appointmentId));
   };
 
+  const handleMarkNoShow = async () => {
+    setAppointment(await markPatientNoShow(appointmentId));
+  };
+
   const handleScribeConsent = async (consent) => {
     setAppointment(await setScribeConsent(appointmentId, consent));
   };
@@ -259,6 +267,11 @@ export default function Room() {
           isDoctor={amDoctor}
           onStartMeet={handleStartMeet}
           onEndMeet={handleEndMeet}
+          onMarkNoShow={handleMarkNoShow}
+          patientJoined={Boolean(appointment.patient_joined_at || appointment.patient_in_call)}
+          noShowAvailableAt={appointment.patient_no_show_available_at}
+          nextAppointmentStart={appointment.next_appointment_start}
+          overrunWarningMinutes={appointment.overrun_warning_minutes}
           messages={messages}
           onSendMessage={handleSendMessage}
           onSendAttachment={handleSendAttachment}

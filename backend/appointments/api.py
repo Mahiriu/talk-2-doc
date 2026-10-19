@@ -11,14 +11,19 @@ from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
 from payments.models import Payment, RefundRequest
-from payments.services import create_refund_request
+from payments.policy import earning_release_delay
+from payments.refunds import open_refund, patient_refund_note
 from telehealth.services import delete_room_for_appointment, delete_scribe_for_appointment
 from .models import Appointment, AppointmentStatusHistory, Review
 from .services import (
     expire_stale_pending_payment,
     expire_stale_pending_confirmation,
+    finish_session,
     get_patient_cancellation_status,
     patient_cancellation_window_open,
+    patient_has_joined,
+    patient_no_show_available_at,
+    run_all_sweeps,
     PATIENT_CANCELLATION_WINDOW_HOURS,
 )
 from .schemas import (
@@ -26,7 +31,7 @@ from .schemas import (
     AppointmentStatusHistoryOutSchema, BookedSlotOutSchema, CallPresenceUpdateSchema, CancellationStatusOutSchema,
     ReviewCreateSchema, ReviewOutSchema, ScribeConsentUpdateSchema, _is_meet_available,
     RejectAppointmentSchema, RescheduleRequestSchema, RescheduleReviewSchema, CancellationRequestSchema, VoidPaymentSchema,
-    AppointmentPresenceOutSchema,
+    AppointmentPresenceOutSchema, RescheduleResponseSchema, RefundReviewRequestSchema,
 )
 
 """
@@ -36,17 +41,23 @@ POST   /                          - patient books an appointment
 GET    /slots/                     - booked time slots for a doctor on a date (for the booking calendar)
 GET    /                          - list my appointments (doctor or patient)
 GET    /presence                  - activity status of both parties for the given appointment ids (?ids=1,2,3)
+POST   /sweeps/run                - staff: run every time-based rule now (expiry, no-shows, auto-complete, payouts, refunds)
 GET    /{id}                      - view one appointment
 POST   /{id}/accept               - doctor accepts initial booking (pending_confirmation -> confirmed)
-POST   /{id}/reject               - doctor rejects initial booking (pending_confirmation -> auto-refund -> canceled_refunded)
+POST   /{id}/reject               - doctor declines initial booking (pending_confirmation -> cancelled, automatic refund)
 POST   /{id}/reschedule-request   - patient requests reschedule (confirmed -> pending_confirmation, is_reschedule=True)
-POST   /{id}/reschedule-review    - doctor accepts or declines reschedule
-POST   /{id}/request-cancellation - patient requests cancellation (confirmed -> cancellation_requested)
-POST   /{id}/void-payment         - doctor approves cancellation & voids payment (cancellation_requested -> canceled_refunded)
-POST   /{id}/decline-cancellation - doctor declines cancellation (cancellation_requested -> confirmed)
-PATCH  /{id}/status                - legacy/admin status update
+POST   /{id}/reschedule-review    - doctor accepts or declines a patient's reschedule
+POST   /{id}/propose-reschedule   - doctor proposes a new time (confirmed -> pending_confirmation, patient answers)
+POST   /{id}/reschedule-response  - patient accepts or declines the doctor's proposed time (decline = automatic refund)
+POST   /{id}/request-cancellation - patient cancels a confirmed booking (inside 24h of booking = automatic refund;
+                                    after that only as an emergency, refund reviewed by an admin)
+POST   /{id}/void-payment         - doctor approves a legacy cancellation request (automatic refund)
+POST   /{id}/decline-cancellation - doctor declines a legacy cancellation request (cancellation_requested -> confirmed)
+PATCH  /{id}/status                - cancel (patient or doctor); refunds follow the same rules as above
 PATCH  /{id}/start-meet            - doctor starts the scheduled meet (confirmed -> in_progress)
-PATCH  /{id}/end-meet               - doctor ends the meet (in_progress -> completed)
+PATCH  /{id}/end-meet               - doctor ends the meet (in_progress -> completed, or patient_no_show if they never joined)
+POST   /{id}/mark-patient-no-show  - doctor records that the patient never joined after the grace period
+POST   /{id}/refund-review         - patient asks an admin to review a no-show or a problem with a completed session
 PATCH  /{id}/scribe-consent         - patient grants/denies AI Scribe permission for this consultation
 PATCH  /{id}/call-presence          - caller reports whether their own call view is currently open
 GET    /{id}/status-history        - view status change history for an appointment
@@ -57,20 +68,42 @@ GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews (paginated
 
 router = Router(auth=JWTAuth())
 
-# Which statuses an appointment can legally move to, from its current status.
+# Which statuses an appointment can legally move to through PATCH /status.
+# Starting and finishing a session only go through start-meet/end-meet (they
+# record who joined), so the payout hold can't be skipped from here.
 ALLOWED_TRANSITIONS = {
     Appointment.Status.PENDING_PAYMENT: {Appointment.Status.CANCELLED},
-    Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.IN_PROGRESS, Appointment.Status.CANCELLED, Appointment.Status.CANCELED_REFUNDED},
-    Appointment.Status.PENDING_CONFIRMATION: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELED_REFUNDED, Appointment.Status.CANCELLED},
-    Appointment.Status.CONFIRMED: {Appointment.Status.CANCELLATION_REQUESTED, Appointment.Status.PENDING_CONFIRMATION, Appointment.Status.IN_PROGRESS, Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
-    Appointment.Status.CANCELLATION_REQUESTED: {Appointment.Status.CANCELED_REFUNDED, Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
-    Appointment.Status.IN_PROGRESS: {Appointment.Status.COMPLETED, Appointment.Status.CANCELLED},
+    Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
+    Appointment.Status.PENDING_CONFIRMATION: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
+    Appointment.Status.CONFIRMED: {Appointment.Status.CANCELLED},
+    Appointment.Status.CANCELLATION_REQUESTED: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
+    Appointment.Status.IN_PROGRESS: {Appointment.Status.CANCELLED},
     Appointment.Status.CANCELLED: set(),
     Appointment.Status.CANCELED_REFUNDED: set(),
     Appointment.Status.COMPLETED: set(),
+    Appointment.Status.DOCTOR_NO_SHOW: set(),
+    Appointment.Status.PATIENT_NO_SHOW: set(),
 }
 
-PATIENT_ALLOWED_NEW_STATUSES = {Appointment.Status.CANCELLED, Appointment.Status.CANCELLATION_REQUESTED}
+PATIENT_ALLOWED_NEW_STATUSES = {Appointment.Status.CANCELLED}
+
+# Outcomes where no consultation took place (shown under the Cancelled tab).
+NOT_HELD_STATUSES = [
+    Appointment.Status.CANCELLED,
+    Appointment.Status.CANCELED_REFUNDED,
+    Appointment.Status.DOCTOR_NO_SHOW,
+    Appointment.Status.PATIENT_NO_SHOW,
+]
+
+
+def _doctor_label(user):
+    return f"Dr. {user.first_name} {user.last_name}".strip()
+
+
+def _has_paid(appointment):
+    return appointment.is_paid or appointment.payments.filter(
+        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
+    ).exists()
 
 def _compute_schedule_end(schedule_date, schedule_time, duration_minutes):
     """Returns (end_date, end_time), allowing the appointment to roll into the next day."""
@@ -302,18 +335,19 @@ REFUND_HIDE_GRACE = timedelta(days=2)
 
 def _hide_settled_cancellations(qs):
     cutoff = timezone.now() - REFUND_HIDE_GRACE
+    # Settled = the money actually went back, not just "approved" (an
+    # automatic refund is approved instantly but may still await a claim).
     return qs.exclude(
-        status__in=[Appointment.Status.CANCELLED, Appointment.Status.CANCELED_REFUNDED],
-        refund_request__status=RefundRequest.Status.APPROVED,
-        refund_request__reviewed_at__lt=cutoff,
+        status__in=NOT_HELD_STATUSES,
+        refund_request__disbursement_status=RefundRequest.DisbursementStatus.REFUNDED,
+        refund_request__processed_at__lt=cutoff,
     )
 
 
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
 def list_appointments(request, patient_id: int = None, search: str = None, status: str = None, tab: str = None):
-    expire_stale_pending_payment()
-    expire_stale_pending_confirmation()
+    run_all_sweeps()
     # Status filters accept a single value or a comma-separated list (e.g.
     # "pending,confirmed") so the frontend can group statuses into buckets.
     statuses = [s for s in status.split(",") if s] if status else None
@@ -323,7 +357,9 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
         qs = Appointment.objects.select_related("doctor__user", "patient__user", "refund_request", "scribe_transcript").filter(
             doctor__user=request.user
         ).filter(
-            Q(is_paid=True) | Q(payments__status__in=[Payment.Status.PAID, Payment.Status.REFUNDED]) | Q(status=Appointment.Status.CANCELED_REFUNDED)
+            Q(is_paid=True)
+            | Q(payments__status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED])
+            | Q(status=Appointment.Status.CANCELED_REFUNDED)
         ).distinct()
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
@@ -379,12 +415,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
         qs = qs.filter(status=Appointment.Status.COMPLETED)
         return qs.order_by("-updated_at", "-schedule_date", "-schedule_time")
     elif tab == "cancelled":
-        qs = qs.filter(
-            status__in=[
-                Appointment.Status.CANCELLED,
-                Appointment.Status.CANCELED_REFUNDED,
-            ]
-        )
+        qs = qs.filter(status__in=NOT_HELD_STATUSES)
         return qs.order_by("-updated_at", "-schedule_date", "-schedule_time")
     else:
         qs = _hide_settled_cancellations(qs)
@@ -407,6 +438,15 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 # to the caller's own appointments, so presence is only ever visible to the
 # other party of a booking. NOTE: must stay registered before "/{id}" below,
 # which would otherwise swallow "presence" as an id.
+@router.post("/sweeps/run")
+def run_sweeps_now(request):
+    """Staff/testing: apply every time-based rule immediately instead of
+    waiting for someone to load an appointment page."""
+    if request.user.role != "staff":
+        raise HttpError(403, "Only staff can run the sweeps")
+    return run_all_sweeps()
+
+
 MAX_PRESENCE_IDS = 100
 
 @router.get("/presence", response=list[AppointmentPresenceOutSchema])
@@ -422,7 +462,9 @@ def list_appointment_presence(request, ids: str = ""):
 
 @router.get("/{id}", response=AppointmentDetailOutSchema)
 def get_appointment(request, id: int):
-    expire_stale_pending_confirmation()
+    # The waiting patient polls this, so a doctor who doesn't show is caught
+    # (and the patient refunded) without anyone else opening the app.
+    run_all_sweeps()
     qs = Appointment.objects.select_related(
         "doctor__user",
         "patient__user",
@@ -486,9 +528,8 @@ def accept_appointment(request, id: int):
 
 @router.post("/{id}/reject", response=AppointmentDetailOutSchema)
 def reject_appointment(request, id: int, data: RejectAppointmentSchema):
-    """Step 2 Path B: Doctor rejects initial appointment booking.
-    Creates a pending refund request (if appointment is paid) for admin review,
-    and sets appointment status to CANCELLED."""
+    """Step 2 Path B: Doctor declines the initial booking. The patient isn't
+    at fault, so a paid booking is refunded automatically."""
     if request.user.role != "doctor":
         raise HttpError(403, "Only doctors can reject appointments")
     appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
@@ -501,21 +542,10 @@ def reject_appointment(request, id: int, data: RejectAppointmentSchema):
 
     reason = data.reason or "Doctor unavailable at scheduled time"
 
-    refund_request = None
-    has_paid_payment = appointment.payments.filter(
-        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
-    ).exists()
-    if appointment.is_paid or has_paid_payment:
-        refund_request = create_refund_request(
-            appointment,
-            reason=f"Doctor declined appointment: {reason}",
-            cancelled_by=RefundRequest.CancelledBy.DOCTOR,
-            reason_code=RefundRequest.ReasonCode.DOCTOR_DECLINED,
-        )
-
     old_status = appointment.status
     appointment.status = Appointment.Status.CANCELLED
     appointment.cancellation_reason = reason
+    appointment.cancelled_by = Appointment.Party.DOCTOR
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
@@ -526,36 +556,22 @@ def reject_appointment(request, id: int, data: RejectAppointmentSchema):
         reason=f"Doctor declined appointment: {reason}",
     )
 
-    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
-    if refund_request:
-        patient_body = (
-            f"{doctor_label} was unable to accept your appointment on {appointment.schedule_date}. "
-            f"A refund request has been created and is pending admin approval."
-        )
-    else:
-        patient_body = f"{doctor_label} was unable to accept your appointment on {appointment.schedule_date}."
+    refund_request = open_refund(
+        appointment,
+        reason=f"Doctor declined appointment: {reason}",
+        reason_code=RefundRequest.ReasonCode.DOCTOR_DECLINED,
+        cancelled_by=RefundRequest.CancelledBy.DOCTOR,
+    )
 
     notify(
         recipient=appointment.patient.user,
         notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
         title="Appointment declined",
-        body=patient_body,
+        body=f"{_doctor_label(request.user)} was unable to accept your appointment on {appointment.schedule_date}. {patient_refund_note(refund_request)}".strip(),
         link="/appointments",
         is_urgent=True,
     )
-
-    if refund_request:
-        fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
-        for staff_user in User.objects.filter(role=User.Role.STAFF):
-            notify(
-                recipient=staff_user,
-                notification_type=Notification.NotificationType.REFUND_REQUESTED,
-                title="Refund requested (Doctor declined)",
-                body=f"{doctor_label} declined appointment #{appointment.id} with {appointment.patient.user.get_full_name()}. Refund of {fee_label} is pending review.",
-                link=f"/admin-refunds/{refund_request.id}",
-                is_urgent=True,
-            )
-
+    appointment.refresh_from_db()
     return appointment
 
 
@@ -572,16 +588,7 @@ def request_reschedule(request, id: int, data: RescheduleRequestSchema):
     if appointment.status != Appointment.Status.CONFIRMED:
         raise HttpError(400, "Only confirmed appointments can be rescheduled")
 
-    doctor = appointment.doctor
-    rate = appointment.consultation_rate
-    duration = rate.duration_minutes if rate else appointment.duration_minutes
-    end_date, end_time = _compute_schedule_end(data.schedule_date, data.schedule_time, duration)
-
-    if not _is_doctor_available(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
-        raise HttpError(400, "Doctor is not available at the selected date/time")
-
-    if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time, exclude_appointment_id=appointment.id):
-        raise HttpError(409, "This time slot is already booked")
+    _check_new_slot(appointment, data.schedule_date, data.schedule_time)
 
     old_status = appointment.status
     appointment.status = Appointment.Status.PENDING_CONFIRMATION
@@ -589,6 +596,7 @@ def request_reschedule(request, id: int, data: RescheduleRequestSchema):
     appointment.reschedule_date = data.schedule_date
     appointment.reschedule_time = data.schedule_time
     appointment.reschedule_reason = data.reason
+    appointment.reschedule_requested_by = Appointment.Party.PATIENT
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
@@ -612,9 +620,43 @@ def request_reschedule(request, id: int, data: RescheduleRequestSchema):
     return appointment
 
 
+def _check_new_slot(appointment, new_date, new_time):
+    doctor = appointment.doctor
+    rate = appointment.consultation_rate
+    duration = rate.duration_minutes if rate else appointment.duration_minutes
+    end_date, end_time = _compute_schedule_end(new_date, new_time, duration)
+    new_start = timezone.make_aware(datetime.combine(new_date, new_time), timezone.get_current_timezone())
+    if new_start <= timezone.now():
+        raise HttpError(400, "Pick a time in the future")
+    if not _is_doctor_available(doctor, new_date, new_time, end_date, end_time):
+        raise HttpError(400, "Doctor is not available at the selected date/time")
+    if _has_conflict(doctor, new_date, new_time, end_date, end_time, exclude_appointment_id=appointment.id):
+        raise HttpError(409, "This time slot is already booked")
+    return end_date, end_time
+
+
+def _move_to_reschedule_slot(appointment):
+    """Moves a confirmed appointment onto its pending reschedule slot."""
+    old_date, old_time = appointment.schedule_date, appointment.schedule_time
+    appointment.schedule_date = appointment.reschedule_date
+    appointment.schedule_time = appointment.reschedule_time
+    _clear_reschedule(appointment)
+    appointment.status = Appointment.Status.CONFIRMED
+    appointment.save()
+    return old_date, old_time
+
+
+def _clear_reschedule(appointment):
+    appointment.reschedule_date = None
+    appointment.reschedule_time = None
+    appointment.is_reschedule = False
+    appointment.reschedule_reason = ""
+    appointment.reschedule_requested_by = ""
+
+
 @router.post("/{id}/reschedule-review", response=AppointmentDetailOutSchema)
 def review_reschedule(request, id: int, data: RescheduleReviewSchema):
-    """Step 3 Branch 1 Doctor Review:
+    """Step 3 Branch 1 Doctor Review (patient-requested reschedules):
     - If Accept: UPDATE SLOT & CONFIRM. Old slot frees up, new slot locks in.
     - If Reject: REVERT TO ORIGINAL SLOT. Booking stays valid at original time."""
     if request.user.role != "doctor":
@@ -624,9 +666,11 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
         raise HttpError(404, "Appointment not found")
     if appointment.status != Appointment.Status.PENDING_CONFIRMATION or not appointment.is_reschedule:
         raise HttpError(400, "No pending reschedule request found for this appointment")
+    if appointment.reschedule_requested_by == Appointment.Party.DOCTOR:
+        raise HttpError(400, "You proposed this new time; the patient has to answer it")
 
     doctor = appointment.doctor
-    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    doctor_label = _doctor_label(request.user)
 
     if data.decision == "accept":
         rate = appointment.consultation_rate
@@ -636,19 +680,8 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
         if _has_conflict(doctor, appointment.reschedule_date, appointment.reschedule_time, end_date, end_time, exclude_appointment_id=appointment.id):
             raise HttpError(409, "The requested time slot has already been taken by another booking")
 
-        old_date = appointment.schedule_date
-        old_time = appointment.schedule_time
-        new_date = appointment.reschedule_date
-        new_time = appointment.reschedule_time
-
-        appointment.schedule_date = new_date
-        appointment.schedule_time = new_time
-        appointment.reschedule_date = None
-        appointment.reschedule_time = None
-        appointment.is_reschedule = False
-        appointment.reschedule_reason = ""
-        appointment.status = Appointment.Status.CONFIRMED
-        appointment.save()
+        old_date, old_time = _move_to_reschedule_slot(appointment)
+        new_date, new_time = appointment.schedule_date, appointment.schedule_time
 
         AppointmentStatusHistory.objects.create(
             appointment=appointment,
@@ -671,10 +704,7 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
     elif data.decision == "reject":
         rejected_date = appointment.reschedule_date
         rejected_time = appointment.reschedule_time
-        appointment.reschedule_date = None
-        appointment.reschedule_time = None
-        appointment.is_reschedule = False
-        appointment.reschedule_reason = ""
+        _clear_reschedule(appointment)
         appointment.status = Appointment.Status.CONFIRMED
         appointment.save()
 
@@ -700,53 +730,201 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
     return appointment
 
 
-@router.post("/{id}/request-cancellation", response=AppointmentDetailOutSchema)
-def request_cancellation(request, id: int, data: CancellationRequestSchema):
-    """Step 3 Branch 2: Patient requests cancellation from CONFIRMED.
-    Status updates to CANCELLATION_REQUESTED."""
-    if request.user.role != "patient":
-        raise HttpError(403, "Only patients can request cancellation")
-    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+@router.post("/{id}/propose-reschedule", response=AppointmentDetailOutSchema)
+def propose_reschedule(request, id: int, data: RescheduleRequestSchema):
+    """Doctor proposes a new time for a confirmed appointment. The patient
+    accepts (payment carries over) or declines (treated as the doctor
+    cancelling: automatic full refund). Unanswered by the earlier of the two
+    times, it's cancelled and refunded the same way."""
+    if request.user.role != "doctor":
+        raise HttpError(403, "Only doctors can propose a new time")
+    appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
     if appointment is None:
         raise HttpError(404, "Appointment not found")
     if appointment.status != Appointment.Status.CONFIRMED:
-        raise HttpError(400, "Only confirmed appointments can have cancellation requested")
-    if not (data.reason or "").strip():
-        raise HttpError(400, "A cancellation reason is required")
+        raise HttpError(400, "Only confirmed appointments can be rescheduled")
 
-    _ensure_patient_can_cancel(appointment)
+    _check_new_slot(appointment, data.schedule_date, data.schedule_time)
 
-    old_status = appointment.status
-    appointment.status = Appointment.Status.CANCELLATION_REQUESTED
-    appointment.cancellation_reason = data.reason
+    appointment.status = Appointment.Status.PENDING_CONFIRMATION
+    appointment.is_reschedule = True
+    appointment.reschedule_date = data.schedule_date
+    appointment.reschedule_time = data.schedule_time
+    appointment.reschedule_reason = data.reason
+    appointment.reschedule_requested_by = Appointment.Party.DOCTOR
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
         changed_by=request.user,
-        old_status=old_status,
-        new_status=Appointment.Status.CANCELLATION_REQUESTED,
-        reason=data.reason,
+        old_status=Appointment.Status.CONFIRMED,
+        new_status=Appointment.Status.PENDING_CONFIRMATION,
+        reason=f"Doctor proposed a new time: {data.schedule_date} {data.schedule_time}. Note: {data.reason}",
     )
 
-    patient_name = request.user.get_full_name()
+    time_str = data.schedule_time.strftime("%I:%M %p").lstrip("0")
     notify(
-        recipient=appointment.doctor.user,
-        notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-        title="Cancellation Requested",
-        body=f"{patient_name} requested cancellation for appointment on {appointment.schedule_date}. Reason: {data.reason}. Please review inside your clinic portal to void payment.",
+        recipient=appointment.patient.user,
+        notification_type=Notification.NotificationType.APPOINTMENT_REQUEST,
+        title="Your doctor proposed a new time",
+        body=(
+            f"{_doctor_label(request.user)} asked to move your appointment to {data.schedule_date} at {time_str}. "
+            "Accept it, or decline for a full refund."
+        ),
         link="/appointments",
         is_urgent=True,
     )
     return appointment
 
 
+@router.post("/{id}/reschedule-response", response=AppointmentDetailOutSchema)
+def respond_to_reschedule(request, id: int, data: RescheduleResponseSchema):
+    """Patient answers a doctor-proposed new time."""
+    if request.user.role != "patient":
+        raise HttpError(403, "Only the patient can answer a proposed time")
+    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+    if not (
+        appointment.status == Appointment.Status.PENDING_CONFIRMATION
+        and appointment.is_reschedule
+        and appointment.reschedule_requested_by == Appointment.Party.DOCTOR
+    ):
+        raise HttpError(400, "There's no proposed time from your doctor to answer")
+
+    doctor_user = appointment.doctor.user
+    patient_name = request.user.get_full_name()
+
+    if data.decision == "accept":
+        rate = appointment.consultation_rate
+        duration = rate.duration_minutes if rate else appointment.duration_minutes
+        end_date, end_time = _compute_schedule_end(appointment.reschedule_date, appointment.reschedule_time, duration)
+        if _has_conflict(appointment.doctor, appointment.reschedule_date, appointment.reschedule_time, end_date, end_time, exclude_appointment_id=appointment.id):
+            raise HttpError(409, "That time has since been taken. Please decline and book again.")
+
+        old_date, old_time = _move_to_reschedule_slot(appointment)
+        AppointmentStatusHistory.objects.create(
+            appointment=appointment,
+            changed_by=request.user,
+            old_status=Appointment.Status.PENDING_CONFIRMATION,
+            new_status=Appointment.Status.CONFIRMED,
+            reason=f"Patient accepted the doctor's new time: {old_date} {old_time} -> {appointment.schedule_date} {appointment.schedule_time}",
+        )
+        log_activity(request.user, ActivityLog.Action.RESCHEDULED_APPOINTMENT, f"Rescheduled with {_doctor_label(doctor_user)}")
+        notify(
+            recipient=doctor_user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
+            title="New time accepted",
+            body=f"{patient_name} accepted your proposed time: {appointment.schedule_date} at {appointment.schedule_time.strftime('%I:%M %p').lstrip('0')}.",
+            link="/appointments",
+            is_urgent=True,
+        )
+        return appointment
+
+    if data.decision != "reject":
+        raise HttpError(400, "Decision must be 'accept' or 'reject'")
+
+    reason = (data.reason or "").strip() or "Patient declined the doctor's proposed new time"
+    _clear_reschedule(appointment)
+    appointment.status = Appointment.Status.CANCELLED
+    appointment.cancellation_reason = reason
+    appointment.cancelled_by = Appointment.Party.DOCTOR
+    appointment.save()
+    AppointmentStatusHistory.objects.create(
+        appointment=appointment,
+        changed_by=request.user,
+        old_status=Appointment.Status.PENDING_CONFIRMATION,
+        new_status=Appointment.Status.CANCELLED,
+        reason=reason,
+    )
+    refund_request = open_refund(
+        appointment,
+        reason=reason,
+        reason_code=RefundRequest.ReasonCode.DOCTOR_RESCHEDULE_DECLINED,
+        cancelled_by=RefundRequest.CancelledBy.DOCTOR,
+    )
+    notify(
+        recipient=doctor_user,
+        notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        title="Proposed time declined",
+        body=f"{patient_name} declined your proposed new time, so the appointment was cancelled and refunded.",
+        link="/appointments?tab=cancelled",
+        is_urgent=True,
+    )
+    appointment.refresh_from_db()
+    return appointment
+
+
+@router.post("/{id}/request-cancellation", response=AppointmentDetailOutSchema)
+def request_cancellation(request, id: int, data: CancellationRequestSchema):
+    """Step 3 Branch 2: Patient cancels a confirmed booking.
+    - Within 24 hours of booking (and under the monthly limit): cancelled at
+      once and refunded automatically — no doctor approval step.
+    - After that, only as an emergency: cancelled, and the refund goes to an
+      admin for review."""
+    if request.user.role != "patient":
+        raise HttpError(403, "Only patients can request cancellation")
+    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+    if appointment.status != Appointment.Status.CONFIRMED:
+        raise HttpError(400, "Only confirmed appointments can be cancelled here")
+    if not (data.reason or "").strip():
+        raise HttpError(400, "A cancellation reason is required")
+
+    emergency = bool(data.emergency) and not patient_cancellation_window_open(appointment)
+    if emergency:
+        reason_code = RefundRequest.ReasonCode.PATIENT_EMERGENCY
+    else:
+        _ensure_patient_can_cancel(appointment)
+        reason_code = RefundRequest.ReasonCode.PATIENT_CANCELLED
+
+    old_status = appointment.status
+    appointment.status = Appointment.Status.CANCELLED
+    appointment.cancellation_reason = data.reason
+    appointment.cancelled_by = Appointment.Party.PATIENT
+    appointment.save()
+    delete_scribe_for_appointment(appointment)
+
+    AppointmentStatusHistory.objects.create(
+        appointment=appointment,
+        changed_by=request.user,
+        old_status=old_status,
+        new_status=Appointment.Status.CANCELLED,
+        reason=f"{'Emergency cancellation' if emergency else 'Patient cancelled'}: {data.reason}",
+    )
+
+    refund_request = open_refund(
+        appointment,
+        reason=data.reason,
+        reason_code=reason_code,
+        cancelled_by=RefundRequest.CancelledBy.PATIENT,
+    )
+
+    notify(
+        recipient=appointment.doctor.user,
+        notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        title="Emergency cancellation" if emergency else "Appointment cancelled",
+        body=f"{request.user.get_full_name()} cancelled their appointment on {appointment.schedule_date}. Reason: {data.reason}"[:500],
+        link="/appointments?tab=cancelled",
+        is_urgent=True,
+    )
+    notify(
+        recipient=request.user,
+        notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        title="Appointment cancelled",
+        body=f"Your appointment on {appointment.schedule_date} was cancelled. {patient_refund_note(refund_request)}".strip(),
+        link="/appointments?tab=cancelled",
+    )
+    appointment.refresh_from_db()
+    return appointment
+
+
 @router.post("/{id}/void-payment", response=AppointmentDetailOutSchema)
 def void_payment(request, id: int, data: VoidPaymentSchema):
-    """Step 3 Branch 2 Doctor Review:
-    Doctor reviews cancellation request inside clinic portal and clicks Void Payment.
-    Submits a pending refund request for admin approval.
-    Status: CANCELLED."""
+    """Doctor approves a cancellation request made before patients could
+    cancel directly (CANCELLATION_REQUESTED), or cancels a confirmed booking
+    themselves. Either way the patient is refunded automatically."""
     if request.user.role != "doctor":
         raise HttpError(403, "Only doctors can void payment")
     appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
@@ -756,26 +934,18 @@ def void_payment(request, id: int, data: VoidPaymentSchema):
         raise HttpError(400, f"Cannot void payment for appointment in status '{appointment.status}'")
 
     reason = appointment.cancellation_reason or data.notes or "Doctor voided payment upon cancellation"
-
-    refund_request = None
-    has_paid_payment = appointment.payments.filter(
-        status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
-    ).exists()
-    if appointment.is_paid or has_paid_payment:
-        # Voiding from CONFIRMED (no patient request on file) is the doctor
-        # cancelling on their own; otherwise the patient asked first.
-        if appointment.status == Appointment.Status.CANCELLATION_REQUESTED:
-            cancelled_by = RefundRequest.CancelledBy.PATIENT
-            reason_code = RefundRequest.ReasonCode.PATIENT_CANCELLATION_APPROVED
-        else:
-            cancelled_by = RefundRequest.CancelledBy.DOCTOR
-            reason_code = RefundRequest.ReasonCode.DOCTOR_CANCELLED
-        refund_request = create_refund_request(
-            appointment, reason=reason, cancelled_by=cancelled_by, reason_code=reason_code
-        )
+    # Voiding from CONFIRMED (no patient request on file) is the doctor
+    # cancelling on their own; otherwise the patient asked first.
+    if appointment.status == Appointment.Status.CANCELLATION_REQUESTED:
+        cancelled_by = RefundRequest.CancelledBy.PATIENT
+        reason_code = RefundRequest.ReasonCode.PATIENT_CANCELLATION_APPROVED
+    else:
+        cancelled_by = RefundRequest.CancelledBy.DOCTOR
+        reason_code = RefundRequest.ReasonCode.DOCTOR_CANCELLED
 
     old_status = appointment.status
     appointment.status = Appointment.Status.CANCELLED
+    appointment.cancelled_by = cancelled_by
     appointment.save()
 
     AppointmentStatusHistory.objects.create(
@@ -786,36 +956,17 @@ def void_payment(request, id: int, data: VoidPaymentSchema):
         reason=f"Doctor approved cancellation: {reason}",
     )
 
-    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
-    if refund_request:
-        patient_body = (
-            f"{doctor_label} approved your cancellation. "
-            f"A refund request has been created and is pending admin approval."
-        )
-    else:
-        patient_body = f"{doctor_label} approved your cancellation."
+    refund_request = open_refund(appointment, reason=reason, reason_code=reason_code, cancelled_by=cancelled_by)
 
     notify(
         recipient=appointment.patient.user,
         notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
         title="Cancellation approved",
-        body=patient_body,
+        body=f"{_doctor_label(request.user)} approved your cancellation. {patient_refund_note(refund_request)}".strip(),
         link="/appointments",
         is_urgent=True,
     )
-
-    if refund_request:
-        fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
-        for staff_user in User.objects.filter(role=User.Role.STAFF):
-            notify(
-                recipient=staff_user,
-                notification_type=Notification.NotificationType.REFUND_REQUESTED,
-                title="Refund requested (Doctor approved cancellation)",
-                body=f"{doctor_label} approved cancellation for appointment #{appointment.id} with {appointment.patient.user.get_full_name()}. Refund of {fee_label} is pending review.",
-                link=f"/admin-refunds/{refund_request.id}",
-                is_urgent=True,
-            )
-
+    appointment.refresh_from_db()
     return appointment
 
 
@@ -861,18 +1012,26 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
     else:
         raise HttpError(403, "Only doctors and patients can update appointment status")
-    
+
     if appointment is None:
         raise HttpError(404, "Appointment not found")
-    
+
     old_status = appointment.status
     new_status = data.status
 
+    if new_status == Appointment.Status.COMPLETED:
+        raise HttpError(400, "End the consultation from the call to mark it completed")
+    if new_status == Appointment.Status.IN_PROGRESS:
+        raise HttpError(400, "Start the consultation from the call")
+
     if new_status not in ALLOWED_TRANSITIONS.get(old_status, set()):
         raise HttpError(400, f"Cannot change status from '{old_status}' to '{new_status}'")
-    
+
     if request.user.role == "patient" and new_status not in PATIENT_ALLOWED_NEW_STATUSES:
         raise HttpError(403, "Patients can only cancel appointments")
+
+    if request.user.role == "patient" and old_status == Appointment.Status.IN_PROGRESS:
+        raise HttpError(400, "A consultation that has already started can't be cancelled. Leave the call instead, or ask for a review afterwards if something went wrong.")
 
     if (
         new_status == Appointment.Status.CANCELLED
@@ -897,19 +1056,12 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
     if new_status == Appointment.Status.CANCELLED and not data.reason:
         raise HttpError(400, "A cancellation reason is required")
 
-    # Cancelling a paid consultation creates a pending refund request
-    # for admin review.
-    is_cancelling_paid = (
-        new_status == Appointment.Status.CANCELLED
-        and (
-            appointment.is_paid
-            or appointment.payments.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]).exists()
-        )
-    )
+    is_cancelling_paid = new_status == Appointment.Status.CANCELLED and _has_paid(appointment)
 
     appointment.status = new_status
     if new_status == Appointment.Status.CANCELLED:
         appointment.cancellation_reason = data.reason
+        appointment.cancelled_by = Appointment.Party.PATIENT if request.user.role == "patient" else Appointment.Party.DOCTOR
     appointment.save()
 
     if new_status == Appointment.Status.CANCELLED:
@@ -918,6 +1070,16 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
             delete_room_for_appointment(appointment)
         delete_scribe_for_appointment(appointment)
 
+    AppointmentStatusHistory.objects.create(
+        appointment=appointment,
+        changed_by=request.user,
+        old_status=old_status,
+        new_status=new_status,
+        reason=data.reason,
+    )
+
+    # A patient cancelling inside their window, or a doctor cancelling, is
+    # refunded automatically (see payments.refunds).
     refund_request = None
     if is_cancelling_paid:
         refund_reason_text = data.refund_reason or data.reason or f"{request.user.role.capitalize()} cancelled appointment"
@@ -927,17 +1089,9 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         else:
             cancelled_by = RefundRequest.CancelledBy.DOCTOR
             reason_code = RefundRequest.ReasonCode.DOCTOR_CANCELLED
-        refund_request = create_refund_request(
-            appointment, refund_reason_text, cancelled_by=cancelled_by, reason_code=reason_code
+        refund_request = open_refund(
+            appointment, reason=refund_reason_text, reason_code=reason_code, cancelled_by=cancelled_by
         )
-
-    AppointmentStatusHistory.objects.create(
-        appointment=appointment,
-        changed_by=request.user,
-        old_status=old_status,
-        new_status=new_status,
-        reason=data.reason,
-    )
 
     if new_status == Appointment.Status.CANCELLED:
         if request.user.role == "patient":
@@ -951,38 +1105,24 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 is_urgent=True,
             )
         else:
-            actor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
             notify(
                 recipient=appointment.patient.user,
                 notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
                 title="Appointment cancelled",
-                body=f"{actor_label} cancelled your appointment on {appointment.schedule_date}.",
+                body=f"{_doctor_label(request.user)} cancelled your appointment on {appointment.schedule_date}. {patient_refund_note(refund_request)}".strip(),
                 link="/appointments",
                 is_urgent=True,
             )
-
-        if refund_request:
-            actor_label = request.user.get_full_name()
-            fee_label = f"₱{refund_request.amount}" if refund_request.currency == "PHP" else f"{refund_request.currency} {refund_request.amount}"
-            for staff_user in User.objects.filter(role=User.Role.STAFF):
-                notify(
-                    recipient=staff_user,
-                    notification_type=Notification.NotificationType.REFUND_REQUESTED,
-                    title="Refund requested",
-                    body=f"Appointment #{appointment.id} was cancelled by {actor_label}. Refund of {fee_label} is pending review.",
-                    link=f"/admin-refunds/{refund_request.id}",
-                    is_urgent=True,
-                )
     elif new_status == Appointment.Status.CONFIRMED and request.user.role == "doctor":
-        doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
         notify(
             recipient=appointment.patient.user,
             notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
             title="Appointment confirmed",
-            body=f"{doctor_label} confirmed your appointment on {appointment.schedule_date}.",
+            body=f"{_doctor_label(request.user)} confirmed your appointment on {appointment.schedule_date}.",
             link="/appointments",
         )
 
+    appointment.refresh_from_db()
     return appointment
 
 @router.patch("/{id}/start-meet", response=AppointmentDetailOutSchema)
@@ -1007,8 +1147,11 @@ def start_meet(request, id: int):
         raise HttpError(400, "It's not yet time for this appointment")
 
     old_status = appointment.status
+    now = timezone.now()
     appointment.status = Appointment.Status.IN_PROGRESS
-    appointment.meeting_started_at = timezone.now()
+    appointment.meeting_started_at = now
+    if appointment.doctor_joined_at is None:
+        appointment.doctor_joined_at = now
     appointment.save()
     delete_scribe_for_appointment(appointment)
 
@@ -1020,12 +1163,11 @@ def start_meet(request, id: int):
         reason="Meeting started",
     )
 
-    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
     notify(
         recipient=appointment.patient.user,
         notification_type=Notification.NotificationType.MEET_STARTED,
         title="Consultation started",
-        body=f"{doctor_label} started your consultation — join now.",
+        body=f"{_doctor_label(request.user)} started your consultation — join now.",
         link=f"/room/{appointment.id}",
         is_urgent=True,
     )
@@ -1033,6 +1175,10 @@ def start_meet(request, id: int):
 
 @router.patch("/{id}/end-meet", response=AppointmentDetailOutSchema)
 def end_meet(request, id: int):
+    """Ends the session. It only counts as COMPLETED (and releases the
+    doctor's payout after the review window) if the patient actually joined;
+    if they never did, it's recorded as a patient no-show — allowed only once
+    the grace period after the start time has passed."""
     if request.user.role != "doctor":
         raise HttpError(403, "Only the doctor can end the meet")
 
@@ -1043,30 +1189,119 @@ def end_meet(request, id: int):
     if appointment.status != Appointment.Status.IN_PROGRESS:
         raise HttpError(400, "This meeting is not in progress")
 
-    appointment.status = Appointment.Status.COMPLETED
-    # The meeting is over for both sides regardless of who was still marked
-    # present, so their call views should read as "not in call" once it ends.
-    appointment.doctor_in_call = False
-    appointment.patient_in_call = False
-    appointment.save()
-    delete_room_for_appointment(appointment)
+    if not patient_has_joined(appointment) and timezone.now() < patient_no_show_available_at(appointment):
+        available = timezone.localtime(patient_no_show_available_at(appointment)).strftime("%I:%M %p").lstrip("0")
+        raise HttpError(
+            400,
+            f"The patient hasn't joined yet. Please wait — if they still haven't joined by {available}, "
+            "ending the call records it as a patient no-show.",
+        )
+
+    finish_session(appointment, changed_by=request.user)
+    _notify_session_outcome(appointment, request.user)
+    return appointment
+
+
+@router.post("/{id}/mark-patient-no-show", response=AppointmentDetailOutSchema)
+def mark_patient_no_show(request, id: int):
+    """The doctor started the session and waited out the grace period; the
+    patient never joined. No refund (the patient may ask for a review), and
+    the doctor's earning is released after the review window."""
+    if request.user.role != "doctor":
+        raise HttpError(403, "Only the doctor can mark a no-show")
+    appointment = Appointment.objects.filter(id=id, doctor__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+    if appointment.status != Appointment.Status.IN_PROGRESS:
+        raise HttpError(400, "Start the consultation and wait in the call before marking a no-show")
+    if patient_has_joined(appointment):
+        raise HttpError(400, "The patient joined this consultation, so it can't be marked a no-show")
+    if timezone.now() < patient_no_show_available_at(appointment):
+        available = timezone.localtime(patient_no_show_available_at(appointment)).strftime("%I:%M %p").lstrip("0")
+        raise HttpError(400, f"You can mark a no-show from {available}, once the grace period is over")
+
+    finish_session(appointment, changed_by=request.user, reason="Doctor marked the patient as a no-show")
+    _notify_session_outcome(appointment, request.user)
+    return appointment
+
+
+def _notify_session_outcome(appointment, doctor_user):
+    doctor_label = _doctor_label(doctor_user)
+    if appointment.status == Appointment.Status.COMPLETED:
+        notify(
+            recipient=appointment.patient.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_COMPLETED,
+            title="Consultation ended",
+            body=f"Your consultation with {doctor_label} has ended.",
+            link="/appointments",
+        )
+        return
+    hours = int(earning_release_delay().total_seconds() // 3600)
+    notify(
+        recipient=appointment.patient.user,
+        notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        title="Missed consultation",
+        body=(
+            f"You didn't join your {appointment.schedule_date} consultation with {doctor_label}, so it was recorded as "
+            f"a no-show and the fee isn't refundable. If you had an emergency or a technical problem, you can ask "
+            f"for a review from Appointments within {hours} hours."
+        ),
+        link="/appointments?tab=cancelled",
+        is_urgent=True,
+    )
+
+
+@router.post("/{id}/refund-review", response=AppointmentDetailOutSchema)
+def request_refund_review(request, id: int, data: RefundReviewRequestSchema):
+    """Patient asks an admin to review a patient no-show (e.g. an emergency)
+    or a problem with a completed session. Only inside the review window,
+    while the doctor's earning is still on hold — so an approved refund
+    never has to be clawed back from a payout."""
+    if request.user.role != "patient":
+        raise HttpError(403, "Only the patient can ask for a review")
+    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    if appointment is None:
+        raise HttpError(404, "Appointment not found")
+    if appointment.status not in (Appointment.Status.PATIENT_NO_SHOW, Appointment.Status.COMPLETED):
+        raise HttpError(400, "A review can only be asked for a missed or completed consultation")
+    if hasattr(appointment, "refund_request"):
+        raise HttpError(409, "A refund has already been requested for this appointment")
+    if not (data.reason or "").strip():
+        raise HttpError(400, "Tell us what happened")
+    ended = appointment.meeting_ended_at or appointment.updated_at
+    if timezone.now() > ended + earning_release_delay():
+        raise HttpError(400, "The review window for this consultation has closed")
+
+    reason_code = (
+        RefundRequest.ReasonCode.NO_SHOW_APPEAL
+        if appointment.status == Appointment.Status.PATIENT_NO_SHOW
+        else RefundRequest.ReasonCode.SESSION_ISSUE
+    )
+    refund_request = open_refund(
+        appointment,
+        reason=data.reason.strip(),
+        reason_code=reason_code,
+        cancelled_by="",
+        automatic=False,
+    )
+    if refund_request is None:
+        raise HttpError(400, "There is no payment on this appointment to review")
 
     AppointmentStatusHistory.objects.create(
         appointment=appointment,
         changed_by=request.user,
-        old_status=Appointment.Status.IN_PROGRESS,
+        old_status=appointment.status,
         new_status=appointment.status,
-        reason="Meeting ended",
+        reason=f"Patient asked for a refund review: {data.reason.strip()}",
     )
-
-    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
     notify(
-        recipient=appointment.patient.user,
-        notification_type=Notification.NotificationType.APPOINTMENT_COMPLETED,
-        title="Consultation ended",
-        body=f"Your consultation with {doctor_label} has ended.",
+        recipient=appointment.doctor.user,
+        notification_type=Notification.NotificationType.REFUND_REQUESTED,
+        title="Refund review requested",
+        body=f"{request.user.get_full_name()} asked for a review of the {appointment.schedule_date} consultation. Its payout is on hold until an admin decides.",
         link="/appointments",
     )
+    appointment.refresh_from_db()
     return appointment
 
 @router.patch("/{id}/scribe-consent", response=AppointmentDetailOutSchema)
@@ -1122,10 +1357,17 @@ def set_call_presence(request, id: int, data: CallPresenceUpdateSchema):
         # lingering true after the meeting has ended or been cancelled.
         return appointment
 
+    # The first time each side really opens the call is kept as evidence for
+    # the no-show / completed decision.
+    now = timezone.now()
     if request.user.role == "doctor":
         appointment.doctor_in_call = data.in_call
+        if data.in_call and appointment.doctor_joined_at is None:
+            appointment.doctor_joined_at = now
     else:
         appointment.patient_in_call = data.in_call
+        if data.in_call and appointment.patient_joined_at is None:
+            appointment.patient_joined_at = now
     appointment.save()
     return appointment
 

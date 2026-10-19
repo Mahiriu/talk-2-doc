@@ -19,6 +19,40 @@ export const startCheckout = async (appointmentId) => {
   }
 };
 
+// GET the payment mode ("test" | "simulation" | "live") for the test-mode
+// banner. Public, no login needed.
+export const getPaymentsConfig = async () => {
+  try {
+    const { data } = await api.get("/payments/config");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET the fee/tax lines a booking with this consultation rate would be
+// charged right now (checkout summary). Rates not set yet come back as null.
+export const getFeeQuote = async (consultationRateId) => {
+  try {
+    const { data } = await api.get("/payments/fee-quote", {
+      params: { consultation_rate_id: consultationRateId },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST simulation mode only: finish the fake checkout ("paid" | "failed").
+export const simulatePayment = async (paymentId, outcome) => {
+  try {
+    const { data } = await api.post(`/payments/${paymentId}/simulate`, { outcome });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
 // GET whether an appointment has been paid yet (used on the payment
 // success/cancel pages after returning from PayMongo checkout).
 export const getPaymentStatus = async (appointmentId) => {
@@ -198,6 +232,40 @@ export const reviewRefundRequest = async (refundId, { decision, staff_notes = ""
     return data;
   } catch (error) {
     throw new Error(extractError(error));
+  }
+};
+
+// POST staff tries sending a failed refund through PayMongo again.
+export const retryRefund = async (refundId) => {
+  try {
+    const { data } = await api.post(`/payments/refunds/${refundId}/retry`);
+    announceRefundsChanged();
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST staff checks an in-flight refund (claim link) with PayMongo now.
+export const syncRefund = async (refundId) => {
+  try {
+    const { data } = await api.post(`/payments/refunds/${refundId}/sync`);
+    announceRefundsChanged();
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST staff records a refund they sent manually (GCash/bank), with its
+// reference number. Completes the refund.
+export const markRefundSent = async (refundId, { reference, notes = "" }) => {
+  try {
+    const { data } = await api.post(`/payments/refunds/${refundId}/mark-sent`, { reference, notes });
+    announceRefundsChanged();
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
   }
 };
 

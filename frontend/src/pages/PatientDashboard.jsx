@@ -35,7 +35,7 @@ import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 // consultation room be opened" signal, so it gates the button rather than
 // re-deriving status/time logic here. This explains a "no" to the patient.
 function explainRoomUnavailable(a) {
-  if (a.status === "cancelled" || a.status === "canceled_refunded") {
+  if (["cancelled", "canceled_refunded", "doctor_no_show", "patient_no_show"].includes(a.status)) {
     return {
       title: "Appointment cancelled",
       message: "This appointment was cancelled, so the room is no longer available.",
@@ -465,7 +465,10 @@ export default function PatientDashboard() {
     return items;
   }, [active, cancelled, archive]);
 
-  const refundsInReview = cancelled.filter((a) => a.refund_status === "pending").length;
+  // In review, or approved but the money hasn't reached the patient yet.
+  const refundsInReview = cancelled.filter(
+    (a) => a.refund_status === "pending" || (a.refund_status === "approved" && a.refund_disbursement_status !== "refunded")
+  ).length;
   // The rest of the bookings live on Appointments; the dashboard just counts them.
   const moreUpcoming = active.filter((a) => a.id !== next?.id).length;
 

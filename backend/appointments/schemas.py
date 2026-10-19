@@ -1,5 +1,6 @@
 from ninja import Schema
 from datetime import date, time, datetime, timedelta
+from decimal import Decimal
 from django.utils import timezone
 
 
@@ -113,8 +114,85 @@ class AppointmentOutSchema(Schema):
     room_available: bool
     room_expires_at: date
     meet_available: bool
+    cancelled_by: str = ""
+    reschedule_requested_by: str = ""
+    meeting_ended_at: datetime | None = None
+    doctor_joined_at: datetime | None = None
+    patient_joined_at: datetime | None = None
+    # When the doctor may mark a patient who never joined as a no-show.
+    patient_no_show_available_at: datetime | None = None
+    # Until when the patient can ask for a review of a no-show/completed session.
+    refund_review_available_until: datetime | None = None
+    # The review decision ("pending"/"approved"/"rejected")...
     refund_status: str | None
     refund_requested_at: datetime | None
+    # ...and where the money is ("awaiting_claim", "refunded", "failed", ...).
+    refund_disbursement_status: str | None = None
+    refund_reason_code: str | None = None
+    refund_amount: Decimal | None = None
+    refund_claim_link: str | None = None
+    refund_claim_expires_at: datetime | None = None
+    refund_processed_at: datetime | None = None
+    refund_number: str | None = None
+    refund_is_automatic: bool | None = None
+
+    @staticmethod
+    def resolve_patient_no_show_available_at(obj):
+        from .services import patient_no_show_available_at
+        if obj.status not in ("confirmed", "in_progress"):
+            return None
+        return patient_no_show_available_at(obj)
+
+    @staticmethod
+    def resolve_refund_review_available_until(obj):
+        from payments.policy import earning_release_delay
+        if obj.status not in ("completed", "patient_no_show") or getattr(obj, "refund_request", None):
+            return None
+        ended = obj.meeting_ended_at or obj.updated_at
+        deadline = ended + earning_release_delay()
+        return deadline if timezone.now() <= deadline else None
+
+    @staticmethod
+    def resolve_refund_disbursement_status(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.disbursement_status if refund_request else None
+
+    @staticmethod
+    def resolve_refund_reason_code(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.reason_code if refund_request else None
+
+    @staticmethod
+    def resolve_refund_amount(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.amount if refund_request else None
+
+    @staticmethod
+    def resolve_refund_claim_link(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        if not refund_request or refund_request.disbursement_status != "awaiting_claim":
+            return None
+        return refund_request.claim_link or None
+
+    @staticmethod
+    def resolve_refund_claim_expires_at(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.claim_expires_at if refund_request else None
+
+    @staticmethod
+    def resolve_refund_processed_at(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.processed_at if refund_request else None
+
+    @staticmethod
+    def resolve_refund_number(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return (refund_request.refund_number or None) if refund_request else None
+
+    @staticmethod
+    def resolve_refund_is_automatic(obj):
+        refund_request = getattr(obj, "refund_request", None)
+        return refund_request.is_automatic if refund_request else None
 
     @staticmethod
     def resolve_doctor_is_online(obj):
@@ -263,6 +341,35 @@ class AppointmentOutSchema(Schema):
 class AppointmentDetailOutSchema(AppointmentOutSchema):
     clinical_notes: str
     last_consultation: date | None
+    # The doctor's next booked session after this one on the same day, so the
+    # room can warn them before running over into it.
+    next_appointment_start: datetime | None = None
+    overrun_warning_minutes: int = 5
+
+    @staticmethod
+    def resolve_next_appointment_start(obj):
+        from .models import Appointment
+        from .services import appointment_end, appointment_start
+        end = appointment_end(obj)
+        upcoming = Appointment.objects.filter(
+            doctor_id=obj.doctor_id,
+            schedule_date__in=[obj.schedule_date, end.date()],
+            status__in=[
+                Appointment.Status.CONFIRMED,
+                Appointment.Status.PENDING_CONFIRMATION,
+                Appointment.Status.CANCELLATION_REQUESTED,
+            ],
+        ).exclude(id=obj.id)
+        starts = sorted(
+            s for s in (appointment_start(a) for a in upcoming)
+            if s >= appointment_start(obj) and s.date() == end.date()
+        )
+        return starts[0] if starts else None
+
+    @staticmethod
+    def resolve_overrun_warning_minutes(obj):
+        from payments.policy import setting
+        return setting("OVERRUN_WARNING_MINUTES", 5)
 
     @staticmethod
     def resolve_clinical_notes(obj):
@@ -305,6 +412,16 @@ class RescheduleReviewSchema(Schema):
     reason: str = ""
 
 class CancellationRequestSchema(Schema):
+    reason: str
+    # Past the 24-hour window a patient can still cancel as an emergency; the
+    # refund then goes to an admin for review instead of being automatic.
+    emergency: bool = False
+
+class RescheduleResponseSchema(Schema):
+    decision: str  # "accept" or "reject" (the doctor's proposed time)
+    reason: str = ""
+
+class RefundReviewRequestSchema(Schema):
     reason: str
 
 class VoidPaymentSchema(Schema):

@@ -107,3 +107,55 @@ class DoctorPrcValidationTests(TestCase):
             **self.auth,
         )
         self.assertIn(resp.status_code, (400, 422))
+
+
+class LicenseNumberUniquenessTests(TestCase):
+    """A PRC license number can belong to only one doctor; the same doctor
+    can keep using theirs (e.g. on renewal)."""
+
+    def setUp(self):
+        self.user = _make_doctor_user("dr.one@example.com")
+        self.doctor = self.user.doctor_profile
+        self.auth = {"HTTP_AUTHORIZATION": f"Bearer {RefreshToken.for_user(self.user).access_token}"}
+        other_user = _make_doctor_user("dr.two@example.com")
+        DoctorLicense.objects.create(
+            doctor=other_user.doctor_profile, license_number="1111111",
+            registration_date=date(2024, 1, 1), valid_from=date(2024, 1, 1),
+            expiry_date=date(2027, 1, 1), issuing_authority="PRC",
+        )
+
+    def _submit_license(self, number):
+        return self.client.post(
+            "/api/doctors/me/license",
+            data={
+                "license_number": number,
+                "registration_number": number,
+                "registration_date": "2024-01-01",
+                "valid_from": "2024-01-01",
+                "expiry_date": "2027-01-01",
+                "issuing_authority": "PRC",
+                "license_front": license_photo("front.jpg"),
+                "license_back": license_photo("back.jpg"),
+            },
+            **self.auth,
+        )
+
+    def test_profile_update_rejects_another_doctors_number(self):
+        resp = self.client.patch(
+            "/api/doctors/me/profile",
+            data=json.dumps({"license_number": "1111111"}),
+            content_type="application/json",
+            **self.auth,
+        )
+        self.assertEqual(resp.status_code, 409)
+
+    def test_license_submission_rejects_another_doctors_number(self):
+        self.assertEqual(self._submit_license("1111111").status_code, 409)
+
+    def test_same_doctor_can_resubmit_their_own_number(self):
+        self.assertEqual(self._submit_license("2222222").status_code, 200)
+        self.assertEqual(self._submit_license("2222222").status_code, 200)
+        self.assertEqual(self.doctor.licenses.filter(license_number="2222222").count(), 2)
+
+    def test_blank_numbers_are_not_treated_as_duplicates(self):
+        self.assertFalse(DoctorLicense.number_taken_by_another_doctor(""))

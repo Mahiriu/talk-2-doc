@@ -50,7 +50,7 @@ export default function MeetingTimer({ scheduleDate, scheduleTime, durationMinut
     return () => clearInterval(id);
   }, []);
 
-  if (status === "cancelled" || status === "canceled_refunded" || status === "completed") {
+  if (["cancelled", "canceled_refunded", "completed", "doctor_no_show", "patient_no_show"].includes(status)) {
     return null;
   }
 
