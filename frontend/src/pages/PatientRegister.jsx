@@ -1,6 +1,7 @@
 import {useState, useEffect, useRef} from "react";
 import {Eye, EyeOff, ChevronDown, Camera, X} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import BackButton from "../components/BackButton";
 import { registerPatient, googleAuth, extractError, logout, getMe } from "../api/authService"; // <-- service
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
@@ -339,7 +340,8 @@ export default function PatientRegister() {
         }
       `}</style>
 
-      <header className="px-5 py-4 sm:px-7">
+      <header className="flex items-center gap-3 px-5 py-4 sm:px-7">
+        <BackButton />
         <Link to="/">
           <LogoDisplay />
         </Link>

@@ -1,7 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 
 const sections = [
   {
@@ -18,7 +17,7 @@ const sections = [
   },
   {
     title: "Disclosure and Information Sharing",
-    body: "Talk2Doc does not sell, rent, trade, or monetize your personal or health data to third-party advertisers or external marketers under any circumstances.\n\nAuthorized Disclosures: Information is disclosed strictly between the patient and their designated healthcare professional to provide clinical care, or to trusted infrastructure partners (such as HIPAA-compliant cloud hosting and secure payment processors) operating under strict data confidentiality agreements.\n\nLegal and Emergency Exceptions: We may only disclose information without prior consent when required by valid court order, subpoena, or in bona fide life-threatening medical emergencies where immediate disclosure is necessary to safeguard human life.",
+    body: "Talk2Doc does not sell, rent, trade, or monetize your personal or health data to third-party advertisers or external marketers under any circumstances.\n\nAuthorized Disclosures: Information is disclosed strictly between the patient and their designated healthcare professional to provide clinical care, or to trusted infrastructure partners (such as HIPAA-compliant cloud hosting and secure payment processors) operating under strict data confidentiality agreements.\n\nLegal and Emergency Exceptions: We may only disclose information without prior consent when required by valid court order, subpoena, or in bona fide life-threatening medical emergencies where immediate disclosure is necessary to safeguard human life.\n\nAutomated License Reading: When a doctor uploads or photographs their PRC ID during registration, the images are sent to our AI service provider (OpenAI) to read the license number and dates so the registration form can be filled in automatically. The extracted details are shown to the doctor for review and correction, and are not used on their own to approve an account; license verification is still performed by Talk2Doc staff.",
   },
   {
     title: "Your Rights and Compliance",
@@ -51,7 +50,6 @@ export default function PrivacyPolicy() {
 
     return (
         <div className="flex flex-col min-h-screen bg-gradient-to-br from-white via-white to-teal-200/90 text-slate-700">
-            <Navbar />
 
             <main className="flex-1 mx-auto max-w-6xl px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
                 <div className="flex justify-start gap-3">

@@ -2,6 +2,7 @@ import React, {useState, useEffect} from 'react';
 import { Eye, EyeOff } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import BackButton from "../components/BackButton";
 import { login, googleAuth, extractError, resendVerification } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import { takePendingBooking } from "../utils/pendingBooking";
@@ -78,6 +79,14 @@ export default function LogIn() {
                 status: "error",
                 title: "Account Deleted",
                 message: "Your account has been deleted. You have been automatically signed out.",
+            });
+        }
+        if (sessionStorage.getItem("session_ended")) {
+            sessionStorage.removeItem("session_ended");
+            setStatusModal({
+                status: "error",
+                title: "Logged Out",
+                message: "You were logged out because your password was changed on another device. Please log in again.",
             });
         }
         const suspendedReason = sessionStorage.getItem("account_suspended_reason");
@@ -220,7 +229,8 @@ export default function LogIn() {
         <div className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
         style={{ background: page_color }}>
 
-      <div className="absolute left-5 top-5 sm:left-8 sm:top-6">
+      <div className="absolute left-5 top-5 flex items-center gap-3 sm:left-8 sm:top-6">
+        <BackButton />
         <Link to="/">
           <LogoDisplay />
         </Link>

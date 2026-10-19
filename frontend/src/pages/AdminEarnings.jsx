@@ -828,7 +828,7 @@ export default function AdminEarnings() {
         </div>
 
         {/* Section 1: Doctor Earnings Breakdown */}
-        <div className="mt-8">
+        <div data-guide="admin-earnings-breakdown" className="mt-8">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
               Doctor Earnings Breakdown
@@ -932,7 +932,7 @@ export default function AdminEarnings() {
         </div>
 
         {/* Section 2: Payout for Doctors */}
-        <div className="mt-10">
+        <div data-guide="admin-payouts" className="mt-10">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
@@ -1064,7 +1064,7 @@ export default function AdminEarnings() {
         </div>
 
         {/* Section 3: Platform Payment Transfer Fee Logs */}
-        <div className="mt-10">
+        <div data-guide="admin-fee-logs" className="mt-10">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>

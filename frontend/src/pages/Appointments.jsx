@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Calendar,
@@ -33,15 +33,15 @@ import {
 } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AUTO_REFRESH_MS, userKey } from "../api/queryClient";
 import { useAppointmentPresence } from "../hooks/usePresence";
-import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { resolveMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import RateAppointmentModal from "../components/RateAppointmentModal";
 import TranscriptModal from "../components/TranscriptModal";
 import RescheduleModal from "../components/RescheduleModal";
-import Navbar from "../components/Navbar";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 
@@ -160,6 +160,27 @@ function formatLongDate(dateStr) {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
+// Patients can only cancel within this many hours of booking (the backend
+// enforces it too, and reports its value as window_hours).
+const CANCEL_WINDOW_HOURS = 24;
+
+// When the patient's chance to cancel this appointment ends, or null if the
+// booking time is unknown (then the backend has the final say).
+function patientCancelDeadline(a, windowHours) {
+  const booked = a?.created_at ? new Date(a.created_at) : null;
+  if (!booked || Number.isNaN(booked.getTime())) return null;
+  return new Date(booked.getTime() + (windowHours ?? CANCEL_WINDOW_HOURS) * 3600 * 1000);
+}
+
+function isPast(when) {
+  return Boolean(when) && when.getTime() < Date.now();
+}
+
+function formatDateTime(when) {
+  if (!when) return "—";
+  return when.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function statusMeta(status, isReschedule, cancellationReason) {
   switch (status) {
     case "pending_confirmation":
@@ -223,6 +244,10 @@ const ACTION_TONES = {
   disabled: "border-slate-200 bg-white text-slate-300 cursor-not-allowed",
 };
 
+// Stands in for a list that has not loaded yet. One shared empty array (not
+// a new [] each render), so memos that depend on it don't rerun for nothing.
+const NONE = [];
+
 function checkStartingSoonOrLive(a) {
   if (!a) return { isStarting: false, isLive: false };
   if (a.status === "in_progress" || Boolean(a.meeting_started_at) || a.doctor_in_call) {
@@ -259,13 +284,60 @@ export default function Appointments() {
     TABS.some((t) => t.key === requestedTab) ? requestedTab : "upcoming"
   ); // "upcoming" | "soon" | "archive" | "cancelled"
   const [page, setPage] = useState(1);
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  const [appointments, setAppointments] = useState([]);
-  const [count, setCount] = useState(0);
-  const [doctorsById, setDoctorsById] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  // The list comes from the shared cache (api/queryClient.js), one entry per
+  // tab and page: going back to a tab — or to this page — shows its rows at
+  // once and refreshes them quietly. Refreshed every few seconds while the
+  // tab is visible, so the other party's changes (new bookings, accepted or
+  // cancelled requests) show up without a manual reload.
+  const queryClient = useQueryClient();
+  const me = userKey(user);
+  const listKey = [...me, "appointments", isDoctor ? "doctor" : "patient", view, page];
+  const listQuery = useQuery({
+    queryKey: listKey,
+    queryFn: async () => {
+      const data = isDoctor
+        ? await getDoctorAppointments({ tab: view, page })
+        : await getPatientAppointments({ tab: view, page });
+      const items = data.items ?? (Array.isArray(data) ? data : []);
+      return { items, count: data.count ?? items.length };
+    },
+    refetchInterval: AUTO_REFRESH_MS,
+  });
+  const appointments = listQuery.data?.items ?? NONE;
+  const count = listQuery.data?.count ?? 0;
+  const loading = listQuery.isPending;
+  // A failed background refresh keeps what is already on screen.
+  const error = listQuery.data ? "" : listQuery.error?.message || "";
+
+  // Patients see each appointment's doctor by name and photo. Each doctor is
+  // looked up once and cached, so paging and switching tabs don't fetch the
+  // same doctor again. A lookup that fails just leaves that doctor unnamed.
+  const doctorIds = useMemo(
+    () => (isDoctor ? NONE : [...new Set(appointments.map((a) => a.doctor_id))]),
+    [isDoctor, appointments]
+  );
+  const doctorsById = useQueries({
+    queries: doctorIds.map((id) => ({
+      queryKey: ["doctor", id],
+      queryFn: () => getDoctorById(id),
+      staleTime: 5 * 60_000,
+      retry: false,
+    })),
+    combine: (results) => {
+      const byId = {};
+      results.forEach((r, i) => {
+        if (r.data) byId[doctorIds[i]] = r.data;
+      });
+      return byId;
+    },
+  });
+
+  // Changes the cached rows of the tab on screen right away (before the
+  // server confirms), then marks this account's data for a fresh load, so
+  // the other tabs and the dashboard catch up too.
+  const updateRows = (change) => queryClient.setQueryData(listKey, (old) => (old ? change(old) : old));
+  const refreshMyData = () => queryClient.invalidateQueries({ queryKey: me });
 
   const [cancelId, setCancelId] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -294,7 +366,7 @@ export default function Appointments() {
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
 
-  // Patient-only: how many of the 3 weekly cancellations (across every
+  // Patient-only: how many of the 3 monthly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
   // they've run out, and the refresh date can be surfaced up front.
   const [cancellationStatus, setCancellationStatus] = useState(null);
@@ -358,77 +430,20 @@ export default function Appointments() {
     setPage(1);
   }, [view]);
 
-  // Picks up the other party's changes (new bookings, accepted or cancelled
-  // requests) without a manual reload.
-  const refreshTick = useAutoRefresh();
-  const lastTickRef = useRef(refreshTick);
-
-  useEffect(() => {
-    let active = true;
-    // A change in refreshTick alone is a background refresh: keep the current
-    // rows on screen instead of flashing the loading state.
-    const silent = lastTickRef.current !== refreshTick;
-    lastTickRef.current = refreshTick;
-    if (!silent) {
-      setLoading(true);
-      setError("");
-    }
-
-    const timer = setTimeout(async () => {
-      try {
-        if (isDoctor) {
-          const data = await getDoctorAppointments({ tab: view, page });
-          if (!active) return;
-          setAppointments(data.items ?? []);
-          setCount(data.count ?? 0);
-        } else {
-          const data = await getPatientAppointments({ tab: view, page });
-          if (!active) return;
-          const items = data.items ?? (Array.isArray(data) ? data : []);
-          const totalCount = data.count ?? items.length;
-          setAppointments(items);
-          setCount(totalCount);
-
-          const missingIds = [...new Set(items.map((a) => a.doctor_id))].filter((id) => !(id in doctorsById));
-          if (missingIds.length) {
-            const doctors = await Promise.all(missingIds.map((id) => getDoctorById(id).catch(() => null)));
-            if (!active) return;
-            setDoctorsById((prev) => {
-              const next = { ...prev };
-              missingIds.forEach((id, i) => {
-                if (doctors[i]) next[id] = doctors[i];
-              });
-              return next;
-            });
-          }
-        }
-        if (active) setError("");
-      } catch (err) {
-        if (active && !silent) setError(err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    }, isDoctor ? 350 : 200);
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDoctor, view, page, refreshKey, refreshTick]);
-
   // When an appointment status changes, update in place if it still belongs to this
   // tab, or automatically transfer it out if it now belongs to a different tab (e.g.
   // completed moves to Archive, cancelled moves to Cancelled).
   const handleStatusChange = (updated) => {
     const targetTab = getAppointmentTab(updated);
     if (targetTab !== view) {
-      setAppointments((list) => list.filter((a) => a.id !== updated.id));
-      setCount((c) => Math.max(0, c - 1));
+      updateRows((old) => ({
+        items: old.items.filter((a) => a.id !== updated.id),
+        count: Math.max(0, old.count - 1),
+      }));
     } else {
-      setAppointments((list) => list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
+      updateRows((old) => ({ ...old, items: old.items.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)) }));
     }
-    setRefreshKey((k) => k + 1);
+    refreshMyData();
   };
 
   const openCancel = (appointmentId) => {
@@ -539,7 +554,6 @@ export default function Appointments() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="appointments" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div>
@@ -566,11 +580,11 @@ export default function Appointments() {
           >
             {cancellationStatus.limit_reached ? (
               <span className="font-medium text-red-700">
-                You've used all {cancellationStatus.max} cancellations allowed this week. The Cancel and refund options are temporarily disabled until {formatLongDate(cancellationStatus.refreshes_at)}.
+                You've used all {cancellationStatus.max} cancellations allowed this month. The Cancel and refund options are temporarily disabled until {formatLongDate(cancellationStatus.refreshes_at)}.
               </span>
             ) : (
               <span>
-                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this week. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>.
+                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this month. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>. An appointment can only be cancelled within {cancellationStatus.window_hours ?? CANCEL_WINDOW_HOURS} hours of booking it.
               </span>
             )}
           </div>
@@ -627,8 +641,10 @@ export default function Appointments() {
                 : null;
               const canPatientReschedule = !isDoctor && a.status === "confirmed";
               const cancellationBlocked = !isDoctor && !!cancellationStatus?.limit_reached;
+              const cancelDeadline = !isDoctor ? patientCancelDeadline(a, cancellationStatus?.window_hours) : null;
+              const cancelWindowClosed = !isDoctor && !cancellationBlocked && isPast(cancelDeadline);
               const canCancel = !isDoctor
-                ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked
+                ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked && !cancelWindowClosed
                 : ["confirmed", "in_progress"].includes(a.status);
               const isCancelling = cancelId === a.id;
               const otherOnline = isOtherPartyOnline(a);
@@ -772,11 +788,22 @@ export default function Appointments() {
                             <button
                               type="button"
                               disabled
-                              title={`You've used all ${cancellationStatus.max} cancellations allowed this week. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
+                              title={`You've used all ${cancellationStatus.max} cancellations allowed this month. Cancelling is disabled until ${formatLongDate(cancellationStatus.refreshes_at)}.`}
                               className={`${ACTION_BUTTON} ${ACTION_TONES.disabled}`}
                             >
                               <XCircle size={14} />
                               Cancel (Limit Reached)
+                            </button>
+                          )}
+                          {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancelWindowClosed && (
+                            <button
+                              type="button"
+                              disabled
+                              title={`Appointments can only be cancelled within ${cancellationStatus?.window_hours ?? CANCEL_WINDOW_HOURS} hours of booking. The window for this one closed on ${formatDateTime(cancelDeadline)}.`}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.disabled}`}
+                            >
+                              <XCircle size={14} />
+                              Cancel (Window Closed)
                             </button>
                           )}
 
@@ -1140,9 +1167,11 @@ export default function Appointments() {
         }
         onClose={() => setRatingAppointment(null)}
         onSubmitted={(review) => {
-          setAppointments((list) =>
-            list.map((a) => (a.id === review.appointment_id ? { ...a, has_review: true } : a))
-          );
+          updateRows((old) => ({
+            ...old,
+            items: old.items.map((a) => (a.id === review.appointment_id ? { ...a, has_review: true } : a)),
+          }));
+          refreshMyData();
           setRatingAppointment(null);
         }}
       />

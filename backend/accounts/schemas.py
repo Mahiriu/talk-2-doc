@@ -28,6 +28,15 @@ class DoctorRegisterSchema(Schema):
     registration_date: date
     expiry_date: date
 
+class LicenseScanOutSchema(Schema):
+    is_prc_id: bool
+    registration_number: str
+    registration_date: str
+    expiry_date: str
+    first_name: str
+    last_name: str
+    profession: str
+
 class LoginSchema(Schema):
     email: str
     password: str
@@ -36,10 +45,11 @@ class StaffLoginSchema(Schema):
     email: str
     password: str
 
+# No email field: email changes go through /me/change-email, which verifies
+# the new address before switching to it.
 class StaffProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
-    email: str | None = None
     phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")
 
 # Staff/admin dashboard
@@ -97,6 +107,9 @@ class UserOutSchema(Schema):
     # False until the user finishes or skips the User Guide tour once — the
     # frontend auto-opens the guide for these accounts on their dashboard.
     guide_completed: bool
+    # Set while the 30-day cooldown after an email change is running — the
+    # Settings page shows it and keeps "Change email" disabled until then.
+    email_change_available_at: datetime | None = None
 
     @staticmethod
     def resolve_profile_picture(obj):
@@ -214,11 +227,20 @@ class PatientProfileOutSchema(Schema):
 class ChangePasswordSchema(Schema):
     current_password: str
     new_password: str
+    logout_other_devices: bool = False
 
 # Set a first password for an account that has none yet (Google-only signup).
 # No current_password field on purpose — there's nothing to verify it against.
 class SetPasswordSchema(Schema):
     new_password: str
+
+# Change email (authenticated: request a code to the new address -> confirm it)
+class ChangeEmailRequestSchema(Schema):
+    new_email: EmailStr
+    current_password: str
+
+class ChangeEmailConfirmSchema(Schema):
+    otp: str
 
 # Forgot Password (unauthenticated: request code -> verify code -> set new password)
 class ForgotPasswordRequestSchema(Schema):
@@ -235,11 +257,22 @@ class ForgotPasswordConfirmSchema(Schema):
     otp: str
     new_password: str
     token: str | None = None
+    logout_other_devices: bool = False
 
+# Forgot password from Settings -> Password (authenticated: the code always
+# goes to the caller's own email, so there's no email field)
+class MyPasswordResetVerifySchema(Schema):
+    otp: str
+
+class MyPasswordResetConfirmSchema(Schema):
+    otp: str
+    new_password: str
+    logout_other_devices: bool = False
+
+# No email field — see StaffProfileUpdateSchema.
 class PatientProfileUpdateSchema(Schema):
     first_name: str | None = None
     last_name: str | None = None
-    email: str | None = None
     gender: str | None = Field(None, max_length=10)
     address: str | None = None
     phone: str | None = Field(None, max_length=11, pattern=r"^09\d{9}$")

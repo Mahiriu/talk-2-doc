@@ -9,6 +9,7 @@ import {
   isDateAfter,
 } from "../utils/validators";
 import DatePicker from "./DatePicker";
+import { prepareLicenseImage, IMAGE_ACCEPT } from "../utils/imageProcessing";
 
 const TEAL = "#14b8a6";
 const TEXT_DARK = "#1f2731";
@@ -41,6 +42,18 @@ function useFilePreview(file) {
 function DocumentUploadBox({ label, file, onSelect }) {
   const inputRef = useRef(null);
   const preview = useFilePreview(file);
+  const [fileError, setFileError] = useState("");
+
+  // Same rule as registration: JPEG, PNG or WEBP only, shrunk before upload.
+  const pick = async (picked) => {
+    if (!picked) return;
+    try {
+      setFileError("");
+      onSelect(await prepareLicenseImage(picked));
+    } catch (err) {
+      setFileError(err.message);
+    }
+  };
 
   return (
     <div>
@@ -60,7 +73,7 @@ function DocumentUploadBox({ label, file, onSelect }) {
             <span className="text-xs font-semibold" style={{ color: TEAL }}>
               Click to upload
             </span>
-            <span className="text-[0.6875rem] text-gray-400">Max file size: 10 MB</span>
+            <span className="text-[0.6875rem] text-gray-400">JPG, PNG, WEBP · Max 10 MB</span>
           </>
         )}
       </button>
@@ -68,12 +81,16 @@ function DocumentUploadBox({ label, file, onSelect }) {
         ref={inputRef}
         type="file"
         className="hidden"
-        accept="image/*,.pdf"
-        onChange={(e) => onSelect(e.target.files?.[0] || null)}
+        accept={IMAGE_ACCEPT}
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          e.target.value = ""; // lets the same file be picked again after an error
+        }}
       />
-      {file && (
+      {file && !fileError && (
         <p className="mt-1 truncate text-xs text-gray-500">{file.name}</p>
       )}
+      {fileError && <p className="mt-1 text-xs text-red-500">{fileError}</p>}
     </div>
   );
 }

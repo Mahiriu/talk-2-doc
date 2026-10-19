@@ -1,11 +1,11 @@
 from datetime import date
 import json
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from ninja_jwt.tokens import RefreshToken
 
 from accounts.models import Doctor, User
 from doctors.models import DoctorLicense
+from doctors.testing import license_photo
 
 
 def _make_doctor_user(email="dr.test@example.com"):
@@ -71,8 +71,8 @@ class DoctorPrcValidationTests(TestCase):
         self.assertIn(resp.status_code, (400, 422))
 
     def test_create_license_valid_7_digits(self):
-        front = SimpleUploadedFile("front.jpg", b"image_content", content_type="image/jpeg")
-        back = SimpleUploadedFile("back.jpg", b"image_content", content_type="image/jpeg")
+        front = license_photo("front.jpg")
+        back = license_photo("back.jpg")
         resp = self.client.post(
             "/api/doctors/me/license",
             data={
@@ -90,8 +90,8 @@ class DoctorPrcValidationTests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_create_license_rejects_over_7_digits(self):
-        front = SimpleUploadedFile("front.jpg", b"image_content", content_type="image/jpeg")
-        back = SimpleUploadedFile("back.jpg", b"image_content", content_type="image/jpeg")
+        front = license_photo("front.jpg")
+        back = license_photo("back.jpg")
         resp = self.client.post(
             "/api/doctors/me/license",
             data={

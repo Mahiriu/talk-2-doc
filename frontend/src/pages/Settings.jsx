@@ -36,9 +36,11 @@ import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
 import { getPayoutDetails, savePayoutDetails } from "../api/paymentHandler";
-import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import DeleteAccountConfirmModal from "../components/DeleteAccountConfirmModal";
+import ChangeEmailModal from "../components/ChangeEmailModal";
+import ResetPasswordModal, { LogoutOthersCheckbox } from "../components/ResetPasswordModal";
+import GoogleIcon from "../components/GoogleIcon";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
 import GuideTopics from "../components/GuideTopics";
@@ -57,17 +59,6 @@ const Colors = {
   danger: "#dc2626",
   blue: "#2563eb",
 };
-
-function GoogleIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
-      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-      <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
-      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
-    </svg>
-  );
-}
 
 // The log section's label (and everything it renders) is derived from the
 // caller's own role — a doctor never sees "History Logs" wording/patient
@@ -152,7 +143,7 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
 // Rendered instantly from the cached user (no fetch, no loading delay); a
 // network call only happens if/when the user actually saves.
 // --------------------------------------------------------------------------
-function AccountPanel({ user, role, onSaved }) {
+function AccountPanel({ user, role, onSaved, onOpenPassword }) {
   const initial = useMemo(
     () => ({
       firstName: user?.first_name || "",
@@ -168,6 +159,13 @@ function AccountPanel({ user, role, onSaved }) {
   const [linkMsg, setLinkMsg] = useState("");
   const [linking, setLinking] = useState(false);
   const [modal, setModal] = useState({ open: false });
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false);
+
+  // A Google sign-up with no password has nothing to re-authenticate with,
+  // so its email stays locked until a password is set (Password tab).
+  const googleLinked = user?.auth_provider === "google";
+  const emailManagedByGoogle = googleLinked && !user?.has_password;
+  const emailChangeAvailableAt = user?.email_change_available_at ? new Date(user.email_change_available_at) : null;
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -195,13 +193,25 @@ function AccountPanel({ user, role, onSaved }) {
     }
   };
 
+  const handleEmailChanged = (updatedUser) => {
+    const merged = { ...user, ...updatedUser };
+    saveUser(merged);
+    onSaved(merged);
+    // form was seeded from user once, so it doesn't pick up the new email itself.
+    setForm((f) => ({ ...f, email: updatedUser.email }));
+    setChangeEmailOpen(false);
+    setLinkMsg("");
+    setModal({
+      open: true,
+      status: "success",
+      title: "Email updated",
+      message: `You'll now log in with ${updatedUser.email}. We've let ${user?.email} know about the change.`,
+    });
+  };
+
   const handleSave = async () => {
     if (!form.firstName.trim() || !form.lastName.trim()) {
       setModal({ open: true, status: "error", title: "Missing information", message: "First and last name are required." });
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      setModal({ open: true, status: "error", title: "Invalid email", message: "Enter a valid email address." });
       return;
     }
     // Optional, but a number that is typed has to be a real one.
@@ -216,9 +226,8 @@ function AccountPanel({ user, role, onSaved }) {
       if (role === "doctor") {
         // Name is deliberately omitted — doctors can't change it once
         // registered, so there's nothing for this call to send for it.
-        const updated = await updateMyDoctorProfile({
-          email: form.email.trim(),
-        });
+        // Email isn't sent either: it changes through ChangeEmailModal.
+        const updated = await updateMyDoctorProfile({});
         updatedUser = {
           ...user,
           first_name: updated.first_name,
@@ -230,7 +239,6 @@ function AccountPanel({ user, role, onSaved }) {
         const updated = await updateMyPatientProfile({
           first_name: form.firstName.trim(),
           last_name: form.lastName.trim(),
-          email: form.email.trim(),
           // Left out when blank: the server only accepts a complete number.
           phone: form.phone.trim() || undefined,
           gender: form.gender,
@@ -286,12 +294,48 @@ function AccountPanel({ user, role, onSaved }) {
         </SettingsRow>
 
         <SettingsRow label="Email address">
-          <div className="relative">
-            <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Mail size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
+              <input type="email" className={`${pillInput} pl-9 opacity-70 bg-gray-50`} style={{ borderColor: Colors.cardBorder }} value={form.email} disabled />
+            </div>
+            {!emailManagedByGoogle && (
+              <button
+                type="button"
+                onClick={() => setChangeEmailOpen(true)}
+                disabled={Boolean(emailChangeAvailableAt)}
+                className="shrink-0 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                style={{ borderColor: Colors.green, color: Colors.green }}
+              >
+                Change
+              </button>
+            )}
           </div>
+          {googleLinked && (
+            <span
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
+              style={{ background: Colors.greenTint, color: Colors.green }}
+            >
+              <GoogleIcon className="h-3.5 w-3.5" />
+              Connected to Google
+            </span>
+          )}
           <div className="mt-2 text-xs" style={{ color: Colors.textMute }}>
-            Emails cannot be changed after registration.
+            {emailManagedByGoogle ? (
+              <>
+                Your email is managed by Google.{" "}
+                <button type="button" onClick={onOpenPassword} className="font-semibold hover:underline" style={{ color: Colors.green }}>
+                  Set a password
+                </button>{" "}
+                to change it.
+              </>
+            ) : emailChangeAvailableAt ? (
+              `You recently changed your email. You can change it again on ${emailChangeAvailableAt.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.`
+            ) : googleLinked ? (
+              "We'll send a code to your new email to confirm it's yours. Changing it will disconnect Google sign-in."
+            ) : (
+              "We'll send a code to your new email to confirm it's yours."
+            )}
           </div>
           {!user?.is_verified && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -389,6 +433,14 @@ function AccountPanel({ user, role, onSaved }) {
         accent={Colors.green}
         onClose={() => setModal({ open: false })}
       />
+
+      <ChangeEmailModal
+        open={changeEmailOpen}
+        currentEmail={user?.email || ""}
+        googleLinked={googleLinked}
+        onClose={() => setChangeEmailOpen(false)}
+        onChanged={handleEmailChanged}
+      />
     </div>
   );
 }
@@ -422,25 +474,39 @@ function PasswordPanel({ user, onSaved }) {
   const empty = { current: "", next: "", confirm: "" };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState(false);
+  const [logoutOthers, setLogoutOthers] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const rules = PASSWORD_RULES.map((r) => ({ label: r.label, ok: r.test(form.next) }));
   const rulesMet = rules.every((r) => r.ok);
 
   const set = (key) => (e) => {
     setForm((f) => ({ ...f, [key]: e.target.value }));
-    setSuccess(false);
+    setSuccess("");
   };
 
   const handleCancel = () => {
     setForm(empty);
     setError("");
-    setSuccess(false);
+    setSuccess("");
+    setLogoutOthers(false);
+  };
+
+  const doneMessage = (loggedOutOthers) =>
+    loggedOutOthers ? "Password updated. You've been logged out of your other devices." : "Password updated.";
+
+  // The "Forgot your current password?" popup finished.
+  const handleResetDone = (loggedOutOthers) => {
+    setResetOpen(false);
+    setForm(empty);
+    setError("");
+    setSuccess(doneMessage(loggedOutOthers));
   };
 
   const handleSave = async () => {
-    setSuccess(false);
+    setSuccess("");
     if (!needsPassword && !form.current) {
       setError("Enter your current password.");
       return;
@@ -466,11 +532,13 @@ function PasswordPanel({ user, onSaved }) {
         const updatedUser = { ...user, has_password: true };
         saveUser(updatedUser);
         onSaved?.(updatedUser);
+        setSuccess("Password set.");
       } else {
-        await changePassword(form.current, form.next);
+        await changePassword(form.current, form.next, logoutOthers);
+        setSuccess(doneMessage(logoutOthers));
       }
-      setSuccess(true);
       setForm(empty);
+      setLogoutOthers(false);
     } catch (err) {
       setError(extractError(err));
     } finally {
@@ -506,6 +574,9 @@ function PasswordPanel({ user, onSaved }) {
             value={form.current}
             onChange={set("current")}
           />
+          <button type="button" onClick={() => setResetOpen(true)} className="mt-1.5 text-xs font-semibold hover:underline" style={{ color: Colors.green }}>
+            Forgot your current password?
+          </button>
         </div>
       )}
 
@@ -549,6 +620,8 @@ function PasswordPanel({ user, onSaved }) {
         ))}
       </ul>
 
+      {!needsPassword && <LogoutOthersCheckbox checked={logoutOthers} onChange={setLogoutOthers} />}
+
       {error && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.danger }}>
           {error}
@@ -556,9 +629,17 @@ function PasswordPanel({ user, onSaved }) {
       )}
       {success && (
         <p className="mt-3 text-sm font-medium" style={{ color: Colors.green }}>
-          {needsPassword ? "Password set." : "Password updated."}
+          {success}
         </p>
       )}
+
+      <ResetPasswordModal
+        open={resetOpen}
+        email={user?.email || ""}
+        passwordRules={PASSWORD_RULES}
+        onClose={() => setResetOpen(false)}
+        onDone={handleResetDone}
+      />
     </div>
   );
 }
@@ -742,9 +823,11 @@ function PaymentMethodsPanel() {
                   className="relative h-6 w-11 shrink-0 rounded-full transition"
                   style={{ background: m.is_enabled ? Colors.green : "#d1d5db" }}
                 >
+                  {/* Knob: 20px in a 44px track, 2px from either end, so on
+                      it moves 44 - 20 - 2 - 2 = 20px (1.25rem). */}
                   <span
                     className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
-                    style={{ transform: m.is_enabled ? "translateX(1.375rem)" : "translateX(0)" }}
+                    style={{ transform: m.is_enabled ? "translateX(1.25rem)" : "translateX(0)" }}
                   />
                 </button>
               </div>
@@ -1293,6 +1376,7 @@ const ACTIVITY_ACTIONS = {
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+    { value: "changed_password", label: "Changed Password", module: "Authentication" },
   ],
   patient: [
     { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Medical Record" },
@@ -1301,6 +1385,7 @@ const ACTIVITY_ACTIONS = {
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+    { value: "changed_password", label: "Changed Password", module: "Authentication" },
   ],
 };
 
@@ -1392,7 +1477,6 @@ function AuditLogsPage({ role, onBack }) {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <button type="button" onClick={onBack} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
@@ -1605,7 +1689,6 @@ export default function Settings() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <button
@@ -1649,7 +1732,7 @@ export default function Settings() {
               Back to Settings
             </button>
 
-            {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} />}
+            {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} onOpenPassword={() => setSection("password")} />}
             {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
             {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
             {section === "backup" && <BackupPanel />}

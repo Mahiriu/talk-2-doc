@@ -3,7 +3,7 @@ from dateutil.relativedelta import relativedelta
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from django.db.models import Avg, Count, OuterRef, Subquery
 from django.utils import timezone
 from accounts.models import Doctor, DoctorAffiliation, User, clean_languages
@@ -16,6 +16,7 @@ from ninja.pagination import paginate, PageNumberPagination
 from django.db import transaction
 from django.db.models import Q
 from .models import DoctorLicense, DoctorIdentityVerification, DoctorAvailability, ConsultationRate, DoctorVerificationDocument
+from .image_utils import clean_license_image
 from .requirements import REQUIREMENT_CHOICES, REQUIREMENT_LABELS, VALID_REQUIREMENT_CODES
 from .schemas import (
     DoctorAffiliationInSchema,
@@ -128,6 +129,9 @@ def submit_license(
             raise HttpError(400, "Expiry date must be after registration date.")
         if data.expiry_date > data.registration_date + relativedelta(years=3):
             raise HttpError(400, "Medical license validity cannot exceed 3 years from the date of registration.")
+
+    license_front = clean_license_image(license_front, "front")
+    license_back = clean_license_image(license_back, "back")
 
     has_prior_license = doctor.licenses.exists()
 
@@ -576,11 +580,6 @@ def update_my_profile(request, data: DoctorProfileUpdateSchema):
         user.gender = data.gender
     if data.address is not None:
         user.address = data.address
-    if data.email is not None and data.email.lower() != user.email.lower():
-        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
-            raise HttpError(409, "Email already in use")
-        user.email = data.email
-        user.username = data.email
     user.save()
 
     if data.specialization is not None:

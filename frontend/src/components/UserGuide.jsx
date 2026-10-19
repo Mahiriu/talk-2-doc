@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { BookOpen, Compass, X } from "lucide-react";
 import { getCurrentUser, isAuthenticated, saveUser, getMe, completeUserGuide } from "../api/authService";
-import { getGuideTopics, GUIDE_CLOSING_STEP } from "../constants/userGuide";
+import { getGuideTopics, getGuideClosingStep } from "../constants/userGuide";
 import { UserGuideContext } from "../hooks/useUserGuide";
 import GuideTopics from "./GuideTopics";
 import GuideTour from "./GuideTour";
@@ -17,13 +17,21 @@ const Colors = {
 };
 
 // Where each role lands after logging in — the first-time welcome appears here.
-const DASHBOARDS = { doctor: "/doctor-dashboard", patient: "/patient-dashboard" };
+const DASHBOARDS = { doctor: "/doctor-dashboard", patient: "/patient-dashboard", staff: "/admin-dashboard" };
 
 const WELCOME_COPY = {
   doctor:
     "Take a short tour of getting verified, choosing how you get paid, setting your schedule, and running a consultation from first request to prescription.",
   patient:
     "Take a short tour of finding a doctor, booking and paying for a consultation, and where to find the prescriptions and notes your doctor gives you.",
+  staff:
+    "Take a short tour of the admin portal: verifying doctors, patients, refunds, paying doctors, and requests from users.",
+};
+
+const GUIDE_SUBTITLES = {
+  doctor: "What you can do on Talk2Doc as a doctor",
+  patient: "What you can do on Talk2Doc as a patient",
+  staff: "What you can do in the admin portal",
 };
 
 const currentPath = () => window.location.pathname + window.location.search;
@@ -85,7 +93,7 @@ function WelcomeModal({ firstName, role, onStart, onDismiss }) {
           </button>
         </div>
         <p className="mt-4 text-xs leading-relaxed" style={{ color: Colors.textMute }}>
-          You can open the guide anytime from <strong>User Guide</strong> in the top bar, or from Settings.
+          You can open the guide anytime from <strong>User Guide</strong> in the top bar{role === "staff" ? "." : ", or from Settings."}
         </p>
       </div>
     </div>,
@@ -125,7 +133,7 @@ function GuideModal({ role, topics, onShow, onStartTour, onClose }) {
                 User Guide
               </h2>
               <p className="text-xs" style={{ color: Colors.textMute }}>
-                {role === "doctor" ? "What you can do on Talk2Doc as a doctor" : "What you can do on Talk2Doc as a patient"}
+                {GUIDE_SUBTITLES[role] ?? GUIDE_SUBTITLES.patient}
               </p>
             </div>
           </div>
@@ -184,10 +192,10 @@ export default function UserGuideProvider({ children }) {
   const topics = useMemo(() => getGuideTopics(role), [role]);
   const tourSteps = useMemo(
     () =>
-      [...topics, GUIDE_CLOSING_STEP].flatMap((topic) =>
+      [...topics, getGuideClosingStep(role)].flatMap((topic) =>
         topic.steps.map((step) => ({ ...step, topicKey: topic.key, Icon: topic.Icon }))
       ),
-    [topics]
+    [topics, role]
   );
   const hasGuide = topics.length > 0;
 

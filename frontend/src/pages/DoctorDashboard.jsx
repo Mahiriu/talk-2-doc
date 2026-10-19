@@ -33,11 +33,11 @@ import { getMyEarnings } from "../api/paymentHandler";
 import { listMyPatients } from "../api/emrHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AUTO_REFRESH_MS, userKey } from "../api/queryClient";
 import { useAppointmentPresence } from "../hooks/usePresence";
-import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { getVerificationSteps } from "../utils/verificationSteps";
 import { resolveMediaUrl } from "../api/axios";
-import Navbar from "../components/Navbar";
 import DashboardSearch from "../components/DashboardSearch";
 import DoctorEarningsPanel from "../components/DoctorEarningsPanel";
 import MeetingTimer from "../components/MeetingTimer";
@@ -64,6 +64,11 @@ const DocDash = {
 };
 
 const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
+
+// Stand-ins for data that has not loaded yet. Shared constants (not new ones
+// each render), so memos that depend on them don't rerun for nothing.
+const NONE = [];
+const EMPTY_STATS = {};
 
 // Weekly patients chart, by mode. Chart libraries take colors as values, so
 // dark mode is decided here rather than in dark-theme.css: magenta bars on
@@ -241,95 +246,64 @@ export default function DoctorDashboard() {
   const user = getCurrentUser();
   const firstName = user?.first_name?.trim() || "Doctor";
 
-  const [stats, setStats] = useState({});
-  const [weekly, setWeekly] = useState([]);
-  const [appointments, setAppointments] = useState([]); // today's, from the dashboard endpoint
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [verificationSteps, setVerificationSteps] = useState(null);
+  const queryClient = useQueryClient();
+
+  // The dashboard's data comes from the shared cache (api/queryClient.js):
+  // coming back shows the last data at once and refreshes it quietly.
+  const me = userKey(user);
+
+  // Today's numbers, the weekly chart and today's appointments. Refreshed
+  // every few seconds while the tab is visible, so new bookings show up
+  // without a manual reload.
+  const summaryQuery = useQuery({
+    queryKey: [...me, "doctor-dashboard", "summary"],
+    queryFn: getDoctorDashboard,
+    refetchInterval: AUTO_REFRESH_MS,
+  });
+  const stats = summaryQuery.data?.stats ?? EMPTY_STATS;
+  const weekly = summaryQuery.data?.weekly_patients ?? NONE;
+  const appointments = summaryQuery.data?.appointments ?? NONE; // today's
+  const loading = summaryQuery.isPending;
+  // A failed background refresh keeps what is already on screen.
+  const error = summaryQuery.data ? "" : summaryQuery.error?.message || "";
 
   // Everything still ahead (the Appointments page's Upcoming + Soon tabs)
-  // and finished consultations — what "Needs your action" is built from.
-  const [active, setActive] = useState([]);
-  const [archive, setArchive] = useState([]);
-  const [queueLoading, setQueueLoading] = useState(true);
-  const [acceptingId, setAcceptingId] = useState(null);
-  const [actionError, setActionError] = useState("");
-
-  const [profile, setProfile] = useState(null);
-  const [earnings, setEarnings] = useState(null);
-  const [patients, setPatients] = useState([]);
-  // "Now" as of opening the dashboard — read once, so rendering stays pure.
-  const [now] = useState(() => Date.now());
-  const chart = CHART_COLORS[useTheme()];
-
-  // Re-fetches today's numbers and the action queue so new bookings and
-  // patient requests show up without a manual reload.
-  const refreshTick = useAutoRefresh();
-
-  useEffect(() => {
-    let active = true; // guard against setting state after unmount
-
-    const load = async () => {
-      try {
-        const data = await getDoctorDashboard();
-        if (!active) return;
-        setStats(data.stats ?? {});
-        setWeekly(data.weekly_patients ?? []);
-        setAppointments(data.appointments ?? []);
-        setError("");
-      } catch (err) {
-        // A failed background refresh keeps what's already on screen.
-        if (active && refreshTick === 0) setError(err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    load();
-    return () => {
-      active = false;
-    };
-  }, [refreshTick]);
-
+  // and finished consultations — what "Pending Actions" is built from.
   // The first page of each tab is plenty for a dashboard. Any of these can
   // fail on its own (e.g. for a doctor who isn't verified yet) without
   // taking the rest of the page down.
-  useEffect(() => {
-    let alive = true;
-    const empty = { items: [] };
-    Promise.all([
-      getDoctorAppointments({ tab: "upcoming" }).catch(() => empty),
-      getDoctorAppointments({ tab: "soon" }).catch(() => empty),
-      getDoctorAppointments({ tab: "archive" }).catch(() => empty),
-    ]).then(([upcoming, soon, archived]) => {
-      if (!alive) return;
-      setActive([...(upcoming.items ?? []), ...(soon.items ?? [])]);
-      setArchive(archived.items ?? []);
-      setQueueLoading(false);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [refreshTick]);
+  const queueKey = [...me, "doctor-dashboard", "queue"];
+  const queueQuery = useQuery({
+    queryKey: queueKey,
+    queryFn: async () => {
+      const empty = { items: [] };
+      const [upcoming, soon, archived] = await Promise.all([
+        getDoctorAppointments({ tab: "upcoming" }).catch(() => empty),
+        getDoctorAppointments({ tab: "soon" }).catch(() => empty),
+        getDoctorAppointments({ tab: "archive" }).catch(() => empty),
+      ]);
+      return { active: [...(upcoming.items ?? []), ...(soon.items ?? [])], archive: archived.items ?? [] };
+    },
+    refetchInterval: AUTO_REFRESH_MS,
+  });
+  const active = queueQuery.data?.active ?? NONE;
+  const archive = queueQuery.data?.archive ?? NONE;
+  const queueLoading = queueQuery.isPending;
+  const [acceptingId, setAcceptingId] = useState(null);
+  const [actionError, setActionError] = useState("");
 
   // Non-critical extras: rating, this month's earnings, and the patient list
-  // the search bar can look through.
-  useEffect(() => {
-    let alive = true;
-    getMyDoctorProfile()
-      .then((data) => alive && setProfile(data))
-      .catch(() => {});
-    getMyEarnings()
-      .then((data) => alive && setEarnings(data ?? []))
-      .catch(() => {});
-    listMyPatients()
-      .then((data) => alive && setPatients(data?.items ?? []))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // the search bar can look through. A failure leaves that one part blank.
+  const profileQuery = useQuery({ queryKey: [...me, "doctor-profile"], queryFn: getMyDoctorProfile });
+  const earningsQuery = useQuery({ queryKey: [...me, "doctor-earnings"], queryFn: async () => (await getMyEarnings()) ?? [] });
+  const patientsQuery = useQuery({ queryKey: [...me, "doctor-patients", 1], queryFn: async () => (await listMyPatients())?.items ?? [] });
+  const profile = profileQuery.data ?? null;
+  const earnings = earningsQuery.data ?? null;
+  const patients = patientsQuery.data ?? NONE;
+  // "Now" as of opening the dashboard — read once, so rendering stays pure.
+  const [now] = useState(() => Date.now());
+  const chart = CHART_COLORS[useTheme()];
 
   // Non-critical: drives the "Verification Steps" summary widget below. If
   // any of these fail the widget just doesn't render, same as the rest of
@@ -360,7 +334,11 @@ export default function DoctorDashboard() {
     setActionError("");
     try {
       const updated = await acceptAppointment(appointmentId);
-      setActive((list) => list.map((a) => (a.id === appointmentId ? { ...a, ...updated } : a)));
+      // Show the change at once, then let the server's numbers catch up.
+      queryClient.setQueryData(queueKey, (old) =>
+        old ? { ...old, active: old.active.map((a) => (a.id === appointmentId ? { ...a, ...updated } : a)) } : old
+      );
+      queryClient.invalidateQueries({ queryKey: [...me, "doctor-dashboard"] });
     } catch (err) {
       setActionError(err.message || "Failed to accept appointment.");
     } finally {
@@ -421,10 +399,10 @@ export default function DoctorDashboard() {
           key: `emr-${a.id}`,
           Icon: FilePlus2,
           tone: "teal",
-          title: `No EMR yet for ${patientName(a)}`,
-          text: `Consultation on ${formatSlot(a.schedule_date, a.schedule_time)}. Prescriptions are written inside the EMR.`,
+          title: `No Medical Record yet for ${patientName(a)}`,
+          text: `Consultation on ${formatSlot(a.schedule_date, a.schedule_time)}. Prescriptions are written inside the Medical Record.`,
           to: `/emr/${a.id}`,
-          action: "Create EMR",
+          action: "Create Medical Record",
         })
       );
     return items;
@@ -503,7 +481,6 @@ export default function DoctorDashboard() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: DocDash.page, color: DocDash.textDark }}>
-      <Navbar active="dashboard" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -550,84 +527,7 @@ export default function DoctorDashboard() {
           />
         )}
 
-        {/* Needs your action — first, because booking requests expire.
-            data-guide attributes on this page mark what the User Guide tour
-            points at (see constants/userGuide.js). */}
-        <section data-guide="dashboard-attention" className={`${card} mb-5`} style={cardStyle}>
-          <SectionHeader title="Needs your action" to="/appointments" linkLabel="All appointments" />
-          {actionError && (
-            <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#fef2f2", color: DocDash.danger }}>
-              {actionError}
-            </p>
-          )}
-          {queueLoading ? (
-            <EmptyNote>Loading…</EmptyNote>
-          ) : actions.length ? (
-            <ul className="space-y-2">
-              {actions.slice(0, ACTION_PREVIEW).map((item) => (
-                <li
-                  key={item.key}
-                  className="flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between"
-                  style={{ background: DocDash.panel }}
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span
-                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                      style={TONE_STYLES[item.tone]}
-                    >
-                      <item.Icon size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">{item.title}</p>
-                      <p className="text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
-                        {item.text}
-                      </p>
-                    </div>
-                  </div>
-                  {item.kind === "request" ? (
-                    <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-                      <button
-                        type="button"
-                        disabled={acceptingId === item.appointment.id}
-                        onClick={() => handleAccept(item.appointment.id)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
-                      >
-                        {acceptingId === item.appointment.id && <Loader2 size={13} className="animate-spin" />}
-                        Accept
-                      </button>
-                      {/* Declining needs a reason, so it happens on the appointment itself. */}
-                      <Link
-                        to="/appointments"
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                      >
-                        Decline…
-                      </Link>
-                    </div>
-                  ) : (
-                    <Link
-                      to={item.to}
-                      className="inline-flex shrink-0 items-center justify-center self-end whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:self-auto"
-                    >
-                      {item.action}
-                    </Link>
-                  )}
-                </li>
-              ))}
-              {actions.length > ACTION_PREVIEW && (
-                <li className="pt-1 text-center text-xs" style={{ color: DocDash.textMute }}>
-                  +{actions.length - ACTION_PREVIEW} more in{" "}
-                  <Link to="/appointments" className="font-medium text-teal-700 hover:underline">
-                    Appointments
-                  </Link>
-                </li>
-              )}
-            </ul>
-          ) : (
-            <EmptyNote>You're all caught up. New booking requests will appear here.</EmptyNote>
-          )}
-        </section>
-
-        {/* Stat cards — 2 across on a phone, 4 from lg up */}
+        {/* The day at a glance first: stat cards — 2 across on a phone, 4 from lg up */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
           <StatCard
             label="Today's appointments"
@@ -780,6 +680,83 @@ export default function DoctorDashboard() {
             </dl>
           </section>
         </div>
+
+        {/* Pending Actions — right under the day's overview.
+            data-guide attributes on this page mark what the User Guide tour
+            points at (see constants/userGuide.js). */}
+        <section data-guide="dashboard-attention" className={`${card} mt-5`} style={cardStyle}>
+          <SectionHeader title="Pending Actions" to="/appointments" linkLabel="All appointments" />
+          {actionError && (
+            <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#fef2f2", color: DocDash.danger }}>
+              {actionError}
+            </p>
+          )}
+          {queueLoading ? (
+            <EmptyNote>Loading…</EmptyNote>
+          ) : actions.length ? (
+            <ul className="space-y-2">
+              {actions.slice(0, ACTION_PREVIEW).map((item) => (
+                <li
+                  key={item.key}
+                  className="flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between"
+                  style={{ background: DocDash.panel }}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span
+                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      style={TONE_STYLES[item.tone]}
+                    >
+                      <item.Icon size={16} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{item.title}</p>
+                      <p className="text-xs leading-relaxed" style={{ color: DocDash.textMute }}>
+                        {item.text}
+                      </p>
+                    </div>
+                  </div>
+                  {item.kind === "request" ? (
+                    <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        disabled={acceptingId === item.appointment.id}
+                        onClick={() => handleAccept(item.appointment.id)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                      >
+                        {acceptingId === item.appointment.id && <Loader2 size={13} className="animate-spin" />}
+                        Accept
+                      </button>
+                      {/* Declining needs a reason, so it happens on the appointment itself. */}
+                      <Link
+                        to="/appointments"
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        Decline…
+                      </Link>
+                    </div>
+                  ) : (
+                    <Link
+                      to={item.to}
+                      className="inline-flex shrink-0 items-center justify-center self-end whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:self-auto"
+                    >
+                      {item.action}
+                    </Link>
+                  )}
+                </li>
+              ))}
+              {actions.length > ACTION_PREVIEW && (
+                <li className="pt-1 text-center text-xs" style={{ color: DocDash.textMute }}>
+                  +{actions.length - ACTION_PREVIEW} more in{" "}
+                  <Link to="/appointments" className="font-medium text-teal-700 hover:underline">
+                    Appointments
+                  </Link>
+                </li>
+              )}
+            </ul>
+          ) : (
+            <EmptyNote>You're all caught up. New booking requests will appear here.</EmptyNote>
+          )}
+        </section>
 
         {/* My Earnings — totals and a paginated recent-earnings table. It
             fetches independently of the rest of this dashboard. The id is

@@ -4,7 +4,7 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path
 from ninja_extra import NinjaExtraAPI
-from ninja_jwt.controller import NinjaJWTDefaultController
+from core.auth import TokenController
 from accounts.api import router as accounts_router
 from appointments.api import router as appointments_router
 from telehealth.api import router as telehealth_router
@@ -16,7 +16,7 @@ from chats.api import router as chat_router
 from payments.api import router as payments_router
 
 api = NinjaExtraAPI()
-api.register_controllers(NinjaJWTDefaultController)
+api.register_controllers(TokenController)
 api.add_router("/accounts/", accounts_router)
 api.add_router("/appointments/", appointments_router)
 api.add_router("/telehealth/", telehealth_router)

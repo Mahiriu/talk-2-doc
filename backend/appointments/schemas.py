@@ -335,6 +335,7 @@ class CancellationStatusOutSchema(Schema):
     remaining: int
     limit_reached: bool
     refreshes_at: date
+    window_hours: int  # cancelling is only allowed this long after booking
 
 class AppointmentStatusHistoryOutSchema(Schema):
     id: int

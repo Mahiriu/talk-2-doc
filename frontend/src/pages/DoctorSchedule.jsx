@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   CalendarClock,
   Loader2,
+  ChevronDown,
 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -16,7 +17,6 @@ import {
   updateRate,
   getMyDoctorProfile,
 } from "../api/doctorProfileHandler";
-import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 
 const DocDash = {
@@ -177,6 +177,24 @@ function validateDay(state) {
 const timeInputClass =
   "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
 
+// A select drawn with its own chevron, 12px in from the right edge — the same
+// spot as the clock icons in the time fields next to it (the browser's
+// built-in arrow sat almost against the edge).
+function ChevronSelect({ className, iconClassName = "right-3", size = 16, children, ...props }) {
+  return (
+    <div className="relative">
+      <select {...props} className={`appearance-none ${className}`}>
+        {children}
+      </select>
+      <ChevronDown
+        size={size}
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-slate-500 ${iconClassName}`}
+      />
+    </div>
+  );
+}
+
 function TimeAndLengthFields({ value, onChange, idPrefix }) {
   const handleSpecificChange = (index, field, val) => {
     const newTimes = [...value.specific_times];
@@ -275,9 +293,9 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             <span className="mb-1 block text-[0.6875rem] font-semibold text-slate-500 uppercase tracking-wider">
               Session Length
             </span>
-            <select
+            <ChevronSelect
               id={`${idPrefix}-length`}
-              className={timeInputClass}
+              className={`${timeInputClass} pr-9`}
               value={value.session_length_minutes}
               onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
             >
@@ -286,7 +304,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </ChevronSelect>
           </label>
         </div>
       ) : (
@@ -297,8 +315,10 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
             </span>
             <div className="flex items-center gap-2">
               <span className="text-[0.6875rem] font-medium text-slate-500">Session:</span>
-              <select
-                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-teal-400"
+              <ChevronSelect
+                className="rounded-md border border-slate-200 bg-white py-1 pl-2 pr-7 text-xs text-slate-800 outline-none focus:border-teal-400"
+                iconClassName="right-2"
+                size={14}
                 value={value.session_length_minutes}
                 onChange={(e) => onChange({ ...value, session_length_minutes: Number(e.target.value) })}
               >
@@ -307,7 +327,7 @@ function TimeAndLengthFields({ value, onChange, idPrefix }) {
                     {opt.label}
                   </option>
                 ))}
-              </select>
+              </ChevronSelect>
             </div>
           </div>
 
@@ -551,7 +571,6 @@ export default function DoctorSchedule() {
 
   return (
     <div className="min-h-screen w-full pb-20" style={{ background: DocDash.page, color: DocDash.textDark }}>
-      <Navbar active="profile" />
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
         {/* Navigation Breadcrumb */}

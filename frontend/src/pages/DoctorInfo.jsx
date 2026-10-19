@@ -20,7 +20,6 @@ import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews 
 import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { useOnlineDoctors } from "../hooks/usePresence";
-import Navbar from "../components/Navbar";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceLabel } from "../components/PresenceBadge";
 import { AffiliationList } from "../components/HospitalAffiliations";
@@ -331,7 +330,6 @@ export default function DoctorInfo() {
   if (!doctorId) {
     return (
       <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-        <Navbar />
         <main className="flex-1 flex flex-col items-center justify-center gap-4 bg-slate-50 text-center px-4 py-20">
           <div className="max-w-md rounded-2xl bg-white p-8 shadow-xs border border-slate-200">
             <User size={48} className="mx-auto text-slate-400 mb-3" />
@@ -354,7 +352,6 @@ export default function DoctorInfo() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
-      <Navbar />
 
       {/* ===================== MAIN ===================== */}
       <main className="flex-1 bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">

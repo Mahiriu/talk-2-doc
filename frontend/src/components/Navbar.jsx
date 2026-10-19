@@ -15,6 +15,7 @@ import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/
 import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
+import AppSidebar, { SidebarButton } from "./AppSidebar";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -140,7 +141,9 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
 // Pass `active` (a nav item `key`) to highlight the current page.
 const UNREAD_POLL_MS = 30000;
 
-export default function Navbar({ active }) {
+// sidebarOnly: just the tablet/desktop sidebar, for pages that bring their
+// own phone header (the consultation room).
+export default function Navbar({ active, sidebarOnly = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const rootRef = useRef(null);
@@ -186,9 +189,26 @@ export default function Navbar({ active }) {
   }, [authed]);
 
   return (
+    <>
+    {/* Signed in, on tablets and desktops: the side navigation instead of the
+        top bar (which stays for phones, and for guests everywhere). */}
+    {authed && (
+      <AppSidebar
+        homeTo={navItems[0].to}
+        items={navItems.map((item) => ({ ...item, badge: item.key === "alerts" ? unreadCount : 0 }))}
+        active={active}
+        footer={
+          <>
+            <SidebarButton label="User Guide" onClick={openGuide} data-guide="nav-guide" icon={<CircleHelp size={19} className="shrink-0" aria-hidden="true" />} />
+            <ProfileMenu photoUrl={photoUrl} placement="sidebar" />
+          </>
+        }
+      />
+    )}
+    {!sidebarOnly && (
     <header
       ref={rootRef}
-      className="sticky top-0 z-40 border-b border-slate-200/70 shadow-xs"
+      className={`sticky top-0 z-40 border-b border-slate-200/70 shadow-xs ${authed ? "md:hidden" : ""}`}
       style={{ backgroundColor: "#D9EBEF" }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -308,5 +328,7 @@ export default function Navbar({ active }) {
         </div>
       )}
     </header>
+    )}
+    </>
   );
 }

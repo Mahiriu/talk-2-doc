@@ -37,7 +37,6 @@ import {
   submitForVerification,
   getMyVerificationHistory,
 } from "../api/doctorProfileHandler";
-import Navbar from "../components/Navbar";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import RenewLicenseModal from "../components/RenewLicenseModal";
 import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
@@ -512,7 +511,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
           <h2 className="text-lg font-bold" style={{ color: DocDash.textDark }}>
             Edit Profile
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600">
+          <button type="button" onClick={onClose} aria-label="Close" className="-m-1 flex items-center justify-center rounded-full p-1 text-slate-400 hover:text-slate-600">
             <X size={20} />
           </button>
         </div>
@@ -522,7 +521,7 @@ function EditProfileModal({ profile, onClose, onSaved }) {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             aria-label="Change profile photo"
-            className="relative h-20 w-20 shrink-0"
+            className="relative h-20 w-20 shrink-0 rounded-full"
           >
             <span className="block h-20 w-20 overflow-hidden rounded-full border border-dashed border-gray-300 bg-gray-50">
               {currentPhoto ? (
@@ -1072,7 +1071,7 @@ function VerificationDocumentsCard({ license, docs, verified, latestStatus, onUp
             <button
               type="button"
               onClick={() => setShowIdModal(true)}
-              className="hover:underline focus:outline-none"
+              className="-mx-1 rounded-md px-1 text-center hover:underline focus:outline-none"
               style={{ color: DocDash.blue }}
             >
               Learn more
@@ -1205,7 +1204,6 @@ export default function DoctorProfile() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: DocDash.page, color: DocDash.textDark }}>
-      <Navbar active="profile" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <h1 className="mb-6 text-lg sm:text-xl font-bold">

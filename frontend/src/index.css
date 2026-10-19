@@ -34,6 +34,90 @@ html {
   }
 }
 
+/* Every clickable control pulses a soft ring on hover and keyboard focus —
+   buttons, links styled as buttons (the rounded ones; plain text links are
+   left alone), switches, tabs, menu items, checkboxes and selects. Not radio
+   buttons: Chrome keeps a native radio's corners square, so its ring would
+   be a square around a circle.
+   Disabled controls don't.
+
+   The ring is a box-shadow, which takes no space: no layout moves or grows
+   a scrollbar because of it. Everything here is in the base layer with zero
+   specificity (:where), so any component that styles its own hover wins —
+   an animate-* utility, the languages dropdown's own pulse, or the
+   dashboard's .t2d-pulse-btn buttons.
+
+   Color: teal in the patient/doctor app, the admin portal's blue on its
+   pages, red on danger-styled controls. A control can set its own with
+   --btn-pulse. */
+@layer base {
+  :root {
+    --t2d-pulse: rgba(13, 148, 136, 0.42);
+  }
+
+  :root:has([data-portal="admin"]) {
+    --t2d-pulse: rgba(37, 99, 235, 0.42);
+  }
+
+  :where(
+      button,
+      [role="button"],
+      [role="switch"],
+      [role="tab"],
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      input[type="submit"],
+      input[type="button"],
+      input[type="checkbox"],
+      select,
+      summary,
+      a[href][class*="rounded"]
+    ) {
+    --btn-pulse-auto: var(--t2d-pulse);
+  }
+
+  :where([class*="text-red-"], [class*="bg-red-"], [class*="border-red-"], [class*="text-rose-"], [class*="bg-rose-"]) {
+    --btn-pulse-auto: rgba(220, 38, 38, 0.4);
+  }
+
+  :where(
+      button,
+      [role="button"],
+      [role="switch"],
+      [role="tab"],
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      input[type="submit"],
+      input[type="button"],
+      input[type="checkbox"],
+      select,
+      summary,
+      a[href][class*="rounded"]
+    ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible) {
+    animation: t2d-btn-pulse 1.4s ease-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(
+        button,
+        [role="button"],
+        [role="switch"],
+        [role="tab"],
+        [role="menuitem"],
+        [role="menuitemcheckbox"],
+        input[type="submit"],
+        input[type="button"],
+        input[type="checkbox"],
+        select,
+        summary,
+        a[href][class*="rounded"]
+      ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible) {
+      animation: none;
+      box-shadow: 0 0 0 3px var(--btn-pulse, var(--btn-pulse-auto));
+    }
+  }
+}
+
 /* Page background, light mode: one color for the whole system, #F8F9FA.
    Pages used to pick their own (a near-white, plain white, a slate tint, or
    a faint white-to-teal gradient), so the backdrop shifted from page to
@@ -104,11 +188,9 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
 @keyframes t2d-page-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -124,12 +206,21 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
 }
 
 .t2d-page-transition {
-  /* No fill-mode: once the animation ends, `transform` must fully revert to
-     its unset (none) state, not linger at translateY(0) — a lingering
-     non-none transform on this wrapper would create a new containing block
-     and break every `position: fixed` overlay nested inside it (CallStub,
+  /* A short opacity-only fade: enough to soften the swap without feeling
+     like a page load. Opacity only, never transform — a transform on this
+     wrapper, even mid-animation, would create a new containing block and
+     break every position: fixed overlay nested inside it (CallStub,
      JoinCallModal, etc. all use fixed inset-0 to cover the viewport). */
-  animation: t2d-page-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: t2d-page-in 0.14s ease-out;
+}
+
+/* Pages under the shared navbar (NavbarLayout in App.jsx) each still have
+   their own min-h-screen wrapper. Below the navbar that would make every
+   page a navbar's height taller than the screen, so here it fills the space
+   that is left instead. */
+.t2d-shell-page > .min-h-screen {
+  min-height: 0;
+  flex: 1 0 auto;
 }
 
 .animate-modal-in {
@@ -194,6 +285,106 @@ html[data-theme="dark"] {
   outline: none;
   background-color: var(--t2d-pulse-rest);
   animation: t2d-option-pulse 1.4s ease-in-out infinite;
+}
+
+/* Solid buttons that turn into outlined ones on hover or keyboard focus:
+   white background, colored border and text, and a ring of the same color
+   pulsing out. Each button sets its colors as CSS variables:
+     --btn-bg / --btn-fg          resting fill and text (default: none / inherit)
+     --btn-hover-fg               text and icon on hover
+     --btn-hover-border           border on hover
+     --btn-pulse                  the ring's color (a translucent rgba)
+   The :root prefix lets the hover beat dark-theme.css's color rules for the
+   same element (e.g. a resting text-slate-700). */
+@keyframes t2d-btn-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--btn-pulse, var(--btn-pulse-auto));
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* In the components layer, so a button's own utility classes (a resting
+   border-slate-200, text-slate-700) still win at rest. */
+@layer components {
+  .t2d-pulse-btn {
+    border: 1px solid var(--btn-bg, transparent);
+    background-color: var(--btn-bg, transparent);
+    color: var(--btn-fg, inherit);
+    transition: background-color 0.2s, color 0.2s, border-color 0.2s, transform 0.15s;
+  }
+}
+
+:root .t2d-pulse-btn:hover,
+:root .t2d-pulse-btn:focus-visible {
+  outline: none;
+  border-color: var(--btn-hover-border);
+  background-color: #fff;
+  color: var(--btn-hover-fg);
+  animation: t2d-btn-pulse 1.4s ease-out infinite;
+}
+
+
+/* Hover looks by kind (utils/hoverKinds.js tags the control): it turns white
+   with a colored outline and text, and pulses in the same color family.
+   The outline is an inset box-shadow, not a border, so no button changes
+   size. !important because many of these buttons set their color inline,
+   and the :root prefix so these also beat dark-theme.css's !important color
+   rules (e.g. a Cancel whose inline dark text dark mode turns white). */
+@keyframes t2d-btn-pulse-outlined {
+  0% {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 var(--btn-pulse);
+  }
+  70% {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 transparent;
+  }
+}
+
+[data-hover-kind="blue"] {
+  --hover-outline: #2563eb;
+  --hover-text: #2563eb;
+  --btn-pulse: rgba(37, 99, 235, 0.42);
+}
+
+[data-hover-kind="green"] {
+  --hover-outline: #16a34a;
+  --hover-text: #0f766e;
+  --btn-pulse: rgba(13, 148, 136, 0.42);
+}
+
+[data-hover-kind="danger"] {
+  --hover-outline: #dc2626;
+  --hover-text: #dc2626;
+  --btn-pulse: rgba(220, 38, 38, 0.4);
+}
+
+:root [data-hover-kind]:is(:hover, :focus-visible) {
+  outline: none;
+  border-color: var(--hover-outline) !important;
+  background-color: #fff !important;
+  background-image: none !important;
+  color: var(--hover-text) !important;
+  opacity: 1 !important;
+  animation: t2d-btn-pulse-outlined 1.4s ease-out infinite;
+}
+
+/* Text and icons inside follow the button's new color (e.g. a white "Ready"
+   or "Live" badge in Go to Room would vanish on white otherwise). */
+:root [data-hover-kind]:is(:hover, :focus-visible) :where(*) {
+  color: inherit !important;
+}
+
+/* Search bars: a green pulse on hover. */
+:where(input[type="search"], input[placeholder^="Search" i]):hover {
+  --btn-pulse: rgba(22, 163, 74, 0.4);
+  animation: t2d-btn-pulse 1.4s ease-out infinite;
 }
 
 /* A list that scrolls inside its own card (the patient dashboard's
@@ -354,6 +545,61 @@ html[data-theme="dark"] {
   transform: translate(-50%, 0) rotate(45deg);
 }
 
+/* Tooltip to the right of its control — the sidebar's icon rail on tablets
+   (components/AppSidebar.jsx). On desktops the sidebar shows every name, so
+   its tooltips are off. */
+.t2d-tip-right[data-tip]::after {
+  top: 50%;
+  left: calc(100% + 10px);
+  transform: translate(-3px, -50%);
+}
+
+.t2d-tip-right[data-tip]::before {
+  top: 50%;
+  left: calc(100% + 6px);
+  transform: translate(-3px, -50%) rotate(-45deg);
+}
+
+@media (hover: hover) {
+  .t2d-tip-right[data-tip]:hover::after {
+    transform: translate(0, -50%);
+  }
+
+  .t2d-tip-right[data-tip]:hover::before {
+    transform: translate(0, -50%) rotate(-45deg);
+  }
+}
+
+.t2d-tip-right[data-tip]:focus-visible::after {
+  transform: translate(0, -50%);
+}
+
+.t2d-tip-right[data-tip]:focus-visible::before {
+  transform: translate(0, -50%) rotate(-45deg);
+}
+
+@media (min-width: 1024px) {
+  [data-sidebar] .t2d-tip[data-tip]::after,
+  [data-sidebar] .t2d-tip[data-tip]::before {
+    display: none;
+  }
+}
+
+/* The page sits beside the sidebar instead of under it: 4.5rem rail on
+   tablets, 15rem on desktops (the sidebar's own widths). Windows and
+   overlays (fixed, inset-0) still cover the whole screen. */
+@media (min-width: 768px) {
+  body:has([data-sidebar]) {
+    padding-left: 4.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  body:has([data-sidebar]) {
+    padding-left: 15rem;
+  }
+}
+
 /* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever
    the current step is pointing at, and the spinner shown if that element is
    slow to appear — delayed so it never flashes on a normal, fast step. */
@@ -403,6 +649,68 @@ html[data-theme="dark"] {
   animation: t2d-guide-topic-flash 0.9s ease-in-out 2;
 }
 
+/* Scan result pop-up (ScanFilledModal): the backdrop fades in and out, and
+   the checkmark draws itself — the circle first, then the tick — with a
+   small pop as it completes. The dash lengths are each path's length. */
+@keyframes t2d-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes t2d-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.t2d-fade-in {
+  animation: t2d-fade-in 0.25s ease-out both;
+}
+
+.t2d-fade-out {
+  animation: t2d-fade-out 0.25s ease-in both;
+}
+
+@keyframes t2d-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes t2d-check-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.t2d-check {
+  transform-origin: center;
+  animation: t2d-check-pop 0.3s ease-out 0.85s both;
+}
+
+.t2d-check-circle {
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: t2d-check-draw 0.55s cubic-bezier(0.65, 0, 0.45, 1) 0.1s forwards;
+}
+
+.t2d-check-mark {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: t2d-check-draw 0.35s cubic-bezier(0.65, 0, 0.45, 1) 0.6s forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2d-page-transition,
   .animate-modal-in,
@@ -411,8 +719,31 @@ html[data-theme="dark"] {
   .t2d-guide-topic-open,
   .t2d-option-pulse:hover,
   .t2d-option-pulse:focus-visible,
-  .t2d-guide-searching {
+  :root .t2d-pulse-btn:hover,
+  :root .t2d-pulse-btn:focus-visible,
+  :root [data-hover-kind]:is(:hover, :focus-visible),
+  :where(input[type="search"], input[placeholder^="Search" i]):hover,
+  .t2d-guide-searching,
+  .t2d-fade-in,
+  .t2d-fade-out,
+  .t2d-check,
+  .t2d-check-circle,
+  .t2d-check-mark {
     animation: none;
+  }
+  /* No pulsing: a steady ring instead. */
+  :root .t2d-pulse-btn:hover,
+  :root .t2d-pulse-btn:focus-visible,
+  :where(input[type="search"], input[placeholder^="Search" i]):hover {
+    box-shadow: 0 0 0 3px var(--btn-pulse);
+  }
+  :root [data-hover-kind]:is(:hover, :focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 3px var(--btn-pulse);
+  }
+  /* No drawing animation: show the checkmark already drawn. */
+  .t2d-check-circle,
+  .t2d-check-mark {
+    stroke-dashoffset: 0;
   }
   html {
     scroll-behavior: auto;

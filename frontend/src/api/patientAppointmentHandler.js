@@ -46,9 +46,10 @@ export const bookAppointment = async (payload) => {
   }
 };
 
-// GET the logged-in patient's weekly cancellation allowance: how many of the
-// 3 weekly cancellations (across every doctor) they've used, how many are
-// left, and the date the count refreshes.
+// GET the logged-in patient's monthly cancellation allowance: how many of the
+// 3 monthly cancellations (across every doctor) they've used, how many are
+// left, the date the count refreshes, and how many hours after booking an
+// appointment can still be cancelled (window_hours).
 export const getCancellationStatus = async () => {
   try {
     const { data } = await api.get("/appointments/cancellation-status");

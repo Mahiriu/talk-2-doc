@@ -3,7 +3,7 @@ from django.conf import settings
 from ninja import File, Router
 from ninja.errors import HttpError
 from ninja.files import UploadedFile
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 
 from appointments.models import Appointment
 from .models import ScribeTranscript

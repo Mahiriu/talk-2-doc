@@ -48,12 +48,27 @@ class User(AbstractUser):
     # Set the first time the user finishes or skips the User Guide tour, so it
     # only auto-opens once per account (not once per browser).
     guide_completed_at = models.DateTimeField(null=True, blank=True)
+    # Stamped by POST /accounts/me/change-email/confirm. Drives the cooldown
+    # between email changes (EmailChangeRequest.COOLDOWN).
+    email_changed_at = models.DateTimeField(null=True, blank=True)
+    # "Log out of other devices": login tokens issued before this moment are
+    # rejected by core.auth.JWTAuth and by token refresh.
+    sessions_revoked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @property
     def is_online(self):
         return bool(self.last_seen_at and self.last_seen_at >= online_cutoff())
+
+    @property
+    def email_change_available_at(self):
+        """When this account may next change its email, or None if it can
+        right now."""
+        if self.email_changed_at is None:
+            return None
+        available_at = self.email_changed_at + EmailChangeRequest.COOLDOWN
+        return available_at if available_at > timezone.now() else None
 
 
 # Languages a doctor can list on their profile: English plus the major
@@ -190,8 +205,31 @@ class PasswordResetOTP(models.Model):
     # Backs the "Forgot Password" flow (request code -> verify code -> set
     # new password). code_hash uses Django's password hasher rather than
     # storing the 6-digit code in plaintext, even though it's short-lived.
+    MAX_ATTEMPTS = 5
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="password_reset_otps")
     code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def is_valid(self):
+        return self.consumed_at is None and self.expires_at > timezone.now()
+
+
+class EmailChangeRequest(models.Model):
+    # Backs the "Change email" flow in Settings (request code -> confirm
+    # code). The account email only changes once the code sent to new_email
+    # is confirmed, so a typo can never lock anyone out of their account.
+    # code_hash is hashed like PasswordResetOTP.code_hash.
+    COOLDOWN = timedelta(days=30)
+    MAX_ATTEMPTS = 5
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="email_change_requests")
+    new_email = models.EmailField()
+    code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
     expires_at = models.DateTimeField()
     consumed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

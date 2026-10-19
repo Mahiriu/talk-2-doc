@@ -4,7 +4,7 @@ import requests
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from django.conf import settings
 from django.http import HttpResponse
 from django.utils import timezone

@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getCurrentUser } from "../api/authService";
+import { userKey } from "../api/queryClient";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getMyEarningsSummary, getMyEarnings, getMyRefunds } from "../api/paymentHandler";
 import RefundStatusBadge from "./RefundStatusBadge";
@@ -118,38 +121,36 @@ function Pager({ count, paged, onPageChange }) {
 // Preferred payment methods live in Settings instead — see
 // PaymentMethodsPanel in Settings.jsx.
 // --------------------------------------------------------------------------
+// Stands in for a list that has not loaded yet (one shared empty array).
+const NONE = [];
+
 export default function DoctorEarningsPanel() {
-  const [summary, setSummary] = useState(null);
-  const [earnings, setEarnings] = useState([]);
-  const [refunds, setRefunds] = useState([]);
   const [tab, setTab] = useState("earnings");
   const [earningsPage, setEarningsPage] = useState(1);
   const [refundsPage, setRefundsPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError("");
-    // A failed refunds fetch shouldn't take the earnings down with it.
-    Promise.all([getMyEarningsSummary(), getMyEarnings(), getMyRefunds().catch(() => [])])
-      .then(([summaryData, earningsData, refundsData]) => {
-        if (!active) return;
-        setSummary(summaryData);
-        setEarnings((earningsData || []).filter((e) => e.status !== "void"));
-        setRefunds(refundsData || []);
-      })
-      .catch((err) => {
-        if (active) setLoadError(err.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  // From the shared cache (api/queryClient.js), so returning to the
+  // dashboard shows the totals at once and refreshes them quietly.
+  const earningsQuery = useQuery({
+    queryKey: [...userKey(getCurrentUser()), "doctor-earnings-panel"],
+    queryFn: async () => {
+      const [summaryData, earningsData, refundsData] = await Promise.all([
+        getMyEarningsSummary(),
+        getMyEarnings(),
+        getMyRefunds().catch(() => []),
+      ]);
+      return {
+        summary: summaryData,
+        earnings: (earningsData || []).filter((e) => e.status !== "void"),
+        refunds: refundsData || [],
+      };
+    },
+  });
+  const summary = earningsQuery.data?.summary ?? null;
+  const earnings = earningsQuery.data?.earnings ?? NONE;
+  const refunds = earningsQuery.data?.refunds ?? NONE;
+  const loading = earningsQuery.isPending;
+  const loadError = earningsQuery.data ? "" : earningsQuery.error?.message || "";
 
   if (loading) {
     return (

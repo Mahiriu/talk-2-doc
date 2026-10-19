@@ -13,7 +13,6 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useClickOutside } from "../hooks/useClickOutside";
 import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import PatientDetailModal from "../components/PatientDetailModal";
-import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -147,14 +146,13 @@ export default function PatientRecords() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <Navbar active="records" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
+            <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-teal-400" />
             <input
               type="text"
               value={search}

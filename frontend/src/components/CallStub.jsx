@@ -8,7 +8,6 @@ import {
   PhoneOff,
   MessageSquare,
   X,
-  Send,
   ArrowLeft,
   Captions,
   Loader2,
@@ -19,6 +18,8 @@ import {
 } from "lucide-react";
 import { getCallToken } from "../api/telehealthHandler";
 import { PresenceLabel } from "./PresenceBadge";
+import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
+import { isBareMedia } from "../utils/chatFiles";
 
 // Same palette as WaitingRoom's chat panel, so the in-call chat reads as the
 // same product even though it's floating over the dark call surface.
@@ -77,21 +78,13 @@ function formatMessageTime(iso) {
 // here on the same cadence as the waiting-room chat (see Room.jsx's
 // POLL_MS interval). Sizing/position/animation is owned by the dock
 // wrapper in CallStub so this panel can share the dock with AI Scribe.
-function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMessage, sending, onClose }) {
-  const [input, setInput] = useState("");
+function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMessage, onSendAttachment, threadId, sending, onClose }) {
+  const [sharedOpen, setSharedOpen] = useState(false);
   const scrollRef = useRef(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages]);
-
-  const handleSend = async (e) => {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text) return;
-    setInput("");
-    await onSendMessage(text);
-  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -103,6 +96,8 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
             <PresenceLabel online={otherOnline} />
           </div>
         </div>
+        <div className="flex shrink-0 items-center gap-1">
+        <SharedItemsButton onClick={() => setSharedOpen(true)} disabled={!threadId} />
         <button
           type="button"
           onClick={onClose}
@@ -112,6 +107,7 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
         >
           <X size={16} />
         </button>
+        </div>
       </div>
 
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
@@ -123,11 +119,11 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
             return (
               <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
-                  className="max-w-[80%] rounded-2xl px-3 py-2 text-sm"
-                  style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
+                  className={`max-w-[80%] rounded-2xl text-sm ${isBareMedia(m) ? "" : "px-3 py-2"}`}
+                  style={isBareMedia(m) ? { color: Colors.textMute } : { background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
                 >
-                  <p>{m.message_text}</p>
-                  <p className="mt-0.5 text-[0.625rem] opacity-70">{formatMessageTime(m.sent_at)}</p>
+                  <ChatMessageContent m={m} mine={mine} />
+                  <p className={`mt-0.5 text-[0.625rem] opacity-70 ${isBareMedia(m) ? (mine ? "px-1 text-right" : "px-1") : ""}`}>{formatMessageTime(m.sent_at)}</p>
                 </div>
               </div>
             );
@@ -135,24 +131,15 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
         )}
       </div>
 
-      <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Send a message…"
-          className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
-          style={{ color: Colors.textDark }}
-        />
-        <button
-          type="submit"
-          disabled={sending || !input.trim()}
-          aria-label="Send message"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
-          style={{ background: Colors.teal }}
-        >
-          <Send size={16} />
-        </button>
-      </form>
+      <ChatComposer onSendText={onSendMessage} onSendFile={onSendAttachment} sending={sending} placeholder="Send a message…" />
+
+      <SharedItemsPanel
+        open={sharedOpen}
+        threadId={threadId}
+        currentUserId={currentUserId}
+        otherName={otherName}
+        onClose={() => setSharedOpen(false)}
+      />
     </div>
   );
 }
@@ -957,6 +944,8 @@ export default function CallStub({
   onBack,
   messages = [],
   onSendMessage,
+  onSendAttachment,
+  threadId,
   sending,
   currentUserId,
   appointmentId,
@@ -1220,6 +1209,8 @@ export default function CallStub({
                   messages={messages}
                   currentUserId={currentUserId}
                   onSendMessage={onSendMessage}
+                  onSendAttachment={onSendAttachment}
+                  threadId={threadId}
                   sending={sending}
                   onClose={closeChat}
                 />

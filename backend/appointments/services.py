@@ -9,28 +9,42 @@ from .models import Appointment, AppointmentStatusHistory
 CONFIRMATION_TTL_HOURS = 24
 
 # How many times a patient may cancel any of their own appointments within a
-# calendar week (Monday-Sunday) before the limit blocks further cancellations
-# until it refreshes the following Monday.
-PATIENT_MAX_WEEKLY_CANCELLATIONS = 3
+# calendar month before the limit blocks further cancellations until it
+# refreshes on the 1st of the next month.
+PATIENT_MAX_MONTHLY_CANCELLATIONS = 3
+
+# A patient can only cancel an appointment within this many hours of booking
+# it (its created_at). After that it stays booked; the doctor can still
+# cancel, and the patient can still reschedule.
+PATIENT_CANCELLATION_WINDOW_HOURS = 24
 
 
-def _current_week_bounds():
-    """Returns (start, end) dates of the current Monday-Sunday week, where
-    `end` is the following Monday (exclusive upper bound / refresh date)."""
+def _current_month_bounds():
+    """Returns (start, end) dates of the current calendar month, where `end`
+    is the 1st of the next month (exclusive upper bound / refresh date)."""
     today = timezone.localtime(timezone.now()).date()
-    start = today - timedelta(days=today.weekday())
-    end = start + timedelta(days=7)
+    start = today.replace(day=1)
+    end = (start + timedelta(days=32)).replace(day=1)
     return start, end
 
 
+def patient_cancellation_deadline(appointment):
+    """The moment after which the patient can no longer cancel this one."""
+    return appointment.created_at + timedelta(hours=PATIENT_CANCELLATION_WINDOW_HOURS)
+
+
+def patient_cancellation_window_open(appointment):
+    return timezone.now() <= patient_cancellation_deadline(appointment)
+
+
 def get_patient_cancellation_status(patient):
-    """How many of the patient's weekly cancellation allowance they've used,
+    """How many of the patient's monthly cancellation allowance they've used,
     across every doctor they've booked with, and when the count refreshes.
 
     Backing out of an unpaid booking (old_status pending_payment) doesn't
     count — that's abandoning a checkout, not cancelling a booked
     appointment."""
-    start, end = _current_week_bounds()
+    start, end = _current_month_bounds()
     used = AppointmentStatusHistory.objects.filter(
         appointment__patient=patient,
         changed_by=patient.user,
@@ -38,13 +52,14 @@ def get_patient_cancellation_status(patient):
         changed_at__date__gte=start,
         changed_at__date__lt=end,
     ).exclude(old_status=Appointment.Status.PENDING_PAYMENT).count()
-    remaining = max(PATIENT_MAX_WEEKLY_CANCELLATIONS - used, 0)
+    remaining = max(PATIENT_MAX_MONTHLY_CANCELLATIONS - used, 0)
     return {
         "used": used,
-        "max": PATIENT_MAX_WEEKLY_CANCELLATIONS,
+        "max": PATIENT_MAX_MONTHLY_CANCELLATIONS,
         "remaining": remaining,
-        "limit_reached": used >= PATIENT_MAX_WEEKLY_CANCELLATIONS,
+        "limit_reached": used >= PATIENT_MAX_MONTHLY_CANCELLATIONS,
         "refreshes_at": end,
+        "window_hours": PATIENT_CANCELLATION_WINDOW_HOURS,
     }
 
 

@@ -50,8 +50,15 @@ function findTarget(names, allowFallback) {
   return null;
 }
 
-// The navbar is sticky, so anything inside it is always on screen already.
-const inNavbar = (el) => Boolean(el.closest("header"));
+// Things in the page header or the sidebar (the User Guide button, the
+// menu). The patient/doctor navbar is sticky and the sidebar is fixed, so
+// they're always on screen already; the admin header (phones) isn't, so
+// there the page scrolls back to the top instead.
+const inNavbar = (el) => Boolean(el.closest("header, [data-sidebar]"));
+const inStickyHeader = (el) => {
+  const position = getComputedStyle(el.closest("header, [data-sidebar]")).position;
+  return position === "sticky" || position === "fixed";
+};
 
 // Where the top of the element should sit so the card fits underneath it:
 // about a fifth of the way down the screen when there is room to spare,
@@ -64,13 +71,16 @@ function desiredTopFor(r, cardHeight) {
 }
 
 function isWellPlaced(el, cardHeight) {
-  if (inNavbar(el)) return true;
+  if (inNavbar(el)) return inStickyHeader(el) || window.scrollY <= 0;
   const r = el.getBoundingClientRect();
   return Math.abs(r.top - desiredTopFor(r, cardHeight)) <= 2;
 }
 
 function bringIntoView(el, cardHeight) {
-  if (inNavbar(el)) return;
+  if (inNavbar(el)) {
+    if (!inStickyHeader(el)) window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
   const r = el.getBoundingClientRect();
   // "instant": index.css sets scroll-behavior: smooth, and the highlight would
   // otherwise trail a slow scroll.

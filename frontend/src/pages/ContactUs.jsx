@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Mail, Phone, Clock, X } from "lucide-react";
 import Footer from "../components/Footer";
-import Navbar from "../components/Navbar";
 import StatusModal from "../components/StatusModal";
 import { submitSupportTicket } from "../api/adminHandler";
 import { isValidPhone } from "../utils/validators";
@@ -187,7 +186,6 @@ export default function ContactUs() {
 
     return (
         <div className="flex flex-col min-h-screen font-sans text-slate-800 bg-gradient-to-br from-white via-white to-teal-100">
-            <Navbar />
 
             <main className="flex-1 mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
                 <div className="flex justify-start gap-3">

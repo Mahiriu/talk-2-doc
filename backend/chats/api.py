@@ -1,7 +1,12 @@
-from ninja import Router
+import mimetypes
+import re
+
+from ninja import File, Form, Router
+from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from PIL import Image
+from core.auth import JWTAuth
 from datetime import date, timedelta
 from accounts.models import User
 from appointments.models import Appointment
@@ -9,7 +14,7 @@ from appointments.schemas import ROOM_POST_CONSULT_BUFFER_DAYS
 from notifications.models import Notification
 from notifications.services import notify
 from .models import ChatThread, ChatParticipant, ChatMessage
-from .schemas import OpenThreadSchema, SendMessageSchema, ThreadOutSchema, MessageOutSchema
+from .schemas import OpenThreadSchema, SendMessageSchema, ThreadOutSchema, MessageOutSchema, SharedOutSchema
 
 """
 API Endpoints
@@ -17,8 +22,27 @@ API Endpoints
 POST   /threads                - open/get-or-create a conversation with a user
 GET    /threads/{id}/messages  - list messages in a conversation (paginated, newest first)
 POST   /threads/{id}/messages  - send a message
+POST   /threads/{id}/attachments - send a photo, video, audio clip or document (with an optional caption)
+GET    /threads/{id}/shared    - everything shared in a conversation: media, files and links
 POST   /threads/{id}/read      - mark this thread's new-message notifications as read
 """
+
+# Attachments: what can be sent, by extension. The stored type comes from
+# the extension (mimetypes), never from the browser's claim. No executables
+# or archives.
+MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
+ATTACHMENT_EXTENSIONS = {
+    # media
+    ".jpg", ".jpeg", ".png", ".gif", ".webp",
+    ".mp4", ".webm", ".mov",
+    ".mp3", ".m4a", ".wav", ".ogg",
+    # documents
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".txt", ".csv", ".rtf", ".odt",
+}
+_EXTRA_TYPES = {".m4a": "audio/mp4", ".webp": "image/webp", ".mov": "video/quicktime", ".csv": "text/csv"}
+URL_RE = re.compile(r"https?://[^\s<>\"']+")
+SHARED_LIMIT = 200
 
 router = Router(auth=JWTAuth())
 
@@ -143,10 +167,10 @@ def list_messages(request, id: int):
     return ChatMessage.objects.filter(thread_id=id).order_by("-sent_at")
 
 
-@router.post("/threads/{id}/messages", response=MessageOutSchema)
-def send_message(request, id: int, data: SendMessageSchema):
-    membership = _my_membership(request, id)
-
+def _open_conversation(request, thread_id):
+    """The caller's membership, the other participant and the appointment that
+    keeps this conversation open — or a 403 once it has closed."""
+    membership = _my_membership(request, thread_id)
     other = _other_participant(membership.thread, request.user)
     if other is None:
         raise HttpError(404, "Conversation not found")
@@ -154,16 +178,10 @@ def send_message(request, id: int, data: SendMessageSchema):
     appointment = _relevant_appointment(patient_user, doctor_user)
     if appointment is None:
         raise HttpError(403, "This conversation is closed")
+    return membership, other, appointment
 
-    if not data.message_text.strip():
-        raise HttpError(400, "A message cannot be empty")
 
-    message = ChatMessage.objects.create(
-        thread_id=id,
-        sender=request.user,
-        message_text=data.message_text,
-    )
-
+def _notify_new_message(request, membership, other, appointment, what="a message"):
     sender_label = (
         f"Dr. {request.user.first_name} {request.user.last_name}".strip()
         if request.user.role == "doctor"
@@ -173,14 +191,103 @@ def send_message(request, id: int, data: SendMessageSchema):
         recipient=other.user,
         notification_type=Notification.NotificationType.NEW_MESSAGE,
         title="New message",
-        body=f"{sender_label} sent you a message.",
+        body=f"{sender_label} sent you {what}.",
         # Deep-link straight into the room this conversation is happening in,
         # instead of the general appointments list — one click to reply.
         link=f"/room/{appointment.id}",
         related_thread=membership.thread,
     )
 
+
+@router.post("/threads/{id}/messages", response=MessageOutSchema)
+def send_message(request, id: int, data: SendMessageSchema):
+    membership, other, appointment = _open_conversation(request, id)
+
+    if not data.message_text.strip():
+        raise HttpError(400, "A message cannot be empty")
+
+    message = ChatMessage.objects.create(
+        thread_id=id,
+        sender=request.user,
+        message_text=data.message_text,
+    )
+    _notify_new_message(request, membership, other, appointment)
     return message
+
+
+def _attachment_type(upload):
+    """Checks a chat upload and returns its type (from the extension)."""
+    name = (upload.name or "").strip()
+    ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+    if ext not in ATTACHMENT_EXTENSIONS:
+        raise HttpError(400, "This file type can't be sent. Send a photo, video, audio clip, PDF, or an Office or text document.")
+    if upload.size > MAX_ATTACHMENT_BYTES:
+        raise HttpError(400, "Files can be up to 15 MB.")
+    if upload.size == 0:
+        raise HttpError(400, "This file is empty.")
+    kind = _EXTRA_TYPES.get(ext) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    if kind.startswith("image/"):
+        # A real picture, not something renamed to .jpg.
+        try:
+            upload.seek(0)
+            Image.open(upload).verify()
+        except Exception:
+            raise HttpError(400, "This picture couldn't be opened. Please send another one.")
+        finally:
+            upload.seek(0)
+    return kind
+
+
+@router.post("/threads/{id}/attachments", response=MessageOutSchema)
+def send_attachment(
+    request,
+    id: int,
+    file: UploadedFile = File(...),
+    message_text: str = Form(""),
+):
+    membership, other, appointment = _open_conversation(request, id)
+    kind = _attachment_type(file)
+    name = (file.name or "attachment").strip()[-255:]
+
+    message = ChatMessage(
+        thread_id=id,
+        sender=request.user,
+        message_text=(message_text or "").strip(),
+        attachment_name=name,
+        attachment_type=kind,
+        attachment_size=file.size,
+    )
+    message.attachment.save(name, file, save=False)
+    message.save()
+
+    what = "a photo" if kind.startswith("image/") else "a video" if kind.startswith("video/") else "an audio clip" if kind.startswith("audio/") else "a file"
+    _notify_new_message(request, membership, other, appointment, what)
+    return message
+
+
+@router.get("/threads/{id}/shared", response=SharedOutSchema)
+def shared_items(request, id: int):
+    """Everything shared in this conversation, newest first, for the Media,
+    Files and Links tabs. Readable as long as you're in the conversation,
+    including after it has closed."""
+    _my_membership(request, id)
+    with_files = ChatMessage.objects.filter(thread_id=id).exclude(attachment="").order_by("-sent_at")
+    media, files = [], []
+    for m in with_files:
+        top = (m.attachment_type or "").split("/")[0]
+        (media if top in ("image", "video", "audio") else files).append(m)
+
+    links = []
+    for m in ChatMessage.objects.filter(thread_id=id, message_text__icontains="http").order_by("-sent_at"):
+        for raw in URL_RE.findall(m.message_text):
+            url = raw.rstrip(".,!?;:)]}'\"")
+            links.append({"message_id": m.id, "sender_id": m.sender_id, "url": url, "sent_at": m.sent_at})
+            if len(links) >= SHARED_LIMIT:
+                break
+        if len(links) >= SHARED_LIMIT:
+            break
+
+    return {"media": media[:SHARED_LIMIT], "files": files[:SHARED_LIMIT], "links": links}
 
 
 @router.post("/threads/{id}/read")

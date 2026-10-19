@@ -16,16 +16,29 @@
 // ---------------------------------------------------------------------------
 
 import api from "./axios";
+import { queryClient } from "./queryClient";
 
 // --- Token helpers ---------------------------------------------------------
 // Small wrappers so no component has to remember the localStorage key names.
 
+// Both of these start a new session (every caller is a log in or sign up),
+// so the data cache from any earlier session is emptied first — one account
+// never sees another's cached data, even in a shared browser.
 export function saveTokens({ access, refresh }) {
+  queryClient.clear();
+  if (access) localStorage.setItem("access", access);
+  if (refresh) localStorage.setItem("refresh", refresh);
+}
+
+// Swaps in fresh tokens for the SAME user (after "Log out of other devices"
+// revoked the old ones), so unlike saveTokens() the data cache is kept.
+export function replaceTokens({ access, refresh }) {
   if (access) localStorage.setItem("access", access);
   if (refresh) localStorage.setItem("refresh", refresh);
 }
 
 export function clearTokens() {
+  queryClient.clear();
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
@@ -145,14 +158,31 @@ export async function registerDoctor(form, frontFile, backFile) {
   return res.data;
 }
 
+// Reads the PRC ID photos before the account exists so Step 2 can auto-fill
+// the license fields. Nothing is saved — the same photos go up again with
+// registerDoctor().
+export async function scanDoctorLicense(frontFile, backFile) {
+  const body = new FormData();
+  body.append("license_front", frontFile);
+  body.append("license_back", backFile);
+  const res = await api.post("/accounts/register/doctor/scan-license", body, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+}
+
 // Change the logged-in user's password. Backend re-checks the current
 // password and the 8-15 character rule itself, so a failure here (wrong
 // current password, rule violation) throws and the component surfaces it.
-export async function changePassword(currentPassword, newPassword) {
+// With logoutOtherDevices, every other session is ended and this device gets
+// fresh tokens back, which are stored here.
+export async function changePassword(currentPassword, newPassword, logoutOtherDevices = false) {
   const res = await api.post("/accounts/me/change-password", {
     current_password: currentPassword,
     new_password: newPassword,
+    logout_other_devices: logoutOtherDevices,
   });
+  replaceTokens(res.data);
   return res.data;
 }
 
@@ -163,6 +193,27 @@ export async function setPassword(newPassword) {
   const res = await api.post("/accounts/me/set-password", {
     new_password: newPassword,
   });
+  return res.data;
+}
+
+// --- Change email (authenticated) -------------------------------------------
+// Two steps: request a code to the NEW address (re-checks the current
+// password), then confirm it. The account email only changes on confirm.
+
+// Response may include `debug_otp` in dev, same as requestPasswordReset().
+export async function requestEmailChange(newEmail, currentPassword) {
+  const res = await api.post("/accounts/me/change-email/request", {
+    new_email: newEmail,
+    current_password: currentPassword,
+  });
+  return res.data;
+}
+
+// Returns the updated user (new email, email_change_available_at, and
+// auth_provider back to "email" if Google sign-in was unlinked) — like
+// linkGoogleAccount(), the caller merges it into its cached user.
+export async function confirmEmailChange(otp) {
+  const res = await api.post("/accounts/me/change-email/confirm", { otp });
   return res.data;
 }
 
@@ -199,14 +250,39 @@ export async function verifyPasswordResetOtp(email, otp, token = null) {
   return res.data;
 }
 
-export async function confirmPasswordReset(email, otp, newPassword, token = null) {
+export async function confirmPasswordReset(email, otp, newPassword, token = null, logoutOtherDevices = false) {
   const payload = {
     email,
     otp,
     new_password: newPassword,
+    logout_other_devices: logoutOtherDevices,
   };
   if (token) payload.token = token;
   const res = await api.post("/accounts/forgot-password/confirm", payload);
+  return res.data;
+}
+
+// --- Forgot password from Settings (authenticated) ---------------------------
+// Same three steps as above, but the code always goes to the logged-in user's
+// own email, so no email is sent with the request.
+
+export async function requestMyPasswordReset() {
+  const res = await api.post("/accounts/me/password-reset/request");
+  return res.data;
+}
+
+export async function verifyMyPasswordReset(otp) {
+  const res = await api.post("/accounts/me/password-reset/verify", { otp });
+  return res.data;
+}
+
+export async function confirmMyPasswordReset(otp, newPassword, logoutOtherDevices = false) {
+  const res = await api.post("/accounts/me/password-reset/confirm", {
+    otp,
+    new_password: newPassword,
+    logout_other_devices: logoutOtherDevices,
+  });
+  replaceTokens(res.data);
   return res.data;
 }
 

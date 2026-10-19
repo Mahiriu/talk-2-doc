@@ -1,11 +1,18 @@
+import json
+from unittest.mock import MagicMock, patch
+
+import requests
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
+from doctors.testing import license_photo
+
 
 class DoctorRegistrationPrcTests(TestCase):
-    def _post_doctor(self, license_number):
-        front = SimpleUploadedFile("front.jpg", b"fake_front", content_type="image/jpeg")
-        back = SimpleUploadedFile("back.jpg", b"fake_back", content_type="image/jpeg")
+    def _post_doctor(self, license_number, front=None):
+        front = front or license_photo("front.jpg")
+        back = license_photo("back.jpg")
         return self.client.post(
             "/api/accounts/register/doctor",
             data={
@@ -36,6 +43,69 @@ class DoctorRegistrationPrcTests(TestCase):
     def test_register_doctor_rejects_letters_prc(self):
         resp = self._post_doctor("ABC1234")
         self.assertIn(resp.status_code, (400, 422))
+
+    def test_register_doctor_rejects_non_image_license(self):
+        fake = SimpleUploadedFile("front.jpg", b"not an image", content_type="image/jpeg")
+        resp = self._post_doctor("1234567", front=fake)
+        self.assertEqual(resp.status_code, 400)
+
+
+class DoctorLicenseScanTests(TestCase):
+    URL = "/api/accounts/register/doctor/scan-license"
+
+    def setUp(self):
+        cache.clear()  # the scan throttle keeps its count in the cache
+
+    def _scan(self, front=None, back=None):
+        return self.client.post(self.URL, data={
+            "license_front": front or license_photo("front.jpg"),
+            "license_back": back or license_photo("back.jpg"),
+        })
+
+    def _openai_reply(self, mock_requests, fields):
+        mock_requests.post.return_value = MagicMock(
+            ok=True,
+            json=lambda: {"choices": [{"message": {"content": json.dumps(fields)}}]},
+        )
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_returns_license_fields(self, mock_requests):
+        self._openai_reply(mock_requests, {
+            "is_prc_id": True, "registration_number": "0123456",
+            "registration_date": "2024-03-15", "expiry_date": "2027-03-15",
+            "first_name": "Juan", "last_name": "Dela Cruz", "profession": "Physician",
+        })
+        resp = self._scan()
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["is_prc_id"])
+        self.assertEqual(data["registration_number"], "0123456")
+        self.assertEqual(data["registration_date"], "2024-03-15")
+        self.assertEqual(data["expiry_date"], "2027-03-15")
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_blanks_values_in_the_wrong_format(self, mock_requests):
+        self._openai_reply(mock_requests, {
+            "is_prc_id": True, "registration_number": "12345678",
+            "registration_date": "15/03/2024", "expiry_date": "2027-03-15",
+        })
+        data = self._scan().json()
+        self.assertEqual(data["registration_number"], "")
+        self.assertEqual(data["registration_date"], "")
+        self.assertEqual(data["expiry_date"], "2027-03-15")
+
+    def test_scan_rejects_pdf(self):
+        pdf = SimpleUploadedFile("front.pdf", b"%PDF-1.4 fake", content_type="application/pdf")
+        self.assertEqual(self._scan(front=pdf).status_code, 400)
+
+    def test_scan_rejects_tiny_image(self):
+        tiny = license_photo("front.jpg", size=(150, 100))
+        self.assertEqual(self._scan(front=tiny).status_code, 400)
+
+    @patch("doctors.license_ocr.requests")
+    def test_scan_returns_502_when_openai_fails(self, mock_requests):
+        mock_requests.post.side_effect = requests.Timeout("timed out")
+        self.assertEqual(self._scan().status_code, 502)
 
 
 class EmailVerificationSubaddressTests(TestCase):
@@ -454,3 +524,351 @@ class DoctorLanguagesTests(TestCase):
         self.assertEqual(detail["languages"], "English, Cebuano (Bisaya)")
         listed = self.client.get("/api/accounts/doctors").json()["items"]
         self.assertEqual(listed[0]["languages"], "English, Cebuano (Bisaya)")
+
+
+class EmailChangeTests(TestCase):
+    REQUEST_URL = "/api/accounts/me/change-email/request"
+    CONFIRM_URL = "/api/accounts/me/change-email/confirm"
+
+    def setUp(self):
+        from accounts.models import Patient, User
+
+        self.user = User.objects.create_user(
+            username="old@test.com", email="old@test.com", password="Password123!",
+            first_name="Juan", last_name="Cruz", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.user)
+
+    def _request(self, new_email="new@test.com", password="Password123!", user=None):
+        return self.client.post(
+            self.REQUEST_URL,
+            data=json.dumps({"new_email": new_email, "current_password": password}),
+            content_type="application/json",
+            **_auth_header(user or self.user),
+        )
+
+    def _confirm(self, otp, user=None):
+        return self.client.post(
+            self.CONFIRM_URL,
+            data=json.dumps({"otp": otp}),
+            content_type="application/json",
+            **_auth_header(user or self.user),
+        )
+
+    def _sent_code(self):
+        import re
+        from django.core import mail
+
+        return re.search(r"verification code is: (\d{6})", mail.outbox[-1].body).group(1)
+
+    def test_code_goes_to_the_new_address_and_email_is_unchanged_until_confirmed(self):
+        from django.core import mail
+
+        resp = self._request()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mail.outbox[-1].to, ["new@test.com"])
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "old@test.com")
+
+    def test_confirming_the_code_switches_the_email_and_notifies_the_old_address(self):
+        from django.core import mail
+
+        self._request()
+        resp = self._confirm(self._sent_code())
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["email"], "new@test.com")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new@test.com")
+        self.assertEqual(self.user.username, "new@test.com")
+        self.assertTrue(self.user.is_verified)
+        self.assertIsNotNone(self.user.email_changed_at)
+        self.assertEqual(mail.outbox[-1].to, ["old@test.com"])
+
+    def test_wrong_password_is_rejected(self):
+        resp = self._request(password="WrongPassword1!")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_email_taken_by_another_account_is_rejected(self):
+        from accounts.models import User
+
+        User.objects.create_user(username="taken@test.com", email="taken@test.com", password="x", role=User.Role.PATIENT)
+        resp = self._request(new_email="TAKEN@test.com")
+        self.assertEqual(resp.status_code, 409)
+
+    def test_same_email_is_rejected(self):
+        resp = self._request(new_email="OLD@test.com")
+        self.assertEqual(resp.status_code, 400)
+
+    def _age_codes(self, seconds):
+        from datetime import timedelta
+        from accounts.models import EmailChangeRequest
+
+        for row in EmailChangeRequest.objects.all():
+            EmailChangeRequest.objects.filter(pk=row.pk).update(created_at=row.created_at - timedelta(seconds=seconds))
+
+    def test_only_the_latest_code_works(self):
+        self._request()
+        first_code = self._sent_code()
+        self._age_codes(61)
+        self.assertEqual(self._request().status_code, 200)
+        second_code = self._sent_code()
+        if first_code != second_code:
+            self.assertEqual(self._confirm(first_code).status_code, 400)
+        self.assertEqual(self._confirm(second_code).status_code, 200)
+
+    def test_a_new_code_needs_a_one_minute_wait(self):
+        self._request()
+        resp = self._request()
+        self.assertEqual(resp.status_code, 429)
+        self.assertIn("wait", resp.json()["detail"])
+
+    def test_too_many_wrong_codes_discard_the_request(self):
+        from accounts.models import EmailChangeRequest
+
+        self._request()
+        code = self._sent_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(EmailChangeRequest.MAX_ATTEMPTS):
+            self._confirm(wrong)
+        self.assertEqual(self._confirm(code).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "old@test.com")
+
+    def test_expired_code_is_rejected(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import EmailChangeRequest
+
+        self._request()
+        EmailChangeRequest.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self._confirm(self._sent_code()).status_code, 400)
+
+    def test_cooldown_blocks_a_second_change(self):
+        self._request()
+        self._confirm(self._sent_code())
+        self.user.refresh_from_db()
+        resp = self._request(new_email="newer@test.com")
+        self.assertEqual(resp.status_code, 429)
+
+    def test_cooldown_lapses_after_30_days(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import EmailChangeRequest, User
+
+        User.objects.filter(pk=self.user.pk).update(
+            email_changed_at=timezone.now() - EmailChangeRequest.COOLDOWN - timedelta(minutes=1)
+        )
+        self.user.refresh_from_db()
+        self.assertEqual(self._request().status_code, 200)
+
+    def test_google_only_account_must_set_a_password_first(self):
+        from accounts.models import User
+
+        google_user = User.objects.create_user(
+            username="g@test.com", email="g@test.com", role=User.Role.PATIENT,
+            google_id="google-sub-1", auth_provider="google", is_verified=True,
+        )
+        google_user.set_unusable_password()
+        google_user.save()
+        resp = self._request(user=google_user)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Google", resp.json()["detail"])
+
+    def test_google_linked_account_with_password_is_unlinked_on_change(self):
+        from accounts.models import User
+
+        User.objects.filter(pk=self.user.pk).update(google_id="google-sub-2", auth_provider="google")
+        self.user.refresh_from_db()
+        self._request()
+        self.assertEqual(self._confirm(self._sent_code()).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.google_id)
+        self.assertEqual(self.user.auth_provider, "email")
+
+    def test_profile_update_no_longer_changes_email(self):
+        resp = self.client.patch(
+            "/api/accounts/patients/me/profile",
+            data=json.dumps({"email": "sneaky@test.com", "first_name": "Juan"}),
+            content_type="application/json",
+            **_auth_header(self.user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "old@test.com")
+
+    def test_change_email_requires_authentication(self):
+        resp = self.client.post(
+            self.REQUEST_URL,
+            data=json.dumps({"new_email": "new@test.com", "current_password": "Password123!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 401)
+
+class PasswordSecurityTests(TestCase):
+    def setUp(self):
+        from accounts.models import Patient, User
+
+        cache.clear()  # the per-IP throttle keeps its count in the cache
+        self.user = User.objects.create_user(
+            username="pw@test.com", email="pw@test.com", password="Password123!",
+            first_name="Ana", last_name="Reyes", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.user)
+
+    def _post(self, url, body=None, token=None):
+        headers = {"HTTP_AUTHORIZATION": f"Bearer {token}"} if token else {}
+        return self.client.post(url, data=json.dumps(body or {}), content_type="application/json", **headers)
+
+    def _token(self):
+        from ninja_jwt.tokens import RefreshToken
+
+        return RefreshToken.for_user(self.user)
+
+    def _sent_code(self):
+        import re
+        from django.core import mail
+
+        return re.search(r"verification code is: (\d{6})", mail.outbox[-1].body).group(1)
+
+    def _age_codes(self, seconds):
+        from datetime import timedelta
+        from accounts.models import PasswordResetOTP
+
+        for row in PasswordResetOTP.objects.all():
+            PasswordResetOTP.objects.filter(pk=row.pk).update(created_at=row.created_at - timedelta(seconds=seconds))
+
+    def _logs(self, status=None):
+        from core.models import ActivityLog
+
+        logs = ActivityLog.objects.filter(user=self.user, action=ActivityLog.Action.CHANGED_PASSWORD)
+        return logs.filter(status=status) if status else logs
+
+    # --- change password + log out of other devices ---------------------------
+
+    def test_change_password_is_logged_and_emailed(self):
+        from django.core import mail
+
+        resp = self._post("/api/accounts/me/change-password",
+                          {"current_password": "Password123!", "new_password": "NewPass456!"},
+                          str(self._token().access_token))
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("access", resp.json())
+        self.assertEqual(self._logs().count(), 1)
+        self.assertEqual(mail.outbox[-1].subject, "Your Talk2Doc password was changed")
+
+    def test_wrong_current_password_is_logged_as_failed(self):
+        from core.models import ActivityLog
+
+        resp = self._post("/api/accounts/me/change-password",
+                          {"current_password": "Wrong123!", "new_password": "NewPass456!"},
+                          str(self._token().access_token))
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(self._logs(ActivityLog.Status.FAILED).count(), 1)
+
+    def test_logging_out_other_devices_keeps_this_device_signed_in(self):
+        from datetime import timedelta
+        from accounts.models import User
+
+        # The "other device" logged in a while ago.
+        old = self._token()
+        old.set_iat(at_time=old.current_time - timedelta(minutes=2))
+        old_access = old.access_token
+        old_access["iat"] = old["iat"]
+
+        resp = self._post("/api/accounts/me/change-password",
+                          {"current_password": "Password123!", "new_password": "NewPass456!", "logout_other_devices": True},
+                          str(self._token().access_token))
+        self.assertEqual(resp.status_code, 200)
+        fresh = resp.json()
+
+        # The other device is out — both its access token and its refresh.
+        me = self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {old_access}")
+        self.assertEqual(me.status_code, 401)
+        refreshed = self._post("/api/token/refresh", {"refresh": str(old)})
+        self.assertEqual(refreshed.status_code, 401)
+
+        # This device carries on with the fresh tokens it was handed.
+        me = self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {fresh['access']}")
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(self._post("/api/token/refresh", {"refresh": fresh["refresh"]}).status_code, 200)
+        self.assertIsNotNone(User.objects.get(pk=self.user.pk).sessions_revoked_at)
+
+    def test_token_refresh_still_works_normally(self):
+        resp = self._post("/api/token/refresh", {"refresh": str(self._token())})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("access", resp.json())
+
+    # --- forgot password from Settings ----------------------------------------
+
+    def test_settings_reset_sends_the_code_to_the_users_own_email(self):
+        from django.core import mail
+
+        resp = self._post("/api/accounts/me/password-reset/request", token=str(self._token().access_token))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mail.outbox[-1].to, ["pw@test.com"])
+
+    def test_settings_reset_sets_the_new_password(self):
+        access = str(self._token().access_token)
+        self._post("/api/accounts/me/password-reset/request", token=access)
+        code = self._sent_code()
+        self.assertEqual(self._post("/api/accounts/me/password-reset/verify", {"otp": code}, access).status_code, 200)
+        resp = self._post("/api/accounts/me/password-reset/confirm",
+                          {"otp": code, "new_password": "NewPass456!", "logout_other_devices": True}, access)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("access", resp.json())
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("NewPass456!"))
+        self.assertIn("logged out of other devices", self._logs().first().details)
+
+    def test_settings_reset_requires_authentication(self):
+        self.assertEqual(self._post("/api/accounts/me/password-reset/request").status_code, 401)
+
+    # --- forgot password on the login page ------------------------------------
+
+    def test_login_reset_sets_the_new_password_without_logging_in(self):
+        self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
+        code = self._sent_code()
+        resp = self._post("/api/accounts/forgot-password/confirm",
+                          {"email": "pw@test.com", "otp": code, "new_password": "NewPass456!", "logout_other_devices": True})
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("access", resp.json())
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("NewPass456!"))
+        self.assertIsNotNone(self.user.sessions_revoked_at)
+
+    def test_a_new_reset_code_needs_a_one_minute_wait(self):
+        self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
+        resp = self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
+        self.assertEqual(resp.status_code, 429)
+
+    def test_at_most_five_reset_codes_an_hour(self):
+        for _ in range(5):
+            self.assertEqual(self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"}).status_code, 200)
+            self._age_codes(61)
+        resp = self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
+        self.assertEqual(resp.status_code, 429)
+        self.assertIn("hour", resp.json()["detail"])
+
+    def test_unknown_email_gets_the_same_reply(self):
+        resp = self._post("/api/accounts/forgot-password/request", {"email": "nobody@test.com"})
+        self.assertEqual(resp.status_code, 200)
+
+    def test_too_many_wrong_reset_codes_discard_the_code(self):
+        from accounts.models import PasswordResetOTP
+
+        self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
+        code = self._sent_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(PasswordResetOTP.MAX_ATTEMPTS):
+            self._post("/api/accounts/forgot-password/verify-otp", {"email": "pw@test.com", "otp": wrong})
+        resp = self._post("/api/accounts/forgot-password/verify-otp", {"email": "pw@test.com", "otp": code})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_reset_requests_are_capped_per_ip(self):
+        from accounts.models import User
+
+        for i in range(10):
+            User.objects.create_user(username=f"ip{i}@test.com", email=f"ip{i}@test.com", password="x", role=User.Role.PATIENT)
+            self.assertEqual(self._post("/api/accounts/forgot-password/request", {"email": f"ip{i}@test.com"}).status_code, 200)
+        resp = self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
+        self.assertEqual(resp.status_code, 429)

@@ -6,15 +6,19 @@ import string
 import urllib.parse
 from collections import Counter
 from datetime import timedelta
+import requests
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
+from ninja.throttling import AnonRateThrottle
 from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
-    PatientRegisterSchema, DoctorRegisterSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
+    PatientRegisterSchema, DoctorRegisterSchema, LicenseScanOutSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
     DoctorFilterOptionsSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
+    ChangeEmailRequestSchema, ChangeEmailConfirmSchema,
+    MyPasswordResetVerifySchema, MyPasswordResetConfirmSchema,
     StaffLoginSchema, StaffProfileUpdateSchema, AdminDashboardOutSchema, UserOutSchema,
     ForgotPasswordRequestSchema, VerifyResetOtpSchema, ForgotPasswordConfirmSchema,
     GoogleAuthSchema, GoogleAuthOutSchema, GoogleLinkSchema,
@@ -23,19 +27,21 @@ from .schemas import (
     SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
     DeletionRequestReviewSchema, DeletionRequestOutSchema, OnlineDoctorsOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, ParentalConsent, AccountDeletionRequest, online_cutoff
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, EmailChangeRequest, ParentalConsent, AccountDeletionRequest, online_cutoff
 from ninja.errors import HttpError
-from ninja_jwt.authentication import JWTAuth
+from core.auth import JWTAuth
 from ninja_jwt.tokens import RefreshToken
 from django.conf import settings
 from django.contrib.auth.hashers import make_password, check_password as verify_hashed_value
 from django.core.mail import send_mail
 from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Count
 from django.utils import timezone
 from appointments.models import Appointment
 from doctors.models import DoctorLicense
+from doctors.image_utils import clean_license_image
+from doctors.license_ocr import read_license
 from core.models import ActivityLog
 from core.services import log_activity
 from notifications.models import Notification
@@ -194,6 +200,112 @@ def _active_otp_for(user):
         .first()
     )
 
+# Emailed 6-digit codes (password reset, email change) follow the same limits
+# real apps use: one code per minute and five per hour for each account.
+CODE_RESEND_SECONDS = 60
+CODE_MAX_PER_HOUR = 5
+
+def _check_code_send_limits(codes):
+    """`codes` is every code row of one kind for one account."""
+    now = timezone.now()
+    latest = codes.order_by("-created_at").first()
+    if latest is not None:
+        wait = CODE_RESEND_SECONDS - int((now - latest.created_at).total_seconds())
+        if wait > 0:
+            raise HttpError(429, f"Please wait {wait} seconds before requesting another code.")
+    if codes.filter(created_at__gte=now - timedelta(hours=1)).count() >= CODE_MAX_PER_HOUR:
+        raise HttpError(429, "You've requested too many codes. Please try again in an hour.")
+
+def _check_code(code_row, entered):
+    """Raises HttpError(400) unless `entered` matches the pending code. A
+    6-digit code can be guessed given enough tries, so each code only gets
+    MAX_ATTEMPTS wrong guesses before it is thrown away."""
+    if verify_hashed_value((entered or "").strip(), code_row.code_hash):
+        return
+    code_row.attempts += 1
+    if code_row.attempts >= code_row.MAX_ATTEMPTS:
+        code_row.consumed_at = timezone.now()
+        code_row.save(update_fields=["attempts", "consumed_at"])
+        raise HttpError(400, "Too many incorrect attempts. Please request a new code.")
+    code_row.save(update_fields=["attempts"])
+    raise HttpError(400, "Invalid or expired code.")
+
+def _with_debug_code(response, code):
+    # Only surface the code directly when there's no real mail provider behind
+    # it (console backend) - once EMAIL_HOST_USER is set, codes only ever go
+    # out via the actual email, same as production.
+    if settings.DEBUG and settings.EMAIL_BACKEND.endswith("console.EmailBackend"):
+        response["debug_otp"] = code
+    return response
+
+def _issue_password_reset_code(user):
+    _check_code_send_limits(PasswordResetOTP.objects.filter(user=user))
+    # Only the most recently requested code should ever work.
+    PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
+    code = _generate_otp()
+    PasswordResetOTP.objects.create(
+        user=user,
+        code_hash=make_password(code),
+        expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
+    )
+    token = _generate_password_reset_token(user)
+    if not _send_otp_email(user, code, token) and not settings.DEBUG:
+        raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
+    return code
+
+def _check_new_password(user, new_password):
+    if user.check_password(new_password):
+        raise HttpError(400, "That's your current password. Please choose a new one.")
+    missing = _password_rule_errors(new_password)
+    if missing:
+        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
+
+def _fresh_tokens(user):
+    refresh = RefreshToken.for_user(user)
+    return {"access": str(refresh.access_token), "refresh": str(refresh)}
+
+def _save_new_password(user, new_password, details, logout_other_devices):
+    """Sets the password, logs it, and emails the user a notice. With
+    logout_other_devices, every login token issued before now stops working
+    (see core.auth); the caller hands fresh ones to the current device."""
+    user.set_password(new_password)
+    if logout_other_devices:
+        user.sessions_revoked_at = timezone.now()
+        details += " and logged out of other devices"
+    user.save()
+    log_activity(user, ActivityLog.Action.CHANGED_PASSWORD, details)
+    _send_password_changed_notice(user)
+
+def _send_password_changed_notice(user):
+    name = user.first_name or "there"
+    contact_url = f"{settings.FRONTEND_URL}/contact-us"
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>The password for your Talk2Doc account ({user.email}) was just changed.</p>"
+        f"<p>If you made this change, no action is needed.</p>"
+        f"<p>If you didn't, please reset your password from the login page and "
+        f"<a href=\"{contact_url}\">contact us</a> right away.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+    message = (
+        f"Hi {name},\n\n"
+        f"The password for your Talk2Doc account ({user.email}) was just changed.\n\n"
+        "If you made this change, no action is needed.\n\n"
+        f"If you didn't, please reset your password from the login page and contact us right away:\n{contact_url}\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Your Talk2Doc password was changed",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception("Failed to send password changed notice to user %s", user.id)
+
 """
 API Endpoints
 
@@ -225,6 +337,12 @@ POST  /patients/me/profile/photo       - patient uploads/replaces profile pictur
 POST  /patients/me/parental-consent    - patient (minor) submits guardian consent + ID
 
 POST  /me/change-password         - doctor or patient changes their own password
+POST  /me/password-reset/request  - Settings "forgot password": email a code to the caller
+POST  /me/password-reset/verify   - check that code without consuming it
+POST  /me/password-reset/confirm  - verify the code and set a new password
+
+POST  /me/change-email/request    - send a code to the new email (needs the current password)
+POST  /me/change-email/confirm    - check that code and switch the account to the new email
 
 """
 
@@ -304,6 +422,28 @@ def register_patient(
         "user": user,
     }
 
+# Reads a PRC ID before the account exists, so Step 2 of DoctorRegister can
+# auto-fill the license fields. Public by necessity, hence the throttle: each
+# call is a paid OpenAI request. Nothing is saved here — the photos are
+# uploaded again with the actual registration.
+@router.post(
+    "/register/doctor/scan-license",
+    response=LicenseScanOutSchema,
+    throttle=[AnonRateThrottle("5/m")],
+)
+def scan_doctor_license(
+    request,
+    license_front: UploadedFile = File(...),
+    license_back: UploadedFile = File(...),
+):
+    front = clean_license_image(license_front, "front")
+    back = clean_license_image(license_back, "back")
+    try:
+        return read_license(front.read(), back.read())
+    except requests.RequestException:
+        logger.exception("License scan failed")
+        raise HttpError(502, "We couldn't read your license right now. Please enter the details manually.")
+
 # doctor registration
 @router.post("/register/doctor", response=TokenOutSchema)
 def register_doctor(
@@ -322,6 +462,9 @@ def register_doctor(
         raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
     if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
         raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+
+    license_front = clean_license_image(license_front, "front")
+    license_back = clean_license_image(license_back, "back")
 
     with transaction.atomic():
         user = User.objects.create_user(
@@ -564,7 +707,9 @@ def login_staff(request, data: StaffLoginSchema):
 # new password. Mirrors change_password()'s set_password()/save() pattern
 # (accounts/api.py) so a completed reset actually takes effect, unlike the
 # previous frontend-only mock that discarded the new password entirely.
-@router.post("/forgot-password/request")
+# Per-IP cap on top of the per-account limits in _check_code_send_limits(), so
+# one person can't send codes to a long list of different emails.
+@router.post("/forgot-password/request", throttle=[AnonRateThrottle("10/h")])
 def request_password_reset(request, data: ForgotPasswordRequestSchema):
     if data.credential_email and data.email.strip().lower() != data.credential_email.strip().lower():
         raise HttpError(400, f"Email does not match login credential ({data.credential_email}).")
@@ -573,26 +718,8 @@ def request_password_reset(request, data: ForgotPasswordRequestSchema):
     if user is None:
         return {"detail": "If an account with that email exists, a verification code and link have been sent."}
 
-    # Only the most recently requested code should ever work.
-    PasswordResetOTP.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
-    code = _generate_otp()
-    PasswordResetOTP.objects.create(
-        user=user,
-        code_hash=make_password(code),
-        expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
-    )
-
-    token = _generate_password_reset_token(user)
-    if not _send_otp_email(user, code, token) and not settings.DEBUG:
-        raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
-
-    response = {"detail": "Verification code and link sent."}
-    # Only surface the code directly when there's no real mail provider behind
-    # it (console backend) - once EMAIL_HOST_USER is set, codes only ever go
-    # out via the actual email, same as production.
-    if settings.DEBUG and settings.EMAIL_BACKEND.endswith("console.EmailBackend"):
-        response["debug_otp"] = code
-    return response
+    code = _issue_password_reset_code(user)
+    return _with_debug_code({"detail": "Verification code and link sent."}, code)
 
 
 @router.post("/forgot-password/verify-otp")
@@ -603,8 +730,9 @@ def verify_password_reset_otp(request, data: VerifyResetOtpSchema):
     if data.token and not _verify_password_reset_token(data.token, user):
         raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
-    if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
+    if otp is None:
         raise HttpError(400, "Invalid or expired code.")
+    _check_code(otp, data.otp)
     return {"detail": "Code verified."}
 
 
@@ -616,20 +744,16 @@ def confirm_password_reset(request, data: ForgotPasswordConfirmSchema):
     if data.token and not _verify_password_reset_token(data.token, user):
         raise HttpError(400, "Reset link has expired or is invalid. Please request a new one.")
     otp = _active_otp_for(user)
-    if otp is None or not verify_hashed_value(data.otp, otp.code_hash):
+    if otp is None:
         raise HttpError(400, "Invalid or expired code.")
+    _check_code(otp, data.otp)
+    _check_new_password(user, data.new_password)
 
-    if user.check_password(data.new_password):
-        raise HttpError(400, "That's your current password. Please choose a new one.")
-
-    missing = _password_rule_errors(data.new_password)
-    if missing:
-        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
-
-    user.set_password(data.new_password)
-    user.save()
+    # Not logged in here, so no fresh tokens come back even when the other
+    # devices are logged out — the user logs in with the new password next.
+    _save_new_password(user, data.new_password, "Reset password with an email code", data.logout_other_devices)
     otp.consumed_at = timezone.now()
-    otp.save()
+    otp.save(update_fields=["consumed_at"])
     return {"detail": "Password updated successfully"}
 
 
@@ -760,11 +884,6 @@ def update_my_staff_profile(request, data: StaffProfileUpdateSchema):
         user.last_name = data.last_name
     if data.phone is not None:
         user.phone = data.phone
-    if data.email is not None and data.email.lower() != user.email.lower():
-        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
-            raise HttpError(409, "Email already in use")
-        user.email = data.email
-        user.username = data.email
     user.save()
     log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
 
@@ -828,16 +947,16 @@ def list_patient_submitted_ids(request):
 def change_password(request, data: ChangePasswordSchema):
     user = request.user
     if not user.check_password(data.current_password):
+        log_activity(user, ActivityLog.Action.CHANGED_PASSWORD, "Password change failed: incorrect current password", ActivityLog.Status.FAILED)
         raise HttpError(400, "Current password is incorrect")
-    if user.check_password(data.new_password):
-        raise HttpError(400, "That's your current password. Please choose a new one.")
-    missing = _password_rule_errors(data.new_password)
-    if missing:
-        raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
+    _check_new_password(user, data.new_password)
 
-    user.set_password(data.new_password)
-    user.save()
-    return {"detail": "Password updated successfully"}
+    _save_new_password(user, data.new_password, "Changed password", data.logout_other_devices)
+    response = {"detail": "Password updated successfully"}
+    if data.logout_other_devices:
+        # This device's own tokens were just revoked along with the rest.
+        response.update(_fresh_tokens(user))
+    return response
 
 
 # set a first password (doctor or patient who signed up/linked via Google and
@@ -852,9 +971,206 @@ def set_password(request, data: SetPasswordSchema):
     if missing:
         raise HttpError(400, "Your new password must contain " + ", ".join(missing) + ".")
 
-    user.set_password(data.new_password)
-    user.save()
+    _save_new_password(user, data.new_password, "Set a password", logout_other_devices=False)
     return {"detail": "Password set successfully"}
+
+
+# Forgot password from Settings -> Password: the same code-by-email reset as
+# the login page, for a user who is logged in but no longer knows their
+# current password. Always uses the caller's own email.
+@router.post("/me/password-reset/request", auth=JWTAuth())
+def request_my_password_reset(request):
+    code = _issue_password_reset_code(request.user)
+    return _with_debug_code({"detail": f"We sent a 6-digit code to {request.user.email}."}, code)
+
+
+@router.post("/me/password-reset/verify", auth=JWTAuth())
+def verify_my_password_reset(request, data: MyPasswordResetVerifySchema):
+    otp = _active_otp_for(request.user)
+    if otp is None:
+        raise HttpError(400, "Your code has expired. Please request a new one.")
+    _check_code(otp, data.otp)
+    return {"detail": "Code verified."}
+
+
+@router.post("/me/password-reset/confirm", auth=JWTAuth())
+def confirm_my_password_reset(request, data: MyPasswordResetConfirmSchema):
+    user = request.user
+    otp = _active_otp_for(user)
+    if otp is None:
+        raise HttpError(400, "Your code has expired. Please request a new one.")
+    _check_code(otp, data.otp)
+    _check_new_password(user, data.new_password)
+
+    _save_new_password(user, data.new_password, "Reset password with an email code", data.logout_other_devices)
+    otp.consumed_at = timezone.now()
+    otp.save(update_fields=["consumed_at"])
+    response = {"detail": "Password updated successfully"}
+    if data.logout_other_devices:
+        response.update(_fresh_tokens(user))
+    return response
+
+
+def _send_email_change_code(user, new_email, code):
+    name = user.first_name or "there"
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>We received a request to change your Talk2Doc email address to {new_email}.</p>"
+        f"<p>Your 6-digit verification code is: <strong>{code}</strong></p>"
+        f"<p>Enter this code in Settings to confirm the change. It will expire in {OTP_TTL_MINUTES} "
+        f"minutes. If you didn't request this, you can safely ignore this email.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+    message = (
+        f"Hi {name},\n\n"
+        f"We received a request to change your Talk2Doc email address to {new_email}.\n\n"
+        f"Your 6-digit verification code is: {code}\n\n"
+        f"Enter this code in Settings to confirm the change. It will expire in {OTP_TTL_MINUTES} "
+        "minutes. If you didn't request this, you can safely ignore this email.\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Confirm your new Talk2Doc email address",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [new_email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Failed to send email change code to user %s", user.id)
+        return False
+
+
+# Sent to the OLD address once a change goes through, so the real owner hears
+# about it even if someone else got into their account and changed it.
+def _send_email_changed_notice(user, old_email):
+    name = user.first_name or "there"
+    contact_url = f"{settings.FRONTEND_URL}/contact-us"
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>The email address on your Talk2Doc account was changed from {old_email} to {user.email}.</p>"
+        f"<p>If you made this change, no action is needed.</p>"
+        f"<p>If you didn't, please <a href=\"{contact_url}\">contact us</a> right away so we can "
+        f"secure your account.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+    message = (
+        f"Hi {name},\n\n"
+        f"The email address on your Talk2Doc account was changed from {old_email} to {user.email}.\n\n"
+        "If you made this change, no action is needed.\n\n"
+        f"If you didn't, please contact us right away so we can secure your account:\n{contact_url}\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Your Talk2Doc email address was changed",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [old_email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception("Failed to send email changed notice to user %s", user.id)
+
+
+# change email (doctor, patient or staff) — two steps, like Forgot Password:
+# /request sends a code to the NEW address, /confirm checks it and only then
+# switches the account over. A Google-only account has no password to
+# re-authenticate with, so it has to set one first (Settings -> Password).
+@router.post("/me/change-email/request", auth=JWTAuth())
+def request_email_change(request, data: ChangeEmailRequestSchema):
+    user = request.user
+    if not user.has_usable_password():
+        raise HttpError(400, "Your email is managed by Google. Set a password first to change it.")
+    if not user.check_password(data.current_password):
+        log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Email change failed: incorrect password", ActivityLog.Status.FAILED)
+        raise HttpError(400, "Current password is incorrect")
+
+    available_at = user.email_change_available_at
+    if available_at:
+        when = timezone.localtime(available_at).strftime("%B %d, %Y")
+        raise HttpError(429, f"You changed your email recently. You can change it again on {when}.")
+
+    new_email = data.new_email.strip()
+    if new_email.lower() == user.email.lower():
+        raise HttpError(400, "That's already your email address.")
+    if User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+        raise HttpError(409, "Email already in use")
+
+    _check_code_send_limits(EmailChangeRequest.objects.filter(user=user))
+    # Only the most recently requested code should ever work.
+    EmailChangeRequest.objects.filter(user=user, consumed_at__isnull=True).update(consumed_at=timezone.now())
+    code = _generate_otp()
+    EmailChangeRequest.objects.create(
+        user=user,
+        new_email=new_email,
+        code_hash=make_password(code),
+        expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
+    )
+
+    if not _send_email_change_code(user, new_email, code) and not settings.DEBUG:
+        raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
+
+    return _with_debug_code({"detail": f"We sent a 6-digit code to {new_email}."}, code)
+
+
+@router.post("/me/change-email/confirm", response=UserOutSchema, auth=JWTAuth())
+def confirm_email_change(request, data: ChangeEmailConfirmSchema):
+    user = request.user
+    pending = (
+        EmailChangeRequest.objects.filter(user=user, consumed_at__isnull=True, expires_at__gt=timezone.now())
+        .order_by("-created_at")
+        .first()
+    )
+    if pending is None:
+        raise HttpError(400, "Your code has expired. Please request a new one.")
+
+    _check_code(pending, data.otp)
+
+    old_email = user.email
+    now = timezone.now()
+    user.email = pending.new_email
+    # Registration sets username to the email; keep the two in step, but
+    # leave alone a username that was never the email (e.g. a staff "admin").
+    if user.username.lower() == old_email.lower():
+        user.username = pending.new_email
+    # The new address was just proven by the code, so it counts as verified.
+    user.is_verified = True
+    user.email_verified_at = now
+    user.email_changed_at = now
+    # Google sign-in finds accounts by email, so a linked Google account would
+    # stop matching. Unlink it; the user can link a Google account for the new
+    # address from Settings.
+    unlinked_google = bool(user.google_id)
+    if unlinked_google:
+        user.google_id = None
+        user.auth_provider = "email"
+
+    try:
+        with transaction.atomic():
+            # Checked again here: the address may have been registered by
+            # someone else since the code was sent.
+            if User.objects.filter(email__iexact=pending.new_email).exclude(pk=user.pk).exists():
+                raise IntegrityError
+            user.save(update_fields=[
+                "email", "username", "is_verified", "email_verified_at", "email_changed_at",
+                "google_id", "auth_provider", "updated_at",
+            ])
+            pending.consumed_at = now
+            pending.save(update_fields=["consumed_at"])
+    except IntegrityError:
+        raise HttpError(409, "Email already in use")
+
+    details = f"Changed email from {old_email} to {user.email}"
+    if unlinked_google:
+        details += " (Google sign-in unlinked)"
+    log_activity(user, ActivityLog.Action.UPDATED_PROFILE, details, ActivityLog.Status.WARNING)
+    _send_email_changed_notice(user, old_email)
+    return user
 
 
 def _bookable_doctors():
@@ -1002,11 +1318,6 @@ def update_my_patient_profile(request, data: PatientProfileUpdateSchema):
             if old_age < 18 and new_age >= 18:
                 raise HttpError(400, "Updating birth date from minor to adult status requires administrative review.")
         user.date_of_birth = data.date_of_birth
-    if data.email is not None and data.email.lower() != user.email.lower():
-        if User.objects.filter(email__iexact=data.email).exclude(id=user.id).exists():
-            raise HttpError(409, "Email already in use")
-        user.email = data.email
-        user.username = data.email
     user.save()
     log_activity(user, ActivityLog.Action.UPDATED_PROFILE, "Updated profile information", ActivityLog.Status.WARNING)
 

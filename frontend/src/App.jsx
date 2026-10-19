@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import {Routes, Route, Navigate, useLocation, useNavigate, useParams} from "react-router-dom";
+import {Routes, Route, Navigate, Outlet, useLocation, useNavigate, useParams} from "react-router-dom";
 import { logout, getCurrentUser, isAuthenticated } from "./api/authService";
 import { usePresenceHeartbeat } from "./hooks/usePresence";
 import { useTextSize } from "./hooks/useTextSize";
@@ -47,6 +47,7 @@ function PatientOverviewRoute() {
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
 import ErrorBoundary from "./components/ErrorBoundary";
+import Navbar from "./components/Navbar";
 import UserGuideProvider from "./components/UserGuide";
 import Landing from "./pages/Landing";
 import LogIn from "./pages/LogIn";
@@ -116,16 +117,51 @@ function useInactivityTimer() {
   }, [navigate]);
 }
 
-// Fades/slides each route's content in on navigation — keyed on pathname so
-// React remounts this wrapper (and replays the CSS animation) every time the
-// route actually changes, without needing per-page wiring.
-function PageTransition({ children }) {
+// Which navbar item is highlighted on each page.
+function activeNavKey(pathname) {
+    if (["/doctor-dashboard", "/patient-dashboard", "/patient-booking"].includes(pathname) || pathname.startsWith("/payment/")) return "dashboard";
+    if (pathname === "/appointments") return "appointments";
+    if (pathname === "/notifications") return "alerts";
+    if (pathname === "/patient-records" || pathname.startsWith("/emr/")) return "records";
+    if (["/doctor-profile", "/doctor-schedule", "/patient-profile"].includes(pathname)) return "profile";
+    return undefined;
+}
+
+// The page itself, below whatever stays put around it. Keyed on the path, so
+// each page fades in when it is opened and a crash on one page (caught by the
+// ErrorBoundary) is cleared by going to another.
+function RoutedPage({ className = "" }) {
     const { pathname } = useLocation();
     return (
-        <div key={pathname} className="t2d-page-transition">
-            {children}
+        <div key={pathname} className={`t2d-page-transition ${className}`}>
+            <ErrorBoundary>
+                <Outlet />
+            </ErrorBoundary>
         </div>
     );
+}
+
+// Pages with the site navbar. The navbar lives here, once, instead of inside
+// every page — so moving between pages swaps only the page below it: the
+// navbar is not torn down and rebuilt, and its notification badge does not
+// reload. Staff never get it (Notifications shows them their own header).
+// The page's own full-height wrapper is told to fill the rest of the screen
+// instead of a whole screen of its own (t2d-shell-page in index.css).
+function NavbarLayout() {
+    const { pathname } = useLocation();
+    const user = isAuthenticated() ? getCurrentUser() : null;
+    return (
+        <div className="flex min-h-screen flex-col">
+            {user?.role !== "staff" && <Navbar active={activeNavKey(pathname)} />}
+            <RoutedPage className="t2d-shell-page flex flex-1 flex-col" />
+        </div>
+    );
+}
+
+// Pages that bring their own header, or none: log in, registration, the
+// consultation room and every admin page.
+function PlainLayout() {
+    return <RoutedPage />;
 }
 
 function App  () {
@@ -139,58 +175,58 @@ function App  () {
         <UserGuideProvider>
         <ScrollToTop/>
         <ToastNotifications/>
-        <PageTransition>
-        <ErrorBoundary>
         <Routes>
-            <Route path="/" element={<LandingRoute/>}/>
-            <Route path="/verify-email" element={<VerifyEmail/>}/>
-            <Route path="/login" element={<LogIn/>}/>
-            <Route path="/doctor-register" element={<DoctorRegister/>}/>
-            <Route path="/patient-register" element={<PatientRegister/>}/>
-            <Route path="/admin-login" element={<AdminLogIn/>}/>
-            <Route path="/admin-dashboard" element={<AdminDashboard/>}/>
-            <Route path="/admin-settings" element={<AdminSettings/>}/>
-            <Route path="/admin-earnings" element={<AdminEarnings/>}/>
-            <Route path="/admin-verifications" element={<AdminVerificationList/>}/>
-            <Route path="/admin-verifications/:id" element={<AdminVerificationDetail/>}/>
-            <Route path="/admin-refunds" element={<AdminRefunds/>}/>
-            <Route path="/admin-refunds/:id" element={<AdminRefundDetail/>}/>
-
-            {/* Legacy redirect aliases for backward compatibility */}
-            <Route path="/staff-login" element={<Navigate to="/admin-login" replace />} />
-            <Route path="/staff-dashboard" element={<Navigate to="/admin-dashboard" replace />} />
-            <Route path="/staff-settings" element={<Navigate to="/admin-settings" replace />} />
-            <Route path="/staff-earnings" element={<Navigate to="/admin-earnings" replace />} />
-            <Route path="/staff-verifications" element={<Navigate to="/admin-verifications" replace />} />
-            <Route path="/staff-verifications/:id" element={<LegacyParamRedirect toPrefix="/admin-verifications" />} />
-            <Route path="/staff-refunds" element={<Navigate to="/admin-refunds" replace />} />
-            <Route path="/staff-refunds/:id" element={<LegacyParamRedirect toPrefix="/admin-refunds" />} />
-            <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
-            <Route path="/doctor-profile" element={<DoctorProfile/>}/>
-            <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
-            <Route path="/patient-dashboard" element={<PatientDashboard/>}/>
-            <Route path="/patient-profile" element={<PatientProfile/>}/>
-            <Route path="/patient-booking" element={<PatientBooking/>}/>
-            <Route path="/doctor-info" element={<DoctorInfo/>}/>
-            <Route path="/patient-records" element={<PatientRecords/>}/>
-            <Route path="/emr/:appointmentId" element={<EmrForm/>}/>
-            <Route path="/emr/record/:emrId" element={<EmrForm/>}/>
-            <Route path="/appointments" element={<Appointments/>}/>
-            <Route path="/room/:appointmentId" element={<Room/>}/>
-            <Route path="/payment/success" element={<PaymentSuccess/>}/>
-            <Route path="/payment/cancel" element={<PaymentCancel/>}/>
-            <Route path="/invoice/:appointmentId" element={<Navigate to="/appointments" replace />} />
-            <Route path="/notifications" element={<Notifications/>}/>
-            <Route path="/patient-overview" element={<PatientOverviewRoute/>}/>
-            <Route path="/find-doctors" element={<PatientDoctors/>}/>
-            <Route path="/settings" element={<Settings/>}/>
-            <Route path="/contact-us" element={<ContactUs/>}/>
-            <Route path="privacy-policy" element={<PrivacyPolicy/>}/>
-            <Route path="ToS" element={<ToS/>}/>
-            <Route path="cookies-policy" element={<CookiesPolicy/>}/>
+            {/* Pages with the shared navbar. */}
+            <Route element={<NavbarLayout/>}>
+                <Route path="/" element={<LandingRoute/>}/>
+                <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
+                <Route path="/doctor-profile" element={<DoctorProfile/>}/>
+                <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
+                <Route path="/patient-dashboard" element={<PatientDashboard/>}/>
+                <Route path="/patient-profile" element={<PatientProfile/>}/>
+                <Route path="/patient-booking" element={<PatientBooking/>}/>
+                <Route path="/doctor-info" element={<DoctorInfo/>}/>
+                <Route path="/patient-records" element={<PatientRecords/>}/>
+                <Route path="/emr/:appointmentId" element={<EmrForm/>}/>
+                <Route path="/emr/record/:emrId" element={<EmrForm/>}/>
+                <Route path="/appointments" element={<Appointments/>}/>
+                <Route path="/payment/success" element={<PaymentSuccess/>}/>
+                <Route path="/payment/cancel" element={<PaymentCancel/>}/>
+                <Route path="/notifications" element={<Notifications/>}/>
+                <Route path="/patient-overview" element={<PatientOverviewRoute/>}/>
+                <Route path="/find-doctors" element={<PatientDoctors/>}/>
+                <Route path="/settings" element={<Settings/>}/>
+                <Route path="/contact-us" element={<ContactUs/>}/>
+                <Route path="privacy-policy" element={<PrivacyPolicy/>}/>
+                <Route path="ToS" element={<ToS/>}/>
+                <Route path="cookies-policy" element={<CookiesPolicy/>}/>
+            </Route>
+            {/* Log in, registration, the consultation room, admin pages and redirects. */}
+            <Route element={<PlainLayout/>}>
+                <Route path="/verify-email" element={<VerifyEmail/>}/>
+                <Route path="/login" element={<LogIn/>}/>
+                <Route path="/doctor-register" element={<DoctorRegister/>}/>
+                <Route path="/patient-register" element={<PatientRegister/>}/>
+                <Route path="/admin-login" element={<AdminLogIn/>}/>
+                <Route path="/admin-dashboard" element={<AdminDashboard/>}/>
+                <Route path="/admin-settings" element={<AdminSettings/>}/>
+                <Route path="/admin-earnings" element={<AdminEarnings/>}/>
+                <Route path="/admin-verifications" element={<AdminVerificationList/>}/>
+                <Route path="/admin-verifications/:id" element={<AdminVerificationDetail/>}/>
+                <Route path="/admin-refunds" element={<AdminRefunds/>}/>
+                <Route path="/admin-refunds/:id" element={<AdminRefundDetail/>}/>
+                <Route path="/staff-login" element={<Navigate to="/admin-login" replace />} />
+                <Route path="/staff-dashboard" element={<Navigate to="/admin-dashboard" replace />} />
+                <Route path="/staff-settings" element={<Navigate to="/admin-settings" replace />} />
+                <Route path="/staff-earnings" element={<Navigate to="/admin-earnings" replace />} />
+                <Route path="/staff-verifications" element={<Navigate to="/admin-verifications" replace />} />
+                <Route path="/staff-verifications/:id" element={<LegacyParamRedirect toPrefix="/admin-verifications" />} />
+                <Route path="/staff-refunds" element={<Navigate to="/admin-refunds" replace />} />
+                <Route path="/staff-refunds/:id" element={<LegacyParamRedirect toPrefix="/admin-refunds" />} />
+                <Route path="/room/:appointmentId" element={<Room/>}/>
+                <Route path="/invoice/:appointmentId" element={<Navigate to="/appointments" replace />} />
+            </Route>
         </Routes>
-        </ErrorBoundary>
-        </PageTransition>
         </UserGuideProvider>
     );
 }

@@ -1,4 +1,5 @@
-// Light / dark mode (chosen from the account menu — components/ProfileMenu.jsx).
+// Light / dark mode (chosen from the account menu — components/ProfileMenu.jsx —
+// or, for admins, the switch in components/AdminHeader.jsx).
 // One place decides where the choice is kept and how it is applied.
 //
 // How it works: dark mode is `data-theme="dark"` on <html>. Everything that
@@ -8,7 +9,7 @@
 // values, not CSS.
 //
 // Like the text size (utils/textSize.js), the choice is remembered per
-// account on this device, in localStorage. Guests and admins always get light.
+// account on this device, in localStorage. Guests always get light.
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 
 export const THEMES = ["light", "dark"];
@@ -23,11 +24,16 @@ const SWITCH_MS = 450;
 
 const storageKey = (userId) => `t2d:theme:${userId}`;
 
-// Only patients and doctors have the switch, so only they can be in dark mode.
+// Patients, doctors and admins each have the switch, so each can be in dark mode.
+const THEMED_ROLES = ["patient", "doctor", "staff"];
+
+function signedInRole() {
+  return isAuthenticated() ? getCurrentUser()?.role ?? null : null;
+}
+
 function themedUserId() {
-  if (!isAuthenticated()) return null;
-  const user = getCurrentUser();
-  return user && (user.role === "patient" || user.role === "doctor") ? user.id ?? null : null;
+  if (!THEMED_ROLES.includes(signedInRole())) return null;
+  return getCurrentUser()?.id ?? null;
 }
 
 const normalize = (value) => (THEMES.includes(value) ? value : DEFAULT_THEME);
@@ -68,10 +74,39 @@ export function applyTheme(theme, { animate = false } = {}) {
   window.dispatchEvent(new Event(THEME_CHANGED_EVENT));
 }
 
-// Applies whatever is saved for whoever is logged in right now. Safe to call
-// often (page load, every navigation, after login/logout).
+// Signing in, registering and email verification: designed light only
+// (partly with inline colors dark-theme.css can't reach), and not anyone's
+// own pages — a doctor still logged in on this browser who opens the admin
+// login must not carry their dark mode onto it.
+const LIGHT_ONLY_PATHS = ["/login", "/patient-register", "/doctor-register", "/verify-email", "/admin-login", "/staff-login"];
+
+// The admin portal follows only an admin's own choice: anyone else who lands
+// on one of these addresses (and is about to be sent away) sees it light.
+const ADMIN_PREFIXES = ["/admin", "/staff"];
+
+const cleanPath = (pathname) => (pathname || "/").replace(/\/+$/, "") || "/";
+
+export function isLightOnlyPath(pathname) {
+  return LIGHT_ONLY_PATHS.includes(cleanPath(pathname));
+}
+
+function isAdminPath(pathname) {
+  const path = cleanPath(pathname);
+  return ADMIN_PREFIXES.some((p) => path === p || path.startsWith(`${p}-`) || path.startsWith(`${p}/`));
+}
+
+// The mode a page should be shown in for whoever is logged in right now.
+export function themeForPath(pathname) {
+  if (isLightOnlyPath(pathname)) return DEFAULT_THEME;
+  if (isAdminPath(pathname) && signedInRole() !== "staff") return DEFAULT_THEME;
+  return getStoredTheme();
+}
+
+// Applies whatever is saved for whoever is logged in right now, following
+// the page rules above. Safe to call often (page load, every navigation,
+// after login/logout).
 export function applyStoredTheme() {
-  applyTheme(getStoredTheme());
+  applyTheme(themeForPath(window.location.pathname));
 }
 
 // Saves the choice for the logged-in user and switches to it, with the fade.

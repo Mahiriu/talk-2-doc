@@ -3,11 +3,12 @@ import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
-import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
+import { openThread, listMessages, sendMessage, sendAttachment, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import WaitingRoom from "../components/WaitingRoom";
+import Navbar from "../components/Navbar";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -188,6 +189,20 @@ export default function Room() {
     }
   };
 
+  // A photo, video, audio clip or document, with an optional caption. Errors
+  // (a refused file, a failed upload) are thrown back to the chat box, which
+  // shows them.
+  const handleSendAttachment = async (file, text) => {
+    if (!thread) return;
+    setSending(true);
+    try {
+      const msg = await sendAttachment(thread.id, file, text);
+      setMessages((list) => [...list, msg]);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const handleStartMeet = async () => {
     setAppointment(await startMeet(appointmentId));
   };
@@ -206,7 +221,10 @@ export default function Room() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
-      <header className="w-full" style={{ background: Colors.headerBg }}>
+      {/* Tablets and desktops: the app's sidebar; phones keep this slim bar
+          with its way back to Appointments. */}
+      <Navbar active="appointments" sidebarOnly />
+      <header className="w-full md:hidden" style={{ background: Colors.headerBg }}>
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link to="/appointments" className="flex items-center gap-1 text-sm font-medium" style={{ color: Colors.textDark }}>
             <ArrowLeft size={18} />
@@ -219,7 +237,9 @@ export default function Room() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 w-full min-w-0">
+      {/* Desktops: the room fills the screen beside the sidebar — its full
+          height and width — and only the chat and details scroll inside. */}
+      <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 lg:flex lg:h-dvh lg:max-w-none lg:flex-col lg:py-5">
         <WaitingRoom
           key={appointmentId}
           backTo="/appointments"
@@ -241,6 +261,8 @@ export default function Room() {
           onEndMeet={handleEndMeet}
           messages={messages}
           onSendMessage={handleSendMessage}
+          onSendAttachment={handleSendAttachment}
+          threadId={thread?.id ?? null}
           sending={sending}
           patientDetails={patientDetails}
           consultationFee={appointment.consultation_fee}
