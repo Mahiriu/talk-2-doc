@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   Clock,
   DoorOpen,
-  MapPin,
   NotebookPen,
   Pill,
   ReceiptText,
@@ -21,7 +20,7 @@ import {
 import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { searchDoctors } from "../api/doctorAppointmentHandler";
 import { listMyEmr, listPrescriptions } from "../api/emrHandler";
-import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
+import { getCurrentUser } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useQuery } from "@tanstack/react-query";
@@ -30,7 +29,6 @@ import { useOnlineDoctors } from "../hooks/usePresence";
 import DashboardSearch from "../components/DashboardSearch";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
-import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 
 // `room_available` (from AppointmentOutSchema) is the backend's "can this
@@ -118,7 +116,6 @@ const cardStyle = { border: `1px solid ${Colors.cardBorder}` };
 
 // Preview counts — the full lists live on Appointments, Profile and
 // PatientOverview; the dashboard only shows the next few of each.
-const UPCOMING_PREVIEW = 4;
 const ATTENTION_PREVIEW = 4;
 const RECORDS_PREVIEW = 3;
 
@@ -368,19 +365,10 @@ export default function PatientDashboard() {
     queryFn: async () => ((await searchDoctors({})).items ?? []).map(mapDoctor),
   });
   const doctors = doctorsQuery.data ?? NONE;
-  const doctorsLoading = doctorsQuery.isPending;
 
   const [callNotice, setCallNotice] = useState(null);
-  const [deletionRequest, setDeletionRequest] = useState(null);
-  const [showDeletionBlockedModal, setShowDeletionBlockedModal] = useState(false);
   // "Now" as of opening the dashboard — read once, so rendering stays pure.
   const [now] = useState(() => Date.now());
-
-  useEffect(() => {
-    getMyDeletionRequest()
-      .then(setDeletionRequest)
-      .catch(() => {});
-  }, []);
 
   // Activity status. Every doctor arrives with it as of page load; the poll
   // keeps the dots current while the dashboard stays open. Until its first
@@ -478,21 +466,8 @@ export default function PatientDashboard() {
   }, [active, cancelled, archive]);
 
   const refundsInReview = cancelled.filter((a) => a.refund_status === "pending").length;
-  const upcomingRows = active.filter((a) => a.id !== next?.id).slice(0, UPCOMING_PREVIEW);
-
-  // "Available doctors" lists only the ones online right now.
-  const onlineDoctors = useMemo(
-    () => doctors.filter((d) => (onlineIds ? onlineIds.has(d.id) : d.isOnline)),
-    [doctors, onlineIds]
-  );
-
-  const handleBookDoctor = (d) => {
-    if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
-      setShowDeletionBlockedModal(true);
-      return;
-    }
-    navigate("/patient-booking", { state: doctorState(d) });
-  };
+  // The rest of the bookings live on Appointments; the dashboard just counts them.
+  const moreUpcoming = active.filter((a) => a.id !== next?.id).length;
 
   const handleBlockedRoom = (a) => setCallNotice(explainRoomUnavailable(a));
 
@@ -594,6 +569,15 @@ export default function PatientDashboard() {
                       {formatClock(nextStart)}
                     </span>
                   </div>
+                  {moreUpcoming > 0 && (
+                    <Link
+                      to="/appointments"
+                      className="mt-1.5 inline-flex items-center gap-0.5 text-xs font-semibold text-teal-700 hover:underline"
+                    >
+                      +{moreUpcoming} more upcoming · See all
+                      <ChevronRight size={13} />
+                    </Link>
+                  )}
                 </div>
               </div>
               <div className="flex flex-col gap-3 lg:items-end">
@@ -640,93 +624,6 @@ export default function PatientDashboard() {
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <div className="space-y-5 lg:col-span-2">
-            <section className={card} style={cardStyle}>
-              <SectionHeader title="Upcoming appointments" to="/appointments" />
-              {loading ? (
-                <EmptyNote>Loading appointments…</EmptyNote>
-              ) : upcomingRows.length ? (
-                <ul className="divide-y divide-slate-100">
-                  {upcomingRows.map((a) => {
-                    const doctor = doctorOf(a);
-                    const start = appointmentDateTime(a);
-                    return (
-                      <li key={a.id} className="flex flex-col gap-2.5 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <Avatar name={doctor.name} photoUrl={doctor.photoUrl} online={doctor.online} />
-                          <div className="min-w-0">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <p className="truncate text-sm font-semibold">{doctor.name}</p>
-                              <PresenceLabel online={doctor.online} />
-                            </div>
-                            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-                              {formatDay(start)}, {formatClock(start)} · {doctor.field}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-                          <StatusChip a={a} />
-                          <RoomButton a={a} onBlocked={handleBlockedRoom} />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <EmptyNote>{next ? "No other appointments after your next one." : "No upcoming appointments."}</EmptyNote>
-              )}
-            </section>
-
-
-            {/* Doctors who are online right now. The list scrolls inside its
-                card (thin green scrollbar, t2d-scroll in index.css) so a busy
-                hour doesn't push the rest of the dashboard down. */}
-            <section className={card} style={cardStyle}>
-              <SectionHeader title="Available doctors" to="/find-doctors" />
-              {doctorsLoading ? (
-                <EmptyNote>Loading doctors…</EmptyNote>
-              ) : onlineDoctors.length ? (
-                <ul className="t2d-scroll max-h-72 divide-y divide-slate-100 overflow-y-auto pr-2">
-                  {onlineDoctors.map((d) => (
-                    <li key={d.id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Avatar name={d.name} photoUrl={d.photoUrl} online />
-                        <div className="min-w-0">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <p className="truncate text-sm font-semibold">{d.name}</p>
-                            <PresenceLabel online />
-                          </div>
-                          <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-                            {d.field}
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1 truncate text-xs" style={{ color: Colors.textMute }}>
-                            <MapPin size={12} className="shrink-0" />
-                            {d.location}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 sm:shrink-0">
-                        <button
-                          onClick={() => navigate("/doctor-info", { state: doctorState(d) })}
-                          className="flex-1 rounded-lg bg-slate-200 px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 sm:flex-none"
-                        >
-                          View Info
-                        </button>
-                        <button
-                          onClick={() => handleBookDoctor(d)}
-                          className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-white transition active:scale-95 sm:flex-none"
-                          style={{ background: Colors.blue }}
-                        >
-                          Book Now
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyNote>No online doctors currently.</EmptyNote>
-              )}
-            </section>
-
             <section data-guide="dashboard-attention" className={card} style={cardStyle}>
               <SectionHeader title="Updates & Reminders" />
               {loading ? (
@@ -866,12 +763,6 @@ export default function PatientDashboard() {
         title={callNotice?.title}
         message={callNotice?.message}
         onClose={() => setCallNotice(null)}
-      />
-
-      <DeletionBlockedModal
-        open={showDeletionBlockedModal}
-        onClose={() => setShowDeletionBlockedModal(false)}
-        scheduledDate={deletionRequest?.scheduled_deletion_date}
       />
     </div>
   );

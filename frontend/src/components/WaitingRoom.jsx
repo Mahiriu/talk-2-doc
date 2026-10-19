@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Send, Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
+import { Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
 import ConnectionTest from "./ConnectionTest";
@@ -9,6 +9,7 @@ import ScribeConsentModal from "./ScribeConsentModal";
 import ScribeNotesModal from "./ScribeNotesModal";
 import Toast from "./Toast";
 import { PresenceDot, PresenceLabel } from "./PresenceBadge";
+import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
 import { uploadScribeAudio, generateScribeNotes } from "../api/telehealthHandler";
 
@@ -163,6 +164,8 @@ export default function WaitingRoom({
   onEndMeet,
   messages,
   onSendMessage,
+  onSendAttachment,
+  threadId,
   sending,
   patientDetails,
   consultationFee,
@@ -187,7 +190,8 @@ export default function WaitingRoom({
   // Meeting (or the meeting ending from the other side) flips callJoined
   // back to false; the patient has no leave button of their own.
   const [callJoined, setCallJoined] = useState(false);
-  const [messageInput, setMessageInput] = useState("");
+  // The Media / Files / Links window for this conversation.
+  const [sharedOpen, setSharedOpen] = useState(false);
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
   const [joinNotice, setJoinNotice] = useState(null);
@@ -457,14 +461,6 @@ export default function WaitingRoom({
     }
   };
 
-  const handleSend = async (e) => {
-    e.preventDefault();
-    if (!messageInput.trim()) return;
-    const text = messageInput.trim();
-    setMessageInput("");
-    await onSendMessage(text);
-  };
-
   const canRejoinAsDoctor = isDoctor && status === "in_progress";
 
   return (
@@ -520,6 +516,7 @@ export default function WaitingRoom({
                 </p>
               </div>
             </div>
+            <SharedItemsButton onClick={() => setSharedOpen(true)} disabled={!threadId} />
             {isArchived && (
               <span
                 className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium"
@@ -564,7 +561,7 @@ export default function WaitingRoom({
                         className="max-w-[75%] rounded-2xl px-3 py-2 text-sm"
                         style={{ background: mine ? Colors.teal : "#f3f4f6", color: mine ? "#fff" : Colors.textDark }}
                       >
-                        <p>{m.message_text}</p>
+                        <ChatMessageContent m={m} mine={mine} />
                       </div>
                       <div className="mt-1 flex items-center gap-1 px-1 text-[0.625rem] text-gray-400">
                         <span>{formatMessageTime(m.sent_at)}</span>
@@ -591,22 +588,7 @@ export default function WaitingRoom({
               This conversation is archived — read only.
             </p>
           ) : (
-            <form onSubmit={handleSend} className="flex items-center gap-2 border-t px-3 py-2.5" style={{ borderColor: Colors.cardBorder }}>
-              <input
-                value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
-                placeholder="Type a message…"
-                className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-teal-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={sending || !messageInput.trim()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
-                style={{ background: Colors.teal }}
-              >
-                <Send size={16} />
-              </button>
-            </form>
+            <ChatComposer onSendText={onSendMessage} onSendFile={onSendAttachment} sending={sending} />
           )}
 
           <div className="border-t px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
@@ -730,6 +712,8 @@ export default function WaitingRoom({
             onBack={() => setShowCall(false)}
             messages={messages}
             onSendMessage={onSendMessage}
+            onSendAttachment={onSendAttachment}
+            threadId={threadId}
             sending={sending}
             currentUserId={currentUserId}
             appointmentId={appointmentId}
@@ -739,6 +723,14 @@ export default function WaitingRoom({
           />
         </div>
       )}
+
+      <SharedItemsPanel
+        open={sharedOpen}
+        threadId={threadId}
+        currentUserId={currentUserId}
+        otherName={otherName}
+        onClose={() => setSharedOpen(false)}
+      />
 
       <JoinCallModal
         open={!!joinNotice}

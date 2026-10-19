@@ -50,12 +50,13 @@ function findTarget(names, allowFallback) {
   return null;
 }
 
-// Things in the page header (the navbar's User Guide button, the menu).
-// The patient/doctor navbar is sticky, so they're always on screen already;
-// the admin header isn't, so there the page scrolls back to the top instead.
-const inNavbar = (el) => Boolean(el.closest("header"));
+// Things in the page header or the sidebar (the User Guide button, the
+// menu). The patient/doctor navbar is sticky and the sidebar is fixed, so
+// they're always on screen already; the admin header (phones) isn't, so
+// there the page scrolls back to the top instead.
+const inNavbar = (el) => Boolean(el.closest("header, [data-sidebar]"));
 const inStickyHeader = (el) => {
-  const position = getComputedStyle(el.closest("header")).position;
+  const position = getComputedStyle(el.closest("header, [data-sidebar]")).position;
   return position === "sticky" || position === "fixed";
 };
 

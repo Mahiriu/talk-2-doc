@@ -34,6 +34,32 @@ export const sendMessage = async (threadId, messageText) => {
   }
 };
 
+// POST send a file (photo, video, audio clip or document) in a thread, with an
+// optional caption. Multipart; the server checks type and size again.
+export const sendAttachment = async (threadId, file, messageText = "") => {
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("message_text", messageText);
+    const { data } = await api.post(`/chats/threads/${threadId}/attachments`, body, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET everything shared in a thread, newest first: { media, files, links }.
+export const getSharedItems = async (threadId) => {
+  try {
+    const { data } = await api.get(`/chats/threads/${threadId}/shared`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
 // POST mark a thread's new-message notifications as read (for the logged-in
 // user) — call this once the thread's messages have actually been viewed.
 export const markThreadRead = async (threadId) => {

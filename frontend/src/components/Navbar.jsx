@@ -15,6 +15,7 @@ import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/
 import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
+import AppSidebar, { SidebarButton } from "./AppSidebar";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -186,9 +187,25 @@ export default function Navbar({ active }) {
   }, [authed]);
 
   return (
+    <>
+    {/* Signed in, on tablets and desktops: the side navigation instead of the
+        top bar (which stays for phones, and for guests everywhere). */}
+    {authed && (
+      <AppSidebar
+        homeTo={navItems[0].to}
+        items={navItems.map((item) => ({ ...item, badge: item.key === "alerts" ? unreadCount : 0 }))}
+        active={active}
+        footer={
+          <>
+            <SidebarButton label="User Guide" onClick={openGuide} data-guide="nav-guide" icon={<CircleHelp size={19} className="shrink-0" aria-hidden="true" />} />
+            <ProfileMenu photoUrl={photoUrl} placement="sidebar" />
+          </>
+        }
+      />
+    )}
     <header
       ref={rootRef}
-      className="sticky top-0 z-40 border-b border-slate-200/70 shadow-xs"
+      className={`sticky top-0 z-40 border-b border-slate-200/70 shadow-xs ${authed ? "md:hidden" : ""}`}
       style={{ backgroundColor: "#D9EBEF" }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -308,5 +325,6 @@ export default function Navbar({ active }) {
         </div>
       )}
     </header>
+    </>
   );
 }

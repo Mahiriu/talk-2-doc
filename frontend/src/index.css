@@ -545,6 +545,61 @@ html[data-theme="dark"] {
   transform: translate(-50%, 0) rotate(45deg);
 }
 
+/* Tooltip to the right of its control — the sidebar's icon rail on tablets
+   (components/AppSidebar.jsx). On desktops the sidebar shows every name, so
+   its tooltips are off. */
+.t2d-tip-right[data-tip]::after {
+  top: 50%;
+  left: calc(100% + 10px);
+  transform: translate(-3px, -50%);
+}
+
+.t2d-tip-right[data-tip]::before {
+  top: 50%;
+  left: calc(100% + 6px);
+  transform: translate(-3px, -50%) rotate(-45deg);
+}
+
+@media (hover: hover) {
+  .t2d-tip-right[data-tip]:hover::after {
+    transform: translate(0, -50%);
+  }
+
+  .t2d-tip-right[data-tip]:hover::before {
+    transform: translate(0, -50%) rotate(-45deg);
+  }
+}
+
+.t2d-tip-right[data-tip]:focus-visible::after {
+  transform: translate(0, -50%);
+}
+
+.t2d-tip-right[data-tip]:focus-visible::before {
+  transform: translate(0, -50%) rotate(-45deg);
+}
+
+@media (min-width: 1024px) {
+  [data-sidebar] .t2d-tip[data-tip]::after,
+  [data-sidebar] .t2d-tip[data-tip]::before {
+    display: none;
+  }
+}
+
+/* The page sits beside the sidebar instead of under it: 4.5rem rail on
+   tablets, 15rem on desktops (the sidebar's own widths). Windows and
+   overlays (fixed, inset-0) still cover the whole screen. */
+@media (min-width: 768px) {
+  body:has([data-sidebar]) {
+    padding-left: 4.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  body:has([data-sidebar]) {
+    padding-left: 15rem;
+  }
+}
+
 /* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever
    the current step is pointing at, and the spinner shown if that element is
    slow to appear — delayed so it never flashes on a normal, fast step. */

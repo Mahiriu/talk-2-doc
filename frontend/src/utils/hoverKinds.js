@@ -43,7 +43,7 @@ function skip(el) {
   return (
     el.classList.contains("t2d-pulse-btn") || // styles its own hover
     el.matches(':disabled, [aria-disabled="true"], [role="tab"], [role="switch"], [role="menuitem"], [role="menuitemcheckbox"], [role="option"]') ||
-    Boolean(el.closest("header nav")) // the navbar / admin header icons
+    Boolean(el.closest("header nav, [data-sidebar]")) // the navbar / admin header icons, the sidebar
   );
 }
 

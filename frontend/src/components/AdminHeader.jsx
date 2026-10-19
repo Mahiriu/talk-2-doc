@@ -9,6 +9,7 @@ import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHand
 import { useUserGuide } from "../hooks/useUserGuide";
 import { useTheme } from "../hooks/useTheme";
 import { saveTheme } from "../utils/theme";
+import AppSidebar, { SidebarButton } from "./AppSidebar";
 
 const Colors = {
   headerBg: "#D9EBEF",
@@ -222,11 +223,48 @@ export default function AdminHeader({ active }) {
     };
   }, []);
 
+  const toggleTheme = () => saveTheme(dark ? "light" : "dark");
+  const badgeFor = (key) => (key === "alerts" ? unreadCount : key === "refunds" ? refundCount : 0);
+
   return (
+    <>
+    {/* Tablets and desktops: the side navigation; phones keep the top bar. */}
+    <AppSidebar
+      homeTo="/admin-dashboard"
+      portalLabel="Admin Portal"
+      accent="blue"
+      items={NAV_ITEMS.map((item) => ({ ...item, badge: badgeFor(item.key) }))}
+      active={active}
+      footer={
+        <>
+          <SidebarButton accent="blue" label="User Guide" onClick={openGuide} data-guide="nav-guide" icon={<CircleHelp size={19} className="shrink-0" aria-hidden="true" />} />
+          <SidebarButton
+            accent="blue"
+            label={dark ? "Dark mode" : "Light mode"}
+            role="switch"
+            aria-checked={dark}
+            aria-label={dark ? "Dark mode is on. Switch to light mode" : "Light mode is on. Switch to dark mode"}
+            onClick={toggleTheme}
+            icon={<ThemeIcon dark={dark} size={19} />}
+          >
+            <span
+              aria-hidden="true"
+              className="relative ml-auto hidden h-4 w-7 shrink-0 rounded-full transition-colors duration-300 lg:block"
+              style={{ background: dark ? SWITCH_ON : SWITCH_OFF }}
+            >
+              <span
+                className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full shadow-sm transition-transform duration-300 ease-out ${dark ? "translate-x-3" : "translate-x-0"}`}
+                style={{ background: "#fdfdfd" }}
+              />
+            </span>
+          </SidebarButton>
+        </>
+      }
+    />
     <header
       ref={rootRef}
       data-portal="admin"
-      className="relative z-40 border-b"
+      className="relative z-40 border-b md:hidden"
       style={{ background: Colors.headerBg, borderColor: Colors.cardBorder }}
     >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -310,5 +348,6 @@ export default function AdminHeader({ active }) {
         </div>
       )}
     </header>
+    </>
   );
 }

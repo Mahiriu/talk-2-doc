@@ -3,7 +3,7 @@ import { useParams, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
-import { openThread, listMessages, sendMessage, markThreadRead } from "../api/chatHandler";
+import { openThread, listMessages, sendMessage, sendAttachment, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
@@ -188,6 +188,20 @@ export default function Room() {
     }
   };
 
+  // A photo, video, audio clip or document, with an optional caption. Errors
+  // (a refused file, a failed upload) are thrown back to the chat box, which
+  // shows them.
+  const handleSendAttachment = async (file, text) => {
+    if (!thread) return;
+    setSending(true);
+    try {
+      const msg = await sendAttachment(thread.id, file, text);
+      setMessages((list) => [...list, msg]);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const handleStartMeet = async () => {
     setAppointment(await startMeet(appointmentId));
   };
@@ -241,6 +255,8 @@ export default function Room() {
           onEndMeet={handleEndMeet}
           messages={messages}
           onSendMessage={handleSendMessage}
+          onSendAttachment={handleSendAttachment}
+          threadId={thread?.id ?? null}
           sending={sending}
           patientDetails={patientDetails}
           consultationFee={appointment.consultation_fee}

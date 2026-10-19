@@ -34,7 +34,10 @@ function avatarColor(name) {
 // Avatar + small green chevron badge that opens a "Profile / Settings /
 // Log out" dropdown. Used in every logged-in header (patient and doctor alike) so
 // there's one consistent account menu instead of a dead-end avatar.
-export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
+// placement="sidebar" (components/AppSidebar.jsx): a full-width row with the
+// name beside the avatar on desktop, and the menu opening upward.
+export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8", placement = "header" }) {
+  const inSidebar = placement === "sidebar";
   const [open, setOpen] = useState(false);
   const dark = useTheme() === "dark";
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -61,7 +64,7 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
   }, []);
 
   return (
-    <div className="relative" ref={rootRef}>
+    <div className={inSidebar ? "relative w-full" : "relative"} ref={rootRef}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -71,8 +74,13 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
         // Tooltip (see index.css) — dropped while the menu is open, where it
         // would sit on top of the menu itself.
         data-tip={open ? undefined : "Account"}
-        className="t2d-tip relative flex shrink-0 items-center rounded-full"
+        className={
+          inSidebar
+            ? "t2d-tip t2d-tip-right relative flex w-full items-center justify-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/70 lg:justify-start"
+            : "t2d-tip relative flex shrink-0 items-center rounded-full"
+        }
       >
+        <span className="relative shrink-0">
         <span
           className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold`}
           style={{ background: photoUrl ? undefined : avatarColor(displayName), color: "#374151" }}
@@ -89,12 +97,16 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8" }) {
         >
           <ChevronDown size={9} color="white" strokeWidth={3} />
         </span>
+        </span>
+        {inSidebar && (
+          <span className="hidden min-w-0 flex-1 truncate text-sm font-medium text-slate-700 lg:block">{displayName}</span>
+        )}
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-2 w-44 rounded-xl bg-white p-1.5 shadow-lg"
+          className={`absolute z-50 w-44 rounded-xl bg-white p-1.5 shadow-lg ${inSidebar ? "bottom-full left-0 mb-2" : "right-0 top-full mt-2"}`}
           style={{ border: `1px solid ${BORDER}` }}
         >
           <Link
