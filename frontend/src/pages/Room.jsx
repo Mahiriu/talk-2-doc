@@ -237,7 +237,9 @@ export default function Room() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 w-full min-w-0">
+      {/* Desktops: the room fills the screen beside the sidebar — its full
+          height and width — and only the chat and details scroll inside. */}
+      <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 lg:flex lg:h-dvh lg:max-w-none lg:flex-col lg:py-5">
         <WaitingRoom
           key={appointmentId}
           backTo="/appointments"
