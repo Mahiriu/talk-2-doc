@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from ninja import Router
+from ninja import Router, Schema
 from ninja.errors import HttpError
 from core.auth import JWTAuth
 from django.utils import timezone
@@ -17,6 +17,9 @@ GET    /               - list my notifications (real rows + synthesized
 GET    /unread-count   - just the unread count, for the navbar bell badge
 PATCH  /{id}/read      - mark one notification as read
 PATCH  /mark-all-read  - mark all of my notifications as read
+GET    /records-unread - new prescriptions / lab requests / referrals, for
+                          the badges on the patient's My Records links
+PATCH  /records-read   - clear one of those badges ({"tab": ...})
 """
 
 router = Router(auth=JWTAuth())
@@ -147,6 +150,52 @@ def mark_read(request, id: int):
         n.is_read = True
         n.save(update_fields=["is_read"])
     return _serialize(n)
+
+
+# The patient's records tabs that get a "new" badge. A notification counts
+# toward a tab when its link opens that tab (see medical_records/api.py).
+RECORD_TABS = ("prescription", "labs", "referrals")
+
+
+def _record_tab(link):
+    prefix = "/patient-profile?tab="
+    if not link.startswith(prefix):
+        return None
+    tab = link[len(prefix):].split("&", 1)[0]
+    return tab if tab in RECORD_TABS else None
+
+
+@router.get("/records-unread")
+def records_unread(request):
+    """How many new forms of each kind are unread. Several notifications
+    about one form (e.g. three medicines added to the same visit) count once,
+    since they share a link."""
+    links = Notification.objects.filter(
+        recipient=request.user, is_read=False, link__startswith="/patient-profile?tab="
+    ).values_list("link", flat=True)
+    seen = {tab: set() for tab in RECORD_TABS}
+    for link in links:
+        tab = _record_tab(link)
+        if tab:
+            seen[tab].add(link)
+    return {tab: len(items) for tab, items in seen.items()}
+
+
+class RecordsReadSchema(Schema):
+    tab: str
+
+
+@router.patch("/records-read")
+def records_read(request, payload: RecordsReadSchema):
+    tab = payload.tab
+    if tab not in RECORD_TABS:
+        raise HttpError(400, "Unknown records tab")
+    rows = Notification.objects.filter(
+        recipient=request.user, is_read=False, link__startswith=f"/patient-profile?tab={tab}"
+    )
+    ids = [n.id for n in rows if _record_tab(n.link) == tab]
+    updated = Notification.objects.filter(id__in=ids).update(is_read=True)
+    return {"updated": updated}
 
 
 @router.patch("/mark-all-read")

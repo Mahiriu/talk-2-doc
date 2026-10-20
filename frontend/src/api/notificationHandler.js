@@ -50,3 +50,26 @@ export const markAllNotificationsRead = async () => {
     throw new Error(extractError(error));
   }
 };
+
+// GET how many new prescriptions, lab requests and referrals the patient
+// hasn't opened yet: { prescription, labs, referrals } — the badges on the
+// My Records links.
+export const getRecordsUnread = async () => {
+  try {
+    const { data } = await api.get("/notifications/records-unread");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// PATCH clear one of those badges (the patient opened that tab).
+export const markRecordsRead = async (tab) => {
+  try {
+    const { data } = await api.patch("/notifications/records-read", { tab });
+    if (data?.updated) announceNotificationsChanged();
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};

@@ -116,29 +116,6 @@ export async function loadLogoDataUrl(url, timeoutMs = 2500) {
   };
 }
 
-function createRxWatermarkDataUrl(size = 320) {
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, size, size);
-
-  // Very subtle medical watermark (soft teal / slate)
-  ctx.fillStyle = "rgba(15, 118, 110, 0.08)";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `bold ${Math.round(size * 0.75)}px "Times New Roman", "Georgia", serif`;
-  
-  const testMetrics = ctx.measureText("℞");
-  if (testMetrics.width > 20) {
-    ctx.fillText("℞", size / 2, size / 2);
-  } else {
-    ctx.fillText("Rx", size / 2, size / 2);
-  }
-
-  return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: size, height: size };
-}
-
 function createRxSymbolDataUrl(size = 160) {
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -161,378 +138,255 @@ function createRxSymbolDataUrl(size = 160) {
   return { dataUrl: canvas.toDataURL("image/png"), format: "PNG", width: size, height: size };
 }
 
+// The patient's prescription slip: one per consultation, every medicine of
+// that visit under the doctor's single signature. Laid out like a printed
+// e-prescription — a patient box, then one large Rx box listing each
+// medicine (name and strength, "Sig:" how to take it, instructions) with the
+// physician's signature and credentials at its foot, then a tear-off
+// dispensing record for the pharmacy — in Talk2Doc's own colours.
 export async function downloadEmrPdf(emr) {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 40;
-  const contentWidth = pageWidth - margin * 2;
-  const footerY = pageHeight - 30;
-  let y = margin;
-  let pageNum = 1;
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const m = 40;
+  const cw = W - m * 2;
+  const footerY = H - 30;
+  const bottom = footerY - 16;
+  const line = [203, 213, 225];
+  let y = m;
+  let page = 1;
 
-  const drawFooter = () => {
-    doc.setDrawColor(...Colors.cardBorder);
-    doc.setLineWidth(0.75);
-    doc.line(margin, footerY - 12, pageWidth - margin, footerY - 12);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(...Colors.textMute);
-    doc.text(`Talk2Doc · Prescription · Generated ${formatDate(new Date().toISOString())}`, margin, footerY);
-    doc.text(`Page ${pageNum}`, pageWidth - margin, footerY, { align: "right" });
+  const footer = () => {
+    doc.setDrawColor(...Colors.cardBorder).setLineWidth(0.75);
+    doc.line(m, footerY - 12, W - m, footerY - 12);
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...Colors.textMute);
+    doc.text(`Talk2Doc · Prescription · Generated ${formatDate(new Date().toISOString())}`, m, footerY);
+    doc.text(`Page ${page}`, W - m, footerY, { align: "right" });
   };
 
-  const newPage = () => {
-    drawFooter();
-    doc.addPage();
-    pageNum += 1;
-    y = margin;
-  };
-
-  const ensureSpace = (needed) => {
-    if (y + needed > footerY - 16) newPage();
-  };
-
-  // Small green tag + short accent underline — a lighter, more modern take
-  // on the site's <Card title> heading than a full-width grey rule.
-  const sectionTitle = (title) => {
-    ensureSpace(24);
-    doc.setFillColor(...Colors.green);
-    doc.roundedRect(margin, y - 6, 3, 9, 1, 1, "F");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.setTextColor(...Colors.textDark);
-    doc.text(title.toUpperCase(), margin + 8, y);
-    y += 5;
-    doc.setDrawColor(...Colors.green);
-    doc.setLineWidth(1.4);
-    doc.line(margin, y, margin + 26, y);
-    y += 13;
-  };
-
-  // "Label: value" on one line whenever it fits — the same inline shape as
-  // the site's own <DetailLine> ("Label: value", bold muted label + normal
-  // dark value in one run of text). Only falls back to a label-above-value
-  // stack for fields whose value is too long to share a line, so short
-  // fields (the majority — Age, Gender, Room, …) stop burning a whole extra
-  // line each for no reason.
-  const labelHeight = 11;
-  const lineHeight = 12.5;
-  const rowGap = 11;
-  const fieldFontSize = 9.5;
-
-  const measureField = (label, value, width) => {
-    const prefix = `${label}: `;
-    doc.setFont("helvetica", "bold").setFontSize(fieldFontSize);
-    const prefixWidth = doc.getTextWidth(prefix);
-    doc.setFont("helvetica", "normal").setFontSize(fieldFontSize);
-    const text = String(value);
-    if (prefixWidth + doc.getTextWidth(text) <= width) {
-      return { inline: true, prefix, prefixWidth, text, height: lineHeight };
-    }
-    const lines = doc.splitTextToSize(text, width);
-    return { inline: false, label, lines, height: labelHeight + lines.length * lineHeight };
-  };
-
-  const drawField = (block, x, topY) => {
-    if (block.inline) {
-      doc.setFont("helvetica", "bold").setFontSize(fieldFontSize);
-      doc.setTextColor(...Colors.textMute);
-      doc.text(block.prefix, x, topY + 8);
-      doc.setFont("helvetica", "normal").setFontSize(fieldFontSize);
-      doc.setTextColor(...Colors.textDark);
-      doc.text(block.text, x + block.prefixWidth, topY + 8);
-      return;
-    }
-    doc.setFont("helvetica", "bold").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textMute);
-    doc.text(`${block.label}:`, x, topY + 8);
-    doc.setFont("helvetica", "normal").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textDark);
-    doc.text(block.lines, x, topY + labelHeight + 8);
-  };
-
-  const field = (label, value) => {
-    if (!value) return;
-    const block = measureField(label, value, contentWidth);
-    ensureSpace(block.height + rowGap);
-    drawField(block, margin, y);
-    y += block.height + rowGap;
-  };
-
-  // Renders a {label, value} pair side by side as two equal-width columns —
-  // kept strictly two-wide everywhere in this document (never three) so the
-  // grid rhythm stays consistent from section to section. Skips a slot with
-  // no value so a lone "Diagnosis" still gets the full row width instead of
-  // leaving an empty half.
-  const gutter = 24;
-  const row = (...pairs) => {
-    const present = pairs.filter((p) => p.value);
-    if (!present.length) return;
-    const n = present.length;
-    const colWidth = (contentWidth - gutter * (n - 1)) / n;
-    const blocks = present.map((p) => measureField(p.label, p.value, colWidth));
-    const height = Math.max(...blocks.map((b) => b.height));
-    ensureSpace(height + rowGap);
-    present.forEach((p, i) => {
-      const x = margin + i * (colWidth + gutter);
-      drawField(blocks[i], x, y);
-    });
-    y += height + rowGap;
-  };
-
-  const gap = (amount = 13) => {
-    y += amount;
-  };
-
-  // ---- Header -----------------------------------------------------------
+  // ---- Letterhead
   doc.setFillColor(...Colors.green);
-  doc.rect(0, 0, pageWidth, 5, "F");
-  y = margin + 4;
-
-  // Talk2Doc wordmark — same logo + "text-xl font-semibold text-slate-700"
-  // treatment used beside the logo everywhere else in the app (Navbar,
-  // StaffHeader, Footer, the auth pages), just sized down for a letterhead.
+  doc.rect(0, 0, W, 5, "F");
+  y = m + 4;
   try {
     const logo = await loadLogoDataUrl(Logo);
-    const logoSize = 15;
-    doc.addImage(logo.dataUrl, logo.format, margin, y, logoSize, logoSize);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12.5);
-    doc.setTextColor(51, 65, 85); // slate-700
-    doc.text("Talk2Doc", margin + logoSize + 6, y + 11);
+    doc.addImage(logo.dataUrl, logo.format, m, y, 15, 15);
+    doc.setFont("helvetica", "bold").setFontSize(12.5).setTextColor(51, 65, 85);
+    doc.text("Talk2Doc", m + 21, y + 11);
   } catch {
-    // Logo is a bundled local asset, so this practically never fails — but
-    // the letterhead is decorative, not load-bearing, so degrade quietly.
+    // decorative only
   }
   y += 26;
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.setTextColor(...Colors.textDark);
-  doc.text("MEDICAL PRESCRIPTION", margin, y + 16);
+  doc.setFont("helvetica", "bold").setFontSize(16).setTextColor(...Colors.textDark);
+  doc.text("PRESCRIPTION", m, y + 16);
 
   const signed = Boolean(emr.signed_at);
-  const badgeLabel = signed ? "SIGNED" : "DRAFT";
-  const badgeColor = signed ? Colors.green : Colors.amberText;
-  const badgeBg = signed ? Colors.greenTint : Colors.amberBg;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  const badgeWidth = doc.getTextWidth(badgeLabel) + 18;
-  doc.setFillColor(...badgeBg);
-  doc.roundedRect(pageWidth - margin - badgeWidth, y - 2, badgeWidth, 17, 8.5, 8.5, "F");
-  doc.setTextColor(...badgeColor);
-  doc.text(badgeLabel, pageWidth - margin - badgeWidth / 2, y + 9, { align: "center" });
+  const issued = emr.signed_at || emr.visit_date || emr.created_at;
+  // Just the date on the right — no status pill or document number.
+  doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...Colors.textMute);
+  doc.text(`Issued ${formatDate(issued)}`, W - m, y + 16, { align: "right" });
+  y += 38;
 
-  y += 28;
-
-  // ---- Patient & Clinical Header (Top of the Prescription) ---------------
-  // Formatted as requested: Name, Age, Birthday, Current Date, then Diagnosis
-  const patientName = (emr.patient_name || "Patient").trim();
-  const patientDob = emr.patient_birthdate ? formatDate(emr.patient_birthdate) : "—";
-
-  let patientAge = emr.patient_age;
-  if ((patientAge == null || patientAge === "") && emr.patient_birthdate) {
+  // ---- Patient box: label above value in each cell
+  let age = emr.patient_age;
+  if ((age == null || age === "") && emr.patient_birthdate) {
     const dob = new Date(emr.patient_birthdate);
+    const today = new Date();
     if (!Number.isNaN(dob.getTime())) {
-      const today = new Date();
-      patientAge = today.getFullYear() - dob.getFullYear() - ((today.getMonth(), today.getDate()) < (dob.getMonth(), dob.getDate()) ? 1 : 0);
+      age = today.getFullYear() - dob.getFullYear() - (today < new Date(today.getFullYear(), dob.getMonth(), dob.getDate()) ? 1 : 0);
     }
   }
-  const ageDisplay = patientAge != null && patientAge !== "" ? `${patientAge} yrs old` : "—";
-  const currentDateDisplay = formatDate(new Date().toISOString());
-  const diagnosisText = (emr.diagnosis || "No diagnosis recorded.").trim();
+  const pad = 8;
+  const cellRow = (cells) => {
+    doc.setFont("helvetica", "normal").setFontSize(9.5);
+    const wrapped = cells.map((c) => doc.splitTextToSize(String(c.value || "—"), c.w - pad * 2));
+    const h = Math.max(34, ...wrapped.map((l) => 22 + l.length * 11.5));
+    let x = m;
+    cells.forEach((c, i) => {
+      doc.setDrawColor(...line).setLineWidth(0.75);
+      doc.rect(x, y, c.w, h);
+      doc.setFont("helvetica", "bold").setFontSize(7).setTextColor(...Colors.textMute);
+      doc.text(c.label.toUpperCase(), x + pad, y + 11);
+      doc.setFont("helvetica", c.strong ? "bold" : "normal").setFontSize(9.5).setTextColor(...Colors.textDark);
+      doc.text(wrapped[i], x + pad, y + 24, { lineHeightFactor: 1.21 });
+      x += c.w;
+    });
+    y += h;
+  };
+  cellRow([
+    { label: "Patient name", value: (emr.patient_name || "").trim(), w: cw * 0.5, strong: true },
+    { label: "Age", value: age != null && age !== "" ? `${age} yrs old` : "", w: cw * 0.2 },
+    { label: "Contact no.", value: emr.patient_contact, w: cw * 0.3 },
+  ]);
+  cellRow([
+    { label: "Sex", value: emr.patient_gender, w: cw * 0.2 },
+    { label: "Birthday", value: emr.patient_birthdate ? formatDate(emr.patient_birthdate) : "", w: cw * 0.3 },
+    { label: "Date of consultation", value: formatDate(emr.visit_date || emr.created_at), w: cw * 0.5 },
+  ]);
+  cellRow([{ label: "Diagnosis", value: (emr.diagnosis || "").trim(), w: cw }]);
+  y += 14;
 
-  // Patient Info Card
-  const diagLines = doc.splitTextToSize(diagnosisText, contentWidth - 85);
-  const diagHeight = Math.max(14, diagLines.length * 12);
-  const patientCardHeight = 62 + diagHeight;
-  ensureSpace(patientCardHeight + 14);
+  // ---- Rx box
+  const inner = 16;
+  let boxTop = y;
+  const closeBox = (to) => {
+    doc.setDrawColor(...line).setLineWidth(1);
+    doc.roundedRect(m, boxTop, cw, to - boxTop, 6, 6);
+  };
+  // Runs out of room: close this page's part of the box above the footer,
+  // and reopen it on the next page under a "continued" note.
+  const ensure = (needed) => {
+    if (y + needed <= bottom) return;
+    closeBox(Math.min(y + 6, bottom));
+    footer();
+    doc.addPage();
+    page += 1;
+    y = m;
+    doc.setFont("helvetica", "italic").setFontSize(8.5).setTextColor(...Colors.textMute);
+    doc.text("Prescription · continued", m, y);
+    y += 10;
+    boxTop = y;
+    y += inner + 6;
+  };
 
-  doc.setFillColor(...Colors.fieldBg);
-  doc.setDrawColor(...Colors.cardBorder);
-  doc.setLineWidth(1);
-  doc.roundedRect(margin, y, contentWidth, patientCardHeight, 6, 6, "FD");
-
-  // Name row
-  let innerY = y + 15;
-  doc.setFont("helvetica", "bold").setFontSize(9.5);
-  doc.setTextColor(...Colors.textMute);
-  doc.text("Name:", margin + 14, innerY);
-  doc.setFont("helvetica", "bold").setFontSize(10.5);
-  doc.setTextColor(...Colors.textDark);
-  doc.text(patientName, margin + 55, innerY);
-
-  // Age / Birthday / Current Date row (3-column layout)
-  innerY += 18;
-  const col1X = margin + 14;
-  const col2X = margin + contentWidth * 0.35;
-  const col3X = margin + contentWidth * 0.70;
-
-  // Age
-  doc.setFont("helvetica", "bold").setFontSize(9.5);
-  doc.setTextColor(...Colors.textMute);
-  doc.text("Age:", col1X, innerY);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...Colors.textDark);
-  doc.text(ageDisplay, col1X + 30, innerY);
-
-  // Birthday
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...Colors.textMute);
-  doc.text("Birthday:", col2X, innerY);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...Colors.textDark);
-  doc.text(patientDob, col2X + 50, innerY);
-
-  // Current Date
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...Colors.textMute);
-  doc.text("Date:", col3X, innerY);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...Colors.textDark);
-  doc.text(currentDateDisplay, col3X + 32, innerY);
-
-  // Diagnosis row
-  innerY += 18;
-  doc.setFont("helvetica", "bold").setFontSize(9.5);
-  doc.setTextColor(...Colors.textMute);
-  doc.text("Diagnosis:", margin + 14, innerY);
-  doc.setFont("helvetica", "normal").setFontSize(9.5);
-  doc.setTextColor(...Colors.textDark);
-  doc.text(diagLines, margin + 75, innerY);
-
-  y += patientCardHeight + 20;
-
-  // ---- Prescriptions -----------------------------------------------------
-  ensureSpace(70);
-
-  // Section Title with prominent black Rx symbol mark (nearly half of the watermark size)
+  y += inner;
   try {
-    const rxDrawSize = 58;
-    const rxIcon = createRxSymbolDataUrl(160);
-    doc.addImage(rxIcon.dataUrl, rxIcon.format, margin, y - 6, rxDrawSize, rxDrawSize);
-    doc.setFont("helvetica", "bold").setFontSize(11);
-    doc.setTextColor(...Colors.textDark);
-    doc.text("PRESCRIPTIONS", margin + rxDrawSize + 8, y + 16);
-    doc.setDrawColor(...Colors.green);
-    doc.setLineWidth(1.6);
-    doc.line(margin + rxDrawSize + 8, y + 22, margin + rxDrawSize + 56, y + 22);
-    y += rxDrawSize + 6;
+    const rx = createRxSymbolDataUrl(160);
+    doc.addImage(rx.dataUrl, rx.format, m + inner - 4, y - 6, 42, 42);
   } catch {
-    sectionTitle("Prescriptions");
+    doc.setFont("times", "bold").setFontSize(30).setTextColor(...Colors.textDark);
+    doc.text("Rx", m + inner, y + 24);
   }
-
-  // Subtle Rx Watermark in the background of the prescription area
-  try {
-    const rxWm = createRxWatermarkDataUrl(200);
-    const wmSize = 135;
-    const wmX = margin + (contentWidth - wmSize) / 2;
-    doc.addImage(rxWm.dataUrl, rxWm.format, wmX, y + 5, wmSize, wmSize);
-  } catch {
-    // Graceful fallback if canvas is unavailable
-  }
+  y += 44;
 
   const prescriptions = emr.prescriptions || [];
-  if (prescriptions.length) {
-    prescriptions.forEach((rx, idx) => {
-      if (idx > 0) {
-        ensureSpace(10);
-        doc.setDrawColor(...Colors.cardBorder);
-        doc.setLineWidth(0.75);
-        doc.line(margin, y, pageWidth - margin, y);
-        y += 10;
-      }
-      field("Medicine Name", rx.medication_name);
-      field("Dosage", rx.dosage);
-      field("Frequency", rx.frequency);
-      field("Duration", rx.duration);
-      field("Instructions", rx.instructions);
-    });
-  } else {
-    doc.setFont("helvetica", "italic").setFontSize(fieldFontSize);
-    doc.setTextColor(...Colors.textMute);
-    doc.text("No prescriptions recorded for this visit.", margin, y + 8);
-    y += lineHeight + rowGap;
+  const textX = m + inner + 22;
+  const textW = cw - inner * 2 - 22;
+  if (!prescriptions.length) {
+    doc.setFont("helvetica", "italic").setFontSize(10).setTextColor(...Colors.textMute);
+    doc.text("No medicines recorded for this visit.", textX, y);
+    y += 18;
   }
-  gap(16);
+  prescriptions.forEach((rx, i) => {
+    const title = [rx.medication_name, rx.dosage].filter(Boolean).join(" ");
+    const sig = [rx.frequency, rx.duration ? `for ${rx.duration}` : ""].filter(Boolean).join(" ");
+    doc.setFont("helvetica", "bold").setFontSize(11);
+    const titleLines = doc.splitTextToSize(title, textW);
+    doc.setFont("helvetica", "normal").setFontSize(10);
+    const sigLines = sig ? doc.splitTextToSize(`Sig: ${sig}.`, textW) : [];
+    doc.setFont("helvetica", "italic").setFontSize(9.5);
+    const noteLines = rx.instructions ? doc.splitTextToSize(rx.instructions, textW) : [];
+    const h = titleLines.length * 13.5 + sigLines.length * 12.5 + noteLines.length * 12 + 14;
+    ensure(h);
+    doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(...Colors.green);
+    doc.text(`${i + 1}.`, m + inner, y);
+    doc.setTextColor(...Colors.textDark);
+    doc.text(titleLines, textX, y, { lineHeightFactor: 1.23 });
+    let ly = y + titleLines.length * 13.5;
+    if (sigLines.length) {
+      doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...Colors.textDark);
+      doc.text(sigLines, textX, ly, { lineHeightFactor: 1.25 });
+      ly += sigLines.length * 12.5;
+    }
+    if (noteLines.length) {
+      doc.setFont("helvetica", "italic").setFontSize(9.5).setTextColor(...Colors.textMute);
+      doc.text(noteLines, textX, ly, { lineHeightFactor: 1.26 });
+      ly += noteLines.length * 12;
+    }
+    y = ly + 14;
+  });
 
-  // ---- Doctor & Signature Section (Under the Form) -------------------------
-  let signatureImage = null;
+  // Foot of the Rx box: date issued on the left, the physician on the right.
+  let signature = null;
   if (signed && emr.signature_url) {
     try {
-      signatureImage = await loadImageAsDataUrl(resolveMediaUrl(emr.signature_url));
+      signature = await loadImageAsDataUrl(resolveMediaUrl(emr.signature_url));
     } catch {
-      // Graceful fallback if image unavailable
+      // the name and license still identify the doctor
     }
   }
-
-  const doctorName = emr.signed_by_name || emr.doctor_name || "Physician";
-  const prcLicense = emr.signed_by_license || emr.doctor_license_number || "—";
-
-  const sigBlockHeight = 100;
-  ensureSpace(sigBlockHeight);
-
-  // Position signature block on the right half (mirrors handwritten prescription pad)
-  const sigBoxWidth = 210;
-  const sigX = pageWidth - margin - sigBoxWidth;
-
-  // Left side: Digital prescription verification details
-  doc.setFont("helvetica", "bold").setFontSize(8);
-  doc.setTextColor(...Colors.textMute);
-  doc.text("TALK2DOC E-PRESCRIPTION", margin, y + 25);
-  doc.setFont("helvetica", "normal").setFontSize(7.5);
-  doc.text("Official electronic medical prescription issued via Talk2Doc.", margin, y + 37);
-  doc.text("Generated securely under Philippine telemedicine regulations.", margin, y + 47);
-  if (signed && emr.signed_at) {
-    doc.text(`Released: ${formatDateTime(emr.signed_at)}`, margin, y + 59);
+  const footH = 96;
+  y = Math.max(y + 10, boxTop + 250); // keeps a paper-Rx-like box even for one medicine
+  if (y + footH > bottom) {
+    ensure(footH + 20);
   }
-
-  // Right side: Doctor Signature & Credentials
-  let imgY = y;
-  if (signed && signatureImage) {
-    const drawHeight = 38;
-    const drawWidth = Math.min(160, (signatureImage.width / signatureImage.height) * drawHeight);
-    doc.addImage(signatureImage.dataUrl, signatureImage.format, sigX + (sigBoxWidth - drawWidth) / 2, imgY, drawWidth, drawHeight);
-    imgY += drawHeight + 4;
+  const boxW = 210;
+  const sx = W - m - inner - boxW;
+  doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...Colors.textMute);
+  doc.text("DATE ISSUED", m + inner, y + 44);
+  doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(...Colors.textDark);
+  doc.text(signed ? formatDateTime(emr.signed_at) : formatDate(issued), m + inner, y + 57);
+  let lineY = y;
+  if (signature) {
+    const dh = 36;
+    const dw = Math.min(150, (signature.width / signature.height) * dh);
+    doc.addImage(signature.dataUrl, signature.format, sx + (boxW - dw) / 2, lineY, dw, dh);
+    lineY += dh + 4;
   } else {
-    imgY += 28;
+    lineY += 32; // room to sign by hand on a printout
   }
-
-  // Signature line
-  doc.setDrawColor(...Colors.textDark);
-  doc.setLineWidth(0.85);
-  doc.line(sigX, imgY, sigX + sigBoxWidth, imgY);
-
-  // Doctor's name
-  doc.setFont("helvetica", "bold").setFontSize(10.5);
-  doc.setTextColor(...Colors.textDark);
-  doc.text(doctorName, sigX, imgY + 13);
-
-  // PRC License number
-  doc.setFont("helvetica", "normal").setFontSize(9);
-  doc.setTextColor(...Colors.textMute);
-  doc.text(`Lic. No.: ${prcLicense}`, sigX, imgY + 25);
-
-  // Signed timestamp
-  if (signed && emr.signed_at) {
-    doc.setFontSize(8);
-    doc.setTextColor(...Colors.textMute);
-    doc.text(`Signed on: ${formatDateTime(emr.signed_at)}`, sigX, imgY + 37);
-  } else {
+  doc.setDrawColor(...Colors.textDark).setLineWidth(0.85);
+  doc.line(sx, lineY, sx + boxW, lineY);
+  doc.setFont("helvetica", "bold").setFontSize(10.5).setTextColor(...Colors.textDark);
+  doc.text(emr.signed_by_name || emr.doctor_name || "Physician", sx, lineY + 13);
+  doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...Colors.textMute);
+  const license = emr.signed_by_license || emr.doctor_license_number || "—";
+  doc.text(`PRC Lic. No.: ${license}`, sx, lineY + 25);
+  let credY = lineY + 25;
+  // The app has no separate PTR field yet; skip it when it just repeats the license.
+  if (emr.doctor_ptr_number && emr.doctor_ptr_number !== license) {
+    credY += 11;
+    doc.text(`PTR No.: ${emr.doctor_ptr_number}`, sx, credY);
+  }
+  if (!signed) {
+    credY += 11;
     doc.setFont("helvetica", "italic").setFontSize(8.5);
-    doc.setTextColor(...Colors.textMute);
-    doc.text("Pending physician signature", sigX, imgY + 37);
+    doc.text("Pending physician signature", sx, credY);
   }
+  y = Math.max(credY, y + 57) + 16;
+  closeBox(y);
+  y += 22;
 
-  y = imgY + 46;
+  // ---- Dispensing record, for the pharmacy (tear-off)
+  if (y + 52 > bottom) {
+    footer();
+    doc.addPage();
+    page += 1;
+    y = m;
+  }
+  doc.setDrawColor(...line).setLineWidth(0.9);
+  doc.setLineDashPattern([4, 3], 0);
+  doc.line(m, y, W - m, y);
+  doc.setLineDashPattern([], 0);
+  y += 15;
+  doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...Colors.textDark);
+  doc.text("DISPENSING RECORD", m, y);
+  doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...Colors.textMute);
+  doc.text("For the pharmacy", m + 104, y);
+  y += 16;
+  const cols = [cw * 0.33, cw * 0.27, cw * 0.4];
+  const colX = [m, m + cols[0] + 12, m + cols[0] + cols[1] + 24];
+  doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...Colors.textMute);
+  doc.text("DISPENSED BY", colX[0], y);
+  doc.text("DATE", colX[1], y);
+  doc.text("MEDICINES GIVEN", colX[2], y);
+  doc.setDrawColor(...line).setLineWidth(0.75);
+  doc.line(colX[0], y + 16, colX[0] + cols[0] - 12, y + 16);
+  doc.line(colX[1], y + 16, colX[1] + cols[1] - 12, y + 16);
+  let ax = colX[2];
+  ["All", "Some"].forEach((label) => {
+    doc.setDrawColor(...Colors.textMute).setLineWidth(0.9);
+    doc.roundedRect(ax, y + 6, 10, 10, 1.5, 1.5);
+    doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...Colors.textDark);
+    doc.text(label, ax + 14, y + 14.5);
+    ax += 14 + doc.getTextWidth(label) + 18;
+  });
 
-  drawFooter();
+  footer();
 
   const fileSafeName = (emr.patient_name || "patient").replace(/[^a-z0-9]+/gi, "_");
   const fileDate = emr.signed_at ? new Date(emr.signed_at) : new Date();
-  const fileDateStr = fileDate.toISOString().slice(0, 10);
-  const fileName = `PRESCRIPTION_${fileSafeName}_${fileDateStr}.pdf`;
+  const fileName = `PRESCRIPTION_${fileSafeName}_${fileDate.toISOString().slice(0, 10)}.pdf`;
 
   savePdf(doc, fileName);
 }

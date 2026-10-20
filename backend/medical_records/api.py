@@ -432,7 +432,7 @@ def add_prescription(request, emr_id: int, data: PrescriptionCreateSchema):
         notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
         title="New prescription added",
         body=f"{doctor_label} prescribed {prescription.medication_name} for you.",
-        link="/patient-profile?tab=prescription",
+        link=f"/patient-profile?tab=prescription&visit={emr.id}",
     )
     log_activity(
         request.user,
@@ -494,7 +494,7 @@ def add_lab_request(request, emr_id: int, data: LabRequestCreateSchema):
         notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
         title="New lab request" if data.priority != "urgent" else "Urgent lab request",
         body=f"{doctor_label} requested {count} lab {'test' if count == 1 else 'tests'} for you.",
-        link="/patient-profile?tab=labs",
+        link=f"/patient-profile?tab=labs&item={lab_request.id}",
     )
     return LabRequest.objects.select_related(*_LAB_REQUEST_RELATED).get(id=lab_request.id)
 
@@ -574,7 +574,7 @@ def add_referral(request, emr_id: int, data: ReferralCreateSchema):
             f"{doctor_label} referred you to {facility}."
             + (" Please go as soon as possible." if emergency else " Download the referral form to bring with you.")
         ),
-        link="/patient-profile?tab=referrals",
+        link=f"/patient-profile?tab=referrals&item={referral.id}",
     )
     return Referral.objects.select_related(*_REFERRAL_RELATED).get(id=referral.id)
 

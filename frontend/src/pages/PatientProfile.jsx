@@ -20,6 +20,7 @@ import {
   ChevronDown,
   FlaskConical,
   Send,
+  Pill,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -28,6 +29,7 @@ import { resolveMediaUrl } from "../api/axios";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
 import { listMyEmr, listPrescriptions, listMyLabRequests, listMyReferrals } from "../api/emrHandler";
+import { getRecordsUnread, markRecordsRead, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import {
   getMyPatientProfile,
   updateMyPatientProfile,
@@ -69,15 +71,24 @@ const TABS = [
 // hover ring is round. The active underline is a separate bar that sits on
 // the tab row's bottom border (8px margin + 1px border below the pill), where
 // the old border-bottom underline was.
-function ProfileTab({ label, active, onClick }) {
+function ProfileTab({ label, active, onClick, badge = 0 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="relative mb-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-sm font-medium transition"
+      className="relative mb-2 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-sm font-medium transition"
       style={{ color: active ? Colors.blue : Colors.textMute, "--btn-pulse": "rgba(101, 143, 234, 0.45)" }}
     >
       {label}
+      {badge > 0 && (
+        <span
+          aria-label={`${badge} new`}
+          className="flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full px-1 text-[0.6875rem] font-semibold leading-none text-white"
+          style={{ background: "#dc2626" }}
+        >
+          {badge > 9 ? "9+" : badge}
+        </span>
+      )}
       <span
         aria-hidden="true"
         className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full"
@@ -290,72 +301,71 @@ function DoctorRow({ doctor, info }) {
   );
 }
 
-function PrescriptionRow({ prescription, onDownload, downloading = false }) {
+// One consultation's prescription: like a paper Rx slip, every medicine the
+// doctor prescribed at that visit together, with one PDF for all of them.
+function PrescriptionVisitCard({ visit, onDownload, downloading = false, highlighted = false }) {
+  const count = visit.medicines.length;
+  const downloadButton = (full) => (
+    <button
+      type="button"
+      onClick={onDownload}
+      disabled={downloading}
+      aria-label="Download Prescription"
+      className={`${
+        full ? "flex w-full justify-center rounded-xl py-2.5" : "hidden rounded-full px-3 py-1.5 sm:inline-flex"
+      } items-center gap-1.5 border text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:opacity-50`}
+      style={full ? { borderColor: "#bbf7d0", background: "#f0fdf4", color: "#15803d" } : { borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+    >
+      {downloading ? <Loader2 size={13} className="animate-spin text-emerald-600" /> : <Download size={13} className="text-emerald-600" />}
+      <span>{downloading ? "Preparing PDF…" : full ? "Download Prescription (PDF)" : "Download PDF"}</span>
+    </button>
+  );
   return (
-    <div className="flex flex-col gap-2 p-4 sm:p-5">
+    <div id={`rx-${visit.emrId}`} className={`flex scroll-mt-24 flex-col gap-3 p-4 transition-colors duration-700 sm:p-5 ${highlighted ? "rounded-2xl bg-teal-50/60 ring-2 ring-inset ring-teal-400" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <div className="min-w-0 space-y-1">
-          <DetailLine label="Medicine Name" value={prescription.medication_name} />
-          <DetailLine label="Dosage" value={prescription.dosage} />
-          <DetailLine label="Frequency" value={prescription.frequency} />
-          <DetailLine label="Duration" value={prescription.duration} />
-          <DetailLine label="Instructions" value={prescription.instructions} />
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <Pill size={16} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+              {count} {count === 1 ? "medicine" : "medicines"}
+            </p>
+            <p className="text-xs" style={{ color: Colors.textMute }}>
+              Consultation on {visit.dateLabel}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <p className="shrink-0 text-xs" style={{ color: Colors.textMute }}>
-            {new Date(prescription.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-          </p>
-          {onDownload && (
-            <button
-              type="button"
-              onClick={onDownload}
-              disabled={downloading}
-              aria-label="Download Prescription"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:cursor-default disabled:opacity-50 cursor-pointer"
-              style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
-            >
-              {downloading ? (
-                <Loader2 size={13} className="animate-spin text-emerald-600" />
-              ) : (
-                <Download size={13} className="text-emerald-600" />
-              )}
-              <span>Download PDF</span>
-            </button>
-          )}
-        </div>
+        {onDownload && downloadButton(false)}
       </div>
-      {prescription.doctor_name && (
+
+      <ol className="divide-y overflow-hidden rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+        {visit.medicines.map((rx, i) => (
+          <li key={rx.id} className="flex gap-3 px-3.5 py-2.5" style={{ borderColor: Colors.cardBorder }}>
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-50 text-[0.6875rem] font-semibold text-teal-700">
+              {i + 1}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>{rx.medication_name}</p>
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                {[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" • ")}
+              </p>
+              {rx.instructions && (
+                <p className="mt-0.5 text-xs" style={{ color: Colors.textDark }}>{rx.instructions}</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      {visit.doctorName && (
         <p className="text-xs font-medium" style={{ color: Colors.blue }}>
-          From: {prescription.doctor_name}
+          From: {visit.doctorName}
         </p>
       )}
-
-      {/* Mobile Download Action Button — full-width, touch-friendly, high-contrast */}
       {onDownload && (
-        <div className="mt-2 pt-2.5 border-t sm:hidden" style={{ borderColor: Colors.cardBorder }}>
-          <button
-            type="button"
-            onClick={onDownload}
-            disabled={downloading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 px-4 text-xs font-semibold shadow-xs transition active:scale-[0.98] disabled:opacity-60 cursor-pointer"
-            style={{
-              borderColor: "#bbf7d0",
-              background: "#f0fdf4",
-              color: "#15803d",
-            }}
-          >
-            {downloading ? (
-              <>
-                <Loader2 size={15} className="animate-spin text-emerald-700" />
-                <span>Preparing Prescription PDF…</span>
-              </>
-            ) : (
-              <>
-                <Download size={15} className="text-emerald-700" />
-                <span>Download Prescription (PDF)</span>
-              </>
-            )}
-          </button>
+        <div className="border-t pt-2.5 sm:hidden" style={{ borderColor: Colors.cardBorder }}>
+          {downloadButton(true)}
         </div>
       )}
     </div>
@@ -364,7 +374,7 @@ function PrescriptionRow({ prescription, onDownload, downloading = false }) {
 
 // One lab request: the tests (each on its own line), why, how to prepare,
 // who asked, and a PDF to bring to the laboratory.
-function LabRequestRow({ lab, onDownload, downloading = false }) {
+function LabRequestRow({ lab, onDownload, downloading = false, highlighted = false }) {
   const tests = [...lab.tests.map((code) => labTestLabel(code)), ...(lab.other_tests ? [lab.other_tests] : [])];
   const downloadButton = (full) => (
     <button
@@ -380,7 +390,7 @@ function LabRequestRow({ lab, onDownload, downloading = false }) {
     </button>
   );
   return (
-    <div className="flex flex-col gap-2.5 p-4 sm:p-5">
+    <div id={`lab-${lab.id}`} className={`flex scroll-mt-24 flex-col gap-2.5 p-4 transition-colors duration-700 sm:p-5 ${highlighted ? "rounded-2xl bg-teal-50/60 ring-2 ring-inset ring-teal-400" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
@@ -426,7 +436,7 @@ function LabRequestRow({ lab, onDownload, downloading = false }) {
 }
 
 // One referral: where to go and why, who referred, and the form to bring.
-function ReferralRow({ referral, onDownload, downloading = false }) {
+function ReferralRow({ referral, onDownload, downloading = false, highlighted = false }) {
   const emergency = referral.category === "emergency";
   const downloadButton = (full) => (
     <button
@@ -442,7 +452,7 @@ function ReferralRow({ referral, onDownload, downloading = false }) {
     </button>
   );
   return (
-    <div className="flex flex-col gap-2.5 p-4 sm:p-5">
+    <div id={`ref-${referral.id}`} className={`flex scroll-mt-24 flex-col gap-2.5 p-4 transition-colors duration-700 sm:p-5 ${highlighted ? "rounded-2xl bg-teal-50/60 ring-2 ring-inset ring-teal-400" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
@@ -581,6 +591,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
         patient_name: record.patient_name || (patientProfile ? `${patientProfile.first_name} ${patientProfile.last_name}`.trim() : ""),
         patient_birthdate: record.patient_birthdate || patientProfile?.date_of_birth,
         patient_age: record.patient_age,
+        patient_contact: patientProfile?.phone,
         doctor_name: record.doctor_name || (doctor ? `Dr. ${doctor.first_name} ${doctor.last_name}`.trim() : ""),
         doctor_license_number: record.doctor_license_number || record.signed_by_license,
         doctor_ptr_number: record.doctor_ptr_number || record.registration_number,
@@ -878,6 +889,33 @@ export default function PatientProfile() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const tab = TABS.some((t) => t.key === requestedTab) ? requestedTab : "account";
+  // A notification can point at one form: ?visit= (a prescription's
+  // consultation) or ?item= (a lab request or referral).
+  const focusKey = searchParams.get("visit")
+    ? `rx-${searchParams.get("visit")}`
+    : searchParams.get("item") && (tab === "labs" || tab === "referrals")
+      ? `${tab === "labs" ? "lab" : "ref"}-${searchParams.get("item")}`
+      : null;
+  const [highlightKey, setHighlightKey] = useState(null);
+
+  // New prescriptions / lab requests / referrals, shown on the phone tabs
+  // (the sidebar shows the same counts on tablets and desktops).
+  const [recordsUnread, setRecordsUnread] = useState({});
+  useEffect(() => {
+    let active = true;
+    const load = () => getRecordsUnread().then((c) => active && setRecordsUnread(c || {})).catch(() => {});
+    load();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, load);
+    };
+  }, []);
+
+  // Opening one of those tabs means the patient has seen what's new there.
+  useEffect(() => {
+    if (tab === "prescription" || tab === "labs" || tab === "referrals") markRecordsRead(tab).catch(() => {});
+  }, [tab]);
   const [search, setSearch] = useState("");
 
   const [appointments, setAppointments] = useState([]);
@@ -1103,8 +1141,37 @@ export default function PatientProfile() {
     const haystack = `${d?.first_name || ""} ${d?.last_name || ""} ${d?.specialization || ""}`.toLowerCase();
     return haystack.includes(q);
   });
-  const filteredPrescriptions = prescriptions.filter(
-    (p) => !q || `${p.medication_name} ${p.instructions}`.toLowerCase().includes(q)
+  // One entry per consultation (EMR), newest first, medicines in the order
+  // the doctor added them.
+  const prescriptionVisits = useMemo(() => {
+    const byEmr = new Map();
+    prescriptions.forEach((p) => {
+      if (!byEmr.has(p.emr_id)) byEmr.set(p.emr_id, []);
+      byEmr.get(p.emr_id).push(p);
+    });
+    return [...byEmr.entries()]
+      .map(([emrId, list]) => {
+        const emr = emrList.find((e) => e.id === emrId) || {};
+        const medicines = [...list].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        const when = emr.visit_date ? new Date(`${emr.visit_date}T00:00:00`) : new Date(medicines[0].created_at);
+        return {
+          emrId,
+          emr,
+          medicines,
+          doctorName: medicines[0].doctor_name || emr.doctor_name || "",
+          when,
+          dateLabel: when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        };
+      })
+      .sort((a, b) => b.when - a.when);
+  }, [prescriptions, emrList]);
+  const filteredVisits = prescriptionVisits.filter(
+    (v) =>
+      !q ||
+      [v.doctorName, v.emr.diagnosis, ...v.medicines.map((p) => `${p.medication_name} ${p.dosage} ${p.instructions}`)]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
   );
   const filteredRecords = recordsList.filter(
     (r) => !q || `${r.diagnosis} ${r.notes}`.toLowerCase().includes(q)
@@ -1156,29 +1223,50 @@ export default function PatientProfile() {
     }
   };
 
-  const [downloadingPrescriptionId, setDownloadingPrescriptionId] = useState(null);
+  const [downloadingVisitId, setDownloadingVisitId] = useState(null);
 
-  const handleDownloadPrescription = async (prescription) => {
-    setDownloadingPrescriptionId(prescription.id);
+  // One Rx slip for the whole consultation, every medicine under the
+  // doctor's single signature (utils/emrPdf.js lists them all).
+  const handleDownloadVisit = async (visit) => {
+    setDownloadingVisitId(visit.emrId);
     try {
-      const emr = emrList.find((e) => e.id === prescription.emr_id) || {};
+      const emr = visit.emr;
       const doc = doctorsById[emr.doctor_id];
       await downloadEmrPdf({
         ...emr,
-        prescriptions: [prescription],
+        prescriptions: visit.medicines,
         patient_name: emr.patient_name || (user ? `${user.first_name} ${user.last_name}`.trim() : ""),
         patient_birthdate: emr.patient_birthdate || user?.date_of_birth,
         patient_age: emr.patient_age,
-        doctor_name: prescription.doctor_name || emr.doctor_name || (doc ? `Dr. ${doc.first_name} ${doc.last_name}`.trim() : ""),
+        patient_contact: user?.phone,
+        doctor_name: visit.doctorName || (doc ? `Dr. ${doc.first_name} ${doc.last_name}`.trim() : ""),
         doctor_license_number: emr.doctor_license_number || emr.signed_by_license,
         doctor_ptr_number: emr.doctor_ptr_number || emr.registration_number,
       });
     } catch (err) {
       console.error("Could not download prescription PDF:", err);
     } finally {
-      setDownloadingPrescriptionId(null);
+      setDownloadingVisitId(null);
     }
   };
+
+  const focusReady =
+    (tab === "prescription" && !prescriptionsLoading) || (tab === "labs" && !loadingLabs) || (tab === "referrals" && !loadingReferrals);
+  useEffect(() => {
+    if (!focusKey || !focusReady) return undefined;
+    let clear;
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(focusKey);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightKey(focusKey);
+      clear = setTimeout(() => setHighlightKey(null), 3500);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(clear);
+    };
+  }, [focusKey, focusReady]);
 
   const handleTabChange = (key) => {
     setSearchParams(key === "account" ? {} : { tab: key });
@@ -1201,7 +1289,7 @@ export default function PatientProfile() {
             ring from being clipped. */}
         <div data-guide="profile-tabs" className="mb-5 flex gap-2 overflow-x-auto border-b px-1 pt-2 sm:hidden" style={{ borderColor: Colors.cardBorder }}>
           {TABS.map((t) => (
-            <ProfileTab key={t.key} label={t.label} active={tab === t.key} onClick={() => handleTabChange(t.key)} />
+            <ProfileTab key={t.key} label={t.label} active={tab === t.key} badge={tab === t.key ? 0 : recordsUnread[t.key] || 0} onClick={() => handleTabChange(t.key)} />
           ))}
         </div>
 
@@ -1214,7 +1302,7 @@ export default function PatientProfile() {
           </h1>
           <div data-guide="profile-tabs" className="flex items-baseline gap-3 md:hidden">
             {TABS.map((t) => (
-              <ProfileTab key={t.key} label={t.label} active={tab === t.key} onClick={() => handleTabChange(t.key)} />
+              <ProfileTab key={t.key} label={t.label} active={tab === t.key} badge={tab === t.key ? 0 : recordsUnread[t.key] || 0} onClick={() => handleTabChange(t.key)} />
             ))}
           </div>
         </div>
@@ -1333,17 +1421,18 @@ export default function PatientProfile() {
                 title="Prescription"
                 search={search}
                 onSearch={(e) => setSearch(e.target.value)}
-                isEmpty={!prescriptionsLoading && filteredPrescriptions.length === 0}
+                isEmpty={!prescriptionsLoading && filteredVisits.length === 0}
               >
                 {prescriptionsLoading ? (
                   <PanelLoading />
-                ) : filteredPrescriptions.length ? (
-                  filteredPrescriptions.map((p) => (
-                    <PrescriptionRow
-                      key={p.id}
-                      prescription={p}
-                      onDownload={() => handleDownloadPrescription(p)}
-                      downloading={downloadingPrescriptionId === p.id}
+                ) : filteredVisits.length ? (
+                  filteredVisits.map((v) => (
+                    <PrescriptionVisitCard
+                      key={v.emrId}
+                      visit={v}
+                      highlighted={highlightKey === `rx-${v.emrId}`}
+                      onDownload={() => handleDownloadVisit(v)}
+                      downloading={downloadingVisitId === v.emrId}
                     />
                   ))
                 ) : (
@@ -1363,7 +1452,13 @@ export default function PatientProfile() {
                   <PanelLoading />
                 ) : filteredLabs.length ? (
                   filteredLabs.map((l) => (
-                    <LabRequestRow key={l.id} lab={l} onDownload={() => handleDownloadLab(l)} downloading={downloadingLabId === l.id} />
+                    <LabRequestRow
+                      key={l.id}
+                      lab={l}
+                      highlighted={highlightKey === `lab-${l.id}`}
+                      onDownload={() => handleDownloadLab(l)}
+                      downloading={downloadingLabId === l.id}
+                    />
                   ))
                 ) : (
                   <EmptyPanelState message="You don't have any lab requests yet. When a doctor asks for lab tests, they'll appear here." />
@@ -1385,6 +1480,7 @@ export default function PatientProfile() {
                     <ReferralRow
                       key={r.id}
                       referral={r}
+                      highlighted={highlightKey === `ref-${r.id}`}
                       onDownload={() => handleDownloadReferral(r)}
                       downloading={downloadingReferralId === r.id}
                     />

@@ -17,7 +17,7 @@ import {
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
-import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
+import { getUnreadNotificationCount, getRecordsUnread, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
@@ -162,6 +162,8 @@ const UNREAD_POLL_MS = 30000;
 export default function Navbar({ active, sidebarOnly = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  // Patients: new prescriptions / lab requests / referrals not opened yet.
+  const [recordsUnread, setRecordsUnread] = useState({});
   const rootRef = useRef(null);
   const { openGuide } = useUserGuide();
 
@@ -183,7 +185,7 @@ export default function Navbar({ active, sidebarOnly = false }) {
   const sidebarActive = openRecord ? openRecord.key : active;
   const sections =
     role === "patient"
-      ? [{ key: "records", title: "My Records", guide: "profile-tabs", items: PATIENT_RECORD_ITEMS }]
+      ? [{ key: "records", title: "My Records", guide: "profile-tabs", items: PATIENT_RECORD_ITEMS.map((i) => ({ ...i, badge: recordsUnread[i.tab] || 0 })) }]
       : [];
 
   useEffect(() => {
@@ -199,7 +201,10 @@ export default function Navbar({ active, sidebarOnly = false }) {
   useEffect(() => {
     if (!authed) return;
     let mounted = true;
-    const poll = () => getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)).catch(() => {});
+    const poll = () => {
+      getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)).catch(() => {});
+      if (role === "patient") getRecordsUnread().then((c) => mounted && setRecordsUnread(c || {})).catch(() => {});
+    };
     poll();
     const id = setInterval(poll, UNREAD_POLL_MS);
     // Also re-poll immediately whenever something in this tab marks a
@@ -211,7 +216,7 @@ export default function Navbar({ active, sidebarOnly = false }) {
       clearInterval(id);
       window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, poll);
     };
-  }, [authed]);
+  }, [authed, role]);
 
   return (
     <>
