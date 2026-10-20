@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, ChevronDown, Eye, EyeOff, LoaderCircle, Upload } from "lucide-react";
+import { Camera, CheckCircle2, ChevronDown, Eye, EyeOff, LoaderCircle, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import BackButton from "../components/BackButton";
 import { registerDoctor, scanDoctorLicense, extractError, logout, getMe } from "../api/authService"; // <-- service
@@ -292,10 +292,26 @@ function licenseScanWarnings(result, form) {
   if (result.first_name && form.fName && !namesMatch(result.first_name, form.fName)) {
     warnings.push(`The first name on your ID (${result.first_name}) doesn't match the one you entered (${form.fName}).`);
   }
-  if (result.profession && !/physician|medicine/i.test(result.profession)) {
-    warnings.push(`Your ID lists the profession as "${result.profession}". Talk2Doc accounts are for licensed physicians.`);
+  if (result.profession && !isPhysicianProfession(result.profession)) {
+    warnings.push(`Your ID lists the profession as "${result.profession}". Talk2Doc doctor accounts need a PRC physician ID. Please make sure you uploaded the right one.`);
   }
   return warnings;
+}
+
+// Some IDs show the doctor's specialty instead of "Physician". Those still
+// qualify, so they get a green note instead of a warning.
+const PHYSICIAN_RE = /physician|medicine/i;
+const SPECIALTY_RE =
+  /pediatric|paediatric|surg|obstetric|gyn|cardio|neuro|dermat|psychiatr|ophthalm|otolaryng|radiol|anesthes|anaesthes|patholog|oncolog|urolog|orthop|gastro|endocrin|nephrol|pulmon|rheumat|hematol|infectious|geriatr|emergency|family/i;
+
+function isPhysicianProfession(profession) {
+  return PHYSICIAN_RE.test(profession) || SPECIALTY_RE.test(profession);
+}
+
+function licenseScanNote(result) {
+  const p = result.profession;
+  if (!p || PHYSICIAN_RE.test(p) || !SPECIALTY_RE.test(p)) return null;
+  return `Your ID lists your specialty as "${p}". You qualify as a licensed physician, so you can continue.`;
 }
 
 // What the scan found that the doctor should double-check, one bullet each:
@@ -318,15 +334,26 @@ function ScanStatus({ scan, form }) {
         ? licenseScanWarnings(scan.result, form)
         : []
       : [scan.message];
-  if (!issues.length) return null;
+  const note = scan.status === "done" && scan.result ? licenseScanNote(scan.result) : null;
+  if (!issues.length && !note) return null;
   return (
     <div className="mt-3 text-xs" role="status">
-      <p className="font-medium text-red-500">Please check before continuing:</p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-red-500">
-        {issues.map((issue) => (
-          <li key={issue}>{issue}</li>
-        ))}
-      </ul>
+      {note && (
+        <p className="flex items-start gap-1.5 font-medium" style={{ color: TEAL }}>
+          <CheckCircle2 className="mt-px h-4 w-4 shrink-0" />
+          {note}
+        </p>
+      )}
+      {issues.length > 0 && (
+        <div className={note ? "mt-2" : undefined}>
+          <p className="font-medium text-red-500">Please check before continuing:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-red-500">
+            {issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
