@@ -10,6 +10,7 @@ import {
   Stethoscope,
   Pill,
   NotebookPen,
+  Settings,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
@@ -18,7 +19,7 @@ import { getUnreadNotificationCount, NOTIFICATIONS_CHANGED_EVENT } from "../api/
 import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
-import AppSidebar, { SidebarButton } from "./AppSidebar";
+import AppSidebar, { SidebarButton, SidebarLink } from "./AppSidebar";
 import BackButton from "./BackButton";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
@@ -222,6 +223,7 @@ export default function Navbar({ active, sidebarOnly = false }) {
         sections={sections}
         footer={
           <>
+            <SidebarLink label="Settings" Icon={Settings} to="/settings" active={sidebarActive === "settings"} />
             <SidebarButton label="User Guide" onClick={openGuide} data-guide="nav-guide" icon={<CircleHelp size={19} className="shrink-0" aria-hidden="true" />} />
             <ProfileMenu photoUrl={photoUrl} placement="sidebar" />
           </>

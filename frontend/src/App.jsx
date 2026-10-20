@@ -123,6 +123,7 @@ function activeNavKey(pathname) {
     if (["/doctor-dashboard", "/patient-dashboard", "/patient-booking"].includes(pathname) || pathname.startsWith("/payment/")) return "dashboard";
     if (pathname === "/appointments") return "appointments";
     if (pathname === "/notifications") return "alerts";
+    if (pathname === "/settings") return "settings";
     if (pathname === "/patient-records" || pathname.startsWith("/emr/")) return "records";
     if (["/doctor-profile", "/doctor-schedule", "/patient-profile"].includes(pathname)) return "profile";
     return undefined;

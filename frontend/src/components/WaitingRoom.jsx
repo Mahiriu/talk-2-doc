@@ -122,7 +122,7 @@ function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
 function PatientDetailsBody({ patientDetails }) {
   return (
     <>
-      <div className="flex items-center gap-3.5 py-4 border-b lg:py-3" style={{ borderColor: Colors.cardBorder }}>
+      <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
         <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
@@ -135,16 +135,12 @@ function PatientDetailsBody({ patientDetails }) {
         </div>
       </div>
       <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
-        {/* Sex / gender shows under the name above, so it has no row of
-            its own; phone and last consultation share one row from small
-            tablets up. Together this keeps every detail in view on a
-            laptop screen without scrolling the card. */}
+        {/* Sex / gender already shows under the name above, so it has no
+            row of its own. */}
         <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
-        <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:gap-x-4 sm:divide-y-0">
-          <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
-          <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
-        </div>
+        <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
         <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
+        <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
       </div>
     </>
   );
@@ -198,9 +194,27 @@ function PatientDetailsModal({ open, patientDetails, onClose }) {
 const TEAL_HOVER =
   "transition-colors hover:border-teal-600 hover:bg-teal-600 hover:text-white focus-visible:border-teal-600 focus-visible:bg-teal-600 focus-visible:text-white focus-visible:outline-none";
 
+// The reader's photo beside "Seen" (initial on a colored dot when there's no
+// photo). 12px, the height of the time line, so bubbles don't shift.
+function SeenAvatar({ name, photoUrl }) {
+  const [broken, setBroken] = useState(false);
+  if (photoUrl && !broken) {
+    return <img src={photoUrl} alt="" aria-hidden="true" onError={() => setBroken(true)} className="h-3 w-3 shrink-0 rounded-full object-cover" />;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full text-[0.4375rem] font-bold leading-none"
+      style={{ background: avatarColor(name || "?"), color: "#374151" }}
+    >
+      {(name || "?").trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 function DetailRow({ icon: Icon, label, value }) {
   return (
-    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full lg:py-2.5">
+    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full">
       <span
         className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
         style={{ background: Colors.tealTint, color: Colors.teal }}
@@ -603,8 +617,8 @@ export default function WaitingRoom({
         {/* Patient details panel — always the patient's own info, since that's
             the context relevant to the visit regardless of who's viewing.
             Desktops only; see the short card above for phones and tablets. */}
-        <div className="t2d-scroll hidden min-w-0 max-w-full flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:flex lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <div className="flex items-center justify-between pb-3 border-b lg:pb-2.5" style={{ borderColor: Colors.cardBorder }}>
+        <div className="t2d-scroll hidden min-w-0 max-w-full flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:flex lg:min-h-0 lg:flex-1 lg:overflow-y-auto" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Patient Details
             </h2>
@@ -613,7 +627,7 @@ export default function WaitingRoom({
         </div>
 
           {/* Start / join the meeting: timer, connection test and the button. */}
-            <div className="shrink-0 rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+            <div className="shrink-0 rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Consultation</h2>
               <div className="mb-2.5">
                 <MeetingTimer
@@ -791,7 +805,14 @@ export default function WaitingRoom({
                           <>
                             <span>•</span>
                             {/* m.is_read relies on future backend implementation */}
-                            <span>{m.is_read ? "Seen" : "Sent"}</span>
+                            {m.is_read ? (
+                              <span className="inline-flex items-center gap-1">
+                                <SeenAvatar name={otherName} photoUrl={otherPhoto} />
+                                Seen
+                              </span>
+                            ) : (
+                              <span>Sent</span>
+                            )}
                           </>
                         )}
                       </div>
