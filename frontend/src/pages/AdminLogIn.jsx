@@ -127,8 +127,9 @@ export default function AdminLogIn() {
         </Link>
       </div>
 
-      {/* Same card as the patient / doctor log-in (LogIn.jsx). */}
-      <div className="w-full max-w-2xl rounded-2xl bg-white px-7 py-7 shadow-xl ring-1 ring-black/5 sm:px-9 sm:py-9">
+      {/* Same card style as the patient / doctor log-in (LogIn.jsx), but
+          narrower: this form has no Google button row to fill the width. */}
+      <div className="w-full max-w-lg rounded-2xl bg-white px-7 py-7 shadow-xl ring-1 ring-black/5 sm:px-9 sm:py-9">
         <div className="text-center">
              <h1 className="text-3xl font-bold text-gray-900">Admin Log In</h1>
           <p className="mt-1.5 text-sm text-gray-400">
