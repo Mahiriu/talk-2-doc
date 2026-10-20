@@ -10,7 +10,6 @@ import ForgotPasswordModal from "../components/ForgotPasswordModal";
 const SESSION_KEY = "t2d_staff_login";
 
 const page_color = "linear-gradient(150deg, #d4efe8 0%, #b4e3d9 48%, #84cfc2 100%)";
-const blue_border = "#2E9FE6";
 const link = "#2F80ED";
 const blue_button = "#5B9BD5";
 
@@ -128,8 +127,8 @@ export default function AdminLogIn() {
         </Link>
       </div>
 
-      <div className="w-full max-w-md rounded-xl bg-white p-7 shadow-lg sm:p-9"
-      style={{border: `2px solid ${blue_border}`}}>
+      {/* Same card as the patient / doctor log-in (LogIn.jsx). */}
+      <div className="w-full max-w-2xl rounded-2xl bg-white px-7 py-7 shadow-xl ring-1 ring-black/5 sm:px-9 sm:py-9">
         <div className="text-center">
              <h1 className="text-3xl font-bold text-gray-900">Admin Log In</h1>
           <p className="mt-1.5 text-sm text-gray-400">
