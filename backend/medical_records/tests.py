@@ -314,7 +314,7 @@ class LabRequestTests(TestCase):
         note = Notification.objects.filter(recipient=self.patient_user).latest("id")
         self.assertEqual(note.title, "Urgent lab request")
         self.assertIn("4 lab tests", note.body)
-        self.assertEqual(note.link, "/patient-profile?tab=labs")
+        self.assertEqual(note.link, f"/patient-profile?tab=labs&item={data['id']}")
 
     def test_needs_at_least_one_test(self):
         resp = self._create({"tests": [], "other_tests": "  "})
@@ -406,7 +406,7 @@ class ReferralTests(TestCase):
         note = Notification.objects.filter(recipient=self.patient_user).latest("id")
         self.assertEqual(note.title, "Emergency referral")
         self.assertIn("Jose B. Lingad Memorial Hospital", note.body)
-        self.assertEqual(note.link, "/patient-profile?tab=referrals")
+        self.assertEqual(note.link, f"/patient-profile?tab=referrals&item={data['id']}")
 
     def test_needs_a_facility_and_a_reason(self):
         self.assertEqual(self._create({"receiving_facility": "  "}).status_code, 400)
@@ -445,3 +445,56 @@ class ReferralTests(TestCase):
         resp = self.client.delete(f"/api/medical-records/referrals/{ref_id}", **_auth_header(self.doctor_user))
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.emr.referrals.count(), 0)
+
+
+class RecordsBadgeTests(ReferralTests):
+    """The "new" badges on the patient's Prescription / Lab Requests /
+    Referrals links, and the links that open the exact form."""
+
+    def _counts(self):
+        return self.client.get("/api/notifications/records-unread", **_auth_header(self.patient_user)).json()
+
+    def _rx(self, name):
+        return self.client.post(
+            f"/api/medical-records/emr/{self.emr.id}/prescriptions",
+            data={"medication_name": name, "dosage": "1 tab", "frequency": "daily", "duration": "7 days"},
+            content_type="application/json", **_auth_header(self.doctor_user),
+        )
+
+    def test_counts_new_forms_and_links_to_each(self):
+        from notifications.models import Notification
+        self.assertEqual(self._counts(), {"prescription": 0, "labs": 0, "referrals": 0})
+        self._rx("Amoxicillin")
+        self._rx("Paracetamol")  # same visit: still one new prescription
+        lab = self.client.post(
+            f"/api/medical-records/emr/{self.emr.id}/lab-requests",
+            data={"tests": ["cbc"]}, content_type="application/json", **_auth_header(self.doctor_user),
+        ).json()
+        ref = self._create({}).json()
+        self.assertEqual(self._counts(), {"prescription": 1, "labs": 1, "referrals": 1})
+        links = set(Notification.objects.filter(recipient=self.patient_user).values_list("link", flat=True))
+        self.assertIn(f"/patient-profile?tab=prescription&visit={self.emr.id}", links)
+        self.assertIn(f"/patient-profile?tab=labs&item={lab['id']}", links)
+        self.assertIn(f"/patient-profile?tab=referrals&item={ref['id']}", links)
+
+    def test_opening_a_tab_clears_only_that_badge(self):
+        self._rx("Amoxicillin")
+        self._create({})
+        resp = self.client.patch(
+            "/api/notifications/records-read", data={"tab": "prescription"},
+            content_type="application/json", **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self._counts(), {"prescription": 0, "labs": 0, "referrals": 1})
+        bad = self.client.patch(
+            "/api/notifications/records-read", data={"tab": "account"},
+            content_type="application/json", **_auth_header(self.patient_user),
+        )
+        self.assertEqual(bad.status_code, 400)
+
+    def test_reading_the_notification_clears_the_badge(self):
+        from notifications.models import Notification
+        self._create({})
+        note = Notification.objects.filter(recipient=self.patient_user).latest("id")
+        self.client.patch(f"/api/notifications/{note.id}/read", **_auth_header(self.patient_user))
+        self.assertEqual(self._counts()["referrals"], 0)
