@@ -209,6 +209,87 @@ class PrescriptionOutSchema(Schema):
         return f"Dr. {obj.emr.doctor.user.first_name} {obj.emr.doctor.user.last_name}".strip()
 
 
+# Lab requests
+class LabRequestCreateSchema(Schema):
+    tests: list[str] = []
+    other_tests: str = ""
+    clinical_impression: str = ""
+    preparation: str = ""
+    priority: str = "routine"
+
+
+class LabRequestOutSchema(Schema):
+    id: int
+    reference: str
+    emr_id: int
+    visit_date: date | None
+    doctor_name: str
+    doctor_license_number: str
+    doctor_ptr_number: str
+    patient_name: str
+    patient_age: int | None
+    patient_gender: str
+    patient_birthdate: date | None
+    tests: list[str]
+    test_labels: list[str]
+    other_tests: str
+    clinical_impression: str
+    preparation: str
+    priority: str
+    signature_url: str | None
+    signed_at: datetime | None
+    created_at: datetime
+
+    @staticmethod
+    def resolve_visit_date(obj):
+        return obj.emr.visit_date or (obj.emr.appointment.schedule_date if obj.emr.appointment_id else None)
+
+    @staticmethod
+    def resolve_doctor_name(obj):
+        u = obj.emr.doctor.user
+        return f"Dr. {u.first_name} {u.last_name}".strip()
+
+    @staticmethod
+    def resolve_doctor_license_number(obj):
+        lic = obj.emr.doctor.licenses.order_by("-created_at").first()
+        return lic.license_number if lic else ""
+
+    @staticmethod
+    def resolve_doctor_ptr_number(obj):
+        lic = obj.emr.doctor.licenses.order_by("-created_at").first()
+        return lic.registration_number if (lic and lic.registration_number) else ""
+
+    @staticmethod
+    def resolve_patient_name(obj):
+        u = obj.emr.patient.user
+        return f"{u.first_name} {u.last_name}".strip()
+
+    @staticmethod
+    def resolve_patient_age(obj):
+        return _age_from_dob(obj.emr.patient.user.date_of_birth)
+
+    @staticmethod
+    def resolve_patient_gender(obj):
+        return obj.emr.patient.user.gender or ""
+
+    @staticmethod
+    def resolve_patient_birthdate(obj):
+        return obj.emr.patient.user.date_of_birth
+
+    @staticmethod
+    def resolve_test_labels(obj):
+        from .lab_tests import test_labels
+        return test_labels(obj.tests)
+
+    @staticmethod
+    def resolve_signature_url(obj):
+        return obj.emr.signature_image.url if obj.emr.signature_image else None
+
+    @staticmethod
+    def resolve_signed_at(obj):
+        return obj.emr.signed_at
+
+
 # Patients (doctor's own patient list / detail)
 class PatientListOutSchema(Schema):
     id: int

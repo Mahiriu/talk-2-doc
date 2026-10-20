@@ -11,10 +11,12 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
-from .models import Emr, Prescription, PatientHealthHistory
+from .models import Emr, Prescription, PatientHealthHistory, LabRequest
+from .lab_tests import LAB_TESTS
 from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema,
     PrescriptionCreateSchema, PrescriptionOutSchema,
+    LabRequestCreateSchema, LabRequestOutSchema,
     PatientListOutSchema, PatientDetailOutSchema,
     PatientHealthHistoryInSchema, PatientHealthHistoryOutSchema,
     _age_from_dob,
@@ -48,6 +50,11 @@ PATCH  /emr/{id}                         - doctor updates an EMR (bumps current_
 POST   /emr/{emr_id}/prescriptions       - doctor adds a prescription to an EMR
 GET    /emr/{emr_id}/prescriptions       - list prescriptions for an EMR
 DELETE /prescriptions/{id}               - doctor removes a prescription
+
+POST   /emr/{emr_id}/lab-requests        - doctor requests lab tests for an EMR's patient
+GET    /emr/{emr_id}/lab-requests        - list lab requests for an EMR
+GET    /me/lab-requests                  - list my lab requests (doctor or patient)
+DELETE /lab-requests/{id}                - doctor removes a lab request
 
 GET    /patients                         - doctor lists the patients they treat (paginated)
 GET    /patients/{id}                    - doctor views one patient's aggregated record
@@ -442,6 +449,75 @@ def delete_prescription(request, id: int):
         raise HttpError(404, "Prescription not found")
     prescription.delete()
     return {"success": True}
+
+# Lab requests
+_LAB_REQUEST_RELATED = ("emr__doctor__user", "emr__patient__user", "emr__appointment")
+
+
+@router.post("/emr/{emr_id}/lab-requests", response=LabRequestOutSchema)
+def add_lab_request(request, emr_id: int, data: LabRequestCreateSchema):
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=emr_id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+
+    unknown = [code for code in data.tests if code not in LAB_TESTS]
+    if unknown:
+        raise HttpError(400, "One of the selected tests isn't on the list. Please refresh and try again.")
+    # Keep the catalogue's order and drop repeats.
+    tests = [code for code in LAB_TESTS if code in set(data.tests)]
+    other_tests = data.other_tests.strip()
+    if not tests and not other_tests:
+        raise HttpError(400, "Choose at least one test, or type one under Other tests.")
+    if data.priority not in LabRequest.Priority.values:
+        raise HttpError(400, "Priority must be routine or urgent.")
+
+    lab_request = LabRequest.objects.create(
+        emr=emr,
+        tests=tests,
+        other_tests=other_tests[:255],
+        clinical_impression=data.clinical_impression.strip(),
+        preparation=data.preparation.strip(),
+        priority=data.priority,
+    )
+
+    count = len(tests) + (1 if other_tests else 0)
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="New lab request" if data.priority != "urgent" else "Urgent lab request",
+        body=f"{doctor_label} requested {count} lab {'test' if count == 1 else 'tests'} for you.",
+        link="/patient-profile?tab=labs",
+    )
+    return LabRequest.objects.select_related(*_LAB_REQUEST_RELATED).get(id=lab_request.id)
+
+
+@router.get("/emr/{emr_id}/lab-requests", response=list[LabRequestOutSchema])
+def list_lab_requests(request, emr_id: int):
+    emr = _get_accessible_emr(request, emr_id)
+    return emr.lab_requests.select_related(*_LAB_REQUEST_RELATED)
+
+
+@router.get("/me/lab-requests", response=list[LabRequestOutSchema])
+def list_my_lab_requests(request):
+    rows = LabRequest.objects.select_related(*_LAB_REQUEST_RELATED)
+    if request.user.role == "doctor":
+        return rows.filter(emr__doctor__user=request.user)
+    if request.user.role == "patient":
+        return rows.filter(emr__patient__user=request.user)
+    raise HttpError(403, "Not authorized")
+
+
+@router.delete("/lab-requests/{id}")
+def delete_lab_request(request, id: int):
+    doctor = _require_doctor(request)
+    lab_request = LabRequest.objects.filter(id=id, emr__doctor=doctor).first()
+    if lab_request is None:
+        raise HttpError(404, "Lab request not found")
+    lab_request.delete()
+    return {"success": True}
+
 
 # Patients (doctor's own patient list / detail)
 @router.get("/patients", response=list[PatientListOutSchema])

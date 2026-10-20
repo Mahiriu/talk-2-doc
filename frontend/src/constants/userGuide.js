@@ -363,6 +363,7 @@ export const PATIENT_GUIDE = [
           ["Prescription", "Your medicines and how to take them. You can download each as a PDF."],
           ["Notes", "Your doctor's diagnosis and notes for each visit."],
           ["My Doctor", "The doctors you have seen."],
+          ["Lab Requests", "Tests your doctor asked for, with how to prepare. Download one to bring to the laboratory."],
         ],
         note: "Your newest notes also show under Latest from your doctors on your dashboard.",
       },

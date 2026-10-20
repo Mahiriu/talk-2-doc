@@ -83,7 +83,7 @@ function loadImageElement(url, timeoutMs = 2500) {
 
 // Loads an image, renders it to an offscreen canvas to guarantee a clean PNG data URL,
 // and returns dimensions and data URL for doc.addImage.
-async function loadImageAsDataUrl(url, timeoutMs = 2500) {
+export async function loadImageAsDataUrl(url, timeoutMs = 2500) {
   const img = await loadImageElement(url, timeoutMs);
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth || 100;
@@ -100,7 +100,7 @@ async function loadImageAsDataUrl(url, timeoutMs = 2500) {
 }
 
 // Sized logo down to 64px for a crisp, lightweight letterhead icon (~15pt)
-async function loadLogoDataUrl(url, timeoutMs = 2500) {
+export async function loadLogoDataUrl(url, timeoutMs = 2500) {
   const img = await loadImageElement(url, timeoutMs);
   const target = 64;
   const canvas = document.createElement("canvas");
@@ -534,7 +534,12 @@ export async function downloadEmrPdf(emr) {
   const fileDateStr = fileDate.toISOString().slice(0, 10);
   const fileName = `PRESCRIPTION_${fileSafeName}_${fileDateStr}.pdf`;
 
-  // Cross-browser download trigger (attaches anchor to DOM to prevent mobile/pop-up blocking)
+  savePdf(doc, fileName);
+}
+
+// Cross-browser download trigger (attaches the link to the page so mobile
+// browsers and pop-up blockers let it through). Shared with labRequestPdf.js.
+export function savePdf(doc, fileName) {
   try {
     const pdfBlob = doc.output("blob");
     const blobUrl = URL.createObjectURL(pdfBlob);

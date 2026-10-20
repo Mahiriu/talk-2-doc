@@ -18,6 +18,7 @@ import {
   Download,
   Loader2,
   ChevronDown,
+  FlaskConical,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -25,13 +26,15 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
-import { listMyEmr, listPrescriptions } from "../api/emrHandler";
+import { listMyEmr, listPrescriptions, listMyLabRequests } from "../api/emrHandler";
 import {
   getMyPatientProfile,
   updateMyPatientProfile,
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
 import { downloadEmrPdf } from "../utils/emrPdf";
+import { downloadLabRequestPdf } from "../utils/labRequestPdf";
+import { labTestLabel } from "../constants/labTests";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import DatePicker from "../components/DatePicker";
 import { isValidPhone } from "../utils/validators";
@@ -56,6 +59,7 @@ const TABS = [
   { key: "doctor", label: "My Doctor" },
   { key: "prescription", label: "Prescription" },
   { key: "notes", label: "Notes" },
+  { key: "labs", label: "Lab Requests" },
 ];
 
 // One profile tab: a rounded pill with even padding and centered text, so its
@@ -351,6 +355,69 @@ function PrescriptionRow({ prescription, onDownload, downloading = false }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+// One lab request: the tests (each on its own line), why, how to prepare,
+// who asked, and a PDF to bring to the laboratory.
+function LabRequestRow({ lab, onDownload, downloading = false }) {
+  const tests = [...lab.tests.map((code) => labTestLabel(code)), ...(lab.other_tests ? [lab.other_tests] : [])];
+  const downloadButton = (full) => (
+    <button
+      type="button"
+      onClick={onDownload}
+      disabled={downloading}
+      aria-label="Download lab request"
+      className={`${full ? "flex w-full justify-center rounded-xl py-2.5" : "hidden rounded-full px-3 py-1.5 sm:inline-flex"} items-center gap-1.5 border text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:opacity-50`}
+      style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+    >
+      {downloading ? <Loader2 size={13} className="animate-spin text-emerald-600" /> : <Download size={13} className="text-emerald-600" />}
+      <span>{downloading ? "Preparing PDF…" : "Download PDF"}</span>
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-2.5 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <FlaskConical size={17} />
+          </span>
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold" style={{ color: Colors.textDark }}>
+              {tests.length} lab {tests.length === 1 ? "test" : "tests"}
+              {lab.priority === "urgent" && (
+                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-red-600">Urgent</span>
+              )}
+            </p>
+            <p className="text-xs" style={{ color: Colors.textMute }}>
+              {lab.reference} · {new Date(lab.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </p>
+          </div>
+        </div>
+        {onDownload && downloadButton(false)}
+      </div>
+      <ul className="space-y-1 pl-1">
+        {tests.map((t) => (
+          <li key={t} className="flex items-start gap-2 text-sm" style={{ color: Colors.textDark }}>
+            <span className="mt-[0.45rem] h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" aria-hidden="true" />
+            {t}
+          </li>
+        ))}
+      </ul>
+      <DetailLine label="Reason" value={lab.clinical_impression} />
+      {lab.preparation && (
+        <p className="rounded-lg px-3 py-2 text-xs" style={{ background: "#fefce8", color: "#a16207" }}>
+          <span className="font-semibold">Before your tests: </span>
+          {lab.preparation}
+        </p>
+      )}
+      {lab.doctor_name && (
+        <p className="text-xs font-medium" style={{ color: Colors.blue }}>
+          From: {lab.doctor_name}
+        </p>
+      )}
+      {onDownload && <div className="border-t pt-2.5 sm:hidden" style={{ borderColor: Colors.cardBorder }}>{downloadButton(true)}</div>}
     </div>
   );
 }
@@ -763,6 +830,8 @@ export default function PatientProfile() {
 
   const [prescriptions, setPrescriptions] = useState([]);
   const [loadingPrescriptions, setLoadingPrescriptions] = useState(true);
+  const [labRequests, setLabRequests] = useState([]);
+  const [loadingLabs, setLoadingLabs] = useState(true);
 
   const [doctorsById, setDoctorsById] = useState({});
   const [loadingDoctors, setLoadingDoctors] = useState(true);
@@ -793,6 +862,23 @@ export default function PatientProfile() {
       })
       .finally(() => {
         if (active) setLoadingAppt(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listMyLabRequests()
+      .then((data) => {
+        if (active) setLabRequests(data ?? []);
+      })
+      .catch(() => {
+        if (active) setLabRequests([]);
+      })
+      .finally(() => {
+        if (active) setLoadingLabs(false);
       });
     return () => {
       active = false;
@@ -953,6 +1039,26 @@ export default function PatientProfile() {
     });
     return map;
   }, [prescriptions]);
+
+  const filteredLabs = labRequests.filter(
+    (l) =>
+      !q ||
+      [l.reference, l.doctor_name, l.clinical_impression, l.other_tests, ...l.tests.map((c) => labTestLabel(c))]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+  );
+  const [downloadingLabId, setDownloadingLabId] = useState(null);
+  const handleDownloadLab = async (lab) => {
+    setDownloadingLabId(lab.id);
+    try {
+      await downloadLabRequestPdf(lab);
+    } catch (err) {
+      console.error("Could not download lab request PDF:", err);
+    } finally {
+      setDownloadingLabId(null);
+    }
+  };
 
   const [downloadingPrescriptionId, setDownloadingPrescriptionId] = useState(null);
 
@@ -1146,6 +1252,25 @@ export default function PatientProfile() {
                   ))
                 ) : (
                   <EmptyPanelState message="You don't have any prescriptions yet. Consult a doctor first and they'll appear here." />
+                )}
+              </ListPanel>
+            )}
+
+            {tab === "labs" && (
+              <ListPanel
+                title="Lab Requests"
+                search={search}
+                onSearch={(e) => setSearch(e.target.value)}
+                isEmpty={!loadingLabs && filteredLabs.length === 0}
+              >
+                {loadingLabs ? (
+                  <PanelLoading />
+                ) : filteredLabs.length ? (
+                  filteredLabs.map((l) => (
+                    <LabRequestRow key={l.id} lab={l} onDownload={() => handleDownloadLab(l)} downloading={downloadingLabId === l.id} />
+                  ))
+                ) : (
+                  <EmptyPanelState message="You don't have any lab requests yet. When a doctor asks for lab tests, they'll appear here." />
                 )}
               </ListPanel>
             )}

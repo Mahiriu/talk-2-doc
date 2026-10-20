@@ -144,3 +144,47 @@ export const savePatientHealthHistory = async (payload) => {
     throw new Error(extractError(error));
   }
 };
+
+// ---- Lab requests (tests a doctor asks the patient to have done) ----------
+
+// POST a lab request on one of the doctor's EMRs:
+// { tests: [codes], other_tests, clinical_impression, preparation, priority }.
+export const addLabRequest = async (emrId, data) => {
+  try {
+    const { data: labRequest } = await api.post(`/medical-records/emr/${emrId}/lab-requests`, data);
+    return labRequest;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET the lab requests attached to one EMR (doctor or that EMR's patient).
+export const listLabRequests = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}/lab-requests`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET every lab request of the logged-in user (a patient's own, or the ones
+// a doctor wrote), newest first.
+export const listMyLabRequests = async () => {
+  try {
+    const { data } = await api.get("/medical-records/me/lab-requests");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// DELETE a lab request — doctor-only.
+export const deleteLabRequest = async (labRequestId) => {
+  try {
+    const { data } = await api.delete(`/medical-records/lab-requests/${labRequestId}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};

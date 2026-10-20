@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import SignatureCanvas from "react-signature-canvas";
-import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
@@ -15,9 +15,14 @@ import {
   addPrescription,
   deletePrescription,
   getPatientHealthHistory,
+  listLabRequests,
+  addLabRequest,
+  deleteLabRequest,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import DatePicker from "../components/DatePicker";
+import LabRequestModal from "../components/LabRequestModal";
+import { LAB_TESTS } from "../constants/labTests";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -436,6 +441,11 @@ export default function EmrForm() {
   const [savingPrescription, setSavingPrescription] = useState(false);
   const [prescriptionError, setPrescriptionError] = useState("");
 
+  // Lab requests on this visit (optional; not needed for signing).
+  const [labRequests, setLabRequests] = useState([]);
+  const [labOpen, setLabOpen] = useState(false);
+  const [labError, setLabError] = useState("");
+
   // Snapshot of `form` as it exists on the backend right now — refreshed
   // after every successful load/save/sign. Diverging from it means the
   // doctor has typed something that only lives in this tab, so closing or
@@ -463,13 +473,15 @@ export default function EmrForm() {
     setLoadError("");
     try {
       if (standalone) {
-        const [data, rx, healthHistory] = await Promise.all([
+        const [data, rx, healthHistory, labs] = await Promise.all([
           getEmr(emrId),
           listPrescriptions(emrId).catch(() => []),
           getPatientHealthHistory({ patientId: emrId ? undefined : undefined }).catch(() => null),
+          listLabRequests(emrId).catch(() => []),
         ]);
         setEmr(data);
         setPrescriptions(rx);
+        setLabRequests(labs);
         const loadedForm = formToEmr(data);
         setForm(loadedForm);
         savedFormRef.current = loadedForm;
@@ -488,12 +500,14 @@ export default function EmrForm() {
       }).catch(() => null);
 
       if (appt.has_emr && appt.emr_id) {
-        const [data, rx] = await Promise.all([
+        const [data, rx, labs] = await Promise.all([
           getEmr(appt.emr_id),
           listPrescriptions(appt.emr_id).catch(() => []),
+          listLabRequests(appt.emr_id).catch(() => []),
         ]);
         setEmr(data);
         setPrescriptions(rx);
+        setLabRequests(labs);
         const loadedForm = formToEmr(data);
         // If the EMR is a draft and patient updated their health history, sync fields if not already populated
         if (healthHistory && !data.signed_at) {
@@ -643,6 +657,22 @@ export default function EmrForm() {
       setPrescriptionError(err.message);
     } finally {
       setSavingPrescription(false);
+    }
+  };
+
+  const submitLabRequest = async (body) => {
+    const created = await addLabRequest(emr.id, body); // errors show in the window
+    setLabRequests((list) => [created, ...list]);
+    setLabOpen(false);
+  };
+
+  const handleDeleteLabRequest = async (id) => {
+    setLabError("");
+    try {
+      await deleteLabRequest(id);
+      setLabRequests((list) => list.filter((lr) => lr.id !== id));
+    } catch (err) {
+      setLabError(err.message);
     }
   };
 
@@ -971,6 +1001,88 @@ export default function EmrForm() {
                     <Plus size={14} />
                     Add Prescription
                   </button>
+                )}
+              </>
+            )}
+          </Card>
+
+          {/* Lab requests — optional; the patient is notified and can
+              download each one from My Records. */}
+          <Card title="Lab Requests">
+            {!emr ? (
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                Save the record first, then request lab tests.
+              </p>
+            ) : (
+              <>
+                {labRequests.length ? (
+                  <ul className="mb-3 space-y-2">
+                    {labRequests.map((lr) => (
+                      <li
+                        key={lr.id}
+                        className="flex items-start justify-between gap-3 rounded-xl p-3"
+                        style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+                              {lr.tests.length + (lr.other_tests ? 1 : 0)} {lr.tests.length + (lr.other_tests ? 1 : 0) === 1 ? "test" : "tests"}
+                            </p>
+                            {lr.priority === "urgent" && (
+                              <span className="rounded-full bg-red-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-red-600">Urgent</span>
+                            )}
+                            <span className="text-xs" style={{ color: Colors.textMute }}>
+                              {lr.reference} · {new Date(lr.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {lr.tests.map((code) => (
+                              <span key={code} className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800">
+                                {LAB_TESTS.find((t) => t.code === code)?.short || code}
+                              </span>
+                            ))}
+                            {lr.other_tests && (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{lr.other_tests}</span>
+                            )}
+                          </div>
+                          {lr.preparation && (
+                            <p className="mt-1.5 text-xs" style={{ color: Colors.textMute }}>{lr.preparation}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLabRequest(lr.id)}
+                          aria-label="Remove lab request"
+                          className="shrink-0 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>
+                    No lab tests requested for this visit.
+                  </p>
+                )}
+                {labError && <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{labError}</p>}
+                <button
+                  type="button"
+                  onClick={() => setLabOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: Colors.green }}
+                >
+                  <FlaskConical size={14} />
+                  Request Lab Tests
+                </button>
+                {labOpen && (
+                  <LabRequestModal
+                    open
+                    patientName={patientName}
+                    defaultImpression={form.diagnosis}
+                    onClose={() => setLabOpen(false)}
+                    onSubmit={submitLabRequest}
+                  />
                 )}
               </>
             )}

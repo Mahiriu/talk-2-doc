@@ -266,3 +266,95 @@ class PatientHealthHistoryTests(TestCase):
         self.assertEqual(doc_resp.status_code, 200)
         self.assertEqual(doc_resp.json()["allergies"], "Penicillin")
 
+
+
+class LabRequestTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="labdoc", email="labdoc@test.com", password="pass1234",
+            first_name="Ada", last_name="Lovelace", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        self.patient_user = User.objects.create_user(
+            username="labpat", email="labpat@test.com", password="pass1234",
+            first_name="Grace", last_name="Hopper", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+        appointment = Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_type="General Checkup",
+            schedule_date=date(2026, 10, 1), schedule_time=time(10, 0), duration_minutes=30,
+            status=Appointment.Status.COMPLETED,
+        )
+        self.emr = Emr.objects.create(
+            appointment=appointment, doctor=self.doctor, patient=self.patient, diagnosis="Hypertension",
+        )
+
+    def _create(self, body, user=None):
+        return self.client.post(
+            f"/api/medical-records/emr/{self.emr.id}/lab-requests",
+            data=body, content_type="application/json", **_auth_header(user or self.doctor_user),
+        )
+
+    def test_doctor_requests_tests_and_patient_is_notified(self):
+        from notifications.models import Notification
+        resp = self._create({
+            "tests": ["fbs", "cbc", "cbc", "lipid"], "other_tests": "Thyroid panel",
+            "clinical_impression": "Hypertension", "preparation": "Fast 8-10 hours.", "priority": "urgent",
+        })
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        # catalogue order, repeats dropped
+        self.assertEqual(data["tests"], ["cbc", "lipid", "fbs"])
+        self.assertEqual(data["test_labels"][0], "Complete Blood Count (CBC) with platelet count")
+        self.assertEqual(data["other_tests"], "Thyroid panel")
+        self.assertEqual(data["priority"], "urgent")
+        self.assertTrue(data["reference"].startswith("LR-"))
+        self.assertEqual(data["patient_name"], "Grace Hopper")
+        self.assertEqual(data["doctor_name"], "Dr. Ada Lovelace")
+        note = Notification.objects.filter(recipient=self.patient_user).latest("id")
+        self.assertEqual(note.title, "Urgent lab request")
+        self.assertIn("4 lab tests", note.body)
+        self.assertEqual(note.link, "/patient-profile?tab=labs")
+
+    def test_needs_at_least_one_test(self):
+        resp = self._create({"tests": [], "other_tests": "  "})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("at least one test", resp.json()["detail"])
+
+    def test_other_tests_alone_is_enough(self):
+        resp = self._create({"tests": [], "other_tests": "Serum uric acid"})
+        self.assertEqual(resp.status_code, 200)
+
+    def test_unknown_test_and_bad_priority_refused(self):
+        self.assertEqual(self._create({"tests": ["xray-of-soul"]}).status_code, 400)
+        self.assertEqual(self._create({"tests": ["cbc"], "priority": "asap"}).status_code, 400)
+
+    def test_only_the_records_doctor_can_request(self):
+        other = User.objects.create_user(username="d2", email="d2@test.com", password="x", role=User.Role.DOCTOR)
+        Doctor.objects.create(user=other, verification_status=True)
+        self.assertEqual(self._create({"tests": ["cbc"]}, user=other).status_code, 404)
+        self.assertEqual(self._create({"tests": ["cbc"]}, user=self.patient_user).status_code, 403)
+
+    def test_patient_lists_their_requests_and_cannot_delete(self):
+        lab_id = self._create({"tests": ["urinalysis"]}).json()["id"]
+        mine = self.client.get("/api/medical-records/me/lab-requests", **_auth_header(self.patient_user))
+        self.assertEqual([r["id"] for r in mine.json()], [lab_id])
+        by_emr = self.client.get(f"/api/medical-records/emr/{self.emr.id}/lab-requests", **_auth_header(self.patient_user))
+        self.assertEqual(len(by_emr.json()), 1)
+        denied = self.client.delete(f"/api/medical-records/lab-requests/{lab_id}", **_auth_header(self.patient_user))
+        self.assertEqual(denied.status_code, 403)
+
+    def test_another_patient_sees_nothing(self):
+        self._create({"tests": ["cbc"]})
+        stranger = User.objects.create_user(username="p2", email="p2@test.com", password="x", role=User.Role.PATIENT)
+        Patient.objects.create(user=stranger)
+        self.assertEqual(self.client.get("/api/medical-records/me/lab-requests", **_auth_header(stranger)).json(), [])
+        self.assertEqual(
+            self.client.get(f"/api/medical-records/emr/{self.emr.id}/lab-requests", **_auth_header(stranger)).status_code, 404
+        )
+
+    def test_doctor_deletes_a_request(self):
+        lab_id = self._create({"tests": ["ecg"]}).json()["id"]
+        resp = self.client.delete(f"/api/medical-records/lab-requests/{lab_id}", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.emr.lab_requests.count(), 0)

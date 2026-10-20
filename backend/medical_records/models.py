@@ -87,6 +87,37 @@ class Prescription(models.Model):
         return f"{self.medication_name} ({self.dosage}) - EMR# {self.emr_id}"
 
 
+class LabRequest(models.Model):
+    """Laboratory tests a doctor asks the patient to have done, attached to
+    the visit's EMR the same way prescriptions are. `tests` holds codes from
+    medical_records/lab_tests.py; anything not on that list goes in
+    `other_tests`."""
+
+    class Priority(models.TextChoices):
+        ROUTINE = "routine", "Routine"
+        URGENT = "urgent", "Urgent"
+
+    emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="lab_requests")
+    tests = models.JSONField(default=list, blank=True)
+    other_tests = models.CharField(max_length=255, blank=True)
+    # Why the tests are needed (usually the visit's diagnosis or impression).
+    clinical_impression = models.TextField(blank=True)
+    # What the patient should do beforehand, e.g. fasting.
+    preparation = models.TextField(blank=True)
+    priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.ROUTINE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def reference(self):
+        return f"LR-{self.id:06d}" if self.id else ""
+
+    def __str__(self):
+        return f"{self.reference} - EMR# {self.emr_id}"
+
+
 class PatientHealthHistory(models.Model):
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="health_histories")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="patient_health_histories")
