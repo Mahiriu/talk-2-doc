@@ -242,6 +242,33 @@ html:not([data-theme="dark"]) .min-h-screen[style*="background-color: rgb(247, 2
   animation: t2d-toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Every scrollbar in the app — the page and anything that scrolls inside it:
+   very thin and teal on a clear track, instead of the browser's wide gray
+   one. Thinner than the default, so nothing shifts. In the base layer, so
+   any class that styles its own scrollbar (.t2d-scroll, or
+   .t2d-hide-scrollbar below, which hides it) still wins. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #14b8a6 transparent;
+  }
+
+  /* Browsers that only understand the older -webkit- form (Safari). */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: #14b8a6;
+  }
+}
+
 /* Used by DatePicker's day/month/year wheel columns — the scrollbar would
    otherwise sit awkwardly inside a narrow, center-highlighted list. */
 .t2d-hide-scrollbar {
@@ -387,12 +414,12 @@ html[data-theme="dark"] {
   animation: t2d-btn-pulse 1.4s ease-out infinite;
 }
 
-/* A list that scrolls inside its own card (the patient dashboard's
-   "Available doctors"): a thin green scrollbar instead of the browser's
-   wide gray one. */
+/* A list that scrolls inside its own card: the same thin teal scrollbar as
+   everywhere else (see the base-layer rule above), kept as a class so a
+   container can opt in explicitly. */
 .t2d-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #16a34a transparent;
+  scrollbar-color: #14b8a6 transparent;
 }
 
 .t2d-scroll::-webkit-scrollbar {
@@ -405,7 +432,7 @@ html[data-theme="dark"] {
 
 .t2d-scroll::-webkit-scrollbar-thumb {
   border-radius: 9999px;
-  background: #16a34a;
+  background: #14b8a6;
 }
 
 /* Slider used by the Text Size setting (components/TextSizeSetting.jsx).

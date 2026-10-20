@@ -153,7 +153,6 @@ export async function downloadEmrPdf(emr) {
   const footerY = H - 30;
   const bottom = footerY - 16;
   const line = [203, 213, 225];
-  const reference = emr.id ? `RX-${String(emr.id).padStart(6, "0")}` : "";
   let y = m;
   let page = 1;
 
@@ -161,7 +160,7 @@ export async function downloadEmrPdf(emr) {
     doc.setDrawColor(...Colors.cardBorder).setLineWidth(0.75);
     doc.line(m, footerY - 12, W - m, footerY - 12);
     doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...Colors.textMute);
-    doc.text(`Talk2Doc · Prescription ${reference} · Generated ${formatDate(new Date().toISOString())}`, m, footerY);
+    doc.text(`Talk2Doc · Prescription · Generated ${formatDate(new Date().toISOString())}`, m, footerY);
     doc.text(`Page ${page}`, W - m, footerY, { align: "right" });
   };
 
@@ -183,20 +182,9 @@ export async function downloadEmrPdf(emr) {
 
   const signed = Boolean(emr.signed_at);
   const issued = emr.signed_at || emr.visit_date || emr.created_at;
-  doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...Colors.textDark);
-  if (reference) doc.text(reference, W - m, y + 9, { align: "right" });
-  doc.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(...Colors.textMute);
-  const issuedText = `Issued ${formatDate(issued)}`;
-  doc.text(issuedText, W - m, y + 21, { align: "right" });
-  const badge = signed ? "SIGNED" : "DRAFT";
-  doc.setFont("helvetica", "bold").setFontSize(8.5);
-  const bw = doc.getTextWidth(badge) + 18;
-  doc.setFont("helvetica", "normal");
-  const refW = Math.max(doc.getTextWidth(issuedText), 60);
-  doc.setFillColor(...(signed ? Colors.greenTint : Colors.amberBg));
-  doc.roundedRect(W - m - refW - bw - 10, y, bw, 17, 8.5, 8.5, "F");
-  doc.setFont("helvetica", "bold").setTextColor(...(signed ? Colors.green : Colors.amberText));
-  doc.text(badge, W - m - refW - 10 - bw / 2, y + 11.5, { align: "center" });
+  // Just the date on the right — no status pill or document number.
+  doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...Colors.textMute);
+  doc.text(`Issued ${formatDate(issued)}`, W - m, y + 16, { align: "right" });
   y += 38;
 
   // ---- Patient box: label above value in each cell
@@ -255,7 +243,7 @@ export async function downloadEmrPdf(emr) {
     page += 1;
     y = m;
     doc.setFont("helvetica", "italic").setFontSize(8.5).setTextColor(...Colors.textMute);
-    doc.text(`Prescription ${reference} · continued`, m, y);
+    doc.text("Prescription · continued", m, y);
     y += 10;
     boxTop = y;
     y += inner + 6;
@@ -374,7 +362,7 @@ export async function downloadEmrPdf(emr) {
   doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...Colors.textDark);
   doc.text("DISPENSING RECORD", m, y);
   doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...Colors.textMute);
-  doc.text(`For the pharmacy · ${reference}`, m + 104, y);
+  doc.text("For the pharmacy", m + 104, y);
   y += 16;
   const cols = [cw * 0.33, cw * 0.27, cw * 0.4];
   const colX = [m, m + cols[0] + 12, m + cols[0] + cols[1] + 24];
