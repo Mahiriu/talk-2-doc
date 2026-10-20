@@ -340,11 +340,12 @@ export default function PatientRegister() {
         }
       `}</style>
 
-      <header className="flex items-center gap-3 px-5 py-4 sm:px-7">
-        <BackButton />
+      {/* Logo first, the Back button under it. */}
+      <header className="flex flex-col items-start gap-3 px-5 py-4 sm:px-7">
         <Link to="/">
           <LogoDisplay />
         </Link>
+        <BackButton />
       </header>
 
       <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">

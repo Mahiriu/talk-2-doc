@@ -816,17 +816,17 @@ export default function DoctorRegister() {
   };
 
   return (
-    <div
-      className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
-      style={{ background: PAGE_BG }}
-    >
-      <div className="absolute left-5 top-5 flex items-center gap-3 sm:left-8 sm:top-6">
-        <BackButton />
+    <div className="flex min-h-screen w-full flex-col" style={{ background: PAGE_BG }}>
+      {/* Same top bar as LogIn.jsx / PatientRegister.jsx: the logo, the
+          Back button under it, and the card centred below. */}
+      <header className="flex flex-col items-start gap-3 px-5 py-4 sm:px-8 sm:py-6">
         <Link to="/">
           <LogoDisplay />
         </Link>
-      </div>
+        <BackButton />
+      </header>
 
+      <main className="flex flex-1 items-start justify-center px-4 pb-16 sm:items-center">
       <div className="w-full max-w-2xl rounded-3xl bg-white p-7 shadow-xl ring-1 ring-gray-100 sm:p-9">
         {step === 1 && (
           <Step1
@@ -866,6 +866,7 @@ export default function DoctorRegister() {
           />
         )}
       </div>
+      </main>
 
       <ScanFilledModal open={filledNotice} onClose={() => setFilledNotice(false)} />
 

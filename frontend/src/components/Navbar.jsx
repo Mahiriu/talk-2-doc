@@ -22,7 +22,6 @@ import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
 import AppSidebar, { SidebarButton, SidebarLink } from "./AppSidebar";
-import BackButton from "./BackButton";
 
 export function PatientHistoryIcon({ size = 24, color = "currentColor", ...props }) {
   return (
@@ -182,7 +181,6 @@ export default function Navbar({ active, sidebarOnly = false }) {
   const { pathname, search } = useLocation();
   const openRecord = pathname === "/patient-profile" ? PATIENT_RECORD_ITEMS.find((i) => i.tab === new URLSearchParams(search).get("tab")) : null;
   const sidebarActive = openRecord ? openRecord.key : active;
-  const showGuestBack = !authed && pathname === "/patient-overview";
   const sections =
     role === "patient"
       ? [{ key: "records", title: "My Records", guide: "profile-tabs", items: PATIENT_RECORD_ITEMS }]
@@ -244,10 +242,6 @@ export default function Navbar({ active, sidebarOnly = false }) {
         {/* Logged-in users can't return to the landing page (see LandingRoute
             in App.jsx), so their logo goes to their dashboard instead. */}
         <div className="flex min-w-0 items-center gap-3">
-          {/* Guests browsing the doctor list get the same Back button as the
-              log-in and register pages: back where they came from, or to
-              the landing page when the list was opened directly. */}
-          {showGuestBack && <BackButton fallback="/" className="shrink-0" />}
           <Link to={user ? navItems[0].to : "/"} className="shrink-0" onClick={() => setMenuOpen(false)}>
             <LogoDisplay />
           </Link>

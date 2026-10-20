@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Mail,
   Phone,
@@ -1657,6 +1657,7 @@ function AuditLogsPage({ role, onBack }) {
 export default function Settings() {
   useRoleGuard(["patient", "doctor"]);
   const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState(() => getCurrentUser());
   const [searchParams] = useSearchParams();
   const initialSection = searchParams.get("section") || "account";
@@ -1683,6 +1684,22 @@ export default function Settings() {
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const sections = getSections(role);
 
+  // Back returns to the page Settings was opened from (sidebar, profile
+  // menu, a notification...). Opened directly, or straight after a Google
+  // sign-in redirect, there is no in-app page behind it, so it goes to the
+  // dashboard rather than off the site. One step per press: a double-click
+  // would otherwise go back twice.
+  const backBusy = useRef(false);
+  useEffect(() => {
+    backBusy.current = false;
+  }, [location.key]);
+  const goBack = () => {
+    if (backBusy.current) return;
+    backBusy.current = true;
+    if (location.key !== "default") navigate(-1);
+    else navigate(role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard", { replace: true });
+  };
+
   if (section === "audit") {
     return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
   }
@@ -1693,7 +1710,7 @@ export default function Settings() {
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={goBack}
           className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-5 text-sm text-slate-500 transition hover:text-slate-700`}
         >
           ← Back

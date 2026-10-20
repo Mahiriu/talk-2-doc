@@ -118,15 +118,19 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8", placemen
             <User size={16} className="text-teal-500" />
             Profile
           </Link>
-          <Link
-            role="menuitem"
-            to="/settings"
-            onClick={() => setOpen(false)}
-            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            <Settings size={16} className="text-teal-500" />
-            Settings
-          </Link>
+          {/* The sidebar (md and up) already has its own Settings link, so
+              only the phone header's menu, which has no sidebar, offers it. */}
+          {!inSidebar && (
+            <Link
+              role="menuitem"
+              to="/settings"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <Settings size={16} className="text-teal-500" />
+              Settings
+            </Link>
+          )}
           {/* Light / dark mode. The menu stays open so the change is seen
               happening: the sun turns and shrinks away as the moon turns in
               (or the reverse), the switch slides, and the page fades over. */}

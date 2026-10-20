@@ -19,7 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 import { useOnlineDoctors } from "../hooks/usePresence";
@@ -27,6 +27,7 @@ import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
 import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
 import Footer from "../components/Footer";
+import BackButton from "../components/BackButton";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 import { AffiliationSummary } from "../components/HospitalAffiliations";
@@ -315,7 +316,9 @@ function Pagination({ page, totalPages, rangeStart, rangeEnd, total, onChange })
 //   pageSize   - doctors per page; omit to show the whole list
 //   showFooter - whether the site footer follows the list
 //   showBack   - a Back button in the top-left corner
-export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter = true, showBack = false }) {
+//   guestBack  - guests' Back button (back where they came from, or the
+//                landing page), on its own row just above the search bar
+export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter = true, showBack = false, guestBack = false }) {
   // A wrong-role logged-in user (e.g. staff) is always redirected away; a
   // guest only when this is the patients-only version.
   useRoleGuard(allowGuest ? ["patient", "doctor"] : ["patient"], "/login", { allowGuest });
@@ -506,7 +509,12 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
         {/* One row only from lg up: at tablet width the search box and the
             three buttons don't fit side by side, so the buttons take their
             own row under it. */}
-        <div data-guide="doctor-search" className="mt-6 flex flex-col gap-3 md:mt-8 lg:flex-row lg:items-center">
+        {guestBack && (
+          <div className="mt-6 md:mt-8">
+            <BackButton fallback="/" />
+          </div>
+        )}
+        <div data-guide="doctor-search" className={`${guestBack ? "mt-3" : "mt-6 md:mt-8"} flex flex-col gap-3 lg:flex-row lg:items-center`}>
           <div className="relative flex-1">
             <button
               type="button"
@@ -749,5 +757,5 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
 
 // The public doctor search, for visitors who are not logged in.
 export default function PatientOverview() {
-  return <DoctorDirectory />;
+  return <DoctorDirectory guestBack={!isAuthenticated()} />;
 }
