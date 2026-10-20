@@ -11,17 +11,13 @@ import { loadImageAsDataUrl, loadLogoDataUrl, savePdf } from "./emrPdf";
 
 const C = {
   green: [22, 163, 74],
-  greenTint: [220, 252, 231],
-  teal: [13, 148, 136],
   text: [31, 39, 49],
   mute: [92, 97, 102],
   border: [230, 233, 236],
+  line: [203, 213, 225],
   field: [247, 249, 251],
-  amberBg: [254, 249, 195],
-  amberText: [161, 98, 7],
   redBg: [254, 226, 226],
   red: [220, 38, 38],
-  white: [255, 255, 255],
 };
 
 function formatDate(value) {
@@ -55,18 +51,14 @@ export async function downloadLabRequestPdf(lab) {
     page += 1;
     y = m;
   };
-  // Section heading: green tag, title, and its Filipino name in grey.
-  const heading = (title, filipino) => {
-    ensure(26);
+  // Section heading: green tag and title. `room` is how much of what follows
+  // must fit on the same page, so a heading never ends up alone at the bottom.
+  const heading = (title, room = 0) => {
+    ensure(26 + room);
     doc.setFillColor(...C.green);
     doc.roundedRect(m, y - 7, 3, 10, 1, 1, "F");
     doc.setFont("helvetica", "bold").setFontSize(9.5).setTextColor(...C.text);
     doc.text(title.toUpperCase(), m + 8, y);
-    if (filipino) {
-      const w = doc.getTextWidth(title.toUpperCase());
-      doc.setFont("helvetica", "italic").setFontSize(8.5).setTextColor(...C.mute);
-      doc.text(filipino, m + 14 + w, y);
-    }
     y += 6;
     doc.setDrawColor(...C.green).setLineWidth(1.4);
     doc.line(m, y, m + 26, y);
@@ -89,8 +81,6 @@ export async function downloadLabRequestPdf(lab) {
 
   doc.setFont("helvetica", "bold").setFontSize(16).setTextColor(...C.text);
   doc.text("LABORATORY REQUEST", m, y + 16);
-  doc.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(...C.mute);
-  doc.text("Kahilingan para sa Laboratoryo", m, y + 29);
 
   // Reference + date on the right; an Urgent badge beside them when urgent.
   doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...C.text);
@@ -109,9 +99,9 @@ export async function downloadLabRequestPdf(lab) {
   y += 44;
 
   // ---- Patient card
-  const cell = (label, filipino, value, x, top) => {
+  const cell = (label, value, x, top) => {
     doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...C.mute);
-    doc.text(`${label.toUpperCase()}  ·  ${filipino}`, x, top);
+    doc.text(label.toUpperCase(), x, top);
     doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...C.text);
     doc.text(String(value || "—"), x, top + 13);
   };
@@ -122,53 +112,86 @@ export async function downloadLabRequestPdf(lab) {
   const c1 = m + 14;
   const c2 = m + cw * 0.4;
   const c3 = m + cw * 0.7;
-  cell("Patient", "Pasyente", lab.patient_name, c1, y + 18);
-  cell("Age", "Edad", lab.patient_age != null ? `${lab.patient_age} yrs old` : "—", c2, y + 18);
-  cell("Sex", "Kasarian", lab.patient_gender, c3, y + 18);
-  cell("Birthday", "Kaarawan", lab.patient_birthdate ? formatDate(lab.patient_birthdate) : "—", c1, y + 55);
-  cell("Consultation", "Konsulta", lab.visit_date ? formatDate(lab.visit_date) : "—", c2, y + 55);
-  cell("Priority", "Prayoridad", lab.priority === "urgent" ? "Urgent" : "Routine", c3, y + 55);
+  cell("Patient", lab.patient_name, c1, y + 18);
+  cell("Age", lab.patient_age != null ? `${lab.patient_age} yrs old` : "—", c2, y + 18);
+  cell("Sex", lab.patient_gender, c3, y + 18);
+  cell("Birthday", lab.patient_birthdate ? formatDate(lab.patient_birthdate) : "—", c1, y + 55);
+  cell("Consultation", lab.visit_date ? formatDate(lab.visit_date) : "—", c2, y + 55);
+  cell("Priority", lab.priority === "urgent" ? "Urgent" : "Routine", c3, y + 55);
   y += cardH + 22;
 
-  // ---- Reason
+  // ---- Reason (font set before measuring, so the wrap matches what's drawn)
   if (lab.clinical_impression) {
-    heading("Reason for the tests", "Dahilan");
+    doc.setFont("helvetica", "normal").setFontSize(10);
     const lines = doc.splitTextToSize(lab.clinical_impression, cw);
-    ensure(lines.length * 12.5 + 10);
+    heading("Reason for the tests", lines.length * 13);
     doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...C.text);
     doc.text(lines, m, y);
-    y += lines.length * 12.5 + 14;
+    y += lines.length * 13 + 12;
   }
 
-  // ---- Tests, each with a ticked box
-  heading("Tests requested", "Mga Pagsusuri");
+  // ---- Tests: one row per requested test, with blank columns for the
+  // laboratory to fill in (a box to tick, the date, and who did it).
   const items = [...lab.tests.map((code) => labTestLabel(code)), ...(lab.other_tests ? [`Other: ${lab.other_tests}`] : [])];
+  const cols = [
+    { title: "LABORATORY TEST", w: cw * 0.52, align: "left" },
+    { title: "PERFORMED", w: cw * 0.14, align: "center" },
+    { title: "DATE PERFORMED", w: cw * 0.17, align: "center" },
+    { title: "PERFORMED BY", w: cw * 0.17, align: "center" },
+  ];
+  const pad = 8;
+  const headH = 24;
+  const tableHeader = () => {
+    doc.setFillColor(...C.field).setDrawColor(...C.line).setLineWidth(0.75);
+    doc.rect(m, y, cw, headH, "FD");
+    doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...C.mute);
+    let x = m;
+    cols.forEach((c, i) => {
+      if (i > 0) doc.line(x, y, x, y + headH);
+      const tx = c.align === "center" ? x + c.w / 2 : x + pad;
+      doc.text(c.title, tx, y + 15, { align: c.align });
+      x += c.w;
+    });
+    y += headH;
+  };
+  const rowLayout = (label) => {
+    doc.setFont("helvetica", "normal").setFontSize(9.5);
+    const lines = doc.splitTextToSize(label, cols[0].w - pad * 2);
+    return { lines, h: Math.max(26, lines.length * 12 + 14) };
+  };
+  heading("Tests requested", headH + (items.length ? rowLayout(items[0]).h : 0));
+  tableHeader();
   items.forEach((label) => {
-    const lines = doc.splitTextToSize(label, cw - 26);
-    const h = Math.max(18, lines.length * 12.5 + 6);
-    ensure(h);
-    doc.setDrawColor(...C.teal).setFillColor(...C.teal).setLineWidth(1);
-    doc.roundedRect(m, y - 9, 11, 11, 2, 2, "FD");
-    doc.setDrawColor(...C.white).setLineWidth(1.6);
-    doc.line(m + 2.5, y - 3.5, m + 4.8, y - 1);
-    doc.line(m + 4.8, y - 1, m + 8.8, y - 6.5);
-    doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...C.text);
-    doc.text(lines, m + 20, y);
+    const { lines, h } = rowLayout(label);
+    if (y + h > footerY - 16) {
+      ensure(h + headH + 10); // new page
+      tableHeader();
+    }
+    doc.setDrawColor(...C.line).setLineWidth(0.75);
+    doc.rect(m, y, cw, h);
+    let x = m;
+    cols.forEach((c, i) => {
+      if (i > 0) doc.line(x, y, x, y + h);
+      x += c.w;
+    });
+    doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(...C.text);
+    doc.text(lines, m + pad, y + 16);
+    // an empty box in "Performed" for the laboratory to tick
+    const bx = m + cols[0].w + cols[1].w / 2 - 5.5;
+    doc.setDrawColor(...C.mute).setLineWidth(0.8);
+    doc.roundedRect(bx, y + h / 2 - 5.5, 11, 11, 1.5, 1.5);
     y += h;
   });
-  y += 8;
+  y += 20;
 
-  // ---- Preparation, in a soft amber note
+  // ---- Preparation: plain red text, wrapped to the page width
   if (lab.preparation) {
-    heading("Before your tests", "Paghahanda");
-    const lines = doc.splitTextToSize(lab.preparation, cw - 24);
-    const h = lines.length * 12.5 + 16;
-    ensure(h + 10);
-    doc.setFillColor(...C.amberBg);
-    doc.roundedRect(m, y - 10, cw, h, 6, 6, "F");
-    doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(...C.amberText);
-    doc.text(lines, m + 12, y + 3);
-    y += h + 12;
+    doc.setFont("helvetica", "normal").setFontSize(10);
+    const lines = doc.splitTextToSize(lab.preparation, cw);
+    heading("Before your tests", lines.length * 13);
+    doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...C.red);
+    doc.text(lines, m, y, { lineHeightFactor: 1.3 });
+    y += lines.length * 13 + 12;
   }
 
   // ---- Doctor sign-off
