@@ -144,7 +144,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
     if invoice_data.get("doctor_prc") and invoice_data["doctor_prc"] != "N/A":
         prc_row = f"<p style='margin: 0 0 3px 0; font-size: 12px; color: #6b7280;'>PRC License No.: {invoice_data['doctor_prc']}</p>"
 
-    frontend_url = getattr(settings, "FRONTEND_URL", "https://talk2doc-frontend.onrender.com").rstrip("/")
+    frontend_url = getattr(settings, "FRONTEND_URL", "https://www.talk2doc.online").rstrip("/")
     logo_img_url = f"{frontend_url}/logo.png"
 
     html = f"""<!DOCTYPE html>

@@ -18,15 +18,16 @@ services:
         value: "False"
       - key: SECRET_KEY
         generateValue: true
-      # The custom domains (api.talk2doc.online for this service,
-      # www.talk2doc.online for the frontend) sit alongside the original
-      # .onrender.com addresses, which keep working as a fallback.
+      # Only the custom domains are served: api.talk2doc.online for this
+      # service, www.talk2doc.online (talk2doc.online redirects there) for the
+      # frontend. The .onrender.com addresses are deliberately left out, so
+      # requests to them get a 400.
       - key: ALLOWED_HOSTS
-        value: talk2doc-backend-sg.onrender.com,api.talk2doc.online
+        value: api.talk2doc.online
       - key: CORS_ALLOWED_ORIGINS
-        value: https://talk2doc-frontend.onrender.com,https://talk2doc.online,https://www.talk2doc.online
+        value: https://talk2doc.online,https://www.talk2doc.online
       - key: CSRF_TRUSTED_ORIGINS
-        value: https://talk2doc-backend-sg.onrender.com,https://api.talk2doc.online
+        value: https://api.talk2doc.online
       - key: FRONTEND_URL
         value: https://www.talk2doc.online
       # Free Postgres from an external host (e.g. Supabase) instead of
