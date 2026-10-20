@@ -34,6 +34,7 @@ import {
   Undo2,
   Banknote,
   Settings,
+  FlaskConical,
 } from "lucide-react";
 
 // Writing rule for everything below: short and plain. One or two sentences
@@ -229,6 +230,28 @@ export const DOCTOR_GUIDE = [
           ["Quick add", "View Details also lets you add one to the latest record."],
           ["For the patient", "It shows in their Profile › Prescription tab as a PDF."],
         ],
+        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+      },
+    ],
+  },
+  {
+    key: "labs",
+    Icon: FlaskConical,
+    title: "Lab requests",
+    summary: "Ask a patient to have lab tests done, from their EMR.",
+    steps: [
+      {
+        route: "/patient-records",
+        target: ["emr-view-details", "emr-list"],
+        title: "Lab requests",
+        body: "Open a patient's EMR, go to Lab Requests, and press Request Lab Tests.",
+        items: [
+          ["Pick the tests", "Tap each test to tick it. Type anything else under Other tests."],
+          ["Reason and priority", "The reason fills in from the diagnosis. Choose Routine or Urgent."],
+          ["Preparation", "Fasting and sample tips fill in from the tests. Edit them freely."],
+          ["Send to patient", "They're notified and can download it under My Records › Lab Requests."],
+        ],
+        note: "Save the EMR first. Lab requests are optional and not needed to sign.",
         missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
       },
     ],
