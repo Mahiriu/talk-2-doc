@@ -546,22 +546,21 @@ def add_referral(request, emr_id: int, data: ReferralCreateSchema):
     reasons = [r for r in Referral.REASONS if r in set(data.reasons)]
     if not reasons and not data.reason_details.strip():
         raise HttpError(400, "Choose at least one reason for the referral.")
-
-    vitals = {k: v.strip()[:20] for k, v in data.vital_signs.dict().items() if v and v.strip()}
+    contact = data.receiving_contact.strip()
+    if contact and not (contact.isdigit() and len(contact) <= 11):
+        raise HttpError(400, "The contact number can only have digits, up to 11.")
     referral = Referral.objects.create(
         emr=emr,
         category=data.category,
         receiving_facility=facility[:200],
         receiving_doctor=data.receiving_doctor.strip()[:150],
         receiving_address=data.receiving_address.strip()[:255],
-        receiving_contact=data.receiving_contact.strip()[:60],
+        receiving_contact=contact,
         reasons=reasons,
         reason_details=data.reason_details.strip(),
         working_impression=data.working_impression.strip(),
         chief_complaint=data.chief_complaint.strip(),
         clinical_history=data.clinical_history.strip(),
-        vital_signs=vitals,
-        findings=data.findings.strip(),
         treatment_given=data.treatment_given.strip(),
     )
 

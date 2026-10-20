@@ -291,15 +291,6 @@ class LabRequestOutSchema(Schema):
 
 
 # Referrals
-class VitalSignsSchema(Schema):
-    bp: str = ""
-    hr: str = ""
-    rr: str = ""
-    o2: str = ""
-    temp: str = ""
-    weight: str = ""
-
-
 class ReferralCreateSchema(Schema):
     category: str = "outpatient"
     receiving_facility: str
@@ -311,8 +302,6 @@ class ReferralCreateSchema(Schema):
     working_impression: str = ""
     chief_complaint: str = ""
     clinical_history: str = ""
-    vital_signs: VitalSignsSchema = VitalSignsSchema()
-    findings: str = ""
     treatment_given: str = ""
 
 
@@ -332,8 +321,6 @@ class ReferralOutSchema(Schema):
     working_impression: str
     chief_complaint: str
     clinical_history: str
-    vital_signs: VitalSignsSchema
-    findings: str
     treatment_given: str
     # referring side
     doctor_name: str
@@ -360,10 +347,6 @@ class ReferralOutSchema(Schema):
     @staticmethod
     def resolve_reason_labels(obj):
         return [obj.REASONS[r] for r in obj.reasons if r in obj.REASONS]
-
-    @staticmethod
-    def resolve_vital_signs(obj):
-        return {**VitalSignsSchema().dict(), **(obj.vital_signs or {})}
 
     @staticmethod
     def resolve_doctor_name(obj):

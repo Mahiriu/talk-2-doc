@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Loader2, Send, X } from "lucide-react";
-import { REFERRAL_CATEGORIES, REFERRAL_REASONS, VITAL_SIGNS } from "../constants/referrals";
+import { REFERRAL_CATEGORIES, REFERRAL_REASONS } from "../constants/referrals";
 
 // The doctor's "Refer patient" window (opened from the EMR form). Three short
 // sections: where the patient goes, why, and a clinical summary for the
@@ -37,7 +37,7 @@ function Section({ title, children }) {
   );
 }
 
-const Field = ({ label, hint, required, value, onChange, placeholder, rows, maxLength }) => (
+const Field = ({ label, hint, required, value, onChange, placeholder, rows, maxLength, inputMode }) => (
   <div>
     <Label hint={hint} required={required}>{label}</Label>
     {rows ? (
@@ -55,6 +55,7 @@ const Field = ({ label, hint, required, value, onChange, placeholder, rows, maxL
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         maxLength={maxLength}
+        inputMode={inputMode}
         className={input}
         style={{ borderColor: BORDER, color: TEXT }}
       />
@@ -74,8 +75,6 @@ export default function ReferralModal({ open, patientName, defaults = {}, onClos
     working_impression: defaults.working_impression || "",
     chief_complaint: defaults.chief_complaint || "",
     clinical_history: defaults.clinical_history || "",
-    vital_signs: { bp: "", hr: "", rr: "", o2: "", temp: "", weight: "" },
-    findings: "",
     treatment_given: defaults.treatment_given || "",
   }));
   const [saving, setSaving] = useState(false);
@@ -94,7 +93,6 @@ export default function ReferralModal({ open, patientName, defaults = {}, onClos
     setForm((f) => ({ ...f, [key]: value }));
     setError("");
   };
-  const setVital = (key) => (e) => setForm((f) => ({ ...f, vital_signs: { ...f.vital_signs, [key]: e.target.value } }));
   const toggleReason = (code) => {
     setForm((f) => ({ ...f, reasons: f.reasons.includes(code) ? f.reasons.filter((r) => r !== code) : [...f.reasons, code] }));
     setError("");
@@ -176,7 +174,17 @@ export default function ReferralModal({ open, patientName, defaults = {}, onClos
             />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Doctor or department" hint="(optional)" value={form.receiving_doctor} onChange={set("receiving_doctor")} placeholder="e.g. Cardiology" maxLength={150} />
-              <Field label="Contact number" hint="(optional)" value={form.receiving_contact} onChange={set("receiving_contact")} placeholder="Phone of the facility" maxLength={60} />
+              {/* Digits only, up to 11: anything else is dropped as it's typed
+                  or pasted. No maxLength here — it would cut a pasted
+                  "(045) 961-2725" before the dashes and spaces are removed. */}
+              <Field
+                label="Contact number"
+                hint="(optional)"
+                value={form.receiving_contact}
+                onChange={(v) => set("receiving_contact")(v.replace(/\D/g, "").slice(0, 11))}
+                placeholder="e.g. 09171234567"
+                inputMode="numeric"
+              />
             </div>
             <Field label="Address" hint="(optional)" value={form.receiving_address} onChange={set("receiving_address")} placeholder="City or full address" maxLength={255} />
           </Section>
@@ -240,27 +248,6 @@ export default function ReferralModal({ open, patientName, defaults = {}, onClos
           <Section title="Clinical summary">
             <Field label="Chief complaint" value={form.chief_complaint} onChange={set("chief_complaint")} placeholder="Main complaint" />
             <Field label="Clinical history" value={form.clinical_history} onChange={set("clinical_history")} placeholder="Short history of the illness" rows={2} />
-            <div>
-              <Label hint="(optional)">Vital signs</Label>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {VITAL_SIGNS.map((v) => (
-                  <label key={v.key} className="flex items-center rounded-lg border bg-slate-50 pl-3 transition focus-within:border-teal-400 focus-within:ring-2 focus-within:ring-teal-100" style={{ borderColor: BORDER }}>
-                    <span className="shrink-0 text-xs font-semibold" style={{ color: MUTED }}>{v.label}</span>
-                    <input
-                      value={form.vital_signs[v.key]}
-                      onChange={setVital(v.key)}
-                      placeholder={v.placeholder}
-                      maxLength={20}
-                      inputMode={v.key === "bp" ? "text" : "decimal"}
-                      className="w-full min-w-0 bg-transparent px-2 py-2 text-right text-sm outline-none"
-                      style={{ color: TEXT }}
-                    />
-                    <span className="shrink-0 pr-3 text-xs" style={{ color: MUTED }}>{v.unit}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-            <Field label="Findings and lab results" hint="(optional)" value={form.findings} onChange={set("findings")} placeholder="Exam findings, recent results" rows={2} />
             <Field label="Treatment given" hint="(from the prescriptions)" value={form.treatment_given} onChange={set("treatment_given")} placeholder="Medicines or care given so far" rows={2} />
           </Section>
         </div>

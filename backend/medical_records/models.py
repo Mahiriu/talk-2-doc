@@ -149,9 +149,6 @@ class Referral(models.Model):
     # Clinical summary for the receiving doctor.
     chief_complaint = models.TextField(blank=True)
     clinical_history = models.TextField(blank=True)
-    # {"bp", "hr", "rr", "o2", "temp", "weight"} — each optional text.
-    vital_signs = models.JSONField(default=dict, blank=True)
-    findings = models.TextField(blank=True)
     treatment_given = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

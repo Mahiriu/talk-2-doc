@@ -390,16 +390,16 @@ class ReferralTests(TestCase):
         from notifications.models import Notification
         resp = self._create({
             "category": "emergency", "receiving_doctor": "Cardiology", "reasons": ["treatment", "diagnostics", "diagnostics"],
-            "working_impression": "Unstable angina", "vital_signs": {"bp": "150/95", "hr": " 102 ", "o2": ""},
+            "working_impression": "Unstable angina", "receiving_contact": "09171112222",
         })
         self.assertEqual(resp.status_code, 200, resp.content)
         data = resp.json()
         self.assertTrue(data["reference"].startswith("RF-"))
         self.assertEqual(data["reasons"], ["diagnostics", "treatment"])
         self.assertEqual(data["reason_labels"], ["Diagnostics", "Treatment / procedure"])
-        self.assertEqual(data["vital_signs"]["bp"], "150/95")
-        self.assertEqual(data["vital_signs"]["hr"], "102")
-        self.assertEqual(data["vital_signs"]["o2"], "")
+        self.assertEqual(data["receiving_contact"], "09171112222")
+        self.assertNotIn("vital_signs", data)
+        self.assertNotIn("findings", data)
         self.assertEqual(data["doctor_facility"], "Mexico Community Hospital")
         self.assertEqual(data["doctor_contact"], "09171234567")
         self.assertEqual(data["patient_address"], "San Fernando, Pampanga")
@@ -412,6 +412,12 @@ class ReferralTests(TestCase):
         self.assertEqual(self._create({"receiving_facility": "  "}).status_code, 400)
         self.assertEqual(self._create({"reasons": [], "reason_details": ""}).status_code, 400)
         self.assertEqual(self._create({"reasons": [], "reason_details": "Second opinion"}).status_code, 200)
+
+    def test_contact_number_is_digits_only_up_to_11(self):
+        self.assertEqual(self._create({"receiving_contact": "(045) 961-2725"}).status_code, 400)
+        self.assertEqual(self._create({"receiving_contact": "091712345678"}).status_code, 400)
+        self.assertEqual(self._create({"receiving_contact": "0459612725"}).status_code, 200)
+        self.assertEqual(self._create({"receiving_contact": ""}).status_code, 200)
 
     def test_bad_category_or_reason_refused(self):
         self.assertEqual(self._create({"category": "asap"}).status_code, 400)

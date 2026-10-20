@@ -271,7 +271,7 @@ export const DOCTOR_GUIDE = [
         items: [
           ["Refer to", "Type the hospital, clinic or specialist. The rest is optional."],
           ["Reason", "Choose Outpatient or Emergency, and tick what it's for."],
-          ["Clinical summary", "Filled in from the EMR. Add vital signs or findings if you like."],
+          ["Clinical summary", "Filled in from the EMR. Edit it if you like."],
           ["Send to patient", "They're notified and can download it under My Records › Referrals."],
         ],
         note: "Save the EMR first. The patient's details are added for you.",

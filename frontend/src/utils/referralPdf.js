@@ -22,16 +22,6 @@ const C = {
   white: [255, 255, 255],
 };
 
-// The PDF font has no subscript or degree glyphs.
-const VITALS = [
-  ["bp", "BP", "mmHg"],
-  ["hr", "HR", "bpm"],
-  ["rr", "RR", "/min"],
-  ["o2", "O2 sat", "%"],
-  ["temp", "Temp", "C"],
-  ["weight", "Weight", "kg"],
-];
-
 function formatDate(value) {
   if (!value) return "—";
   const d = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date(value);
@@ -224,27 +214,6 @@ export async function downloadReferralPdf(ref) {
   table([
     { label: "Chief complaint", value: ref.chief_complaint, wide: true },
     { label: "Clinical history", value: ref.clinical_history, wide: true },
-  ]);
-  y -= 14; // vital signs continue the same table
-  {
-    const h = 34;
-    ensure(h);
-    const colW = cw / VITALS.length;
-    VITALS.forEach(([key, label, unit], i) => {
-      const x = m + i * colW;
-      doc.setFillColor(...C.field).setDrawColor(...C.line).setLineWidth(0.75);
-      doc.rect(x, y, colW, 16, "FD");
-      doc.rect(x, y + 16, colW, h - 16);
-      doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...C.mute);
-      doc.text(label.toUpperCase(), x + colW / 2, y + 11, { align: "center" });
-      const v = ref.vital_signs?.[key];
-      doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(...(v ? C.text : C.mute));
-      doc.text(v ? `${v} ${unit}` : "—", x + colW / 2, y + 28.5, { align: "center" });
-    });
-    y += h;
-  }
-  table([
-    { label: "Findings / lab results", value: ref.findings, wide: true },
     { label: "Treatment given", value: ref.treatment_given, wide: true },
   ]);
 
