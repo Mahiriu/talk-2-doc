@@ -35,14 +35,68 @@ def get_logo_path() -> str | None:
     return None
 
 
+_PAID_BY_NOTE = {
+    "doctor": "deducted from the doctor's fee",
+    "platform": "absorbed by Talk2Doc",
+}
+
+_TAX_BASE_LABELS = {
+    "none": "Not applied",
+    "platform_fee": "Platform fee",
+    "consultation": "Consultation fee",
+    "subtotal": "Consultation fee + fees",
+}
+
+
+def _rate_label(rate):
+    if rate is None:
+        return "rate not set"
+    return f"{Decimal(rate).normalize():f}%"
+
+
+def invoice_fee_lines(invoice_data: dict) -> list:
+    """The receipt's money lines, in order, as (label, amount) pairs. Every
+    fee and the tax always appear — at 0.00 while their rate isn't set — so
+    the layout is final before the BIR values are known."""
+    d = invoice_data
+    lines = [("Consultation Fee", Decimal(d["consultation_fee"]))]
+
+    for name, rate_key, amount_key, paid_by_key in (
+        ("Platform Fee", "platform_fee_rate", "platform_fee_amount", "platform_fee_paid_by"),
+        ("Transfer Fee", "transfer_fee_rate", "transfer_fee_amount", "transfer_fee_paid_by"),
+    ):
+        amount = Decimal(d[amount_key])
+        paid_by = d[paid_by_key]
+        label = f"{name} ({_rate_label(d[rate_key])})"
+        if paid_by != "patient":
+            # Shown for transparency, but not part of what the patient paid.
+            note = _PAID_BY_NOTE.get(paid_by, "")
+            if amount and note:
+                label = f"{label}, {note}"
+            amount = Decimal("0.00")
+        lines.append((label, amount))
+
+    tax_label = f"Tax ({_rate_label(d['tax_rate'])} of {Decimal(d['tax_base_amount']):,.2f}"
+    tax_label += f", {d['tax_base_label'].lower()})" if d["tax_base"] != "none" else ")"
+    if d["tax_pricing"] == "inclusive":
+        tax_label += ", included"
+    lines.append((tax_label, Decimal(d["tax_amount"])))
+    lines.append(("Discount", Decimal(d["discount"])))
+    return lines
+
+
 def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dict:
     """
     Extracts and standardizes consultation invoice data from an Appointment
-    and its associated Payment.
+    and its associated Payment. Amounts, fee and tax lines, the receipt
+    number and its issue date all come from what was saved at payment time,
+    so the receipt reads the same every time it's opened.
     """
+    from .services import issue_receipt_number, payment_total
+
     if payment is None:
         payment = (
-            appointment.payments.filter(status=Payment.Status.PAID)
+            appointment.payments.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED])
             .order_by("-paid_at", "-id")
             .first()
         )
@@ -56,10 +110,16 @@ def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dic
     now = timezone.localtime()
     payment_id = payment.id if payment else appointment.id
 
-    if payment and payment.amount:
-        amount_pesos = Decimal(payment.amount) / Decimal(100)
+    if payment and not payment.receipt_number and payment.paid_at:
+        issue_receipt_number(payment)
+    invoice_no = payment.receipt_number if payment and payment.receipt_number else f"INV-{now.year}-{payment_id:05d}"
+    issued_at = timezone.localtime(payment.receipt_issued_at) if payment and payment.receipt_issued_at else now
+
+    if payment:
+        total_paid = payment_total(payment)
     else:
-        amount_pesos = Decimal(appointment.consultation_fee or 0)
+        total_paid = Decimal(appointment.consultation_fee or 0)
+    consultation_fee = Decimal(payment.consultation_amount) if payment and payment.consultation_amount else total_paid
 
     # Compute time slot
     start_time = appointment.schedule_time
@@ -67,16 +127,30 @@ def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dic
     end_dt = datetime.combine(appointment.schedule_date, start_time) + timedelta(minutes=duration)
     time_slot = f"{start_time.strftime('%I:%M %p')} - {end_dt.time().strftime('%I:%M %p')}"
 
-    provider_raw = payment.provider if payment else "paymongo"
-    payment_method = "GCash / E-Wallet" if provider_raw == "paymongo" else provider_raw
+    method_used = (payment.payment_method_used if payment else "") or ""
+    if method_used == "qrph" or (not method_used and payment and payment.provider == "paymongo"):
+        payment_method = "QR Ph"
+    elif method_used == "simulation" or (payment and payment.provider == "simulation"):
+        payment_method = "Simulated payment (test)"
+    else:
+        payment_method = method_used.upper() if method_used else "GCash / E-Wallet"
 
     doctor_name = appointment.doctor.user.get_full_name() or "Doctor"
     patient_name = appointment.patient.user.get_full_name() or "Patient"
 
+    tax_base = (payment.tax_base if payment else "") or "none"
+    tax_amount = Decimal(payment.tax_amount) if payment else Decimal("0.00")
+    tax_base_amount = Decimal(payment.tax_base_amount) if payment else Decimal("0.00")
+
+    refund = getattr(appointment, "refund_request", None)
+    if refund is not None and refund.payment_id != (payment.id if payment else None):
+        refund = None
+
     return {
-        "invoice_no": f"INV-{now.year}-{payment_id:05d}",
-        "date_issued": now.date(),
-        "time_issued": now.strftime("%I:%M %p %Z"),
+        "invoice_no": invoice_no,
+        "date_issued": issued_at.date(),
+        "time_issued": issued_at.strftime("%I:%M %p %Z"),
+        "is_test": bool(payment and payment.mode != "live"),
         "doctor_name": doctor_name,
         "doctor_specialization": appointment.doctor.specialization or "General Medicine",
         "doctor_prc": prc or "N/A",
@@ -91,16 +165,37 @@ def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dic
         "consultation_date": appointment.schedule_date,
         "time_slot": time_slot,
         "consultation_type": appointment.consultation_type or "Online Medical Consultation",
-        "unit_price": amount_pesos,
+        "unit_price": consultation_fee,
         "payment_method": payment_method,
-        "payment_provider": "PayMongo Gateway",
+        "payment_provider": "Simulation" if payment and payment.mode == "simulation" else "PayMongo Gateway",
         "payment_intent_id": (payment.payment_intent_id if payment and payment.payment_intent_id else "N/A"),
         "transaction_ref": f"appt-{appointment.id}-pay-{payment_id}",
         "paid_timestamp": (payment.paid_at if payment and payment.paid_at else now),
-        "gross_amount": amount_pesos,
-        "vatable_sales": Decimal("0.00"),
-        "vat_exempt_sales": amount_pesos,
+        "consultation_fee": consultation_fee,
+        "platform_fee_rate": payment.platform_fee_rate if payment else None,
+        "platform_fee_amount": Decimal(payment.platform_fee_amount) if payment else Decimal("0.00"),
+        "platform_fee_paid_by": (payment.platform_fee_paid_by if payment else "") or "doctor",
+        "transfer_fee_rate": payment.transfer_fee_rate if payment else None,
+        "transfer_fee_amount": Decimal(payment.transfer_fee_amount) if payment else Decimal("0.00"),
+        "transfer_fee_paid_by": (payment.transfer_fee_paid_by if payment else "") or "platform",
+        "tax_rate": payment.tax_rate if payment else None,
+        "tax_base": tax_base,
+        "tax_base_label": _TAX_BASE_LABELS.get(tax_base, tax_base),
+        "tax_base_amount": tax_base_amount,
+        "tax_amount": tax_amount,
+        "tax_pricing": (payment.tax_pricing if payment else "") or "exclusive",
+        "gross_amount": total_paid,
+        # VAT-able vs exempt follows the tax lines: whatever the tax was
+        # applied to is VAT-able, the rest exempt.
+        "vatable_sales": tax_base_amount if tax_amount else Decimal("0.00"),
+        "vat_exempt_sales": total_paid - (tax_base_amount if tax_amount else Decimal("0.00")),
         "discount": Decimal("0.00"),
+        "refund_status": refund.disbursement_status if refund else None,
+        "refund_number": (refund.refund_number or None) if refund else None,
+        "refund_amount": refund.amount if refund else None,
+        "refund_processed_at": refund.processed_at if refund else None,
+        "refund_method": refund.get_method_display() if refund and refund.method else None,
+        "refund_reference": (refund.manual_reference or refund.gateway_refund_id or None) if refund else None,
     }
 
 
@@ -125,7 +220,25 @@ def generate_invoice_html(invoice_data: dict) -> str:
     """
     gross_fmt = f"&#8369;{Decimal(invoice_data['gross_amount']):,.2f}"
     unit_fmt = f"&#8369;{Decimal(invoice_data['unit_price']):,.2f}"
-    disc_fmt = f"&#8369;{Decimal(invoice_data['discount']):,.2f}"
+    fee_rows_html = "".join(
+        f"""<tr>
+                        <td>{label}:</td>
+                        <td align="right">&#8369;{amount:,.2f}</td>
+                      </tr>"""
+        for label, amount in invoice_fee_lines(invoice_data)
+    )
+    test_banner_html = (
+        """<div style="margin-bottom: 16px; padding: 8px 12px; background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 12px; font-weight: 700; color: #92400e; text-align: center;">TEST MODE &mdash; no real money was charged. This is not an official receipt.</div>"""
+        if invoice_data.get("is_test") else ""
+    )
+    refund_html = ""
+    if invoice_data.get("refund_status") == "refunded":
+        refund_html = f"""<div style="margin-top: 16px; padding: 10px 14px; background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; font-size: 12px; color: #065f46;">
+                <strong>Refunded</strong> &mdash; Refund No. {invoice_data.get('refund_number') or 'N/A'}: &#8369;{Decimal(invoice_data['refund_amount']):,.2f}
+                returned on {_format_datetime(invoice_data['refund_processed_at'])} via {invoice_data.get('refund_method') or 'refund'}.
+              </div>"""
+    elif invoice_data.get("refund_status") in ("not_started", "processing", "awaiting_claim", "failed"):
+        refund_html = """<div style="margin-top: 16px; padding: 10px 14px; background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; font-size: 12px; color: #92400e;"><strong>Refund in progress</strong> for this payment.</div>"""
 
     date_issued_str = _format_date(invoice_data["date_issued"])
     consult_date_str = _format_date(invoice_data["consultation_date"])
@@ -169,6 +282,8 @@ def generate_invoice_html(invoice_data: dict) -> str:
           <!-- Content Wrapper -->
           <tr>
             <td style="padding: 32px 32px 32px 32px;">
+
+              {test_banner_html}
 
               <!-- Header Table with Official Talk2Doc Icon -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom: 1px solid #e5e7eb; padding-bottom: 24px; margin-bottom: 24px;">
@@ -301,14 +416,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
                   <td width="4%" style="width: 4%;">&nbsp;</td>
                   <td width="48%" valign="top" style="vertical-align: top;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 12px; line-height: 22px; color: #4b5563;">
-                      <tr>
-                        <td>Consultation Fee:</td>
-                        <td align="right">{unit_fmt}</td>
-                      </tr>
-                      <tr>
-                        <td>Discount:</td>
-                        <td align="right">{disc_fmt}</td>
-                      </tr>
+                      {fee_rows_html}
                     </table>
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #111827; border-bottom: 2px solid #111827; margin-top: 10px; padding: 8px 0;">
                       <tr>
@@ -319,6 +427,8 @@ def generate_invoice_html(invoice_data: dict) -> str:
                   </td>
                 </tr>
               </table>
+
+              {refund_html}
 
               <!-- Notice and Doctor Signature -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #e5e7eb; padding-top: 20px;">
@@ -436,6 +546,16 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
     )
 
     story = []
+
+    if invoice_data.get("is_test"):
+        story.append(
+            Paragraph(
+                "<b>TEST MODE: no real money was charged. This is not an official receipt.</b>",
+                ParagraphStyle("TestBanner", fontName="Helvetica-Bold", fontSize=9, alignment=1,
+                               textColor=colors.HexColor("#92400e"), backColor=colors.HexColor("#fef3c7"),
+                               borderPadding=5, spaceAfter=10),
+            )
+        )
 
     # 1. Header Table with Official Logo
     logo_path = get_logo_path()
@@ -700,21 +820,18 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         )
     )
 
-    disc_str = f"PHP {Decimal(invoice_data['discount']):,.2f}"
+    fee_rows = [
+        [
+            Paragraph(f"{label}:", body_mute),
+            Paragraph(
+                f"PHP {amount:,.2f}", ParagraphStyle(f"FL{i}", parent=body_style, alignment=2)
+            ),
+        ]
+        for i, (label, amount) in enumerate(invoice_fee_lines(invoice_data))
+    ]
+    total_row = len(fee_rows)
 
-    tot_details = [
-        [
-            Paragraph("Consultation Fee:", body_mute),
-            Paragraph(
-                unit_str, ParagraphStyle("GA", parent=body_style, alignment=2)
-            ),
-        ],
-        [
-            Paragraph("Discount:", body_mute),
-            Paragraph(
-                disc_str, ParagraphStyle("DS", parent=body_style, alignment=2)
-            ),
-        ],
+    tot_details = fee_rows + [
         [
             Paragraph(
                 "<b>TOTAL AMOUNT PAID:</b>",
@@ -737,17 +854,17 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
             ),
         ],
     ]
-    tot_table = Table(tot_details, colWidths=[140, 120])
+    tot_table = Table(tot_details, colWidths=[175, 85])
     tot_table.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                ("LINEABOVE", (0, 2), (-1, 2), 1, c_ink),
-                ("LINEBELOW", (0, 2), (-1, 2), 1.5, c_ink),
-                ("TOPPADDING", (0, 2), (-1, 2), 5),
-                ("BOTTOMPADDING", (0, 2), (-1, 2), 5),
+                ("LINEABOVE", (0, total_row), (-1, total_row), 1, c_ink),
+                ("LINEBELOW", (0, total_row), (-1, total_row), 1.5, c_ink),
+                ("TOPPADDING", (0, total_row), (-1, total_row), 5),
+                ("BOTTOMPADDING", (0, total_row), (-1, total_row), 5),
             ]
         )
     )
@@ -762,6 +879,26 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
     )
     story.append(summary_table)
     story.append(Spacer(1, 16))
+
+    # Refund linked to this receipt (the original charge stays on record).
+    if invoice_data.get("refund_status") == "refunded":
+        story.append(
+            Paragraph(
+                f"<b>REFUNDED</b> &nbsp; Refund No. {invoice_data.get('refund_number') or 'N/A'}: "
+                f"PHP {Decimal(invoice_data['refund_amount']):,.2f} returned on "
+                f"{_format_datetime(invoice_data['refund_processed_at'])} via {invoice_data.get('refund_method') or 'refund'}.",
+                ParagraphStyle("RefundNote", parent=body_style, textColor=colors.HexColor("#065f46"),
+                               backColor=colors.HexColor("#ecfdf5"), borderPadding=6, spaceAfter=12),
+            )
+        )
+    elif invoice_data.get("refund_status") in ("not_started", "processing", "awaiting_claim", "failed"):
+        story.append(
+            Paragraph(
+                "<b>Refund in progress</b> for this payment.",
+                ParagraphStyle("RefundPending", parent=body_style, textColor=colors.HexColor("#92400e"),
+                               backColor=colors.HexColor("#fffbeb"), borderPadding=6, spaceAfter=12),
+            )
+        )
 
     # 6. Footer (Notice and Doctor Signature)
     notice = [
@@ -865,7 +1002,7 @@ def send_invoice_email(appointment: Appointment, payment: Payment = None) -> boo
             f"— Talk2Doc Team"
         )
 
-        subject = f"Consultation Invoice {invoice_data['invoice_no']} - Talk2Doc"
+        subject = f"{'[TEST] ' if invoice_data.get('is_test') else ''}Consultation Invoice {invoice_data['invoice_no']} - Talk2Doc"
 
         email = EmailMultiAlternatives(
             subject=subject,

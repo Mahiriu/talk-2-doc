@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
+import { Video, Stethoscope, Phone, Mail, History, FileText, X } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
 import ConnectionTest from "./ConnectionTest";
@@ -116,6 +117,101 @@ function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
   );
 }
 
+// The patient's name, age and gender, then the detail rows. Shown in the
+// Patient Details card on desktops and in its window on phones and tablets.
+function PatientDetailsBody({ patientDetails }) {
+  return (
+    <>
+      <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
+        <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
+            {patientDetails?.name || "—"}
+          </p>
+          <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-500">
+            <span>{patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}</span>
+            {patientDetails?.gender && <span>· {patientDetails.gender}</span>}
+          </div>
+        </div>
+      </div>
+      <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+        {/* Sex / gender already shows under the name above, so it has no
+            row of its own. */}
+        <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
+        <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
+        <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
+        <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
+      </div>
+    </>
+  );
+}
+
+// Phones and tablets: the full Patient Details in a window, opened from the
+// short card above the chat. It fits without scrolling; X, Escape or a tap
+// outside closes it.
+function PatientDetailsModal({ open, patientDetails, onClose }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="t2d-patient-details-title"
+        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl animate-modal-in"
+      >
+        <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: Colors.cardBorder }}>
+          <h2 id="t2d-patient-details-title" className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Patient Details
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close patient details"
+            data-tip="Close"
+            className="t2d-tip flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <PatientDetailsBody patientDetails={patientDetails} />
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Outline button that fills with teal on hover (the app's View buttons).
+const TEAL_HOVER =
+  "transition-colors hover:border-teal-600 hover:bg-teal-600 hover:text-white focus-visible:border-teal-600 focus-visible:bg-teal-600 focus-visible:text-white focus-visible:outline-none";
+
+// The reader's photo beside "Seen" (initial on a colored dot when there's no
+// photo). 12px, the height of the time line, so bubbles don't shift.
+function SeenAvatar({ name, photoUrl }) {
+  const [broken, setBroken] = useState(false);
+  if (photoUrl && !broken) {
+    return <img src={photoUrl} alt="" aria-hidden="true" onError={() => setBroken(true)} className="h-3 w-3 shrink-0 rounded-full object-cover" />;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full text-[0.4375rem] font-bold leading-none"
+      style={{ background: avatarColor(name || "?"), color: "#374151" }}
+    >
+      {(name || "?").trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 function DetailRow({ icon: Icon, label, value }) {
   return (
     <div className="flex items-start gap-3 py-3 min-w-0 max-w-full">
@@ -130,7 +226,7 @@ function DetailRow({ icon: Icon, label, value }) {
           {label}
         </p>
         <p
-          className="mt-0.5 text-sm font-medium leading-relaxed break-words break-all [overflow-wrap:anywhere] max-w-full"
+          className="mt-0.5 text-sm font-medium leading-relaxed [overflow-wrap:anywhere] max-w-full"
           style={{ color: Colors.textDark }}
         >
           {value || "Not on file"}
@@ -163,6 +259,11 @@ export default function WaitingRoom({
   isDoctor,
   onStartMeet,
   onEndMeet,
+  onMarkNoShow,
+  patientJoined = false,
+  noShowAvailableAt = null,
+  nextAppointmentStart = null,
+  overrunWarningMinutes = 5,
   messages,
   onSendMessage,
   onSendAttachment,
@@ -193,6 +294,8 @@ export default function WaitingRoom({
   const [callJoined, setCallJoined] = useState(false);
   // The Media / Files / Links window for this conversation.
   const [sharedOpen, setSharedOpen] = useState(false);
+  // Phones and tablets: the full Patient Details window.
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
   const [joinNotice, setJoinNotice] = useState(null);
@@ -282,7 +385,7 @@ export default function WaitingRoom({
   // directly (see handleEnd); this effect is what closes it for whoever
   // didn't click that button.
   useEffect(() => {
-    if (callJoined && (status === "completed" || status === "cancelled")) {
+    if (callJoined && ["completed", "cancelled", "canceled_refunded", "patient_no_show", "doctor_no_show"].includes(status)) {
       setShowCall(false);
       setCallJoined(false);
     }
@@ -323,6 +426,9 @@ export default function WaitingRoom({
     }
     if (status === "cancelled" || status === "canceled_refunded") {
       return { title: "Appointment cancelled", message: "This appointment was cancelled and can no longer be joined." };
+    }
+    if (status === "doctor_no_show" || status === "patient_no_show") {
+      return { title: "Consultation missed", message: "This consultation didn't take place and can no longer be joined." };
     }
     if (status === "completed") {
       return {
@@ -462,47 +568,171 @@ export default function WaitingRoom({
     }
   };
 
+  // The doctor waited out the grace period and the patient never joined:
+  // record a no-show (no refund) instead of a completed consultation.
+  const handleNoShow = async () => {
+    setMeetBusy(true);
+    setMeetError("");
+    try {
+      await onMarkNoShow();
+      setShowCall(false);
+      setCallJoined(false);
+    } catch (err) {
+      setMeetError(err.message);
+    } finally {
+      setMeetBusy(false);
+    }
+  };
+
   const canRejoinAsDoctor = isDoctor && status === "in_progress";
 
   return (
     <>
-      <div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
+      {/* Desktops: Patient Details over the meeting card on the left, the chat
+          filling the rest. Phones and tablets stack them in that order. */}
+      <div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
+        <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:gap-5">
+        {/* Phones and tablets: a short Patient Details card; View details
+            opens the full details in a window, leaving room for the chat. */}
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl bg-white p-4 shadow-sm lg:hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-11 w-11" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-500">Patient Details</p>
+            <p className="truncate text-sm font-bold" style={{ color: Colors.textDark }}>{patientDetails?.name || "—"}</p>
+            <p className="truncate text-xs text-slate-500">
+              {patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}
+              {patientDetails?.gender ? ` · ${patientDetails.gender}` : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(true)}
+            data-tip="See all details"
+            className={`t2d-tip inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 ${TEAL_HOVER}`}
+          >
+            View details
+          </button>
+        </div>
+
         {/* Patient details panel — always the patient's own info, since that's
-            the context relevant to the visit regardless of who's viewing. */}
-        <div className="t2d-scroll flex min-w-0 max-w-full flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:min-h-0 lg:overflow-y-auto" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+            the context relevant to the visit regardless of who's viewing.
+            Desktops only; see the short card above for phones and tablets. */}
+        <div className="t2d-scroll hidden min-w-0 max-w-full flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:flex lg:min-h-0 lg:flex-1 lg:overflow-y-auto" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Patient Details
             </h2>
           </div>
-          <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
-            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
-                {patientDetails?.name || "—"}
-              </p>
-              <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-500">
-                <span>{patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}</span>
-                {patientDetails?.gender && <span>· {patientDetails.gender}</span>}
-              </div>
-            </div>
-          </div>
-          <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
-            <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
-            {patientDetails?.gender && (
-              <DetailRow icon={User} label="Sex / Gender" value={patientDetails?.gender} />
-            )}
-            <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
-            <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
-            <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
-          </div>
+          <PatientDetailsBody patientDetails={patientDetails} />
         </div>
 
-        {/* Doctor / chat / join panel — one unified card: who you're meeting,
-            live chat, and the meet action, all in one place. The two cards
-            share one height on desktops; the messages take whatever room is
-            left (at least their own fixed height, so files waiting to be
-            sent never push the card's buttons out of it). */}
+          {/* Start / join the meeting: timer, connection test and the button. */}
+            <div className="shrink-0 rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+              <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Consultation</h2>
+              <div className="mb-2.5">
+                <MeetingTimer
+                  scheduleDate={scheduleDate}
+                  scheduleTime={scheduleTime}
+                  durationMinutes={durationMinutes}
+                  status={status}
+                  meetingStartedAt={meetingStartedAt}
+                />
+              </div>
+
+              {meetError && (
+                <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{meetError}</p>
+              )}
+
+              {/* Offered until the consultation is over, but not while this
+                  side is in the call — the test needs the camera and mic. */}
+              {!callJoined && !["completed", "cancelled"].includes(status) && <ConnectionTest />}
+
+              {isDoctor ? (
+                canRejoinAsDoctor ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
+                        lastScribeBlobRef.current = null;
+                        setShowScribeNotes(false);
+                        setCallJoined(true);
+                        setShowCall(true);
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
+                      style={{ background: Colors.teal }}
+                    >
+                      <Video size={15} />
+                      Rejoin Call
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleEnd}
+                      disabled={meetBusy}
+                      className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
+                      style={{ borderColor: "#fecaca", color: Colors.danger }}
+                    >
+                      {meetBusy ? "Ending…" : "End Meeting"}
+                    </button>
+                  </div>
+                ) : ["completed", "cancelled"].includes(status) ? (
+                  <div className="space-y-2">
+                    <p className="text-xs" style={{ color: Colors.textMute }}>
+                      {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
+                    </p>
+                    {status === "completed" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScribeState({
+                            status: "manual",
+                            transcript: "",
+                            notes: "",
+                            error: "",
+                            reason: scribeConsent === "declined" ? "declined" : "not_opened",
+                          });
+                          setShowScribeNotes(true);
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
+                      >
+                        <FileText size={14} className="text-teal-600" />
+                        {localHasEmr ? "Add / Append Consultation Notes" : "Add Consultation Notes"}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStart}
+                    disabled={meetBusy}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                    style={{ background: Colors.teal }}
+                  >
+                    <Video size={15} />
+                    {meetBusy ? "Starting…" : "Start Meeting"}
+                  </button>
+                )
+              ) : status === "completed" ? (
+                <p className="text-xs" style={{ color: Colors.textMute }}>This session is complete.</p>
+              ) : status === "cancelled" ? (
+                <p className="text-xs" style={{ color: Colors.textMute }}>This appointment was cancelled.</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handlePatientJoin}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
+                  style={{ background: Colors.teal }}
+                >
+                  <Video size={15} />
+                  Join Meet
+                </button>
+              )}
+            </div>
+        </div>
+
+        {/* The chat: who you're meeting, the messages and the message box.
+            On desktops it runs the full height beside the left column; the
+            messages take whatever room is left. */}
         <div className="flex min-w-0 flex-col rounded-2xl bg-white shadow-sm lg:min-h-0" style={{ border: `1px solid ${Colors.cardBorder}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
             <div className="flex min-w-0 items-center gap-3">
@@ -542,7 +772,7 @@ export default function WaitingRoom({
             </div>
           </div>
 
-          <div ref={scrollRef} className="h-72 grow space-y-2 overflow-y-auto px-4 py-3 sm:h-[22rem] lg:h-auto lg:min-h-[8rem] lg:flex-1">
+          <div ref={scrollRef} className="h-[62dvh] min-h-[20rem] grow space-y-2 overflow-y-auto px-4 py-3 lg:h-auto lg:min-h-[8rem] lg:flex-1">
             {messages.length === 0 ? (
               <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>
                 No messages yet — say hello while you wait.
@@ -575,7 +805,14 @@ export default function WaitingRoom({
                           <>
                             <span>•</span>
                             {/* m.is_read relies on future backend implementation */}
-                            <span>{m.is_read ? "Seen" : "Sent"}</span>
+                            {m.is_read ? (
+                              <span className="inline-flex items-center gap-1">
+                                <SeenAvatar name={otherName} photoUrl={otherPhoto} />
+                                Seen
+                              </span>
+                            ) : (
+                              <span>Sent</span>
+                            )}
                           </>
                         )}
                       </div>
@@ -596,107 +833,6 @@ export default function WaitingRoom({
           ) : (
             <ChatComposer onSendText={onSendMessage} onSendFile={onSendAttachment} sending={sending} />
           )}
-
-          <div className="border-t px-4 py-3" style={{ borderColor: Colors.cardBorder }}>
-            <div className="mb-2.5">
-              <MeetingTimer
-                scheduleDate={scheduleDate}
-                scheduleTime={scheduleTime}
-                durationMinutes={durationMinutes}
-                status={status}
-                meetingStartedAt={meetingStartedAt}
-              />
-            </div>
-
-            {meetError && (
-              <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{meetError}</p>
-            )}
-
-            {/* Offered until the consultation is over, but not while this
-                side is in the call — the test needs the camera and mic. */}
-            {!callJoined && !["completed", "cancelled"].includes(status) && <ConnectionTest />}
-
-            {isDoctor ? (
-              canRejoinAsDoctor ? (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-                      lastScribeBlobRef.current = null;
-                      setShowScribeNotes(false);
-                      setCallJoined(true);
-                      setShowCall(true);
-                    }}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
-                    style={{ background: Colors.teal }}
-                  >
-                    <Video size={15} />
-                    Rejoin Call
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleEnd}
-                    disabled={meetBusy}
-                    className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
-                    style={{ borderColor: "#fecaca", color: Colors.danger }}
-                  >
-                    {meetBusy ? "Ending…" : "End Meeting"}
-                  </button>
-                </div>
-              ) : ["completed", "cancelled"].includes(status) ? (
-                <div className="space-y-2">
-                  <p className="text-xs" style={{ color: Colors.textMute }}>
-                    {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
-                  </p>
-                  {status === "completed" && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setScribeState({
-                          status: "manual",
-                          transcript: "",
-                          notes: "",
-                          error: "",
-                          reason: scribeConsent === "declined" ? "declined" : "not_opened",
-                        });
-                        setShowScribeNotes(true);
-                      }}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
-                    >
-                      <FileText size={14} className="text-teal-600" />
-                      {localHasEmr ? "Add / Append Consultation Notes" : "Add Consultation Notes"}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleStart}
-                  disabled={meetBusy}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
-                  style={{ background: Colors.teal }}
-                >
-                  <Video size={15} />
-                  {meetBusy ? "Starting…" : "Start Meeting"}
-                </button>
-              )
-            ) : status === "completed" ? (
-              <p className="text-xs" style={{ color: Colors.textMute }}>This session is complete.</p>
-            ) : status === "cancelled" ? (
-              <p className="text-xs" style={{ color: Colors.textMute }}>This appointment was cancelled.</p>
-            ) : (
-              <button
-                type="button"
-                onClick={handlePatientJoin}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
-                style={{ background: Colors.teal }}
-              >
-                <Video size={15} />
-                Join Meet
-              </button>
-            )}
-          </div>
         </div>
       </div>
 
@@ -715,6 +851,15 @@ export default function WaitingRoom({
             startedAt={meetingStartedAt}
             isDoctor={isDoctor}
             onEnd={handleEnd}
+            onMarkNoShow={onMarkNoShow ? handleNoShow : undefined}
+            endError={meetError}
+            patientJoined={patientJoined}
+            noShowAvailableAt={noShowAvailableAt}
+            scheduleDate={scheduleDate}
+            scheduleTime={scheduleTime}
+            durationMinutes={durationMinutes}
+            nextAppointmentStart={nextAppointmentStart}
+            overrunWarningMinutes={overrunWarningMinutes}
             onBack={() => setShowCall(false)}
             messages={messages}
             onSendMessage={onSendMessage}
@@ -729,6 +874,8 @@ export default function WaitingRoom({
           />
         </div>
       )}
+
+      <PatientDetailsModal open={detailsOpen} patientDetails={patientDetails} onClose={() => setDetailsOpen(false)} />
 
       <SharedItemsPanel
         open={sharedOpen}

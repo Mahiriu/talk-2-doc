@@ -1,3 +1,4 @@
+import TestModeBanner from "../components/TestModeBanner";
 import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { XCircle, Loader2 } from "lucide-react";
@@ -54,6 +55,7 @@ export default function PaymentCancel() {
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8 text-center">
+          <TestModeBanner className="mb-5" />
           <XCircle size={48} className="mx-auto mb-4" style={{ color: Colors.red }} />
           <h2 className="text-lg font-bold mb-1">Payment cancelled</h2>
           <p className="text-sm mb-6" style={{ color: Colors.muted }}>

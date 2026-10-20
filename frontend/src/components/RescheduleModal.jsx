@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { ChevronLeft, ChevronRight, X, Loader2, Calendar, Clock, AlertCircle } from "lucide-react";
-import { getDoctorAvailability } from "../api/doctorAppointmentHandler";
+import { getDoctorAvailability, proposeReschedule } from "../api/doctorAppointmentHandler";
 import { getAvailableSlots, requestReschedule } from "../api/patientAppointmentHandler";
 
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -61,7 +61,9 @@ function buildSlotsForDay(slotsForDay, defaultDuration = 30) {
     .sort((a, b) => a.start.localeCompare(b.start));
 }
 
-function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) {
+// `asDoctor`: the doctor proposes the new time (the patient then accepts or
+// declines it) instead of the patient requesting one.
+function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess, asDoctor = false }) {
   const today = useMemo(() => new Date(), []);
   const todayAtMidnight = useMemo(
     () => new Date(today.getFullYear(), today.getMonth(), today.getDate()),
@@ -188,7 +190,8 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) 
     setSubmitting(true);
     setError("");
     try {
-      const updated = await requestReschedule(appointment.id, {
+      const submit = asDoctor ? proposeReschedule : requestReschedule;
+      const updated = await submit(appointment.id, {
         schedule_date: scheduleDate,
         schedule_time: selectedSlot.start,
         reason: reason.trim(),
@@ -211,7 +214,7 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) 
             <div className="h-6 w-1.5 bg-[#2bb673] rounded-full" />
             <div>
               <h2 className="text-base font-semibold text-slate-800">
-                Reschedule Consultation
+                {asDoctor ? "Propose a New Time" : "Reschedule Consultation"}
               </h2>
               <p className="text-xs text-slate-500">
                 {doctorName || "Doctor"}
@@ -428,8 +431,14 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) 
               {/* Reason input */}
               <div className="mt-4 pt-3 border-t border-slate-100">
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Reason for Reschedule (Optional)
+                  {asDoctor ? "Message to the patient (Optional)" : "Reason for Reschedule (Optional)"}
                 </label>
+                {asDoctor && (
+                  <p className="mb-1.5 text-[0.6875rem] text-slate-500">
+                    The patient can accept the new time or decline it for a full refund. If they don&apos;t answer before
+                    either time arrives, the booking is cancelled and refunded.
+                  </p>
+                )}
                 <textarea
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
@@ -472,7 +481,7 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) 
               disabled={submitting || !scheduleDate || !selectedSlot}
               className="rounded-lg bg-[#2bb673] hover:bg-[#199e62] px-5 py-2 text-xs font-semibold text-white transition active:brightness-90 disabled:opacity-40 disabled:cursor-not-allowed shadow-xs cursor-pointer"
             >
-              {submitting ? "Submitting…" : "Confirm Reschedule"}
+              {submitting ? "Submitting…" : asDoctor ? "Send Proposal" : "Confirm Reschedule"}
             </button>
           </div>
         </div>
@@ -481,7 +490,7 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess }) 
   );
 }
 
-export default function RescheduleModal({ open, appointment, doctorName, onClose, onSuccess }) {
+export default function RescheduleModal({ open, appointment, doctorName, onClose, onSuccess, asDoctor = false }) {
   if (!open || !appointment) return null;
 
   return (
@@ -489,6 +498,7 @@ export default function RescheduleModal({ open, appointment, doctorName, onClose
       key={appointment.id}
       appointment={appointment}
       doctorName={doctorName}
+      asDoctor={asDoctor}
       onClose={onClose}
       onSuccess={onSuccess}
     />

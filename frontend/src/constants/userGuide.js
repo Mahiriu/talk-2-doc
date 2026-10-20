@@ -34,6 +34,8 @@ import {
   Undo2,
   Banknote,
   Settings,
+  FlaskConical,
+  Send,
 } from "lucide-react";
 
 // Writing rule for everything below: short and plain. One or two sentences
@@ -233,6 +235,50 @@ export const DOCTOR_GUIDE = [
       },
     ],
   },
+  {
+    key: "labs",
+    Icon: FlaskConical,
+    title: "Lab requests",
+    summary: "Ask a patient to have lab tests done, from their EMR.",
+    steps: [
+      {
+        route: "/patient-records",
+        target: ["emr-view-details", "emr-list"],
+        title: "Lab requests",
+        body: "Open a patient's EMR, go to Lab Requests, and press Request Lab Tests.",
+        items: [
+          ["Pick the tests", "Tap each test to tick it. Type anything else under Other tests."],
+          ["Reason and priority", "The reason fills in from the diagnosis. Choose Routine or Urgent."],
+          ["Preparation", "Fasting and sample tips fill in from the tests. Edit them freely."],
+          ["Send to patient", "They're notified and can download it under My Records › Lab Requests."],
+        ],
+        note: "Save the EMR first. Lab requests are optional and not needed to sign.",
+        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+      },
+    ],
+  },
+  {
+    key: "referrals",
+    Icon: Send,
+    title: "Referrals",
+    summary: "Send a patient to another hospital, clinic or specialist.",
+    steps: [
+      {
+        route: "/patient-records",
+        target: ["emr-view-details", "emr-list"],
+        title: "Referrals",
+        body: "Open a patient's EMR, go to Referrals, and press Refer Patient.",
+        items: [
+          ["Refer to", "Type the hospital, clinic or specialist. The rest is optional."],
+          ["Reason", "Choose Outpatient or Emergency, and tick what it's for."],
+          ["Clinical summary", "Filled in from the EMR. Edit it if you like."],
+          ["Send to patient", "They're notified and can download it under My Records › Referrals."],
+        ],
+        note: "Save the EMR first. The patient's details are added for you.",
+        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+      },
+    ],
+  },
 ];
 
 export const PATIENT_GUIDE = [
@@ -322,7 +368,7 @@ export const PATIENT_GUIDE = [
           ["3. Health history", "Allergies and past conditions. Only this doctor sees it."],
           ["4. Payment", "Check the fee, then press Proceed to Payment."],
         ],
-        note: "After you pay, the doctor has 24 hours to accept. If they do not, a refund is requested for you.",
+        note: "After you pay, the doctor has 24 hours to accept. If they do not, you are refunded in full automatically.",
         missing: "No doctors listed right now. Each doctor will have a Book Now button.",
       },
     ],
@@ -341,7 +387,7 @@ export const PATIENT_GUIDE = [
         items: [
           ["Go to Room", "Chat with your doctor and join the video call."],
           ["Reschedule", "Ask to move to another time. No extra fee."],
-          ["Cancel", "Cancel or ask for a refund within 24 hours of booking. You get 3 per month."],
+          ["Cancel", "Cancel within 24 hours of booking for a full refund. You get 3 per month. After that, only for an emergency."],
           ["Rate Doctor", "Archive tab: rate a finished visit."],
         ],
         missing: "No appointments here yet. The buttons appear once you book a doctor.",
@@ -358,11 +404,13 @@ export const PATIENT_GUIDE = [
         route: "/patient-profile?tab=prescription",
         target: "profile-tabs",
         title: "Prescriptions and doctor's notes",
-        body: "Open your profile from your photo at the top right, then use these tabs:",
+        body: "On a computer or tablet they're under My Records in the sidebar. On a phone, open your profile from your photo at the top right and use the tabs:",
         items: [
           ["Prescription", "Your medicines and how to take them. You can download each as a PDF."],
           ["Notes", "Your doctor's diagnosis and notes for each visit."],
           ["My Doctor", "The doctors you have seen."],
+          ["Lab Requests", "Tests your doctor asked for, with how to prepare. Download one to bring to the laboratory."],
+          ["Referrals", "Where your doctor sent you, and why. Download the form to bring with you."],
         ],
         note: "Your newest notes also show under Latest from your doctors on your dashboard.",
       },

@@ -16,17 +16,24 @@ const Colors = {
   blue: "#2563eb",
 };
 
-// "hold" isn't an API status: it's a pending earning whose refund is still
-// under admin review, so it's left out of payouts until that's decided.
-const EARNING_STATUS_LABELS = { pending: "Pending Payout", paid: "Paid Out", hold: "On Hold" };
+// An earning is on hold (the API's "held", or flagged on_hold) until its
+// consultation has completed — or the patient didn't show — and the review
+// window has passed, and while a refund on it is being reviewed. Only then is
+// it available for payout.
+const EARNING_STATUS_LABELS = { pending: "Available for Payout", paid: "Paid Out", hold: "On Hold", void: "Refunded" };
 const EARNING_STATUS_STYLES = {
   pending: { background: "#fef3c7", color: "#b45309" },
   paid: { background: Colors.greenTint, color: Colors.green },
   hold: { background: "#e2e8f0", color: "#475569" },
+  void: { background: "#fee2e2", color: Colors.danger },
 };
-const ON_HOLD_HINT = "A refund for this appointment is under review, so it's held back from payouts until it's decided.";
+const ON_HOLD_HINTS = {
+  "Consultation not completed yet": "Paid by the patient. It becomes payable once the consultation is completed.",
+  "In review window": "The consultation is done. It becomes payable once the patient's review window closes.",
+  "Refund under review": "A refund for this appointment is under review, so it's held back from payouts until it's decided.",
+};
 
-const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
+const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System", admin: "Admin" };
 
 const TABS = [
   { key: "earnings", label: "Earnings" },
@@ -181,13 +188,14 @@ export default function DoctorEarningsPanel() {
           My Earnings
         </h2>
         <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-          Track what you've earned from patients' successful payments.
+          Payments are held until the consultation takes place, then become available for payout.
         </p>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile label="Total Earned" value={formatMoney(summary?.total_earned, summary?.currency)} accent={Colors.green} />
-        <StatTile label="Pending Payout" value={formatMoney(summary?.pending_payout, summary?.currency)} accent="#b45309" />
+        <StatTile label="On Hold" value={formatMoney(summary?.on_hold, summary?.currency)} accent="#475569" />
+        <StatTile label="Available for Payout" value={formatMoney(summary?.pending_payout, summary?.currency)} accent="#b45309" />
         <StatTile label="Paid Out" value={formatMoney(summary?.paid_out, summary?.currency)} accent={Colors.blue} />
       </div>
 
@@ -232,7 +240,7 @@ export default function DoctorEarningsPanel() {
               <tbody>
                 {pagedEarnings.rows.length ? (
                   pagedEarnings.rows.map((e) => {
-                    const statusKey = e.on_hold ? "hold" : e.status;
+                    const statusKey = e.on_hold || e.status === "held" ? "hold" : e.status;
                     return (
                       <tr key={e.id} style={{ borderTop: `1px solid ${Colors.cardBorder}` }}>
                         <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>
@@ -245,7 +253,7 @@ export default function DoctorEarningsPanel() {
                           <span
                             className="rounded-full px-2.5 py-1 text-xs font-semibold"
                             style={EARNING_STATUS_STYLES[statusKey] || EARNING_STATUS_STYLES.pending}
-                            title={e.on_hold ? ON_HOLD_HINT : undefined}
+                            title={statusKey === "hold" ? ON_HOLD_HINTS[e.hold_reason] || e.hold_reason : undefined}
                           >
                             {EARNING_STATUS_LABELS[statusKey] || e.status}
                           </span>
@@ -290,7 +298,7 @@ export default function DoctorEarningsPanel() {
                       <td className="whitespace-nowrap px-4 py-2.5 font-semibold" style={{ color: Colors.textDark }}>{formatMoney(r.amount, r.currency)}</td>
                       <td className="whitespace-nowrap px-4 py-2.5" style={{ color: Colors.textDark }}>{CANCELLED_BY_LABELS[r.cancelled_by] ?? "—"}</td>
                       <td className="px-4 py-2.5" style={{ color: Colors.textMute }}>{r.reason_label || "—"}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5"><RefundStatusBadge status={r.status} /></td>
+                      <td className="whitespace-nowrap px-4 py-2.5"><RefundStatusBadge status={r.status} disbursement={r.disbursement_status} /></td>
                     </tr>
                   ))
                 ) : (

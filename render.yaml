@@ -52,6 +52,17 @@ services:
         sync: false
       - key: PAYMONGO_WEBHOOK_SECRET
         sync: false
+      # Optional: test | simulation | live. Blank follows the key's prefix.
+      - key: PAYMENTS_MODE
+        sync: false
+      # Fee/tax rates (percent): leave unset until the BIR values are known.
+      # See backend/.env.example for the other payment settings.
+      - key: PLATFORM_FEE_RATE
+        sync: false
+      - key: TRANSFER_FEE_RATE
+        sync: false
+      - key: TAX_RATE
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: LIVEKIT_URL

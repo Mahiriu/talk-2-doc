@@ -15,6 +15,17 @@ class Appointment(models.Model):
         CANCELLED = "cancelled", "Cancelled"
         CANCELED_REFUNDED = "canceled_refunded", "Canceled & Refunded"
         COMPLETED = "completed", "Completed"
+        # The doctor never started the session by the grace period: patient
+        # is refunded automatically.
+        DOCTOR_NO_SHOW = "doctor_no_show", "Doctor No-Show"
+        # The doctor started the session and waited, the patient never joined:
+        # no refund (unless an admin approves an appeal).
+        PATIENT_NO_SHOW = "patient_no_show", "Patient No-Show"
+
+    class Party(models.TextChoices):
+        PATIENT = "patient", "Patient"
+        DOCTOR = "doctor", "Doctor"
+        SYSTEM = "system", "System"
 
     class ScribeConsent(models.TextChoices):
         NOT_REQUESTED = "not_requested", "Not Requested"
@@ -35,10 +46,19 @@ class Appointment(models.Model):
     reschedule_date = models.DateField(null=True, blank=True)
     reschedule_time = models.TimeField(null=True, blank=True)
     reschedule_reason = models.TextField(blank=True)
+    # Who proposed the pending reschedule: the patient (doctor reviews) or the
+    # doctor (patient accepts or declines). Blank on older rows = patient.
+    reschedule_requested_by = models.CharField(max_length=20, choices=Party.choices, blank=True)
     cancellation_reason = models.TextField(blank=True)
+    cancelled_by = models.CharField(max_length=20, choices=Party.choices, blank=True)
     is_paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)
     meeting_started_at = models.DateTimeField(null=True, blank=True)
+    meeting_ended_at = models.DateTimeField(null=True, blank=True)
+    # First time each side actually opened the call — the evidence behind a
+    # no-show decision and the "completed" guard.
+    doctor_joined_at = models.DateTimeField(null=True, blank=True)
+    patient_joined_at = models.DateTimeField(null=True, blank=True)
     # Patient's answer to "may the doctor use AI Scribe during this call?" —
     # asked once per appointment right before the patient joins the meet.
     ai_scribe_consent = models.CharField(max_length=20, choices=ScribeConsent.choices, default=ScribeConsent.NOT_REQUESTED)

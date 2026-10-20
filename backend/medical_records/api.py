@@ -11,10 +11,13 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
-from .models import Emr, Prescription, PatientHealthHistory
+from .models import Emr, Prescription, PatientHealthHistory, LabRequest, Referral
+from .lab_tests import LAB_TESTS
 from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema,
     PrescriptionCreateSchema, PrescriptionOutSchema,
+    LabRequestCreateSchema, LabRequestOutSchema,
+    ReferralCreateSchema, ReferralOutSchema,
     PatientListOutSchema, PatientDetailOutSchema,
     PatientHealthHistoryInSchema, PatientHealthHistoryOutSchema,
     _age_from_dob,
@@ -48,6 +51,16 @@ PATCH  /emr/{id}                         - doctor updates an EMR (bumps current_
 POST   /emr/{emr_id}/prescriptions       - doctor adds a prescription to an EMR
 GET    /emr/{emr_id}/prescriptions       - list prescriptions for an EMR
 DELETE /prescriptions/{id}               - doctor removes a prescription
+
+POST   /emr/{emr_id}/lab-requests        - doctor requests lab tests for an EMR's patient
+GET    /emr/{emr_id}/lab-requests        - list lab requests for an EMR
+GET    /me/lab-requests                  - list my lab requests (doctor or patient)
+DELETE /lab-requests/{id}                - doctor removes a lab request
+
+POST   /emr/{emr_id}/referrals           - doctor refers the EMR's patient elsewhere
+GET    /emr/{emr_id}/referrals           - list referrals for an EMR
+GET    /me/referrals                     - list my referrals (doctor or patient)
+DELETE /referrals/{id}                   - doctor removes a referral
 
 GET    /patients                         - doctor lists the patients they treat (paginated)
 GET    /patients/{id}                    - doctor views one patient's aggregated record
@@ -442,6 +455,155 @@ def delete_prescription(request, id: int):
         raise HttpError(404, "Prescription not found")
     prescription.delete()
     return {"success": True}
+
+# Lab requests
+_LAB_REQUEST_RELATED = ("emr__doctor__user", "emr__patient__user", "emr__appointment")
+
+
+@router.post("/emr/{emr_id}/lab-requests", response=LabRequestOutSchema)
+def add_lab_request(request, emr_id: int, data: LabRequestCreateSchema):
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=emr_id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+
+    unknown = [code for code in data.tests if code not in LAB_TESTS]
+    if unknown:
+        raise HttpError(400, "One of the selected tests isn't on the list. Please refresh and try again.")
+    # Keep the catalogue's order and drop repeats.
+    tests = [code for code in LAB_TESTS if code in set(data.tests)]
+    other_tests = data.other_tests.strip()
+    if not tests and not other_tests:
+        raise HttpError(400, "Choose at least one test, or type one under Other tests.")
+    if data.priority not in LabRequest.Priority.values:
+        raise HttpError(400, "Priority must be routine or urgent.")
+
+    lab_request = LabRequest.objects.create(
+        emr=emr,
+        tests=tests,
+        other_tests=other_tests[:255],
+        clinical_impression=data.clinical_impression.strip(),
+        preparation=data.preparation.strip(),
+        priority=data.priority,
+    )
+
+    count = len(tests) + (1 if other_tests else 0)
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="New lab request" if data.priority != "urgent" else "Urgent lab request",
+        body=f"{doctor_label} requested {count} lab {'test' if count == 1 else 'tests'} for you.",
+        link="/patient-profile?tab=labs",
+    )
+    return LabRequest.objects.select_related(*_LAB_REQUEST_RELATED).get(id=lab_request.id)
+
+
+@router.get("/emr/{emr_id}/lab-requests", response=list[LabRequestOutSchema])
+def list_lab_requests(request, emr_id: int):
+    emr = _get_accessible_emr(request, emr_id)
+    return emr.lab_requests.select_related(*_LAB_REQUEST_RELATED)
+
+
+@router.get("/me/lab-requests", response=list[LabRequestOutSchema])
+def list_my_lab_requests(request):
+    rows = LabRequest.objects.select_related(*_LAB_REQUEST_RELATED)
+    if request.user.role == "doctor":
+        return rows.filter(emr__doctor__user=request.user)
+    if request.user.role == "patient":
+        return rows.filter(emr__patient__user=request.user)
+    raise HttpError(403, "Not authorized")
+
+
+@router.delete("/lab-requests/{id}")
+def delete_lab_request(request, id: int):
+    doctor = _require_doctor(request)
+    lab_request = LabRequest.objects.filter(id=id, emr__doctor=doctor).first()
+    if lab_request is None:
+        raise HttpError(404, "Lab request not found")
+    lab_request.delete()
+    return {"success": True}
+
+
+# Referrals
+_REFERRAL_RELATED = ("emr__doctor__user", "emr__patient__user", "emr__appointment")
+
+
+@router.post("/emr/{emr_id}/referrals", response=ReferralOutSchema)
+def add_referral(request, emr_id: int, data: ReferralCreateSchema):
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=emr_id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+
+    facility = data.receiving_facility.strip()
+    if not facility:
+        raise HttpError(400, "Enter where you're referring the patient.")
+    if data.category not in Referral.Category.values:
+        raise HttpError(400, "Choose Outpatient or Emergency.")
+    if any(r not in Referral.REASONS for r in data.reasons):
+        raise HttpError(400, "One of the reasons isn't on the list. Please refresh and try again.")
+    reasons = [r for r in Referral.REASONS if r in set(data.reasons)]
+    if not reasons and not data.reason_details.strip():
+        raise HttpError(400, "Choose at least one reason for the referral.")
+    contact = data.receiving_contact.strip()
+    if contact and not (contact.isdigit() and len(contact) <= 11):
+        raise HttpError(400, "The contact number can only have digits, up to 11.")
+    referral = Referral.objects.create(
+        emr=emr,
+        category=data.category,
+        receiving_facility=facility[:200],
+        receiving_doctor=data.receiving_doctor.strip()[:150],
+        receiving_address=data.receiving_address.strip()[:255],
+        receiving_contact=contact,
+        reasons=reasons,
+        reason_details=data.reason_details.strip(),
+        working_impression=data.working_impression.strip(),
+        chief_complaint=data.chief_complaint.strip(),
+        clinical_history=data.clinical_history.strip(),
+        treatment_given=data.treatment_given.strip(),
+    )
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    emergency = data.category == Referral.Category.EMERGENCY
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="Emergency referral" if emergency else "New referral",
+        body=(
+            f"{doctor_label} referred you to {facility}."
+            + (" Please go as soon as possible." if emergency else " Download the referral form to bring with you.")
+        ),
+        link="/patient-profile?tab=referrals",
+    )
+    return Referral.objects.select_related(*_REFERRAL_RELATED).get(id=referral.id)
+
+
+@router.get("/emr/{emr_id}/referrals", response=list[ReferralOutSchema])
+def list_referrals(request, emr_id: int):
+    emr = _get_accessible_emr(request, emr_id)
+    return emr.referrals.select_related(*_REFERRAL_RELATED)
+
+
+@router.get("/me/referrals", response=list[ReferralOutSchema])
+def list_my_referrals(request):
+    rows = Referral.objects.select_related(*_REFERRAL_RELATED)
+    if request.user.role == "doctor":
+        return rows.filter(emr__doctor__user=request.user)
+    if request.user.role == "patient":
+        return rows.filter(emr__patient__user=request.user)
+    raise HttpError(403, "Not authorized")
+
+
+@router.delete("/referrals/{id}")
+def delete_referral(request, id: int):
+    doctor = _require_doctor(request)
+    referral = Referral.objects.filter(id=id, emr__doctor=doctor).first()
+    if referral is None:
+        raise HttpError(404, "Referral not found")
+    referral.delete()
+    return {"success": True}
+
 
 # Patients (doctor's own patient list / detail)
 @router.get("/patients", response=list[PatientListOutSchema])

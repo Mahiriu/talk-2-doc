@@ -13,7 +13,6 @@ import GoogleAuthButton from "../components/GoogleAuthButton";
 const SESSION_KEY = "t2d_login";
 
 const page_color = "linear-gradient(150deg, #d4efe8 0%, #b4e3d9 48%, #84cfc2 100%)";
-const blue_border = "#2E9FE6";
 const link = "#2F80ED";
 const blue_button = "#5B9BD5";
 
@@ -226,18 +225,20 @@ export default function LogIn() {
     };
 
     return (
-        <div className="relative flex min-h-screen w-full items-center justify-center px-4 py-16"
-        style={{ background: page_color }}>
+        <div className="flex min-h-screen w-full flex-col" style={{ background: page_color }}>
 
-      <div className="absolute left-5 top-5 flex items-center gap-3 sm:left-8 sm:top-6">
+      {/* Same page layout and card width as PatientRegister.jsx: the Back
+          button and logo in a top bar, the card centred below. The card is
+          only as tall as the log-in form. */}
+      <header className="flex items-center gap-3 px-5 py-4 sm:px-7">
         <BackButton />
         <Link to="/">
           <LogoDisplay />
         </Link>
-      </div>
+      </header>
 
-      <div className="w-full max-w-2xl rounded-xl bg-white p-7 shadow-lg sm:p-9"
-      style={{border: `2px solid ${blue_border}`}}>
+      <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">
+      <div className="w-full max-w-2xl rounded-2xl bg-white px-7 py-7 shadow-xl ring-1 ring-black/5 sm:px-9 sm:py-9">
         <div className="text-center">
              <h1 className="text-3xl font-bold text-gray-900">Log In</h1>
           <p className="mt-1.5 text-sm text-gray-400">
@@ -346,6 +347,7 @@ export default function LogIn() {
         </p>
 
       </div>
+      </main>
 
       <StatusModal
         open={Boolean(statusModal)}

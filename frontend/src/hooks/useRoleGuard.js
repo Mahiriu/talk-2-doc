@@ -15,25 +15,31 @@ import { getCurrentUser, isAuthenticated } from "../api/authService";
 // `guestRedirectTo` lets a page send an unauthenticated visitor somewhere
 // different from a wrong-role logged-in user (e.g. straight to a
 // registration page). When omitted, guests go to `redirectTo` as well.
+//
+// Every redirect replaces the guarded page in the browser history instead of
+// adding to it. Otherwise Back from the page we redirect to (say a guest's
+// Book Now → /patient-booking → /login) lands on the guarded page again,
+// which redirects straight back, so Back seems to do nothing.
 export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest = false, guestRedirectTo } = {}) {
   const navigate = useNavigate();
 
   useEffect(() => {
+    const go = (to) => navigate(to, { replace: true });
     if (sessionStorage.getItem("account_deleted") || sessionStorage.getItem("account_suspended_reason")) {
-      navigate(redirectTo);
+      go(redirectTo);
       return;
     }
     const user = isAuthenticated() ? getCurrentUser() : null;
     if (!user) {
-      if (!allowGuest) navigate(guestRedirectTo ?? redirectTo);
+      if (!allowGuest) go(guestRedirectTo ?? redirectTo);
       return;
     }
     if (!user.is_verified) {
-      navigate(redirectTo);
+      go(redirectTo);
       return;
     }
     if (!allowedRoles.includes(user.role)) {
-      navigate(redirectTo);
+      go(redirectTo);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate]);

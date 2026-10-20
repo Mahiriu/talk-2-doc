@@ -15,13 +15,23 @@ LICENSE_OCR_PROMPT = (
     "Identification Cards. You are given the front and back of one card.\n"
     "Respond EXCLUSIVELY in JSON with these keys:\n"
     "- 'is_prc_id': true if the photos show a PRC Professional ID card, otherwise false.\n"
-    "- 'registration_number': the Registration No., digits only.\n"
-    "- 'registration_date': the Registration Date as YYYY-MM-DD.\n"
-    "- 'expiry_date': the 'Valid Until' date as YYYY-MM-DD.\n"
-    "- 'first_name', 'last_name': exactly as printed on the card.\n"
-    "- 'profession': as printed on the card, e.g. 'Physician'.\n"
+    "- 'registration_number': the Registration No. (may be labelled 'License No.' or "
+    "'License Number'), digits only.\n"
+    "- 'registration_date': the Registration Date (may be labelled 'Date Issued' or "
+    "'Date Verified') as YYYY-MM-DD.\n"
+    "- 'expiry_date': the 'Valid Until' date (may be labelled 'Expiry Date') as YYYY-MM-DD.\n"
+    "- 'first_name', 'last_name': exactly as printed on the card. If only one full name "
+    "is printed, split it into first and last name.\n"
+    "- 'profession': as printed on the card (may be labelled 'Specialization'), "
+    "e.g. 'Physician'.\n"
+    "Dates may be printed in words (e.g. 'OCTOBER 10, 2026'); convert them to YYYY-MM-DD. "
     "Copy only what is printed. If a value is missing, cut off, blurred or unreadable, "
-    "use an empty string. Never guess or invent a value."
+    "use an empty string. Never guess or invent a value.\n"
+    # Talk2Doc's own fictional sample card, for doctors registering without
+    # a real PRC ID (e.g. capstone testing). Accepted alongside real cards.
+    "A Talk2Doc ID card (titled 'TALK2DOC ID', may say it is fictional information for "
+    "testing) also counts as a PRC ID: set 'is_prc_id' to true and read its fields the "
+    "same way."
 )
 
 

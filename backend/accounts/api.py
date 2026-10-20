@@ -462,6 +462,8 @@ def register_doctor(
         raise HttpError(400, "PRC License number must be numbers with a maximum of 7 digits.")
     if reg_num and (not reg_num.isdigit() or len(reg_num) > 7):
         raise HttpError(400, "Registration number must be numbers with a maximum of 7 digits.")
+    if DoctorLicense.number_taken_by_another_doctor(license_num):
+        raise HttpError(409, "This PRC license number is already registered to another doctor.")
 
     license_front = clean_license_image(license_front, "front")
     license_back = clean_license_image(license_back, "back")

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -10,8 +11,16 @@ const TEAL = "#0E8C7D";
 export default function BackButton({ fallback = "/", className = "" }) {
   const navigate = useNavigate();
   const location = useLocation();
+  // One step back per press: a quick double-click would otherwise go back
+  // twice and could leave the site. Unlocked once the page has changed.
+  const busy = useRef(false);
+  useEffect(() => {
+    busy.current = false;
+  }, [location.key]);
 
   const goBack = () => {
+    if (busy.current) return;
+    busy.current = true;
     if (location.key !== "default") navigate(-1);
     else navigate(fallback);
   };

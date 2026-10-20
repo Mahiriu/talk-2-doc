@@ -65,7 +65,11 @@ export function SidebarButton({ label, tip, icon, onClick, accent = "teal", chil
   );
 }
 
-export default function AppSidebar({ homeTo, portalLabel, accent = "teal", items, active, footer }) {
+// sections: extra groups below the main links, kept apart from them —
+// [{ key, title, items, guide }]. On the rail a short divider separates
+// them; on desktops the group's title shows above its links. `guide` is the
+// group's data-guide name for the User Guide tour.
+export default function AppSidebar({ homeTo, portalLabel, accent = "teal", items, active, sections = [], footer }) {
   return (
     <aside
       data-sidebar
@@ -85,6 +89,15 @@ export default function AppSidebar({ homeTo, portalLabel, accent = "teal", items
       <nav className="flex min-h-0 flex-1 flex-col gap-1 px-3 py-2 lg:overflow-y-auto lg:overflow-x-hidden">
         {items.map((item) => (
           <SidebarLink key={item.key} {...item} active={active === item.key} accent={accent} />
+        ))}
+        {sections.map((section) => (
+          <div key={section.key} data-guide={section.guide} className="mt-4 flex flex-col gap-1">
+            <span aria-hidden="true" className="mx-auto mb-1 block h-px w-8 bg-slate-300/80 lg:hidden" />
+            <p className="mb-1 hidden px-3 text-[0.6875rem] font-semibold uppercase tracking-wider text-slate-500 lg:block">{section.title}</p>
+            {section.items.map((item) => (
+              <SidebarLink key={item.key} {...item} active={active === item.key} accent={accent} />
+            ))}
+          </div>
         ))}
       </nav>
       {footer && <div className="flex shrink-0 flex-col gap-1 border-t border-slate-200/70 px-3 py-3">{footer}</div>}

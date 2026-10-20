@@ -207,8 +207,11 @@ function EarningsStatTile({ label, value, accent, subtext, icon: Icon }) {
   );
 }
 
-const EARNING_STATUS_LABELS = { pending: "Pending Payout", paid: "Paid Out", void: "Void" };
+// "held" = paid by the patient but not payable yet (consultation not done,
+// review window open, or a refund under review). Payouts only take "pending".
+const EARNING_STATUS_LABELS = { held: "On Hold", pending: "Available for Payout", paid: "Paid Out", void: "Void" };
 const EARNING_STATUS_STYLES = {
+  held: { background: "#e2e8f0", color: "#475569" },
   pending: { background: "#fef3c7", color: "#b45309" },
   paid: { background: "#dcfce7", color: "#16a34a" },
   void: { background: "#fee2e2", color: Colors.danger },
@@ -500,9 +503,10 @@ function DoctorEarningsModal({ doctorId, onClose }) {
           <p className="py-8 text-center text-sm" style={{ color: Colors.danger }}>{error}</p>
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <EarningsStatTile label="Total Earned" value={formatMoney(detail.total_earned, detail.currency)} accent={Colors.blue} />
-              <EarningsStatTile label="Pending Payout" value={formatMoney(detail.pending_payout, detail.currency)} accent="#b45309" />
+              <EarningsStatTile label="On Hold" value={formatMoney(detail.on_hold, detail.currency)} accent="#475569" />
+              <EarningsStatTile label="Available for Payout" value={formatMoney(detail.pending_payout, detail.currency)} accent="#b45309" />
               <EarningsStatTile label="Paid Out" value={formatMoney(detail.paid_out, detail.currency)} accent="#16a34a" />
             </div>
             <p className="mt-3 text-center text-xs" style={{ color: Colors.textMute }}>
@@ -623,9 +627,10 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                         <td className="whitespace-nowrap px-4 py-3.5">
                           <span
                             className="rounded-full px-2.5 py-1 text-xs font-semibold capitalize"
-                            style={EARNING_STATUS_STYLES[e.status] || EARNING_STATUS_STYLES.pending}
+                            style={EARNING_STATUS_STYLES[e.on_hold ? "held" : e.status] || EARNING_STATUS_STYLES.pending}
+                            title={e.hold_reason || undefined}
                           >
-                            {EARNING_STATUS_LABELS[e.status] || e.status}
+                            {EARNING_STATUS_LABELS[e.on_hold ? "held" : e.status] || e.status}
                           </span>
                         </td>
                       </tr>
@@ -815,7 +820,7 @@ export default function AdminEarnings() {
             label="Platform Payment Transfer Fees"
             value={formatMoney(feeSummary?.total_transfer_fees || 0, currency)}
             accent={Colors.amber}
-            subtext="1.50% PayMongo rail fee absorbed by platform"
+            subtext="Transfer fee rate not set yet (saved per payment once set)"
             icon={CreditCard}
           />
           <EarningsStatTile

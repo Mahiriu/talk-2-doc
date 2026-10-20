@@ -5,6 +5,10 @@ import requests
 from django.conf import settings
 
 PAYMONGO_API_BASE = "https://api.paymongo.com/v1"
+# QR Ph refunds don't go through the standard /v1/refunds endpoint: PayMongo
+# returns a transfer link the patient opens to claim the money.
+# https://docs.paymongo.com/docs/qrph-refunds
+PAYMONGO_QRPH_REFUNDS_BASE = "https://refunds-api.paymongo.com/v1"
 
 def _auth_header():
     token = base64.b64encode(f"{settings.PAYMONGO_SECRET_KEY}:".encode()).decode()
@@ -74,29 +78,7 @@ def verify_webhook_signature(raw_body, signature_header):
     return hmac.compare_digest(expected, provided)
 
 
-def create_refund(*, amount, payment_id, reason="requested_by_customer", notes=None):
-    """
-    Calls PayMongo's POST /v1/refunds endpoint (Option B automated refunds).
-    Amount must be an integer in centavos (e.g. 50000 for PHP 500.00).
-    """
-    payload = {
-        "data": {
-            "attributes": {
-                "amount": int(amount),
-                "payment_id": payment_id,
-                "reason": reason,
-            }
-        }
-    }
-    if notes:
-        payload["data"]["attributes"]["notes"] = str(notes)[:250]
-
-    response = requests.post(
-        f"{PAYMONGO_API_BASE}/refunds",
-        json=payload,
-        headers=_auth_header(),
-        timeout=30,
-    )
+def _raise_for_refund_error(response):
     if not response.ok:
         error_msg = f"PayMongo refund request failed (HTTP {response.status_code})"
         try:
@@ -111,7 +93,57 @@ def create_refund(*, amount, payment_id, reason="requested_by_customer", notes=N
                 error_msg = response.text[:200]
         raise requests.HTTPError(error_msg, response=response)
 
+
+def create_refund(*, amount, payment_id, reason="requested_by_customer", notes=None, qrph=False):
+    """
+    Starts a refund. Amount must be an integer in centavos (e.g. 50000 for
+    PHP 500.00). `qrph=True` uses the QR Ph refunds API, whose response
+    carries a `transfer_link` for the patient to claim the money (valid 3
+    days); other methods go back to the original payment method.
+    Raises requests.HTTPError with PayMongo's error detail on failure.
+    """
+    payload = {
+        "data": {
+            "attributes": {
+                "amount": int(amount),
+                "payment_id": payment_id,
+                "reason": reason,
+            }
+        }
+    }
+    if notes:
+        payload["data"]["attributes"]["notes"] = str(notes)[:250]
+
+    base = PAYMONGO_QRPH_REFUNDS_BASE if qrph else PAYMONGO_API_BASE
+    response = requests.post(f"{base}/refunds", json=payload, headers=_auth_header(), timeout=30)
+    _raise_for_refund_error(response)
     return response.json().get("data", {})
+
+
+def retrieve_refund(refund_id, *, qrph=False):
+    # PayMongo's QR Ph refund docs only show the create call; retrieving from
+    # the same host mirrors the standard API's GET /v1/refunds/{id}. Confirm
+    # against a real test refund.
+    base = PAYMONGO_QRPH_REFUNDS_BASE if qrph else PAYMONGO_API_BASE
+    response = requests.get(f"{base}/refunds/{refund_id}", headers=_auth_header(), timeout=30)
+    _raise_for_refund_error(response)
+    return response.json().get("data", {})
+
+
+def payment_method_from_session(session_data):
+    """The method the patient actually paid with (e.g. "qrph", "gcash"), from
+    a checkout session resource, or "" when PayMongo doesn't say."""
+    attrs = (session_data or {}).get("attributes", {}) or {}
+    used = attrs.get("payment_method_used")
+    if used:
+        return str(used).lower()
+    for p in attrs.get("payments") or []:
+        p_attrs = (p or {}).get("attributes", {}) or {}
+        source = p_attrs.get("source") or {}
+        kind = source.get("type") if isinstance(source, dict) else None
+        if kind:
+            return str(kind).lower()
+    return ""
 
 
 def retrieve_payment_intent(payment_intent_id):

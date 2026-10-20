@@ -14,6 +14,8 @@ import {
   FilePlus2,
   ScrollText,
   Star,
+  ExternalLink,
+  AlertCircle,
 } from "lucide-react";
 import { getMeetingWindow } from "../utils/meetingWindow";
 import {
@@ -30,6 +32,8 @@ import {
   getPatientAppointments,
   getCancellationStatus,
   requestCancellation,
+  respondToReschedule,
+  requestRefundReview,
 } from "../api/patientAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -68,12 +72,15 @@ const TABS = [
   { key: "cancelled", label: "Cancelled", Icon: XCircle },
 ];
 
+// Outcomes where no consultation took place; they live under Cancelled.
+const NOT_HELD_STATUSES = ["cancelled", "canceled_refunded", "doctor_no_show", "patient_no_show"];
+
 function getAppointmentTab(a) {
   if (!a) return "upcoming";
   if (a.status === "completed") {
     return "archive";
   }
-  if (a.status === "cancelled" || a.status === "canceled_refunded") {
+  if (NOT_HELD_STATUSES.includes(a.status)) {
     return "cancelled";
   }
   if (a.status === "in_progress" || Boolean(a.meeting_started_at) || a.doctor_in_call) {
@@ -181,12 +188,19 @@ function formatDateTime(when) {
   return when.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-function statusMeta(status, isReschedule, cancellationReason) {
+function statusMeta(status, isReschedule, cancellationReason, rescheduleRequestedBy) {
   switch (status) {
     case "pending_confirmation":
+      if (isReschedule && rescheduleRequestedBy === "doctor") {
+        return { label: "New Time Proposed", bg: "#fef3c7", color: "#b45309" };
+      }
       return isReschedule
         ? { label: "Reschedule Pending", bg: "#fef3c7", color: "#b45309" }
         : { label: "Pending Confirmation", bg: Colors.amberBg, color: Colors.amberText };
+    case "doctor_no_show":
+      return { label: "Doctor No-Show", bg: "#fee2e2", color: Colors.danger };
+    case "patient_no_show":
+      return { label: "Patient No-Show", bg: "#ffedd5", color: "#c2410c" };
     case "confirmed":
       return { label: "Confirmed", bg: Colors.greenTint, color: Colors.green };
     case "rescheduled":
@@ -215,8 +229,8 @@ function statusMeta(status, isReschedule, cancellationReason) {
   }
 }
 
-function StatusBadge({ status, isReschedule, cancellationReason }) {
-  const { label, bg, color } = statusMeta(status, isReschedule, cancellationReason);
+function StatusBadge({ status, isReschedule, cancellationReason, rescheduleRequestedBy }) {
+  const { label, bg, color } = statusMeta(status, isReschedule, cancellationReason, rescheduleRequestedBy);
   return (
     <span
       className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
@@ -225,6 +239,41 @@ function StatusBadge({ status, isReschedule, cancellationReason }) {
       {label}
     </span>
   );
+}
+
+function formatWhen(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : formatDateTime(d);
+}
+
+// One sentence on where this appointment's refund stands, for either side.
+// The review decision (refund_status) and where the money is
+// (refund_disbursement_status) are separate: "approved" only becomes
+// "refunded" once the money has actually gone back.
+function refundSentence(a, isDoctor) {
+  if (!a.refund_status) return "";
+  const amount = formatFee(a.refund_amount, a.currency);
+  if (a.refund_status === "pending") {
+    return isDoctor
+      ? "A refund request is under admin review; this payout stays on hold until it's decided."
+      : "Your refund request is being reviewed by our team.";
+  }
+  if (a.refund_status === "rejected") {
+    return isDoctor ? "The refund request was declined by admin." : "Your refund request was declined.";
+  }
+  switch (a.refund_disbursement_status) {
+    case "refunded":
+      return isDoctor
+        ? `The patient was refunded ${amount}; this consultation won't be paid out.`
+        : `${amount} was refunded to you${a.refund_processed_at ? ` on ${formatWhen(a.refund_processed_at)}` : ""}${a.refund_number ? ` (Refund No. ${a.refund_number})` : ""}.`;
+    case "awaiting_claim":
+      return isDoctor
+        ? "The patient's refund is ready for them to claim."
+        : `Your ${amount} refund is ready. Claim it${a.refund_claim_expires_at ? ` before ${formatWhen(a.refund_claim_expires_at)}` : ""} to choose the bank or e-wallet it goes to.`;
+    default:
+      return isDoctor ? "The patient's refund is being processed." : `Your ${amount} refund is being processed.`;
+  }
 }
 
 // Per-appointment action buttons (Go to Room, Reschedule, Cancel, …). One
@@ -340,6 +389,9 @@ export default function Appointments() {
   const refreshMyData = () => queryClient.invalidateQueries({ queryKey: me });
 
   const [cancelId, setCancelId] = useState(null);
+  // True when the patient is cancelling past the 24-hour window, which is
+  // only allowed as an emergency (refund reviewed by an admin).
+  const [cancelEmergency, setCancelEmergency] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [cancelSaving, setCancelSaving] = useState(false);
@@ -361,6 +413,14 @@ export default function Appointments() {
 
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [rescheduleAppointment, setRescheduleAppointment] = useState(null);
+
+  // Patient: answering a doctor-proposed time, and asking for a refund review
+  // of a no-show / completed session.
+  const [proposalSaving, setProposalSaving] = useState(false);
+  const [reviewRequestId, setReviewRequestId] = useState(null);
+  const [reviewReason, setReviewReason] = useState("");
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState("");
 
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
@@ -384,12 +444,26 @@ export default function Appointments() {
   }, [isDoctor]);
 
   const explainRoomUnavailable = (a) => {
+    if (a.status === "pending_confirmation" && a.is_reschedule && a.reschedule_requested_by === "doctor") {
+      return {
+        title: "New time proposed",
+        message: isDoctor
+          ? "You proposed a new time. The room opens again once the patient accepts it."
+          : "Your doctor proposed a new time. Accept or decline it below; the room opens once the time is settled.",
+      };
+    }
     if (a.status === "pending_confirmation") {
       return {
         title: "Awaiting Doctor Confirmation",
         message: a.is_reschedule
           ? "Your reschedule request is currently awaiting review by the doctor. The room will be available once accepted."
           : "You cannot access the consultation room until your doctor has accepted the appointment request.",
+      };
+    }
+    if (a.status === "doctor_no_show" || a.status === "patient_no_show") {
+      return {
+        title: "Consultation missed",
+        message: "This consultation didn't take place, so its room is no longer available.",
       };
     }
     if (a.status === "cancellation_requested") {
@@ -446,16 +520,52 @@ export default function Appointments() {
     refreshMyData();
   };
 
-  const openCancel = (appointmentId) => {
+  const openCancel = (appointmentId, emergency = false) => {
     setCancelId(appointmentId);
+    setCancelEmergency(emergency);
     setCancelReason("");
     setCancelError("");
   };
 
   const closeCancel = () => {
     setCancelId(null);
+    setCancelEmergency(false);
     setCancelReason("");
     setCancelError("");
+  };
+
+  const handleProposalResponse = async (appointmentId, decision) => {
+    if (
+      decision === "reject" &&
+      !window.confirm("Decline the new time? The appointment will be cancelled and you'll be refunded in full.")
+    ) {
+      return;
+    }
+    setProposalSaving(true);
+    try {
+      const updated = await respondToReschedule(appointmentId, { decision });
+      handleStatusChange(updated);
+    } catch (err) {
+      alert(err.message || "Failed to answer the proposed time.");
+    } finally {
+      setProposalSaving(false);
+    }
+  };
+
+  const submitReviewRequest = async (e, appointmentId) => {
+    e.preventDefault();
+    setReviewSaving(true);
+    setReviewError("");
+    try {
+      const updated = await requestRefundReview(appointmentId, { reason: reviewReason.trim() });
+      handleStatusChange(updated);
+      setReviewRequestId(null);
+      setReviewReason("");
+    } catch (err) {
+      setReviewError(err.message);
+    } finally {
+      setReviewSaving(false);
+    }
   };
 
   const handleDoctorAccept = async (appointmentId) => {
@@ -533,8 +643,12 @@ export default function Appointments() {
     setCancelError("");
     try {
       if (!isDoctor && appointment.status === "confirmed") {
-        // Step 3 Branch 2: Patient Requests Cancellation -> moves to CANCELLATION_REQUESTED
-        const updated = await requestCancellation(appointment.id, { reason: cancelReason.trim() });
+        // Inside the window: cancelled and refunded at once. Past it, only as
+        // an emergency, with the refund reviewed by an admin.
+        const updated = await requestCancellation(appointment.id, {
+          reason: cancelReason.trim(),
+          emergency: cancelEmergency,
+        });
         handleStatusChange(updated);
       } else {
         const updated = await updateAppointmentStatus(appointment.id, {
@@ -565,7 +679,7 @@ export default function Appointments() {
               ? (isDoctor ? "Consultations booked beyond the current week." : "Appointments booked beyond the current week.")
               : view === "archive"
               ? "Finished consultations — view past conversations, read-only."
-              : "Cancelled and refunded consultations."}
+              : "Cancelled, refunded and missed consultations."}
           </p>
         </div>
 
@@ -648,6 +762,14 @@ export default function Appointments() {
                 : ["confirmed", "in_progress"].includes(a.status);
               const isCancelling = cancelId === a.id;
               const otherOnline = isOtherPartyOnline(a);
+              // Past the window a confirmed booking can still be cancelled as
+              // an emergency (not counted against the monthly limit).
+              const canEmergencyCancel = !isDoctor && a.status === "confirmed" && isPast(cancelDeadline);
+              const canDoctorPropose = isDoctor && a.status === "confirmed" && !checkStartingSoonOrLive(a).isLive;
+              const isDoctorProposal = a.status === "pending_confirmation" && a.is_reschedule && a.reschedule_requested_by === "doctor";
+              const canAskReview = !isDoctor && Boolean(a.refund_review_available_until);
+              const showRefundBadge =
+                Boolean(a.refund_status) || ((a.status === "cancelled" || a.status === "canceled_refunded") && a.is_paid);
               return (
                 <div
                   key={a.id}
@@ -708,17 +830,13 @@ export default function Appointments() {
                         status={a.status}
                         isReschedule={a.is_reschedule}
                         cancellationReason={a.cancellation_reason}
+                        rescheduleRequestedBy={a.reschedule_requested_by}
                       />
-                      {(a.status === "cancelled" || a.status === "canceled_refunded") && (a.is_paid || a.refund_status || a.status === "canceled_refunded") && (
+                      {showRefundBadge && (
                         <RefundStatusBadge
-                          status={
-                            a.refund_status
-                              ? a.refund_status
-                              : a.status === "canceled_refunded"
-                              ? "approved"
-                              : a.is_paid
-                              ? "pending"
-                              : null
+                          status={a.refund_status || (a.status === "canceled_refunded" ? "approved" : "pending")}
+                          disbursement={
+                            a.refund_disbursement_status || (a.status === "canceled_refunded" ? "refunded" : undefined)
                           }
                         />
                       )}
@@ -774,6 +892,44 @@ export default function Appointments() {
                             </button>
                           )}
 
+                          {canDoctorPropose && (
+                            <button
+                              type="button"
+                              onClick={() => setRescheduleAppointment({ ...a, asDoctor: true })}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.teal}`}
+                            >
+                              <CalendarClock size={14} />
+                              Propose New Time
+                            </button>
+                          )}
+
+                          {!isDoctor && a.refund_claim_link && (
+                            <a
+                              href={a.refund_claim_link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.primary}`}
+                            >
+                              <ExternalLink size={14} />
+                              Claim Refund
+                            </a>
+                          )}
+
+                          {canAskReview && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReviewRequestId(reviewRequestId === a.id ? null : a.id);
+                                setReviewReason("");
+                                setReviewError("");
+                              }}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.amber}`}
+                            >
+                              <AlertCircle size={14} />
+                              {reviewRequestId === a.id ? "Never Mind" : "Ask for Review"}
+                            </button>
+                          )}
+
                           {canCancel && (
                             <button
                               type="button"
@@ -784,7 +940,7 @@ export default function Appointments() {
                               {isCancelling ? "Never Mind" : "Cancel"}
                             </button>
                           )}
-                          {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancellationBlocked && (
+                          {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancellationBlocked && !canEmergencyCancel && (
                             <button
                               type="button"
                               disabled
@@ -795,7 +951,18 @@ export default function Appointments() {
                               Cancel (Limit Reached)
                             </button>
                           )}
-                          {!isDoctor && ["confirmed", "pending_confirmation"].includes(a.status) && cancelWindowClosed && (
+                          {canEmergencyCancel && (
+                            <button
+                              type="button"
+                              onClick={() => (isCancelling ? closeCancel() : openCancel(a.id, true))}
+                              title={`The ${cancellationStatus?.window_hours ?? CANCEL_WINDOW_HOURS}-hour cancellation window has closed. You can still cancel for an emergency; our team reviews the refund.`}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.danger}`}
+                            >
+                              <XCircle size={14} />
+                              {isCancelling ? "Never Mind" : "Emergency Cancel"}
+                            </button>
+                          )}
+                          {!isDoctor && a.status === "pending_confirmation" && cancelWindowClosed && (
                             <button
                               type="button"
                               disabled
@@ -853,7 +1020,7 @@ export default function Appointments() {
                     <div data-guide="appointment-request" className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
-                        <p className="text-amber-700 text-[0.6875rem] mt-0.5">Unreviewed requests automatically expire after 24 hours (refund pending admin review).</p>
+                        <p className="text-amber-700 text-[0.6875rem] mt-0.5">Unreviewed requests expire after 24 hours, and the patient is refunded automatically.</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -886,7 +1053,7 @@ export default function Appointments() {
                         placeholder="e.g. Schedule full, doctor unavailable..."
                         className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-400"
                       />
-                      <p className="text-[0.6875rem] text-red-700 mt-1">Declining creates a refund request for admin review.</p>
+                      <p className="text-[0.6875rem] text-red-700 mt-1">Declining refunds the patient in full automatically.</p>
                       <div className="mt-2.5 flex justify-end gap-2">
                         <button type="button" onClick={() => { setRejectId(null); setRejectReason(""); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600">
                           Cancel
@@ -901,12 +1068,56 @@ export default function Appointments() {
                   {/* Step 2 Patient: Initial Booking Pending Confirmation Notice */}
                   {!isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
-                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If not confirmed within 24 hours, the request will expire and a refund request will be submitted for admin review.
+                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If it isn't confirmed within 24 hours (or before the appointment time), it's cancelled and you're refunded in full automatically.
+                    </div>
+                  )}
+
+                  {/* Doctor-proposed time: waiting for the patient */}
+                  {isDoctor && isDoctorProposal && (
+                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
+                      <span className="font-semibold text-amber-950">New Time Proposed:</span> You asked to move this consultation to{" "}
+                      <strong>{formatShortDate(a.reschedule_date)} at {formatTime(a.reschedule_time)}</strong>. Waiting for the patient to accept or decline (declining refunds them in full).
+                    </div>
+                  )}
+
+                  {/* Doctor-proposed time: the patient answers */}
+                  {!isDoctor && isDoctorProposal && (
+                    <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-950 sm:basis-full">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-amber-900">Your doctor proposed a new time:</span>{" "}
+                          <strong>{formatShortDate(a.reschedule_date)} at {formatTime(a.reschedule_time)}</strong>
+                          <span className="text-slate-600 text-[0.6875rem] block mt-0.5">
+                            Original slot: {formatShortDate(a.schedule_date)} at {formatTime(a.schedule_time)}. Declining cancels the booking with a full refund.
+                          </span>
+                          {a.reschedule_reason && (
+                            <p className="text-slate-700 italic text-[0.6875rem] mt-1">Note: "{a.reschedule_reason}"</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={proposalSaving}
+                            onClick={() => handleProposalResponse(a.id, "accept")}
+                            className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
+                          >
+                            {proposalSaving ? "Saving…" : "Accept New Time"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={proposalSaving}
+                            onClick={() => handleProposalResponse(a.id, "reject")}
+                            className="rounded-lg border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Decline & Refund
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
 
                   {/* Step 3 Branch 1 Doctor: Reschedule Request Review */}
-                  {isDoctor && a.status === "pending_confirmation" && a.is_reschedule && (
+                  {isDoctor && a.status === "pending_confirmation" && a.is_reschedule && !isDoctorProposal && (
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-950 sm:basis-full space-y-2">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
@@ -966,11 +1177,11 @@ export default function Appointments() {
                   )}
 
                   {/* Step 3 Branch 1 Patient: Reschedule Request in Review */}
-                  {!isDoctor && a.status === "pending_confirmation" && a.is_reschedule && (
+                  {!isDoctor && a.status === "pending_confirmation" && a.is_reschedule && !isDoctorProposal && (
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
                       <span className="font-semibold text-amber-950">Reschedule Pending Doctor Review:</span> You requested to move this consultation to{" "}
                       <strong>{formatShortDate(a.reschedule_date)} at {formatTime(a.reschedule_time)}</strong>.
-                      Your original booking on {formatShortDate(a.schedule_date)} at {formatTime(a.schedule_time)} remains confirmed until the doctor accepts.
+                      Your original booking on {formatShortDate(a.schedule_date)} at {formatTime(a.schedule_time)} remains confirmed until the doctor accepts; if they don't answer by then, the original time stands.
                     </div>
                   )}
 
@@ -1033,27 +1244,89 @@ export default function Appointments() {
                   {/* Step 3 Branch 2 Patient: Cancellation Requested Notice */}
                   {!isDoctor && a.status === "cancellation_requested" && (
                     <div className="w-full rounded-xl bg-slate-100 border border-slate-200 p-3 text-xs text-slate-700 sm:basis-full">
-                      <span className="font-semibold text-slate-800">Cancellation Requested:</span> Your request has been sent to the doctor. Once approved, a refund request will be submitted for admin review.
+                      <span className="font-semibold text-slate-800">Cancellation Requested:</span> Your request has been sent to the doctor. Once approved, you're refunded in full automatically.
                     </div>
                   )}
 
-                  {/* Status: Cancelled or Canceled & Refunded Notice */}
-                  {(a.status === "cancelled" || a.status === "canceled_refunded") && (
+                  {/* Outcome notice: cancelled, refunded or missed */}
+                  {NOT_HELD_STATUSES.includes(a.status) && (
                     <div className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 sm:basis-full">
                       <span className="font-semibold text-slate-700">
-                        {a.status === "canceled_refunded" ? "Cancelled & Refunded:" : "Cancelled:"}
+                        {a.status === "doctor_no_show"
+                          ? "Doctor didn't join:"
+                          : a.status === "patient_no_show"
+                          ? "Patient didn't join:"
+                          : a.status === "canceled_refunded"
+                          ? "Cancelled & Refunded:"
+                          : "Cancelled:"}
                       </span>{" "}
-                      {a.status === "canceled_refunded"
-                        ? "This appointment was cancelled and a full refund was released back to the payment account."
-                        : a.refund_status === "pending"
-                        ? "This appointment was cancelled. Refund request is currently pending admin approval."
-                        : a.refund_status === "rejected"
-                        ? "This appointment was cancelled. Refund request was declined by admin."
-                        : "This appointment was cancelled."}
-                      {a.cancellation_reason && (
+                      {a.status === "doctor_no_show"
+                        ? isDoctor
+                          ? "This session wasn't started within the grace period, so the patient was refunded in full."
+                          : "Your doctor didn't start this session in time, so you're refunded in full automatically."
+                        : a.status === "patient_no_show"
+                        ? isDoctor
+                          ? "The patient never joined. No refund is due; your payout is released after the review window."
+                          : `You didn't join this consultation, so the fee isn't refundable.${
+                              a.refund_review_available_until
+                                ? ` If you had an emergency or a technical problem, ask for a review before ${formatWhen(a.refund_review_available_until)}.`
+                                : ""
+                            }`
+                        : a.cancelled_by
+                        ? `Cancelled by the ${a.cancelled_by === "system" ? "system" : a.cancelled_by}.`
+                        : "This appointment was cancelled."}{" "}
+                      {refundSentence(a, isDoctor)}
+                      {a.cancellation_reason && a.status !== "doctor_no_show" && (
                         <span className="block text-[0.6875rem] text-slate-500 mt-0.5">Reason: {a.cancellation_reason}</span>
                       )}
                     </div>
+                  )}
+
+                  {/* Completed session with a review requested */}
+                  {a.status === "completed" && a.refund_status && (
+                    <div className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 sm:basis-full">
+                      {refundSentence(a, isDoctor)}
+                    </div>
+                  )}
+
+                  {reviewRequestId === a.id && (
+                    <form
+                      onSubmit={(e) => submitReviewRequest(e, a.id)}
+                      className="w-full rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-sm sm:basis-full"
+                    >
+                      <label className="block text-xs font-medium text-slate-700">
+                        {a.status === "patient_no_show" ? "Why couldn't you join?" : "What went wrong with the session?"}
+                      </label>
+                      <textarea
+                        value={reviewReason}
+                        onChange={(e) => setReviewReason(e.target.value)}
+                        required
+                        autoFocus
+                        rows={2}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        placeholder="e.g. Hospital emergency, the call wouldn't connect"
+                      />
+                      <p className="mt-1 text-[0.6875rem] text-slate-500">
+                        Our team reviews your request and decides on a refund. The doctor's payout is on hold until then.
+                      </p>
+                      {reviewError && <p className="mt-2 text-xs text-red-600">{reviewError}</p>}
+                      <div className="mt-3 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setReviewRequestId(null)}
+                          className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={reviewSaving}
+                          className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:opacity-60"
+                        >
+                          {reviewSaving ? "Sending…" : "Send for Review"}
+                        </button>
+                      </div>
+                    </form>
                   )}
 
                   {isCancelling && (
@@ -1062,7 +1335,7 @@ export default function Appointments() {
                       className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm sm:basis-full"
                     >
                       <label className="block text-xs font-medium text-slate-700">
-                        Reason for cancellation {!isDoctor && a.status === "confirmed" ? "request" : ""}
+                        {cancelEmergency ? "What's the emergency?" : "Reason for cancellation"}
                       </label>
                       <input
                         value={cancelReason}
@@ -1072,16 +1345,15 @@ export default function Appointments() {
                         className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                         placeholder="e.g. Patient schedule conflict, personal emergency"
                       />
-                      {!isDoctor && a.status === "confirmed" && (
-                        <p className="mt-1 text-[0.6875rem] text-slate-500">
-                          Submitting this request will send it to the doctor to approve cancellation and submit a refund request for admin review.
-                        </p>
-                      )}
-                      {!isDoctor && a.is_paid && a.status !== "confirmed" && (
-                        <p className="mt-1.5 text-xs text-slate-500">
-                          Cancelling this paid appointment will submit a refund request for admin approval.
-                        </p>
-                      )}
+                      <p className="mt-1 text-[0.6875rem] text-slate-500">
+                        {isDoctor
+                          ? "The patient is refunded in full automatically."
+                          : cancelEmergency
+                          ? "The cancellation window has closed, so our team reviews emergency cancellations before refunding. Add any details that help (e.g. hospital admission)."
+                          : a.is_paid
+                          ? "You're cancelling within your cancellation window, so you're refunded in full automatically."
+                          : "This booking will be cancelled."}
+                      </p>
                       {cancelError && <p className="mt-2 text-xs text-red-600">{cancelError}</p>}
                       <div className="mt-3.5 flex justify-end gap-2">
                         <button
@@ -1098,8 +1370,8 @@ export default function Appointments() {
                         >
                           {cancelSaving
                             ? "Submitting…"
-                            : !isDoctor && a.status === "confirmed"
-                            ? "Request Cancellation & Refund"
+                            : cancelEmergency
+                            ? "Cancel & Request Refund Review"
                             : "Confirm Cancellation"}
                         </button>
                       </div>
@@ -1186,10 +1458,13 @@ export default function Appointments() {
         open={!!rescheduleAppointment}
         appointment={rescheduleAppointment}
         doctorName={
-          rescheduleAppointment && doctorsById[rescheduleAppointment.doctor_id]
+          rescheduleAppointment?.asDoctor
+            ? `Patient: ${rescheduleAppointment.patient_first_name} ${rescheduleAppointment.patient_last_name}`.trim()
+            : rescheduleAppointment && doctorsById[rescheduleAppointment.doctor_id]
             ? `Dr. ${doctorsById[rescheduleAppointment.doctor_id].first_name} ${doctorsById[rescheduleAppointment.doctor_id].last_name}`.trim()
             : ""
         }
+        asDoctor={Boolean(rescheduleAppointment?.asDoctor)}
         onClose={() => setRescheduleAppointment(null)}
         onSuccess={(updated) => {
           handleStatusChange(updated);

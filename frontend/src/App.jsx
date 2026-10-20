@@ -76,6 +76,7 @@ import Appointments from "./pages/Appointments";
 import Room from "./pages/Room";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentCancel from "./pages/PaymentCancel";
+import PaymentSimulate from "./pages/PaymentSimulate";
 import Notifications from "./pages/Notifications";
 import Settings from "./pages/Settings";
 import ContactUs from "./pages/ContactUs";
@@ -122,6 +123,7 @@ function activeNavKey(pathname) {
     if (["/doctor-dashboard", "/patient-dashboard", "/patient-booking"].includes(pathname) || pathname.startsWith("/payment/")) return "dashboard";
     if (pathname === "/appointments") return "appointments";
     if (pathname === "/notifications") return "alerts";
+    if (pathname === "/settings") return "settings";
     if (pathname === "/patient-records" || pathname.startsWith("/emr/")) return "records";
     if (["/doctor-profile", "/doctor-schedule", "/patient-profile"].includes(pathname)) return "profile";
     return undefined;
@@ -192,6 +194,7 @@ function App  () {
                 <Route path="/appointments" element={<Appointments/>}/>
                 <Route path="/payment/success" element={<PaymentSuccess/>}/>
                 <Route path="/payment/cancel" element={<PaymentCancel/>}/>
+                <Route path="/payment/simulate" element={<PaymentSimulate/>}/>
                 <Route path="/notifications" element={<Notifications/>}/>
                 <Route path="/patient-overview" element={<PatientOverviewRoute/>}/>
                 <Route path="/find-doctors" element={<PatientDoctors/>}/>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, X, User, Stethoscope, Calendar, Banknote, Ban, Landmark, CreditCard, MessageSquareText } from "lucide-react";
+import { Check, X, User, Stethoscope, Calendar, Banknote, Ban, Landmark, CreditCard, MessageSquareText, Send, RefreshCw, ExternalLink } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getRefundRequestDetail, reviewRefundRequest } from "../api/paymentHandler";
+import { getRefundRequestDetail, reviewRefundRequest, retryRefund, syncRefund, markRefundSent } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
@@ -39,7 +39,7 @@ function formatFee(amount, currency) {
   return currency === "PHP" ? `₱${n}` : `${currency} ${n}`;
 }
 
-const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
+const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System", admin: "Admin" };
 
 // Label for the note the patient/doctor wrote, by what happened. System
 // cancellations have no entry: nobody wrote anything, the stored text is
@@ -49,6 +49,10 @@ const WRITTEN_REASON_LABELS = {
   patient_cancellation_approved: "Patient's cancellation reason",
   doctor_cancelled: "Doctor's cancellation reason",
   doctor_declined: "Doctor's reason for declining",
+  patient_emergency: "Patient's emergency",
+  doctor_reschedule_declined: "Patient's reason for declining the new time",
+  no_show_appeal: "Patient's explanation",
+  session_issue: "Patient's description of the problem",
 };
 
 // The rows of the "Reasons Given" card for this refund.
@@ -98,6 +102,9 @@ export default function AdminRefundDetail() {
 
   const [activeAction, setActiveAction] = useState(null); // null | "rejected"
   const [staffNotes, setStaffNotes] = useState("");
+  // Recording a refund sent outside PayMongo (GCash/bank transfer).
+  const [manualReference, setManualReference] = useState("");
+  const [manualNotes, setManualNotes] = useState("");
   const [modal, setModal] = useState({ open: false });
 
   const load = () => {
@@ -127,12 +134,35 @@ export default function AdminRefundDetail() {
         status: "success",
         title: decision === "approved" ? "Refund approved!" : "Refund declined",
         message: decision === "approved"
-          ? "The refund has been approved. The amount has been deducted from the doctor's earnings, and both patient and doctor have been notified."
+          ? "The refund has been approved and sent. Check the Money Transfer card: if it couldn't go out automatically, send it manually and record the reference."
           : "The refund request was declined. Both patient and doctor have been notified.",
       });
       load();
     } catch (err) {
       setModal({ open: true, status: "error", title: "Could not process refund", message: err.message });
+    }
+  };
+
+  // Retry / check status / mark sent: each returns the updated refund.
+  const runTransferAction = async (title, action) => {
+    setModal({ open: true, status: "loading", title, message: "Please wait a moment." });
+    try {
+      const updated = await action();
+      setRefund(updated);
+      setManualReference("");
+      setManualNotes("");
+      setModal({
+        open: true,
+        status: updated.disbursement_status === "failed" ? "error" : "success",
+        title: updated.disbursement_label,
+        message: updated.disbursement_status === "failed"
+          ? updated.failure_reason || "The refund still couldn't be sent."
+          : updated.disbursement_status === "refunded"
+          ? "The refund is complete and the patient has been notified."
+          : "The refund is on its way.",
+      });
+    } catch (err) {
+      setModal({ open: true, status: "error", title: "Could not update refund", message: err.message });
     }
   };
 
@@ -179,6 +209,7 @@ export default function AdminRefundDetail() {
                 <InfoRow Icon={Stethoscope} label="Doctor" value={`Dr. ${r.doctor_name}`} />
                 <InfoRow Icon={Calendar} label="Scheduled for" value={formatDate(r.schedule_date)} />
                 <InfoRow Icon={Banknote} label="Refund amount" value={formatFee(r.amount, r.currency)} />
+                <InfoRow Icon={Banknote} label="Amount paid" value={formatFee(r.amount_paid, r.currency)} />
                 <InfoRow Icon={Ban} label="Cancelled by" value={CANCELLED_BY_LABELS[r.cancelled_by]} />
                 {/* platform_fee isn't reported by the API yet (no rate set), so it shows a dash. */}
                 <InfoRow Icon={Landmark} label="Platform fee" value={formatFee(r.platform_fee, r.currency)} />
@@ -197,6 +228,40 @@ export default function AdminRefundDetail() {
                 ))}
               </div>
             </div>
+
+            <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+              <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Money Transfer</h3>
+              <div className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                {[
+                  ["Where the money is", r.disbursement_label],
+                  ["Approved", r.status === "pending" ? "Waiting for review" : r.is_automatic ? "Automatically (policy)" : r.reviewed_by_name ? `By ${r.reviewed_by_name}` : "By admin"],
+                  ["Sent via", r.method_label || "—"],
+                  ["Payment mode", r.payment_mode],
+                  ["Receipt No.", r.payment_receipt_number || "—"],
+                  ["Refund No.", r.refund_number || "—"],
+                  ["PayMongo refund ID", r.gateway_refund_id || "—"],
+                  ["Manual reference", r.manual_reference || "—"],
+                  ["Attempts", String(r.attempts ?? 0)],
+                  ["Completed on", formatDateTime(r.processed_at)],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <p className="text-xs" style={{ color: Colors.textMute }}>{label}</p>
+                    <p className="font-medium break-all" style={{ color: Colors.textDark }}>{value || "—"}</p>
+                  </div>
+                ))}
+              </div>
+              {r.claim_link && r.disbursement_status === "awaiting_claim" && (
+                <p className="mt-3 text-xs" style={{ color: Colors.textMute }}>
+                  Waiting for the patient to claim it{r.claim_expires_at ? ` before ${formatDateTime(r.claim_expires_at)}` : ""}.{" "}
+                  <a href={r.claim_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline">
+                    Claim link <ExternalLink size={12} />
+                  </a>
+                </p>
+              )}
+              {r.failure_reason && r.disbursement_status !== "refunded" && (
+                <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{r.failure_reason}</p>
+              )}
+            </div>
           </div>
 
           <div className="space-y-5">
@@ -205,7 +270,7 @@ export default function AdminRefundDetail() {
               <div className="space-y-3">
                 <div>
                   <p className="text-xs" style={{ color: Colors.textMute }}>Status</p>
-                  <div className="mt-1"><RefundStatusBadge status={r.status} /></div>
+                  <div className="mt-1"><RefundStatusBadge status={r.status} disbursement={r.disbursement_status} staff /></div>
                 </div>
                 <div>
                   <p className="text-xs" style={{ color: Colors.textMute }}>Requested On</p>
@@ -290,6 +355,65 @@ export default function AdminRefundDetail() {
                 </div>
               )}
             </div>
+
+            {r.status === "approved" && ["failed", "processing", "awaiting_claim"].includes(r.disbursement_status) && (
+              <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+                <h3 className="mb-3 text-sm font-bold" style={{ color: Colors.textDark }}>Send the Refund</h3>
+                <div className="space-y-2.5">
+                  {r.disbursement_status === "failed" ? (
+                    <button
+                      type="button"
+                      onClick={() => runTransferAction("Retrying through PayMongo…", () => retryRefund(id))}
+                      className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:bg-slate-50"
+                      style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                    >
+                      <RefreshCw size={15} /> Retry through PayMongo
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => runTransferAction("Checking with PayMongo…", () => syncRefund(id))}
+                      className="flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:bg-slate-50"
+                      style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
+                    >
+                      <RefreshCw size={15} /> Check status now
+                    </button>
+                  )}
+                  <div className="border-t pt-3" style={{ borderColor: Colors.cardBorder }}>
+                    <p className="mb-1.5 text-xs" style={{ color: Colors.textMute }}>
+                      Sent it yourself (GCash or bank)? Record the transfer reference to complete the refund.
+                    </p>
+                    <input
+                      value={manualReference}
+                      onChange={(e) => setManualReference(e.target.value)}
+                      placeholder="Reference number"
+                      className="w-full rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                      style={{ borderColor: Colors.cardBorder }}
+                    />
+                    <input
+                      value={manualNotes}
+                      onChange={(e) => setManualNotes(e.target.value)}
+                      placeholder="Notes (optional)"
+                      className="mt-2 w-full rounded-lg border bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                      style={{ borderColor: Colors.cardBorder }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!manualReference.trim()}
+                      onClick={() =>
+                        runTransferAction("Recording manual refund…", () =>
+                          markRefundSent(id, { reference: manualReference.trim(), notes: manualNotes.trim() })
+                        )
+                      }
+                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                      style={{ background: Colors.green }}
+                    >
+                      <Send size={15} /> Mark as Sent
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </main>

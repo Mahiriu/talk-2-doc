@@ -36,6 +36,30 @@ class DoctorRegistrationPrcTests(TestCase):
         resp = self._post_doctor("1234567")
         self.assertEqual(resp.status_code, 200)
 
+    def test_register_doctor_rejects_license_number_already_registered(self):
+        self.assertEqual(self._post_doctor("7654321").status_code, 200)
+        # Same PRC number under a different account/email.
+        resp = self.client.post(
+            "/api/accounts/register/doctor",
+            data={
+                "email": "someone.else@example.com",
+                "password": "Password123!",
+                "first_name": "Jane",
+                "last_name": "Roe",
+                "date_of_birth": "1981-01-01",
+                "phone": "09123456780",
+                "practice_location": "NCR",
+                "license_number": "7654321",
+                "registration_number": "7654321",
+                "registration_date": "2020-01-01",
+                "expiry_date": "2027-01-01",
+                "license_front": license_photo("front.jpg"),
+                "license_back": license_photo("back.jpg"),
+            },
+        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("already registered", resp.json()["detail"])
+
     def test_register_doctor_rejects_over_7_digits_prc(self):
         resp = self._post_doctor("12345678")
         self.assertIn(resp.status_code, (400, 422))

@@ -19,12 +19,14 @@ const Colors = {
 
 const STATUS_OPTIONS = [
   { value: "", label: "All Status" },
-  { value: "pending", label: "Pending" },
+  // Waiting for a decision, or approved but the money couldn't be sent.
+  { value: "needs_action", label: "Needs Action" },
+  { value: "pending", label: "Pending Review" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
 ];
 
-const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System" };
+const CANCELLED_BY_LABELS = { patient: "Patient", doctor: "Doctor", system: "System", admin: "Admin" };
 
 // Date with the time on a second line, to keep the column narrow.
 function DateTimeCell({ iso }) {
@@ -164,28 +166,30 @@ export default function AdminRefunds() {
         </div>
 
         <div data-guide="admin-refund-list" className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[980px] text-left text-sm">
+          <table className="w-full min-w-[1180px] text-left text-sm">
             <thead>
               <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Doctor</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Cancelled By</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Reason</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Requested On</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Amount</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Platform Fee</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Transfer Fee</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Status</th>
+                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Sent Via</th>
                 <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Action</th>
               </tr>
             </thead>
             <tbody className="divide-y" style={{ borderColor: Colors.cardBorder }}>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
+                  <td colSpan={11} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm" style={{ color: "#dc2626" }}>{error}</td>
+                  <td colSpan={11} className="py-12 text-center text-sm" style={{ color: "#dc2626" }}>{error}</td>
                 </tr>
               ) : rows.length ? (
                 rows.map((row) => (
@@ -200,15 +204,27 @@ export default function AdminRefunds() {
                         Dr. {row.doctor_name}
                       </span>
                     </td>
-                    <td className="px-4 py-4 text-slate-600" title={row.reason_label}>
+                    <td className="px-4 py-4 text-slate-600">
                       {CANCELLED_BY_LABELS[row.cancelled_by] ?? "—"}
+                    </td>
+                    <td className="px-4 py-4 text-xs text-slate-600 max-w-[200px]">
+                      <span className="line-clamp-2" title={row.reason_label}>{row.reason_label || "—"}</span>
+                      {row.is_automatic && <span className="mt-0.5 block text-[0.6875rem] text-slate-400">Automatic</span>}
                     </td>
                     <td className="px-4 py-4 text-xs text-slate-500"><DateTimeCell iso={row.requested_at} /></td>
                     <td className="px-4 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
                     {/* platform_fee isn't reported by the API yet (no rate set), so it shows a dash. */}
                     <td className="px-4 py-4 text-slate-600">{formatFee(row.platform_fee, row.currency)}</td>
                     <td className="px-4 py-4 text-slate-600">{formatFee(row.transfer_fee, row.currency)}</td>
-                    <td className="px-4 py-4"><RefundStatusBadge status={row.status} /></td>
+                    <td className="px-4 py-4"><RefundStatusBadge status={row.status} disbursement={row.disbursement_status} staff /></td>
+                    <td className="px-4 py-4 text-xs text-slate-600 max-w-[180px]">
+                      <span className="block">{row.method_label || "—"}</span>
+                      {(row.manual_reference || row.gateway_refund_id) && (
+                        <span className="block truncate font-mono text-[0.6875rem] text-slate-400" title={row.manual_reference || row.gateway_refund_id}>
+                          {row.manual_reference || row.gateway_refund_id}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-4">
                       <Link
                         to={`/admin-refunds/${row.id}`}
@@ -222,7 +238,7 @@ export default function AdminRefunds() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                  <td colSpan={11} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
                     No refund requests found.
                   </td>
                 </tr>

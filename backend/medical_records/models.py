@@ -87,6 +87,82 @@ class Prescription(models.Model):
         return f"{self.medication_name} ({self.dosage}) - EMR# {self.emr_id}"
 
 
+class LabRequest(models.Model):
+    """Laboratory tests a doctor asks the patient to have done, attached to
+    the visit's EMR the same way prescriptions are. `tests` holds codes from
+    medical_records/lab_tests.py; anything not on that list goes in
+    `other_tests`."""
+
+    class Priority(models.TextChoices):
+        ROUTINE = "routine", "Routine"
+        URGENT = "urgent", "Urgent"
+
+    emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="lab_requests")
+    tests = models.JSONField(default=list, blank=True)
+    other_tests = models.CharField(max_length=255, blank=True)
+    # Why the tests are needed (usually the visit's diagnosis or impression).
+    clinical_impression = models.TextField(blank=True)
+    # What the patient should do beforehand, e.g. fasting.
+    preparation = models.TextField(blank=True)
+    priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.ROUTINE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def reference(self):
+        return f"LR-{self.id:06d}" if self.id else ""
+
+    def __str__(self):
+        return f"{self.reference} - EMR# {self.emr_id}"
+
+
+class Referral(models.Model):
+    """A doctor referring the patient to another facility or specialist,
+    attached to the visit's EMR like prescriptions and lab requests. The
+    referring doctor, the patient's details and the doctor's signature come
+    from the EMR and the accounts; this keeps what the doctor writes."""
+
+    class Category(models.TextChoices):
+        OUTPATIENT = "outpatient", "Outpatient"
+        EMERGENCY = "emergency", "Emergency"
+
+    REASONS = {
+        "consultation": "Consultation",
+        "diagnostics": "Diagnostics",
+        "treatment": "Treatment / procedure",
+        "others": "Others",
+    }
+
+    emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="referrals")
+    category = models.CharField(max_length=12, choices=Category.choices, default=Category.OUTPATIENT)
+    # Where the patient is sent.
+    receiving_facility = models.CharField(max_length=200)
+    receiving_doctor = models.CharField(max_length=150, blank=True)
+    receiving_address = models.CharField(max_length=255, blank=True)
+    receiving_contact = models.CharField(max_length=60, blank=True)
+    # Why: codes from REASONS, plus free text.
+    reasons = models.JSONField(default=list, blank=True)
+    reason_details = models.TextField(blank=True)
+    working_impression = models.TextField(blank=True)
+    # Clinical summary for the receiving doctor.
+    chief_complaint = models.TextField(blank=True)
+    clinical_history = models.TextField(blank=True)
+    treatment_given = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def reference(self):
+        return f"RF-{self.id:06d}" if self.id else ""
+
+    def __str__(self):
+        return f"{self.reference} - EMR# {self.emr_id}"
+
+
 class PatientHealthHistory(models.Model):
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="health_histories")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="patient_health_histories")

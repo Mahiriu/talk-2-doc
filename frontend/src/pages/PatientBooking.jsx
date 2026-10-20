@@ -21,7 +21,9 @@ import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
 import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
-import { startCheckout, getDoctorPaymentMethods } from "../api/paymentHandler";
+import { startCheckout, getDoctorPaymentMethods, getFeeQuote } from "../api/paymentHandler";
+import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
+import TestModeBanner from "../components/TestModeBanner";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getPatientHealthHistory, savePatientHealthHistory } from "../api/emrHandler";
 import { isValidPhone } from "../utils/validators";
@@ -94,7 +96,6 @@ const slotKey = (date, time) => `${date}|${time}`;
 
 const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const formatPeso = (amount) => `₱${Number(amount || 0).toLocaleString()}`;
 
 function timeToMinutes(hhmmss) {
   if (!hhmmss) return 0;
@@ -622,6 +623,24 @@ export default function PatientBooking() {
   };
 
   const bookingFee = cheapestRate?.rate_amount ?? 0;
+  const cancellationWindowHours = cancellationStatus?.window_hours ?? 24;
+
+  // Fee and tax lines this booking would be charged, from the backend so
+  // they match the receipt. Until a quote arrives (or if it fails) the plain
+  // consultation fee is shown.
+  const [feeQuote, setFeeQuote] = useState(null);
+  useEffect(() => {
+    if (!cheapestRate?.id) return undefined;
+    let active = true;
+    getFeeQuote(cheapestRate.id)
+      .then((quote) => active && setFeeQuote(quote))
+      .catch(() => active && setFeeQuote(null));
+    return () => {
+      active = false;
+    };
+  }, [cheapestRate?.id]);
+  const feeLines = feeQuote ? buildFeeLines(feeQuote) : [];
+  const checkoutTotal = feeQuote ? feeQuote.total_amount : bookingFee;
 
   const handleBook = async () => {
     if (booking) return;
@@ -1352,32 +1371,52 @@ export default function PatientBooking() {
                 </button>
 
                 <h2 className="text-lg font-bold mb-4">Booking Fees</h2>
+                <TestModeBanner className="mb-4" />
 
                 <div className="rounded-lg border" style={{ borderColor: Colors.panelBorder }}>
-                  <div
-                    className="flex items-center justify-between px-4 py-3 text-sm border-b"
-                    style={{ borderColor: Colors.panelBorder }}
-                  >
-                    <div>
-                      <span>Booking Fee</span>
-                      {cheapestRate?.duration_minutes && (
-                        <span className="ml-1.5 text-xs text-slate-500 font-normal">
-                          ({cheapestRate.duration_minutes}-min consultation)
-                        </span>
-                      )}
-                    </div>
-                    <span>{formatPeso(bookingFee)}</span>
-                  </div>
+                  {(feeLines.length ? feeLines : [{ key: "consultation", label: "Consultation Fee", amount: bookingFee }]).map(
+                    (line) => (
+                      <div
+                        key={line.key}
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm border-b"
+                        style={{ borderColor: Colors.panelBorder }}
+                      >
+                        <div className="min-w-0">
+                          <span>{line.label}</span>
+                          {line.key === "consultation" && cheapestRate?.duration_minutes && (
+                            <span className="ml-1.5 text-xs text-slate-500 font-normal">
+                              ({cheapestRate.duration_minutes}-min consultation)
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0">{formatPesoAmount(line.amount)}</span>
+                      </div>
+                    )
+                  )}
                   <div className="flex items-center justify-between px-4 py-3 text-base font-bold">
                     <span>Total :</span>
-                    <span>{formatPeso(bookingFee)}</span>
+                    <span>{formatPesoAmount(checkoutTotal)}</span>
                   </div>
                 </div>
 
-                <p className="mt-4 text-xs" style={{ color: Colors.muted }}>
-                  Your booking fee will be refunded in full if you cancel the appointment, or if the doctor does not
-                  attend the consultation.
-                </p>
+                <ul className="mt-4 list-disc space-y-1 pl-4 text-xs" style={{ color: Colors.muted }}>
+                  <li>
+                    Full automatic refund if you cancel within {cancellationWindowHours} hours of booking, or if the
+                    doctor declines, cancels, proposes a new time you decline, or doesn&apos;t join the consultation.
+                  </li>
+                  <li>
+                    After {cancellationWindowHours} hours you can only cancel for an emergency; our team reviews the
+                    refund.
+                  </li>
+                  <li>
+                    If you don&apos;t join a consultation your doctor attended, the fee isn&apos;t refunded. You can ask
+                    for a review if you had an emergency or a technical problem.
+                  </li>
+                  <li>
+                    The fee covers the booked session length. Your doctor may run over at no extra charge; a shorter
+                    session isn&apos;t partially refunded.
+                  </li>
+                </ul>
 
                 <div className="mt-8 flex flex-col items-center gap-3">
                   <button
