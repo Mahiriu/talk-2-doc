@@ -227,10 +227,9 @@ export default function LogIn() {
     return (
         <div className="flex min-h-screen w-full flex-col" style={{ background: page_color }}>
 
-      {/* Same page layout and card as PatientRegister.jsx: the Back button and
-          logo in a top bar, the card centred below. On tablets and desktops
-          the card is as tall as the register form's first step (53.5rem), with
-          the log-in form centred inside it. */}
+      {/* Same page layout and card width as PatientRegister.jsx: the Back
+          button and logo in a top bar, the card centred below. The card is
+          only as tall as the log-in form. */}
       <header className="flex items-center gap-3 px-5 py-4 sm:px-7">
         <BackButton />
         <Link to="/">
@@ -239,7 +238,7 @@ export default function LogIn() {
       </header>
 
       <main className="flex flex-1 items-start justify-center overflow-x-hidden px-4 pb-10 sm:items-center">
-      <div className="flex w-full max-w-2xl flex-col justify-center rounded-2xl bg-white px-7 py-8 shadow-xl ring-1 ring-black/5 sm:min-h-[53.5rem] sm:px-9">
+      <div className="w-full max-w-2xl rounded-2xl bg-white px-7 py-7 shadow-xl ring-1 ring-black/5 sm:px-9 sm:py-9">
         <div className="text-center">
              <h1 className="text-3xl font-bold text-gray-900">Log In</h1>
           <p className="mt-1.5 text-sm text-gray-400">

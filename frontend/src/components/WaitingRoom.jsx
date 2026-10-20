@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Video, Stethoscope, Phone, Mail, History, User, FileText } from "lucide-react";
+import { Video, Stethoscope, Phone, Mail, History, FileText, X } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
 import CallStub from "./CallStub";
 import ConnectionTest from "./ConnectionTest";
@@ -116,9 +117,90 @@ function Avatar({ name, photoUrl, size = "h-12 w-12" }) {
   );
 }
 
+// The patient's name, age and gender, then the detail rows. Shown in the
+// Patient Details card on desktops and in its window on phones and tablets.
+function PatientDetailsBody({ patientDetails }) {
+  return (
+    <>
+      <div className="flex items-center gap-3.5 py-4 border-b lg:py-3" style={{ borderColor: Colors.cardBorder }}>
+        <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
+            {patientDetails?.name || "—"}
+          </p>
+          <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-500">
+            <span>{patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}</span>
+            {patientDetails?.gender && <span>· {patientDetails.gender}</span>}
+          </div>
+        </div>
+      </div>
+      <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+        {/* Sex / gender shows under the name above, so it has no row of
+            its own; phone and last consultation share one row from small
+            tablets up. Together this keeps every detail in view on a
+            laptop screen without scrolling the card. */}
+        <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
+        <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:gap-x-4 sm:divide-y-0">
+          <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
+          <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
+        </div>
+        <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
+      </div>
+    </>
+  );
+}
+
+// Phones and tablets: the full Patient Details in a window, opened from the
+// short card above the chat. It fits without scrolling; X, Escape or a tap
+// outside closes it.
+function PatientDetailsModal({ open, patientDetails, onClose }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="t2d-patient-details-title"
+        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl animate-modal-in"
+      >
+        <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: Colors.cardBorder }}>
+          <h2 id="t2d-patient-details-title" className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Patient Details
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close patient details"
+            data-tip="Close"
+            className="t2d-tip flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <PatientDetailsBody patientDetails={patientDetails} />
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Outline button that fills with teal on hover (the app's View buttons).
+const TEAL_HOVER =
+  "transition-colors hover:border-teal-600 hover:bg-teal-600 hover:text-white focus-visible:border-teal-600 focus-visible:bg-teal-600 focus-visible:text-white focus-visible:outline-none";
+
 function DetailRow({ icon: Icon, label, value }) {
   return (
-    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full">
+    <div className="flex items-start gap-3 py-3 min-w-0 max-w-full lg:py-2.5">
       <span
         className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
         style={{ background: Colors.tealTint, color: Colors.teal }}
@@ -198,6 +280,8 @@ export default function WaitingRoom({
   const [callJoined, setCallJoined] = useState(false);
   // The Media / Files / Links window for this conversation.
   const [sharedOpen, setSharedOpen] = useState(false);
+  // Phones and tablets: the full Patient Details window.
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetError, setMeetError] = useState("");
   const [joinNotice, setJoinNotice] = useState(null);
@@ -494,39 +578,42 @@ export default function WaitingRoom({
           filling the rest. Phones and tablets stack them in that order. */}
       <div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
         <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:gap-5">
+        {/* Phones and tablets: a short Patient Details card; View details
+            opens the full details in a window, leaving room for the chat. */}
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl bg-white p-4 shadow-sm lg:hidden" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-11 w-11" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-500">Patient Details</p>
+            <p className="truncate text-sm font-bold" style={{ color: Colors.textDark }}>{patientDetails?.name || "—"}</p>
+            <p className="truncate text-xs text-slate-500">
+              {patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}
+              {patientDetails?.gender ? ` · ${patientDetails.gender}` : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(true)}
+            data-tip="See all details"
+            className={`t2d-tip inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 ${TEAL_HOVER}`}
+          >
+            View details
+          </button>
+        </div>
+
         {/* Patient details panel — always the patient's own info, since that's
-            the context relevant to the visit regardless of who's viewing. */}
-        <div className="t2d-scroll flex min-w-0 max-w-full flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: Colors.cardBorder }}>
+            the context relevant to the visit regardless of who's viewing.
+            Desktops only; see the short card above for phones and tablets. */}
+        <div className="t2d-scroll hidden min-w-0 max-w-full flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:flex lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+          <div className="flex items-center justify-between pb-3 border-b lg:pb-2.5" style={{ borderColor: Colors.cardBorder }}>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Patient Details
             </h2>
           </div>
-          <div className="flex items-center gap-3.5 py-4 border-b" style={{ borderColor: Colors.cardBorder }}>
-            <Avatar name={patientDetails?.name} photoUrl={patientDetails?.photoUrl} size="h-12 w-12" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-base font-bold" style={{ color: Colors.textDark }}>
-                {patientDetails?.name || "—"}
-              </p>
-              <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-500">
-                <span>{patientDetails?.age != null ? `${patientDetails.age} years old` : "Age not on file"}</span>
-                {patientDetails?.gender && <span>· {patientDetails.gender}</span>}
-              </div>
-            </div>
-          </div>
-          <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
-            <DetailRow icon={Stethoscope} label="Reason for visit" value={patientDetails?.reason} />
-            {patientDetails?.gender && (
-              <DetailRow icon={User} label="Sex / Gender" value={patientDetails?.gender} />
-            )}
-            <DetailRow icon={Phone} label="Phone" value={patientDetails?.phone} />
-            <DetailRow icon={Mail} label="Email" value={patientDetails?.email} />
-            <DetailRow icon={History} label="Last consultation" value={formatShortDate(patientDetails?.lastConsultation)} />
-          </div>
+          <PatientDetailsBody patientDetails={patientDetails} />
         </div>
 
           {/* Start / join the meeting: timer, connection test and the button. */}
-            <div className="shrink-0 rounded-2xl bg-white p-5 shadow-sm sm:p-6" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+            <div className="shrink-0 rounded-2xl bg-white p-5 shadow-sm sm:p-6 lg:p-5" style={{ border: `1px solid ${Colors.cardBorder}` }}>
               <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Consultation</h2>
               <div className="mb-2.5">
                 <MeetingTimer
@@ -671,7 +758,7 @@ export default function WaitingRoom({
             </div>
           </div>
 
-          <div ref={scrollRef} className="h-72 grow space-y-2 overflow-y-auto px-4 py-3 sm:h-[22rem] lg:h-auto lg:min-h-[8rem] lg:flex-1">
+          <div ref={scrollRef} className="h-[62dvh] min-h-[20rem] grow space-y-2 overflow-y-auto px-4 py-3 lg:h-auto lg:min-h-[8rem] lg:flex-1">
             {messages.length === 0 ? (
               <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>
                 No messages yet — say hello while you wait.
@@ -766,6 +853,8 @@ export default function WaitingRoom({
           />
         </div>
       )}
+
+      <PatientDetailsModal open={detailsOpen} patientDetails={patientDetails} onClose={() => setDetailsOpen(false)} />
 
       <SharedItemsPanel
         open={sharedOpen}
