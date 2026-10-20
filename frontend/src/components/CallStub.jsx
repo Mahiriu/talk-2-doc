@@ -15,6 +15,7 @@ import {
   SignalHigh,
   SignalLow,
   WifiOff,
+  Clock,
 } from "lucide-react";
 import { getCallToken } from "../api/telehealthHandler";
 import { PresenceLabel } from "./PresenceBadge";
@@ -933,6 +934,39 @@ function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, 
 // LiveKit room as a plain client (see useLiveKitCall) and renders our own
 // tiles/controls via Track.attach() instead of LiveKit's prebuilt UI, so the
 // call keeps the same look as the rest of the app.
+// Heads-up shown to both sides once 2/3 of the booked time has passed (e.g.
+// at minute 20 of a 30-minute session): fades and slides in, stays a few
+// seconds, then fades out. Under the top bar on tablets and desktops; on
+// phones just above the call buttons, clear of the notification pop-ups
+// (ToastNotifications) that take the top there. It floats over the call
+// (fixed, pointer-events off), so nothing on the screen moves.
+const ENDING_SOON_SHOW_MS = 7000;
+const ENDING_SOON_FADE_MS = 600;
+
+function EndingSoonToast({ toast }) {
+  if (!toast) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-28 z-[210] flex justify-center px-4 sm:bottom-auto sm:top-16">
+      <div
+        role="status"
+        aria-live="polite"
+        className={`flex max-w-md items-center gap-3 rounded-2xl bg-white px-4 py-3 text-slate-800 shadow-xl ring-1 ring-teal-200 transition-all ease-out motion-reduce:transition-none ${
+          toast.visible ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0 sm:-translate-y-3"
+        }`}
+        style={{ transitionDuration: `${ENDING_SOON_FADE_MS}ms` }}
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-600">
+          <Clock size={18} />
+        </span>
+        <div className="min-w-0 text-sm">
+          <p className="font-semibold">Session ends in about {toast.minutes} {toast.minutes === 1 ? "minute" : "minutes"}</p>
+          <p className="text-xs text-slate-500">{toast.minutes <= 1 ? "Time to wrap up." : "A good time to start wrapping up."}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CallStub({
   myName,
   otherName,
@@ -965,6 +999,8 @@ export default function CallStub({
 }) {
   const call = useLiveKitCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
+  const [endingSoon, setEndingSoon] = useState(null); // { minutes, visible }
+  const endingSoonShown = useRef(false);
   // *Open is the logical state (drives the toggle button/badge and the
   // in-dock flex share); *Mounted keeps the panel in the DOM slightly
   // longer so its close transition can play before it's removed. Chat and
@@ -1096,6 +1132,12 @@ export default function CallStub({
     scheduleDate && scheduleTime ? getMeetingWindow(scheduleDate, scheduleTime, durationMinutes || 30).end.getTime() : null;
   const msLeft = bookedEnd != null ? bookedEnd - now : null;
   const nextStart = nextAppointmentStart ? new Date(nextAppointmentStart).getTime() : null;
+
+  // The 2/3 mark of the booked time (both sides compute it from the same
+  // schedule, so they see the toast together). Shown once per appointment —
+  // remembered for this browser tab, so a reload doesn't repeat it.
+  const twoThirdsAt = bookedEnd != null ? bookedEnd - ((durationMinutes || 30) * 60_000) / 3 : null;
+  const pastTwoThirds = twoThirdsAt != null && now >= twoThirdsAt;
   const showOverrunWarning =
     isDoctor && nextStart != null && msLeft != null && msLeft <= overrunWarningMinutes * 60_000;
   const noShowReady =
@@ -1109,12 +1151,52 @@ export default function CallStub({
     }
     await handleEnd();
   };
+  useEffect(() => {
+    if (!pastTwoThirds || endingSoonShown.current || bookedEnd == null) return undefined;
+    endingSoonShown.current = true;
+    const key = `t2d-ending-soon-${appointmentId}`;
+    try {
+      if (sessionStorage.getItem(key)) return undefined;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      // storage blocked: show it anyway
+    }
+    const left = bookedEnd - Date.now();
+    if (left <= 0) return undefined; // joined after the booked time: nothing to warn about
+    const minutes = Math.max(1, Math.ceil(left / 60_000));
+    // mount hidden, then fade in on the next frame; fade out; unmount
+    let finished = false;
+    const timers = [
+      setTimeout(() => setEndingSoon({ minutes, visible: false }), 0),
+      setTimeout(() => setEndingSoon({ minutes, visible: true }), 40),
+      setTimeout(() => setEndingSoon((t) => t && { ...t, visible: false }), 40 + ENDING_SOON_SHOW_MS),
+      setTimeout(() => {
+        setEndingSoon(null);
+        finished = true;
+      }, 40 + ENDING_SOON_SHOW_MS + ENDING_SOON_FADE_MS),
+    ];
+    return () => {
+      timers.forEach(clearTimeout);
+      // Cut short (the call screen closed, or React re-ran the effect):
+      // it wasn't really seen, so let it show next time.
+      if (!finished) {
+        endingSoonShown.current = false;
+        try {
+          sessionStorage.removeItem(key);
+        } catch {
+          // storage blocked
+        }
+      }
+    };
+  }, [pastTwoThirds, bookedEnd, appointmentId]);
+
   const dockMounted = chatMounted || scribeMounted;
   const dockVisible = chatOpen || scribeOpen;
   const stacked = chatMounted && scribeMounted;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
+      <EndingSoonToast toast={endingSoon} />
       <div className="flex items-center justify-between px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <button
