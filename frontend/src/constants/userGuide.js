@@ -35,6 +35,7 @@ import {
   Banknote,
   Settings,
   FlaskConical,
+  Send,
 } from "lucide-react";
 
 // Writing rule for everything below: short and plain. One or two sentences
@@ -256,6 +257,28 @@ export const DOCTOR_GUIDE = [
       },
     ],
   },
+  {
+    key: "referrals",
+    Icon: Send,
+    title: "Referrals",
+    summary: "Send a patient to another hospital, clinic or specialist.",
+    steps: [
+      {
+        route: "/patient-records",
+        target: ["emr-view-details", "emr-list"],
+        title: "Referrals",
+        body: "Open a patient's EMR, go to Referrals, and press Refer Patient.",
+        items: [
+          ["Refer to", "Type the hospital, clinic or specialist. The rest is optional."],
+          ["Reason", "Choose Outpatient or Emergency, and tick what it's for."],
+          ["Clinical summary", "Filled in from the EMR. Add vital signs or findings if you like."],
+          ["Send to patient", "They're notified and can download it under My Records › Referrals."],
+        ],
+        note: "Save the EMR first. The patient's details are added for you.",
+        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+      },
+    ],
+  },
 ];
 
 export const PATIENT_GUIDE = [
@@ -387,6 +410,7 @@ export const PATIENT_GUIDE = [
           ["Notes", "Your doctor's diagnosis and notes for each visit."],
           ["My Doctor", "The doctors you have seen."],
           ["Lab Requests", "Tests your doctor asked for, with how to prepare. Download one to bring to the laboratory."],
+          ["Referrals", "Where your doctor sent you, and why. Download the form to bring with you."],
         ],
         note: "Your newest notes also show under Latest from your doctors on your dashboard.",
       },

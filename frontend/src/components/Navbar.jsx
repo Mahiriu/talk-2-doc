@@ -12,6 +12,7 @@ import {
   NotebookPen,
   Settings,
   FlaskConical,
+  Send,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getCurrentUser, isAuthenticated } from "../api/authService";
@@ -70,6 +71,7 @@ const PATIENT_RECORD_ITEMS = [
   { key: "records-prescription", tab: "prescription", label: "Prescription", Icon: Pill, to: "/patient-profile?tab=prescription" },
   { key: "records-notes", tab: "notes", label: "Notes", Icon: NotebookPen, to: "/patient-profile?tab=notes" },
   { key: "records-labs", tab: "labs", label: "Lab Requests", Icon: FlaskConical, to: "/patient-profile?tab=labs" },
+  { key: "records-referrals", tab: "referrals", label: "Referrals", Icon: Send, to: "/patient-profile?tab=referrals" },
 ];
 
 // `tip` is the tooltip: these links already show their name, so it says

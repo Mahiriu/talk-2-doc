@@ -19,6 +19,7 @@ import {
   Loader2,
   ChevronDown,
   FlaskConical,
+  Send,
 } from "lucide-react";
 
 import { getCurrentUser, saveUser } from "../api/authService";
@@ -26,7 +27,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
-import { listMyEmr, listPrescriptions, listMyLabRequests } from "../api/emrHandler";
+import { listMyEmr, listPrescriptions, listMyLabRequests, listMyReferrals } from "../api/emrHandler";
 import {
   getMyPatientProfile,
   updateMyPatientProfile,
@@ -34,6 +35,7 @@ import {
 } from "../api/patientProfileHandler";
 import { downloadEmrPdf } from "../utils/emrPdf";
 import { downloadLabRequestPdf } from "../utils/labRequestPdf";
+import { downloadReferralPdf } from "../utils/referralPdf";
 import { labTestLabel } from "../constants/labTests";
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import DatePicker from "../components/DatePicker";
@@ -60,6 +62,7 @@ const TABS = [
   { key: "prescription", label: "Prescription" },
   { key: "notes", label: "Notes" },
   { key: "labs", label: "Lab Requests" },
+  { key: "referrals", label: "Referrals" },
 ];
 
 // One profile tab: a rounded pill with even padding and centered text, so its
@@ -415,6 +418,61 @@ function LabRequestRow({ lab, onDownload, downloading = false }) {
       {lab.doctor_name && (
         <p className="text-xs font-medium" style={{ color: Colors.blue }}>
           From: {lab.doctor_name}
+        </p>
+      )}
+      {onDownload && <div className="border-t pt-2.5 sm:hidden" style={{ borderColor: Colors.cardBorder }}>{downloadButton(true)}</div>}
+    </div>
+  );
+}
+
+// One referral: where to go and why, who referred, and the form to bring.
+function ReferralRow({ referral, onDownload, downloading = false }) {
+  const emergency = referral.category === "emergency";
+  const downloadButton = (full) => (
+    <button
+      type="button"
+      onClick={onDownload}
+      disabled={downloading}
+      aria-label="Download referral"
+      className={`${full ? "flex w-full justify-center rounded-xl py-2.5" : "hidden rounded-full px-3 py-1.5 sm:inline-flex"} items-center gap-1.5 border text-xs font-semibold shadow-2xs transition hover:bg-slate-50 disabled:opacity-50`}
+      style={{ borderColor: Colors.cardBorder, color: Colors.textDark, background: "#fff" }}
+    >
+      {downloading ? <Loader2 size={13} className="animate-spin text-emerald-600" /> : <Download size={13} className="text-emerald-600" />}
+      <span>{downloading ? "Preparing PDF…" : "Download PDF"}</span>
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-2.5 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <Send size={16} />
+          </span>
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold" style={{ color: Colors.textDark }}>
+              {referral.receiving_facility}
+              {emergency && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-red-600">Emergency</span>}
+            </p>
+            <p className="text-xs" style={{ color: Colors.textMute }}>
+              {referral.reference} · {new Date(referral.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </p>
+          </div>
+        </div>
+        {onDownload && downloadButton(false)}
+      </div>
+      <div className="space-y-1">
+        <DetailLine label="See" value={referral.receiving_doctor} />
+        <DetailLine label="Address" value={referral.receiving_address} />
+        <DetailLine label="Contact" value={referral.receiving_contact} />
+        <DetailLine label="Referred for" value={referral.reason_labels.join(", ")} />
+        <DetailLine label="Details" value={referral.reason_details} />
+      </div>
+      {emergency && (
+        <p className="text-xs font-semibold text-red-600">Please go as soon as possible, and bring this form.</p>
+      )}
+      {referral.doctor_name && (
+        <p className="text-xs font-medium" style={{ color: Colors.blue }}>
+          From: {referral.doctor_name}
         </p>
       )}
       {onDownload && <div className="border-t pt-2.5 sm:hidden" style={{ borderColor: Colors.cardBorder }}>{downloadButton(true)}</div>}
@@ -832,6 +890,8 @@ export default function PatientProfile() {
   const [loadingPrescriptions, setLoadingPrescriptions] = useState(true);
   const [labRequests, setLabRequests] = useState([]);
   const [loadingLabs, setLoadingLabs] = useState(true);
+  const [referrals, setReferrals] = useState([]);
+  const [loadingReferrals, setLoadingReferrals] = useState(true);
 
   const [doctorsById, setDoctorsById] = useState({});
   const [loadingDoctors, setLoadingDoctors] = useState(true);
@@ -862,6 +922,23 @@ export default function PatientProfile() {
       })
       .finally(() => {
         if (active) setLoadingAppt(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listMyReferrals()
+      .then((data) => {
+        if (active) setReferrals(data ?? []);
+      })
+      .catch(() => {
+        if (active) setReferrals([]);
+      })
+      .finally(() => {
+        if (active) setLoadingReferrals(false);
       });
     return () => {
       active = false;
@@ -1048,6 +1125,25 @@ export default function PatientProfile() {
         .toLowerCase()
         .includes(q)
   );
+  const filteredReferrals = referrals.filter(
+    (r) =>
+      !q ||
+      [r.reference, r.doctor_name, r.receiving_facility, r.receiving_doctor, r.reason_details, ...r.reason_labels]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+  );
+  const [downloadingReferralId, setDownloadingReferralId] = useState(null);
+  const handleDownloadReferral = async (referral) => {
+    setDownloadingReferralId(referral.id);
+    try {
+      await downloadReferralPdf(referral);
+    } catch (err) {
+      console.error("Could not download referral PDF:", err);
+    } finally {
+      setDownloadingReferralId(null);
+    }
+  };
   const [downloadingLabId, setDownloadingLabId] = useState(null);
   const handleDownloadLab = async (lab) => {
     setDownloadingLabId(lab.id);
@@ -1271,6 +1367,30 @@ export default function PatientProfile() {
                   ))
                 ) : (
                   <EmptyPanelState message="You don't have any lab requests yet. When a doctor asks for lab tests, they'll appear here." />
+                )}
+              </ListPanel>
+            )}
+
+            {tab === "referrals" && (
+              <ListPanel
+                title="Referrals"
+                search={search}
+                onSearch={(e) => setSearch(e.target.value)}
+                isEmpty={!loadingReferrals && filteredReferrals.length === 0}
+              >
+                {loadingReferrals ? (
+                  <PanelLoading />
+                ) : filteredReferrals.length ? (
+                  filteredReferrals.map((r) => (
+                    <ReferralRow
+                      key={r.id}
+                      referral={r}
+                      onDownload={() => handleDownloadReferral(r)}
+                      downloading={downloadingReferralId === r.id}
+                    />
+                  ))
+                ) : (
+                  <EmptyPanelState message="You don't have any referrals yet. When a doctor refers you to another facility or specialist, it'll appear here." />
                 )}
               </ListPanel>
             )}

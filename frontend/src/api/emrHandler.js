@@ -188,3 +188,45 @@ export const deleteLabRequest = async (labRequestId) => {
     throw new Error(extractError(error), { cause: error });
   }
 };
+
+// ---- Referrals (sending the patient to another facility or specialist) ----
+
+// POST a referral on one of the doctor's EMRs (see ReferralCreateSchema).
+export const addReferral = async (emrId, data) => {
+  try {
+    const { data: referral } = await api.post(`/medical-records/emr/${emrId}/referrals`, data);
+    return referral;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET the referrals attached to one EMR (doctor or that EMR's patient).
+export const listReferrals = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}/referrals`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET every referral of the logged-in user, newest first.
+export const listMyReferrals = async () => {
+  try {
+    const { data } = await api.get("/medical-records/me/referrals");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// DELETE a referral — doctor-only.
+export const deleteReferral = async (referralId) => {
+  try {
+    const { data } = await api.delete(`/medical-records/referrals/${referralId}`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};

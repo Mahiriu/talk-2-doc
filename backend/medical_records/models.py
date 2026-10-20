@@ -118,6 +118,54 @@ class LabRequest(models.Model):
         return f"{self.reference} - EMR# {self.emr_id}"
 
 
+class Referral(models.Model):
+    """A doctor referring the patient to another facility or specialist,
+    attached to the visit's EMR like prescriptions and lab requests. The
+    referring doctor, the patient's details and the doctor's signature come
+    from the EMR and the accounts; this keeps what the doctor writes."""
+
+    class Category(models.TextChoices):
+        OUTPATIENT = "outpatient", "Outpatient"
+        EMERGENCY = "emergency", "Emergency"
+
+    REASONS = {
+        "consultation": "Consultation",
+        "diagnostics": "Diagnostics",
+        "treatment": "Treatment / procedure",
+        "others": "Others",
+    }
+
+    emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="referrals")
+    category = models.CharField(max_length=12, choices=Category.choices, default=Category.OUTPATIENT)
+    # Where the patient is sent.
+    receiving_facility = models.CharField(max_length=200)
+    receiving_doctor = models.CharField(max_length=150, blank=True)
+    receiving_address = models.CharField(max_length=255, blank=True)
+    receiving_contact = models.CharField(max_length=60, blank=True)
+    # Why: codes from REASONS, plus free text.
+    reasons = models.JSONField(default=list, blank=True)
+    reason_details = models.TextField(blank=True)
+    working_impression = models.TextField(blank=True)
+    # Clinical summary for the receiving doctor.
+    chief_complaint = models.TextField(blank=True)
+    clinical_history = models.TextField(blank=True)
+    # {"bp", "hr", "rr", "o2", "temp", "weight"} — each optional text.
+    vital_signs = models.JSONField(default=dict, blank=True)
+    findings = models.TextField(blank=True)
+    treatment_given = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def reference(self):
+        return f"RF-{self.id:06d}" if self.id else ""
+
+    def __str__(self):
+        return f"{self.reference} - EMR# {self.emr_id}"
+
+
 class PatientHealthHistory(models.Model):
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="health_histories")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="patient_health_histories")

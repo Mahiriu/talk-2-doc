@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import SignatureCanvas from "react-signature-canvas";
-import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical } from "lucide-react";
+import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
@@ -18,10 +18,14 @@ import {
   listLabRequests,
   addLabRequest,
   deleteLabRequest,
+  listReferrals,
+  addReferral,
+  deleteReferral,
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import DatePicker from "../components/DatePicker";
 import LabRequestModal from "../components/LabRequestModal";
+import ReferralModal from "../components/ReferralModal";
 import { LAB_TESTS } from "../constants/labTests";
 
 const Colors = {
@@ -446,6 +450,11 @@ export default function EmrForm() {
   const [labOpen, setLabOpen] = useState(false);
   const [labError, setLabError] = useState("");
 
+  // Referrals to another facility or specialist (optional too).
+  const [referrals, setReferrals] = useState([]);
+  const [referralOpen, setReferralOpen] = useState(false);
+  const [referralError, setReferralError] = useState("");
+
   // Snapshot of `form` as it exists on the backend right now — refreshed
   // after every successful load/save/sign. Diverging from it means the
   // doctor has typed something that only lives in this tab, so closing or
@@ -473,15 +482,17 @@ export default function EmrForm() {
     setLoadError("");
     try {
       if (standalone) {
-        const [data, rx, healthHistory, labs] = await Promise.all([
+        const [data, rx, healthHistory, labs, refs] = await Promise.all([
           getEmr(emrId),
           listPrescriptions(emrId).catch(() => []),
           getPatientHealthHistory({ patientId: emrId ? undefined : undefined }).catch(() => null),
           listLabRequests(emrId).catch(() => []),
+          listReferrals(emrId).catch(() => []),
         ]);
         setEmr(data);
         setPrescriptions(rx);
         setLabRequests(labs);
+        setReferrals(refs);
         const loadedForm = formToEmr(data);
         setForm(loadedForm);
         savedFormRef.current = loadedForm;
@@ -500,14 +511,16 @@ export default function EmrForm() {
       }).catch(() => null);
 
       if (appt.has_emr && appt.emr_id) {
-        const [data, rx, labs] = await Promise.all([
+        const [data, rx, labs, refs] = await Promise.all([
           getEmr(appt.emr_id),
           listPrescriptions(appt.emr_id).catch(() => []),
           listLabRequests(appt.emr_id).catch(() => []),
+          listReferrals(appt.emr_id).catch(() => []),
         ]);
         setEmr(data);
         setPrescriptions(rx);
         setLabRequests(labs);
+        setReferrals(refs);
         const loadedForm = formToEmr(data);
         // If the EMR is a draft and patient updated their health history, sync fields if not already populated
         if (healthHistory && !data.signed_at) {
@@ -673,6 +686,22 @@ export default function EmrForm() {
       setLabRequests((list) => list.filter((lr) => lr.id !== id));
     } catch (err) {
       setLabError(err.message);
+    }
+  };
+
+  const submitReferral = async (body) => {
+    const created = await addReferral(emr.id, body); // errors show in the window
+    setReferrals((list) => [created, ...list]);
+    setReferralOpen(false);
+  };
+
+  const handleDeleteReferral = async (id) => {
+    setReferralError("");
+    try {
+      await deleteReferral(id);
+      setReferrals((list) => list.filter((r) => r.id !== id));
+    } catch (err) {
+      setReferralError(err.message);
     }
   };
 
@@ -1082,6 +1111,83 @@ export default function EmrForm() {
                     defaultImpression={form.diagnosis}
                     onClose={() => setLabOpen(false)}
                     onSubmit={submitLabRequest}
+                  />
+                )}
+              </>
+            )}
+          </Card>
+
+          {/* Referrals — optional; the patient is notified and can download
+              the referral form from My Records. */}
+          <Card title="Referrals">
+            {!emr ? (
+              <p className="text-xs" style={{ color: Colors.textMute }}>
+                Save the record first, then refer the patient.
+              </p>
+            ) : (
+              <>
+                {referrals.length ? (
+                  <ul className="mb-3 space-y-2">
+                    {referrals.map((r) => (
+                      <li
+                        key={r.id}
+                        className="flex items-start justify-between gap-3 rounded-xl p-3"
+                        style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>{r.receiving_facility}</p>
+                            {r.category === "emergency" && (
+                              <span className="rounded-full bg-red-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-red-600">Emergency</span>
+                            )}
+                          </div>
+                          <p className="text-xs" style={{ color: Colors.textMute }}>
+                            {[r.receiving_doctor, r.reason_labels.join(", ")].filter(Boolean).join(" · ")}
+                          </p>
+                          <p className="text-xs" style={{ color: Colors.textMute }}>
+                            {r.reference} · {new Date(r.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReferral(r.id)}
+                          aria-label="Remove referral"
+                          className="shrink-0 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>
+                    The patient hasn't been referred anywhere from this visit.
+                  </p>
+                )}
+                {referralError && <p className="mb-2 text-xs" style={{ color: Colors.danger }}>{referralError}</p>}
+                <button
+                  type="button"
+                  onClick={() => setReferralOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: Colors.green }}
+                >
+                  <Send size={14} />
+                  Refer Patient
+                </button>
+                {referralOpen && (
+                  <ReferralModal
+                    open
+                    patientName={patientName}
+                    defaults={{
+                      working_impression: form.diagnosis,
+                      chief_complaint: form.chief_complaint,
+                      clinical_history: form.hpi_description,
+                      treatment_given: prescriptions
+                        .map((rx) => [rx.medication_name, rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(", "))
+                        .join("; "),
+                    }}
+                    onClose={() => setReferralOpen(false)}
+                    onSubmit={submitReferral}
                   />
                 )}
               </>
