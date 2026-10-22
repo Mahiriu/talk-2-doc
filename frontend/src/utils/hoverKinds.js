@@ -3,10 +3,10 @@
 // inline styles, shared constants), so instead of listing them, this tags a
 // control with data-hover-kind when the pointer or keyboard focus reaches it,
 // and index.css styles each kind on hover / focus-visible:
-//   blue    a solid blue button with white text -> white, blue outline and text, blue pulse
-//   green   a solid green/teal button with white text -> white, green outline, teal text, teal pulse
-//   danger  a cancel / reschedule / refund button, or a solid red one -> white, red outline and text, red pulse
-// Anything else keeps the app-wide pulse from index.css.
+//   blue    a solid blue button with white text -> white, blue outline and text
+//   green   a solid green/teal button with white text -> white, green outline, teal text
+//   danger  a cancel / reschedule / refund button, or a solid red one -> white, red outline and text
+// Anything else keeps its own hover. (No pulse on hover anywhere.)
 
 const CLICKABLE = 'button, a[href], [role="button"], input[type="submit"], input[type="button"]';
 const DANGER_WORDS = /\b(cancel|cancellation|reschedule|refund)\b/i;

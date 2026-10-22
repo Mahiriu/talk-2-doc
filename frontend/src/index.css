@@ -34,18 +34,16 @@ html {
   }
 }
 
-/* Every clickable control pulses a soft ring on hover and keyboard focus —
-   buttons, links styled as buttons (the rounded ones; plain text links are
-   left alone), switches, tabs, menu items, checkboxes and selects. Not radio
+/* Buttons don't pulse on hover (their hover colors are set elsewhere). Every
+   clickable control — buttons, links styled as buttons (the rounded ones;
+   plain text links are left alone), switches, tabs, menu items, checkboxes
+   and selects — gets a steady soft ring on keyboard focus only. Not radio
    buttons: Chrome keeps a native radio's corners square, so its ring would
-   be a square around a circle.
-   Disabled controls don't.
+   be a square around a circle. Disabled controls don't.
 
    The ring is a box-shadow, which takes no space: no layout moves or grows
    a scrollbar because of it. Everything here is in the base layer with zero
-   specificity (:where), so any component that styles its own hover wins —
-   an animate-* utility, the languages dropdown's own pulse, or the
-   dashboard's .t2d-pulse-btn buttons.
+   specificity (:where), so any component that styles its own focus wins.
 
    Color: teal in the patient/doctor app, the admin portal's blue on its
    pages, red on danger-styled controls. A control can set its own with
@@ -80,6 +78,8 @@ html {
     --btn-pulse-auto: rgba(220, 38, 38, 0.4);
   }
 
+  /* No pulse on hover. Keyboard focus keeps a steady ring in the same color,
+     so it's still clear which control is focused. */
   :where(
       button,
       [role="button"],
@@ -93,28 +93,8 @@ html {
       select,
       summary,
       a[href][class*="rounded"]
-    ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible) {
-    animation: t2d-btn-pulse 1.4s ease-out infinite;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(
-        button,
-        [role="button"],
-        [role="switch"],
-        [role="tab"],
-        [role="menuitem"],
-        [role="menuitemcheckbox"],
-        input[type="submit"],
-        input[type="button"],
-        input[type="checkbox"],
-        select,
-        summary,
-        a[href][class*="rounded"]
-      ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible) {
-      animation: none;
-      box-shadow: 0 0 0 3px var(--btn-pulse, var(--btn-pulse-auto));
-    }
+    ):where(:not(:disabled, [aria-disabled="true"])):where(:focus-visible) {
+    box-shadow: 0 0 0 3px var(--btn-pulse, var(--btn-pulse-auto));
   }
 }
 
@@ -295,28 +275,16 @@ html[data-theme="dark"] {
   --t2d-pulse-ring: rgba(74, 222, 128, 0.5);
 }
 
-@keyframes t2d-option-pulse {
-  0%,
-  100% {
-    background-color: var(--t2d-pulse-rest);
-    box-shadow: inset 0 0 0 1px transparent;
-  }
-  50% {
-    background-color: var(--t2d-pulse-peak);
-    box-shadow: inset 0 0 0 1px var(--t2d-pulse-ring);
-  }
-}
-
 .t2d-option-pulse:hover,
 .t2d-option-pulse:focus-visible {
   outline: none;
-  background-color: var(--t2d-pulse-rest);
-  animation: t2d-option-pulse 1.4s ease-in-out infinite;
+  background-color: var(--t2d-pulse-peak);
+  box-shadow: inset 0 0 0 1px var(--t2d-pulse-ring);
 }
 
 /* Solid buttons that turn into outlined ones on hover or keyboard focus:
-   white background, colored border and text, and a ring of the same color
-   pulsing out. Each button sets its colors as CSS variables:
+   white background, colored border and text (no pulse; keyboard focus adds
+   a steady ring). Each button sets its colors as CSS variables:
      --btn-bg / --btn-fg          resting fill and text (default: none / inherit)
      --btn-hover-fg               text and icon on hover
      --btn-hover-border           border on hover
@@ -352,28 +320,19 @@ html[data-theme="dark"] {
   border-color: var(--btn-hover-border);
   background-color: #fff;
   color: var(--btn-hover-fg);
-  animation: t2d-btn-pulse 1.4s ease-out infinite;
+}
+
+:root .t2d-pulse-btn:focus-visible {
+  box-shadow: 0 0 0 3px var(--btn-pulse, var(--btn-pulse-auto));
 }
 
 
 /* Hover looks by kind (utils/hoverKinds.js tags the control): it turns white
-   with a colored outline and text, and pulses in the same color family.
+   with a colored outline and text (no pulse).
    The outline is an inset box-shadow, not a border, so no button changes
    size. !important because many of these buttons set their color inline,
    and the :root prefix so these also beat dark-theme.css's !important color
    rules (e.g. a Cancel whose inline dark text dark mode turns white). */
-@keyframes t2d-btn-pulse-outlined {
-  0% {
-    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 var(--btn-pulse);
-  }
-  70% {
-    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 8px transparent;
-  }
-  100% {
-    box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 0 transparent;
-  }
-}
-
 [data-hover-kind="blue"] {
   --hover-outline: #2563eb;
   --hover-text: #2563eb;
@@ -399,7 +358,11 @@ html[data-theme="dark"] {
   background-image: none !important;
   color: var(--hover-text) !important;
   opacity: 1 !important;
-  animation: t2d-btn-pulse-outlined 1.4s ease-out infinite;
+  box-shadow: inset 0 0 0 1px var(--hover-outline);
+}
+
+:root [data-hover-kind]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--hover-outline), 0 0 0 3px var(--btn-pulse);
 }
 
 /* Text and icons inside follow the button's new color (e.g. a white "Ready"

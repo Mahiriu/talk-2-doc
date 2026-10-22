@@ -102,7 +102,8 @@ const Colors = {
 const card = "rounded-2xl bg-white p-4 shadow-sm sm:p-5";
 
 // Colors for the .t2d-pulse-btn buttons (index.css): solid at rest, white
-// with a colored border, text and pulsing ring on hover.
+// with a colored border and text on hover (--btn-pulse is the keyboard-focus
+// ring's color).
 const PULSE = {
   book: { "--btn-bg": "#14b8a6", "--btn-fg": "#fff", "--btn-hover-fg": "#0f766e", "--btn-hover-border": "#16a34a", "--btn-pulse": "rgba(13, 148, 136, 0.45)" },
   room: { "--btn-bg": "#2563eb", "--btn-fg": "#fff", "--btn-hover-fg": "#2563eb", "--btn-hover-border": "#2563eb", "--btn-pulse": "rgba(37, 99, 235, 0.45)" },
@@ -135,8 +136,7 @@ const TONE_STYLES = {
 };
 
 // Small outline buttons on the dashboard's lists (View, Notes, prescriptions):
-// on hover they fill with teal and their text and icon turn white (the teal
-// ring that pulses out is the app-wide one in index.css).
+// on hover they fill with teal and their text and icon turn white.
 const TEAL_HOVER =
   "transition-colors hover:border-teal-600 hover:bg-teal-600 hover:text-white focus-visible:border-teal-600 focus-visible:bg-teal-600 focus-visible:text-white focus-visible:outline-none";
 
