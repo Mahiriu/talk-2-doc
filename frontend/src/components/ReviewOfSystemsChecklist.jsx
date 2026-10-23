@@ -64,7 +64,10 @@ export default function ReviewOfSystemsChecklist({ value, onChange, disabled = f
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      {/* One system per row on phones, tablets and small laptops, two side by
+          side from xl (narrower and long words like "Palpitations" split);
+          inside each, symptoms sit in a three-column grid. */}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         {ROS_SYSTEMS.map((system) => {
           const picked = positive[system.key] || [];
           const isNormal = !picked.length && normal.has(system.key);
@@ -87,13 +90,15 @@ export default function ReviewOfSystemsChecklist({ value, onChange, disabled = f
                   Normal
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {system.symptoms.map(([code, label]) => {
+                  // On phones the checkbox sits above its label so the text
+                  // gets the cell's full width; beside it from sm up.
                   const checked = picked.includes(code);
                   return (
                     <label
                       key={code}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
+                      className={`flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lg border px-1.5 py-1.5 text-[0.6875rem] leading-snug transition sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs ${
                         checked ? "border-amber-400 bg-amber-100 font-medium text-amber-900" : "border-slate-200 bg-white text-slate-600 hover:border-amber-300"
                       } ${disabled ? "cursor-default" : ""}`}
                     >
@@ -101,9 +106,9 @@ export default function ReviewOfSystemsChecklist({ value, onChange, disabled = f
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleSymptom(system.key, code)}
-                        className="h-3.5 w-3.5 accent-amber-600"
+                        className="h-3.5 w-3.5 shrink-0 accent-amber-600 sm:mt-px"
                       />
-                      {label}
+                      <span className="min-w-0 break-words">{label}</span>
                     </label>
                   );
                 })}
