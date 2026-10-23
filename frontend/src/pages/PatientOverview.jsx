@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   Search,
   UserPen,
@@ -13,6 +14,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Clock,
 } from "lucide-react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -26,6 +28,7 @@ import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
 import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
+import { buildSlotsForDay, formatClock } from "../utils/scheduleSlots";
 import Footer from "../components/Footer";
 import BackButton from "../components/BackButton";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
@@ -105,19 +108,143 @@ function DoctorInfo({ doctors }) {
 // One day of the doctor's weekly schedule: their hours, or "Off". These are
 // consultation hours, not whether the doctor is online now (the dot on the
 // photo and the "Online" label say that).
-function Availability({ slot }) {
+// Days with hours are buttons that open that day's times (DayTimesModal);
+// on hover they take the app's green-button look: white, green outline (an
+// inset shadow, so the chip doesn't change size) and teal text.
+function Availability({ slot, onOpen }) {
+  const base =
+    "flex flex-col items-center justify-center rounded-md px-2.5 py-1 text-center text-[0.625rem] leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-[0.6875rem]";
+  if (!slot.available) {
+    return (
+      <div className={`${base} bg-gray-100 text-gray-400`} title={`${slot.date}: no consultations`}>
+        <span className="font-semibold sm:font-medium">{slot.date}</span>
+        <span className="whitespace-nowrap">Off</span>
+      </div>
+    );
+  }
   return (
-    <div
-      className={`flex flex-col items-center justify-center rounded-md px-2.5 py-1 text-center text-[0.625rem] leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-[0.6875rem] ${
-        slot.available
-          ? "bg-green-100 font-medium text-green-700"
-          : "bg-gray-100 text-gray-400"
-      }`}
-      title={slot.available ? `${slot.date}: ${slot.hours}` : `${slot.date}: no consultations`}
+    <button
+      type="button"
+      onClick={() => onOpen(slot)}
+      aria-label={`See ${slot.dayName} consultation times`}
+      title={`${slot.date}: ${slot.hours} — see times`}
+      className={`${base} cursor-pointer bg-green-100 font-medium text-green-700 hover:bg-white hover:text-teal-700 hover:shadow-[inset_0_0_0_1px_#16a34a] focus-visible:bg-white focus-visible:text-teal-700 focus-visible:shadow-[inset_0_0_0_1px_#16a34a] focus-visible:outline-none`}
     >
       <span className="font-semibold sm:font-medium">{slot.date}</span>
-      <span className="whitespace-nowrap">{slot.available ? slot.hours : "Off"}</span>
-    </div>
+      <span className="whitespace-nowrap">{slot.hours}</span>
+    </button>
+  );
+}
+
+// One day of a doctor's schedule: their hours that day (one window for a
+// standard day, several for discrete time ranges) and every session time a
+// patient can pick, cut the same way as on the booking page.
+function DayTimesModal({ doctor, slot, onClose, onBook }) {
+  const isDoctor = getCurrentUser()?.role === "doctor";
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const windows = (doctor.schedule || [])
+    .filter((w) => w && w.is_active !== false && String(w.day_of_week).toLowerCase() === slot.key)
+    .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+  const times = buildSlotsForDay(windows);
+  const lengths = [...new Set(windows.map((w) => w.session_length_minutes || 30))];
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="t2d-day-times-title"
+        className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-xl animate-modal-in sm:rounded-2xl"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-green-100 text-green-700">
+              <Clock size={18} />
+            </span>
+            <div className="min-w-0">
+              <h2 id="t2d-day-times-title" className="text-base font-bold text-gray-800">{slot.dayName}</h2>
+              <p className="truncate text-xs text-gray-500">{doctor.name} · consultation times</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            data-tip="Close"
+            className="t2d-tip flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="t2d-scroll min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">
+            {windows.length > 1 ? "Hours (separate time ranges)" : "Hours"}
+          </p>
+          <ul className="mb-4 space-y-1">
+            {windows.map((w) => (
+              <li key={`${w.start_time}-${w.end_time}`} className="text-sm font-medium text-gray-800">
+                {formatClock(w.start_time)} – {formatClock(w.end_time)}
+              </li>
+            ))}
+          </ul>
+
+          <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">
+            Times you can book{lengths.length === 1 ? ` · ${lengths[0]}-min sessions` : ""}
+          </p>
+          {times.length ? (
+            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {times.map((t) => (
+                <li
+                  key={t.start}
+                  title={t.label}
+                  className="rounded-lg bg-green-50 px-2 py-1.5 text-center text-xs font-medium text-green-800 ring-1 ring-inset ring-green-100"
+                >
+                  {formatClock(t.start)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">No full session fits in these hours.</p>
+          )}
+          <p className="mt-3 text-xs text-gray-500">
+            These are the doctor&apos;s regular hours. Times already booked are left out when you pick a date.
+          </p>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md border border-gray-300 bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200"
+          >
+            Close
+          </button>
+          {!isDoctor && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onBook(doctor);
+              }}
+              className="rounded-md px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+              style={{ backgroundColor: blue_book }}
+            >
+              Book Now
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -158,6 +285,9 @@ function CardButtons({ doctors, onBook }) {
 }
 
 function DoctorCards({ doctors, onBook }) {
+  const navigate = useNavigate();
+  const [openDay, setOpenDay] = useState(null);
+  const book = (doc) => (onBook ? onBook(doc) : navigate("/patient-booking", { state: { doctor: doc } }));
   return (
     <div className="rounded-xl border border-teal-300 bg-white p-5 shadow-sm md:border-gray-100 md:shadow-md">
       <div className="flex flex-col md:flex-row md:items-start md:gap-8">
@@ -179,12 +309,13 @@ function DoctorCards({ doctors, onBook }) {
           <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">Weekly consultation hours</p>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {(doctors.slots ?? []).map((slot, i) => (
-              <Availability key={i} slot={slot} />
+              <Availability key={i} slot={slot} onOpen={setOpenDay} />
             ))}
           </div>
         </div>
         <CardButtons doctors={doctors} onBook={onBook} />
       </div>
+      {openDay && <DayTimesModal doctor={doctors} slot={openDay} onClose={() => setOpenDay(null)} onBook={book} />}
     </div>
   );
 }
@@ -226,7 +357,8 @@ async function fetchDirectory(term) {
     const weekdays = new Map(Object.entries(byDay).map(([day, d]) => [day, `${shortTime(d.start)}–${shortTime(d.end)}`]));
     const rates = ratesByDoctor[i] ?? [];
     const cheapestFee = rates.length ? rates.reduce((min, r) => Math.min(min, r.rate_amount), Infinity) : null;
-    return mapDoctor(doc, weekdays, cheapestFee);
+    const schedule = (availabilityByDoctor[i] ?? []).filter((slot) => slot && slot.is_active !== false);
+    return mapDoctor(doc, weekdays, cheapestFee, schedule);
   });
 }
 
@@ -236,7 +368,7 @@ const NONE = [];
 
 // Maps the API's Doctor shape (first_name/last_name/specialization/practice_location/...)
 // to the shape DoctorCards/Avatar/DoctorInfo expect (name/location/specialty/...).
-function mapDoctor(doctor, availableWeekdays, cheapestFee) {
+function mapDoctor(doctor, availableWeekdays, cheapestFee, schedule = []) {
   return {
     id: doctor.id,
     name: `Dr. ${doctor.first_name} ${doctor.last_name}`.trim(),
@@ -253,8 +385,12 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     fee: cheapestFee,
     isOnline: Boolean(doctor.is_online),
     photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
+    // The raw weekly windows, for the day-times window.
+    schedule,
     slots: WEEKDAY_CHIPS.map((d) => ({
       date: d.label,
+      key: d.key,
+      dayName: d.key.charAt(0).toUpperCase() + d.key.slice(1),
       available: availableWeekdays.has(d.key.toLowerCase()),
       hours: availableWeekdays.get(d.key.toLowerCase()) || "",
     })),

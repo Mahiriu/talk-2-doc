@@ -17,6 +17,7 @@ import {
 import { getCurrentUser, saveUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { buildSlotsForDay } from "../utils/scheduleSlots";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
@@ -131,30 +132,7 @@ function buildMonthGrid(year, monthIndex) {
   return rows;
 }
 
-// Slices a doctor's availability windows for one weekday into bookable
-// chunks, each the length of that day's own session_length_minutes (set by
-// the doctor on their schedule page), e.g. 9:00-12:00 in 30-min steps.
-function buildSlotsForDay(slotsForDay) {
-  const out = [];
-  slotsForDay.forEach((slot) => {
-    const durationMinutes = slot.session_length_minutes || 30;
-    const [sh, sm] = slot.start_time.split(":").map(Number);
-    const [eh, em] = slot.end_time.split(":").map(Number);
-    let cur = sh * 60 + sm;
-    const end = eh * 60 + em;
-    while (cur + durationMinutes <= end) {
-      const next = cur + durationMinutes;
-      const start = `${pad(Math.floor(cur / 60))}:${pad(cur % 60)}:00`;
-      const stop = `${pad(Math.floor(next / 60))}:${pad(next % 60)}:00`;
-      out.push({ start, end: stop, label: `${formatTime(start)} – ${formatTime(stop)}` });
-      cur = next;
-    }
-  });
-  const seen = new Set();
-  return out
-    .filter((s) => (seen.has(s.start) ? false : seen.add(s.start)))
-    .sort((a, b) => a.start.localeCompare(b.start));
-}
+// Bookable times per weekday: utils/scheduleSlots.js (buildSlotsForDay).
 
 function summarizeAvailability(availability) {
   if (!availability.length) return { days: "No availability set", hours: "" };
