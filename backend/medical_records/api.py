@@ -4,6 +4,7 @@ from ninja.errors import HttpError
 from ninja.pagination import paginate, PageNumberPagination
 from core.auth import JWTAuth
 from django.db.models import Count, OuterRef, Q, Subquery
+from django.db import transaction
 from django.utils import timezone
 from appointments.models import Appointment
 from accounts.models import Doctor, Patient
@@ -11,10 +12,15 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
-from .models import Emr, Prescription, PatientHealthHistory, LabRequest, Referral
+from .models import (
+    Emr, EmrRevision, Prescription, PatientHealthHistory, PatientHealthHistoryChange, LabRequest, Referral,
+)
 from .lab_tests import LAB_TESTS
+from .review_of_systems import clean_ros_checklist
+from .versions import HISTORY_FIELDS, changes_between, record_revision, update_health_history
 from .schemas import (
-    EmrCreateSchema, EmrUpdateSchema, EmrOutSchema,
+    EmrCreateSchema, EmrUpdateSchema, EmrOutSchema, EmrAmendmentSchema, EmrRevisionOutSchema,
+    VoidItemSchema, HealthHistoryChangeOutSchema,
     PrescriptionCreateSchema, PrescriptionOutSchema,
     LabRequestCreateSchema, LabRequestOutSchema,
     ReferralCreateSchema, ReferralOutSchema,
@@ -22,7 +28,7 @@ from .schemas import (
     PatientHealthHistoryInSchema, PatientHealthHistoryOutSchema,
     _age_from_dob,
 )
-from core.encryption import encrypt_value
+from core.encryption import decrypt_value, encrypt_value
 
 # Fields copied straight across from the create/update schemas onto the Emr
 # model — every SOAP-form field except appointment_id/patient_id (used to
@@ -46,21 +52,28 @@ API Endpoints
 POST   /emr                              - doctor creates an EMR for one of their appointments
 GET    /me/emr                           - list my EMRs (doctor or patient)
 GET    /emr/{id}                         - view one EMR
-PATCH  /emr/{id}                         - doctor updates an EMR (bumps current_version)
+PATCH  /emr/{id}                         - doctor edits a draft EMR (a signed one is locked)
+POST   /emr/{id}/sign                    - doctor signs a draft, locking it
+POST   /emr/{id}/amendments              - doctor corrects a signed EMR, giving a reason
+GET    /emr/{id}/revisions               - every version of an EMR and what changed (patients: from signing on)
+GET    /patient-health-history/changes   - who changed which health-history field, and when
 
 POST   /emr/{emr_id}/prescriptions       - doctor adds a prescription to an EMR
 GET    /emr/{emr_id}/prescriptions       - list prescriptions for an EMR
-DELETE /prescriptions/{id}               - doctor removes a prescription
+DELETE /prescriptions/{id}               - doctor removes a prescription from a draft
+POST   /prescriptions/{id}/void          - doctor voids a prescription on a signed EMR
 
 POST   /emr/{emr_id}/lab-requests        - doctor requests lab tests for an EMR's patient
 GET    /emr/{emr_id}/lab-requests        - list lab requests for an EMR
 GET    /me/lab-requests                  - list my lab requests (doctor or patient)
-DELETE /lab-requests/{id}                - doctor removes a lab request
+DELETE /lab-requests/{id}                - doctor removes a lab request from a draft
+POST   /lab-requests/{id}/void           - doctor voids a lab request on a signed EMR
 
 POST   /emr/{emr_id}/referrals           - doctor refers the EMR's patient elsewhere
 GET    /emr/{emr_id}/referrals           - list referrals for an EMR
 GET    /me/referrals                     - list my referrals (doctor or patient)
-DELETE /referrals/{id}                   - doctor removes a referral
+DELETE /referrals/{id}                   - doctor removes a referral from a draft
+POST   /referrals/{id}/void              - doctor voids a referral on a signed EMR
 
 GET    /patients                         - doctor lists the patients they treat (paginated)
 GET    /patients/{id}                    - doctor views one patient's aggregated record
@@ -85,6 +98,128 @@ def _get_accessible_emr(request, id):
     if emr is None:
         raise HttpError(404, "EMR not found")
     return emr
+
+
+# Every field an EMR edit or amendment may change.
+_EDITABLE_EMR_FIELDS = [*_DIRECT_EMR_FIELDS, "visit_date", "social_history", "ros_checklist"]
+_LOCKED_MESSAGE = "This record is signed and locked. Add an amendment to correct it."
+
+
+def _clean_ros(value):
+    try:
+        return clean_ros_checklist(value.dict() if hasattr(value, "dict") else value)
+    except ValueError:
+        raise HttpError(400, "One of the review of systems items isn't on the list. Please refresh and try again.")
+
+
+def _check_severity(data):
+    if data.hpi_severity is not None and not (1 <= data.hpi_severity <= 10):
+        raise HttpError(400, "Severity must be between 1 and 10")
+
+
+def _apply_emr_changes(emr, data):
+    """Sets every field the request gave a value for and returns the names
+    of those that actually changed (notes compared decrypted)."""
+    changed = []
+    for name in _EDITABLE_EMR_FIELDS:
+        value = getattr(data, name, None)
+        if value is None:
+            continue
+        if name == "social_history":
+            value = value.dict()
+        elif name == "ros_checklist":
+            value = _clean_ros(value)
+        current = getattr(emr, name)
+        if name == "notes":
+            if decrypt_value(current or "") == value:
+                continue
+            value = encrypt_value(value) if value else value
+        elif current == value:
+            continue
+        setattr(emr, name, value)
+        changed.append(name)
+    return changed
+
+
+def _is_latest_emr(emr):
+    latest = Emr.objects.filter(doctor=emr.doctor, patient=emr.patient).order_by("-created_at", "-id").first()
+    return latest is not None and latest.id == emr.id
+
+
+def _sync_history_from_emr(emr, fields, user):
+    """Copies the record's health-history fields that changed back onto the
+    patient's history — only from the doctor's latest record, so correcting
+    an older visit never replaces today's allergies with that visit's."""
+    fields = [f for f in fields if f in HISTORY_FIELDS]
+    if fields and _is_latest_emr(emr):
+        update_health_history(
+            emr.patient, emr.doctor, {f: getattr(emr, f) for f in fields},
+            PatientHealthHistoryChange.Source.EMR, user,
+        )
+
+
+def _mark_amended(emr, request):
+    license = emr.doctor.licenses.order_by("-created_at").first()
+    emr.amended_at = timezone.now()
+    emr.amended_by_name = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    emr.amended_by_license = license.license_number if license else ""
+    emr.save()
+
+
+def _record_label(emr):
+    patient_name = emr.patient.user.get_full_name() or emr.patient.user.email
+    return f"medical record #{emr.id} for {patient_name}"
+
+
+def _version_for_item_change(request, emr, change):
+    """Adding or removing a prescription, lab request or referral is a new
+    version of the record. On a signed record it's an amendment: the record
+    is marked amended and the doctor's audit log says so."""
+    if not emr.signed_at:
+        record_revision(emr, EmrRevision.Kind.EDITED, request.user, change)
+        return
+    _mark_amended(emr, request)
+    record_revision(emr, EmrRevision.Kind.AMENDED, request.user, change)
+    log_activity(request.user, ActivityLog.Action.AMENDED_MEDICAL_RECORD, f"{change} on {_record_label(emr)}"[:255])
+
+
+def _void_item(request, model, id, data, noun, related):
+    doctor = _require_doctor(request)
+    item = model.objects.select_related("emr__patient__user").filter(id=id, emr__doctor=doctor).first()
+    if item is None:
+        raise HttpError(404, f"{noun.capitalize()} not found")
+    if not item.emr.signed_at:
+        raise HttpError(400, f"This record is still a draft. Remove the {noun} instead.")
+    if item.voided_at:
+        raise HttpError(400, f"This {noun} is already voided.")
+    reason = (data.reason or "").strip()
+    if not reason:
+        raise HttpError(400, f"Say why you're voiding this {noun}.")
+
+    emr = item.emr
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    item.voided_at = timezone.now()
+    item.void_reason = reason
+    item.voided_by_name = doctor_label
+    item.save(update_fields=["voided_at", "void_reason", "voided_by_name"])
+    record_revision(emr, EmrRevision.Kind.VOIDED, request.user, f"{noun.capitalize()} voided: {reason}")
+    log_activity(
+        request.user,
+        ActivityLog.Action.AMENDED_MEDICAL_RECORD,
+        f"Voided a {noun} on {_record_label(emr)}: {reason}"[:255],
+    )
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title=f"{noun.capitalize()} voided",
+        body=f"{doctor_label} voided a {noun} on your medical record. Reason: {reason}"[:500],
+        link="/patient-profile?tab=notes",
+    )
+    return model.objects.select_related(*related).get(id=item.id)
+
+
+def _hide_voided_from_patients(request, qs):
+    return qs.filter(voided_at__isnull=True) if request.user.role == "patient" else qs
 
 # Patient Health History
 @router.get("/patient-health-history", response=PatientHealthHistoryOutSchema | None)
@@ -199,10 +334,12 @@ def save_patient_health_history(request, data: PatientHealthHistoryInSchema):
         "social_history": data.social_history.dict() if hasattr(data.social_history, "dict") else data.social_history,
     }
 
-    history, _ = PatientHealthHistory.objects.update_or_create(
-        patient=patient,
-        doctor=doctor,
-        defaults=history_fields,
+    history = update_health_history(
+        patient,
+        doctor,
+        history_fields,
+        PatientHealthHistoryChange.Source.PATIENT if request.user.role == "patient" else PatientHealthHistoryChange.Source.DOCTOR,
+        request.user,
     )
 
     # Sync into any active unsigned draft EMRs between this patient and doctor
@@ -214,13 +351,31 @@ def save_patient_health_history(request, data: PatientHealthHistoryInSchema):
 
     return history
 
+
+@router.get("/patient-health-history/changes", response=list[HealthHistoryChangeOutSchema])
+def list_health_history_changes(request, doctor_id: int | None = None, patient_id: int | None = None):
+    if request.user.role == "doctor":
+        if not patient_id:
+            raise HttpError(400, "patient_id is required")
+        qs = PatientHealthHistoryChange.objects.filter(
+            history__doctor__user=request.user, history__patient_id=patient_id
+        )
+    elif request.user.role == "patient":
+        if not doctor_id:
+            raise HttpError(400, "doctor_id is required")
+        qs = PatientHealthHistoryChange.objects.filter(
+            history__patient__user=request.user, history__doctor_id=doctor_id
+        )
+    else:
+        raise HttpError(403, "Not authorized")
+    return qs[:50]
+
 # EMR
 @router.post("/emr", response=EmrOutSchema)
 def create_emr(request, data: EmrCreateSchema):
     doctor = _require_doctor(request)
-
-    if data.hpi_severity is not None and not (1 <= data.hpi_severity <= 10):
-        raise HttpError(400, "Severity must be between 1 and 10")
+    _check_severity(data)
+    ros_checklist = _clean_ros(data.ros_checklist)
 
     appointment = None
     if data.appointment_id is not None:
@@ -273,24 +428,11 @@ def create_emr(request, data: EmrCreateSchema):
         patient=patient,
         visit_date=data.visit_date or (appointment.schedule_date if appointment else None),
         social_history=social_dict,
+        ros_checklist=ros_checklist,
         **fields,
     )
-
-    PatientHealthHistory.objects.update_or_create(
-        patient=patient,
-        doctor=doctor,
-        defaults={
-            "pharmacy": emr.pharmacy,
-            "room": emr.room,
-            "is_pregnant": emr.is_pregnant,
-            "is_breastfeeding": emr.is_breastfeeding,
-            "lmp": emr.lmp,
-            "allergies": emr.allergies,
-            "nkda": emr.nkda,
-            "past_medical_surgical": emr.past_medical_surgical,
-            "social_history": emr.social_history,
-        },
-    )
+    record_revision(emr, EmrRevision.Kind.CREATED, request.user)
+    _sync_history_from_emr(emr, HISTORY_FIELDS, request.user)
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
     consult_note = f" from your consultation on {appointment.schedule_date}" if appointment else ""
@@ -336,38 +478,16 @@ def update_emr(request, id: int, data: EmrUpdateSchema):
     emr = Emr.objects.filter(id=id, doctor=doctor).first()
     if emr is None:
         raise HttpError(404, "EMR not found")
+    if emr.signed_at:
+        raise HttpError(409, _LOCKED_MESSAGE)
+    _check_severity(data)
 
-    if data.hpi_severity is not None and not (1 <= data.hpi_severity <= 10):
-        raise HttpError(400, "Severity must be between 1 and 10")
-
-    for name in _DIRECT_EMR_FIELDS:
-        value = getattr(data, name)
-        if value is not None:
-            if name == "notes" and value:
-                value = encrypt_value(value)
-            setattr(emr, name, value)
-    if data.visit_date is not None:
-        emr.visit_date = data.visit_date
-    if data.social_history is not None:
-        emr.social_history = data.social_history.dict()
-    emr.current_version += 1
+    changed = _apply_emr_changes(emr, data)
+    if not changed:
+        return emr
     emr.save()
-
-    PatientHealthHistory.objects.update_or_create(
-        patient=emr.patient,
-        doctor=emr.doctor,
-        defaults={
-            "pharmacy": emr.pharmacy,
-            "room": emr.room,
-            "is_pregnant": emr.is_pregnant,
-            "is_breastfeeding": emr.is_breastfeeding,
-            "lmp": emr.lmp,
-            "allergies": emr.allergies,
-            "nkda": emr.nkda,
-            "past_medical_surgical": emr.past_medical_surgical,
-            "social_history": emr.social_history,
-        },
-    )
+    record_revision(emr, EmrRevision.Kind.EDITED, request.user)
+    _sync_history_from_emr(emr, changed, request.user)
 
     doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
     notify(
@@ -386,6 +506,8 @@ def sign_emr(request, id: int, signature: UploadedFile = File(...)):
     emr = Emr.objects.filter(id=id, doctor=doctor).first()
     if emr is None:
         raise HttpError(404, "EMR not found")
+    if emr.signed_at:
+        raise HttpError(409, "This record is already signed.")
 
     if not signature.content_type or not signature.content_type.startswith("image/"):
         raise HttpError(400, "Signature must be an image")
@@ -395,8 +517,8 @@ def sign_emr(request, id: int, signature: UploadedFile = File(...)):
     emr.signed_at = timezone.now()
     emr.signed_by_name = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
     emr.signed_by_license = license.license_number if license else ""
-    emr.current_version += 1
     emr.save()
+    record_revision(emr, EmrRevision.Kind.SIGNED, request.user)
 
     doctor_label = emr.signed_by_name
     notify(
@@ -408,6 +530,61 @@ def sign_emr(request, id: int, signature: UploadedFile = File(...)):
     )
 
     return emr
+
+
+@router.post("/emr/{id}/amendments", response=EmrOutSchema)
+def amend_emr(request, id: int, data: EmrAmendmentSchema):
+    """Corrects a signed record. The original signature stays; the record
+    shows it was amended, by whom and why, and every version is kept."""
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+    if not emr.signed_at:
+        raise HttpError(400, "This record is still a draft. Edit it directly; amendments are for signed records.")
+    reason = (data.reason or "").strip()
+    if not reason:
+        raise HttpError(400, "Say why you're amending this record.")
+    _check_severity(data)
+    if data.diagnosis is not None and not data.diagnosis.strip():
+        raise HttpError(400, "A signed record needs a diagnosis.")
+
+    with transaction.atomic():
+        changed = _apply_emr_changes(emr, data)
+        if not changed:
+            raise HttpError(400, "Nothing was changed.")
+        _mark_amended(emr, request)
+        record_revision(emr, EmrRevision.Kind.AMENDED, request.user, reason)
+    _sync_history_from_emr(emr, changed, request.user)
+
+    log_activity(
+        request.user,
+        ActivityLog.Action.AMENDED_MEDICAL_RECORD,
+        f"Amended {_record_label(emr)}: {reason}"[:255],
+    )
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="Medical record amended",
+        body=f"{emr.amended_by_name} amended your signed medical record. Reason: {reason}"[:500],
+        link="/patient-profile?tab=notes",
+    )
+    return emr
+
+
+@router.get("/emr/{id}/revisions", response=list[EmrRevisionOutSchema])
+def list_emr_revisions(request, id: int):
+    """Newest first, each with what changed from the version before it.
+    Patients see the record from signing on, not the doctor's drafts."""
+    emr = _get_accessible_emr(request, id)
+    revisions = list(emr.revisions.all())
+    previous = None
+    for revision in revisions:
+        revision.changes = changes_between(previous.snapshot if previous else None, revision.snapshot)
+        previous = revision
+    if request.user.role == "patient":
+        revisions = [r for r in revisions if r.kind in EmrRevision.PATIENT_VISIBLE]
+    return list(reversed(revisions))
 
 # Prescriptions
 @router.post("/emr/{emr_id}/prescriptions", response=PrescriptionOutSchema)
@@ -439,13 +616,14 @@ def add_prescription(request, emr_id: int, data: PrescriptionCreateSchema):
         ActivityLog.Action.UPLOADED_PRESCRIPTION_RESULT,
         f"Uploaded prescription for {prescription.medication_name}",
     )
+    _version_for_item_change(request, emr, f"Added prescription: {prescription.medication_name}")
 
     return prescription
 
 @router.get("/emr/{emr_id}/prescriptions", response=list[PrescriptionOutSchema])
 def list_prescriptions(request, emr_id: int):
     emr = _get_accessible_emr(request, emr_id)
-    return emr.prescriptions.select_related("emr__doctor__user").order_by("-created_at")
+    return _hide_voided_from_patients(request, emr.prescriptions.select_related("emr__doctor__user").order_by("-created_at"))
 
 @router.delete("/prescriptions/{id}")
 def delete_prescription(request, id: int):
@@ -453,8 +631,18 @@ def delete_prescription(request, id: int):
     prescription = Prescription.objects.filter(id=id, emr__doctor=doctor).first()
     if prescription is None:
         raise HttpError(404, "Prescription not found")
+    if prescription.emr.signed_at:
+        raise HttpError(409, "This record is signed. Void the prescription instead.")
+    emr = prescription.emr
+    label = prescription.medication_name
     prescription.delete()
+    _version_for_item_change(request, emr, f"Removed prescription {label}")
     return {"success": True}
+
+
+@router.post("/prescriptions/{id}/void", response=PrescriptionOutSchema)
+def void_prescription(request, id: int, data: VoidItemSchema):
+    return _void_item(request, Prescription, id, data, "prescription", ("emr__doctor__user",))
 
 # Lab requests
 _LAB_REQUEST_RELATED = ("emr__doctor__user", "emr__patient__user", "emr__appointment")
@@ -496,13 +684,14 @@ def add_lab_request(request, emr_id: int, data: LabRequestCreateSchema):
         body=f"{doctor_label} requested {count} lab {'test' if count == 1 else 'tests'} for you.",
         link=f"/patient-profile?tab=labs&item={lab_request.id}",
     )
+    _version_for_item_change(request, emr, f"Added lab request {lab_request.reference}")
     return LabRequest.objects.select_related(*_LAB_REQUEST_RELATED).get(id=lab_request.id)
 
 
 @router.get("/emr/{emr_id}/lab-requests", response=list[LabRequestOutSchema])
 def list_lab_requests(request, emr_id: int):
     emr = _get_accessible_emr(request, emr_id)
-    return emr.lab_requests.select_related(*_LAB_REQUEST_RELATED)
+    return _hide_voided_from_patients(request, emr.lab_requests.select_related(*_LAB_REQUEST_RELATED))
 
 
 @router.get("/me/lab-requests", response=list[LabRequestOutSchema])
@@ -511,7 +700,7 @@ def list_my_lab_requests(request):
     if request.user.role == "doctor":
         return rows.filter(emr__doctor__user=request.user)
     if request.user.role == "patient":
-        return rows.filter(emr__patient__user=request.user)
+        return rows.filter(emr__patient__user=request.user, voided_at__isnull=True)
     raise HttpError(403, "Not authorized")
 
 
@@ -521,8 +710,18 @@ def delete_lab_request(request, id: int):
     lab_request = LabRequest.objects.filter(id=id, emr__doctor=doctor).first()
     if lab_request is None:
         raise HttpError(404, "Lab request not found")
+    if lab_request.emr.signed_at:
+        raise HttpError(409, "This record is signed. Void the lab request instead.")
+    emr = lab_request.emr
+    label = lab_request.reference
     lab_request.delete()
+    _version_for_item_change(request, emr, f"Removed lab request {label}")
     return {"success": True}
+
+
+@router.post("/lab-requests/{id}/void", response=LabRequestOutSchema)
+def void_lab_request(request, id: int, data: VoidItemSchema):
+    return _void_item(request, LabRequest, id, data, "lab request", _LAB_REQUEST_RELATED)
 
 
 # Referrals
@@ -576,13 +775,14 @@ def add_referral(request, emr_id: int, data: ReferralCreateSchema):
         ),
         link=f"/patient-profile?tab=referrals&item={referral.id}",
     )
+    _version_for_item_change(request, emr, f"Added referral {referral.reference} to {facility}")
     return Referral.objects.select_related(*_REFERRAL_RELATED).get(id=referral.id)
 
 
 @router.get("/emr/{emr_id}/referrals", response=list[ReferralOutSchema])
 def list_referrals(request, emr_id: int):
     emr = _get_accessible_emr(request, emr_id)
-    return emr.referrals.select_related(*_REFERRAL_RELATED)
+    return _hide_voided_from_patients(request, emr.referrals.select_related(*_REFERRAL_RELATED))
 
 
 @router.get("/me/referrals", response=list[ReferralOutSchema])
@@ -591,7 +791,7 @@ def list_my_referrals(request):
     if request.user.role == "doctor":
         return rows.filter(emr__doctor__user=request.user)
     if request.user.role == "patient":
-        return rows.filter(emr__patient__user=request.user)
+        return rows.filter(emr__patient__user=request.user, voided_at__isnull=True)
     raise HttpError(403, "Not authorized")
 
 
@@ -601,8 +801,18 @@ def delete_referral(request, id: int):
     referral = Referral.objects.filter(id=id, emr__doctor=doctor).first()
     if referral is None:
         raise HttpError(404, "Referral not found")
+    if referral.emr.signed_at:
+        raise HttpError(409, "This record is signed. Void the referral instead.")
+    emr = referral.emr
+    label = referral.reference
     referral.delete()
+    _version_for_item_change(request, emr, f"Removed referral {label}")
     return {"success": True}
+
+
+@router.post("/referrals/{id}/void", response=ReferralOutSchema)
+def void_referral(request, id: int, data: VoidItemSchema):
+    return _void_item(request, Referral, id, data, "referral", _REFERRAL_RELATED)
 
 
 # Patients (doctor's own patient list / detail)
@@ -683,5 +893,8 @@ def get_my_patient(request, id: int):
         "last_consultation": last_appointment.schedule_date if last_appointment else None,
         "latest_emr": latest_emr,
         "encounters": list(encounters),
-        "prescriptions": list(latest_emr.prescriptions.select_related("emr__doctor__user")) if latest_emr else [],
+        "prescriptions": (
+            list(latest_emr.prescriptions.filter(voided_at__isnull=True).select_related("emr__doctor__user"))
+            if latest_emr else []
+        ),
     }

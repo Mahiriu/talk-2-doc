@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import SignatureCanvas from "react-signature-canvas";
-import { ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send } from "lucide-react";
+import {
+  ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send, History, Lock, Ban, FilePen,
+} from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
@@ -10,7 +12,10 @@ import {
   getEmr,
   createEmr,
   updateEmr,
+  amendEmr,
   signEmr,
+  voidRecordItem,
+  listHealthHistoryChanges,
   listPrescriptions,
   addPrescription,
   deletePrescription,
@@ -28,6 +33,9 @@ import LabRequestModal from "../components/LabRequestModal";
 import ReferralModal from "../components/ReferralModal";
 import { hasAiScribeContent } from "../utils/aiScribe";
 import { LAB_TESTS } from "../constants/labTests";
+import { EMPTY_ROS, toRos } from "../constants/reviewOfSystems";
+import ReviewOfSystemsChecklist from "../components/ReviewOfSystemsChecklist";
+import EmrRevisionHistory from "../components/EmrRevisionHistory";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -41,8 +49,10 @@ const Colors = {
   danger: "#dc2626",
 };
 
+// The disabled: styles are the read-only look of a signed (locked) record,
+// whose fields sit inside a disabled <fieldset>.
 const softInput =
-  "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100";
+  "w-full rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100 disabled:cursor-default disabled:border-transparent disabled:bg-slate-100/70 disabled:text-slate-700";
 const softTextarea = `${softInput} resize-y`;
 
 const EMPTY_SOCIAL = { tobacco_packs_per_day: "", tobacco_years: "", alcohol_drinks_per: "", alcohol_period: "", drugs: "" };
@@ -68,6 +78,7 @@ const EMPTY_FORM = {
   nkda: false,
   past_medical_surgical: "",
   review_of_systems: "",
+  ros_checklist: EMPTY_ROS,
   social_history: { ...EMPTY_SOCIAL },
   diagnosis: "",
   notes: "",
@@ -104,6 +115,7 @@ function formToEmr(data) {
     nkda: !!data.nkda,
     past_medical_surgical: data.past_medical_surgical || "",
     review_of_systems: data.review_of_systems || "",
+    ros_checklist: toRos(data.ros_checklist),
     social_history: { ...EMPTY_SOCIAL, ...(data.social_history || {}) },
     diagnosis: data.diagnosis || "",
     notes: data.notes || "",
@@ -408,6 +420,89 @@ function SignatureModal({ onClose, onSign, signing, signError, aiContent = false
   );
 }
 
+// Voiding an item on a signed record: it stays on the record, crossed out,
+// with the reason, and the patient stops seeing it.
+function VoidItemModal({ target, onClose, onVoid }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    if (!reason.trim()) {
+      setError("Add a reason for voiding.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await onVoid(reason.trim());
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-bold" style={{ color: Colors.textDark }}>Void {target.noun}</h3>
+          <button type="button" onClick={onClose} aria-label="Close">
+            <X size={18} style={{ color: Colors.textMute }} />
+          </button>
+        </div>
+        <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>
+          <span className="font-semibold" style={{ color: Colors.textDark }}>{target.label}</span> stays on this signed record,
+          marked voided with your reason, and is removed from the patient&apos;s list.
+        </p>
+        <textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          autoFocus
+          className={softTextarea}
+          placeholder="Reason, e.g. wrong dose entered"
+        />
+        {error && <p className="mt-2 text-xs" style={{ color: Colors.danger }}>{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-xs font-medium" style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}>
+            Cancel
+          </button>
+          <button type="button" onClick={submit} disabled={busy} className="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" style={{ background: Colors.danger }}>
+            {busy ? "Voiding…" : "Void"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Remove (draft) or void (signed) button on a prescription / lab / referral row,
+// or the voided note once it's voided.
+function ItemAction({ item, signed, onRemove, onVoid, label }) {
+  if (item.voided_at) return null;
+  return signed ? (
+    <button type="button" onClick={onVoid} className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-slate-400 hover:text-red-500">
+      <Ban size={13} />
+      Void
+    </button>
+  ) : (
+    <button type="button" onClick={onRemove} aria-label={`Remove ${label}`} className="shrink-0 text-slate-400 hover:text-red-500">
+      <Trash2 size={14} />
+    </button>
+  );
+}
+
+function VoidedNote({ item }) {
+  if (!item.voided_at) return null;
+  return (
+    <p className="mt-1 text-xs font-medium text-red-600">
+      Voided {new Date(item.voided_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+      {item.void_reason ? ` · ${item.void_reason}` : ""}
+    </p>
+  );
+}
+
 function SignatureBlock({ label, emr }) {
   return (
     <div className="rounded-xl border p-3" style={{ borderColor: Colors.cardBorder }}>
@@ -456,6 +551,16 @@ export default function EmrForm() {
   const [showSignModal, setShowSignModal] = useState(false);
   const [signing, setSigning] = useState(false);
   const [signError, setSignError] = useState("");
+
+  // Signed records are locked; "Amend record" unlocks the form until the
+  // amendment (with its reason) is saved or cancelled.
+  const [amending, setAmending] = useState(false);
+  const [amendReason, setAmendReason] = useState("");
+  const [amendError, setAmendError] = useState("");
+  const [amendSaving, setAmendSaving] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState(null);
+  const [historyChanges, setHistoryChanges] = useState([]);
 
   const [prescriptions, setPrescriptions] = useState([]);
   const [addingPrescription, setAddingPrescription] = useState(false);
@@ -595,6 +700,20 @@ export default function EmrForm() {
     load();
   }, [load]);
 
+  // Who changed the patient's health history (allergies etc.) and when —
+  // patients can edit it themselves while booking.
+  const historyPatientId = appointment?.patient_id ?? emr?.patient_id;
+  useEffect(() => {
+    if (!historyPatientId) return undefined;
+    let active = true;
+    listHealthHistoryChanges({ patientId: historyPatientId })
+      .then((rows) => active && setHistoryChanges(rows))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [historyPatientId, emr?.current_version]);
+
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const setSocial = (key) => (e) =>
     setForm((f) => ({ ...f, social_history: { ...f.social_history, [key]: e.target.value } }));
@@ -603,6 +722,8 @@ export default function EmrForm() {
     ...form,
     hpi_severity: form.hpi_severity === "" ? null : Number(form.hpi_severity),
     lmp: form.lmp || null,
+    // An empty date isn't a date to the API; null leaves it unchanged.
+    visit_date: form.visit_date || null,
   });
 
   const handleSaveDraft = async () => {
@@ -669,6 +790,66 @@ export default function EmrForm() {
     }
   };
 
+  const startAmend = () => {
+    setAmendError("");
+    setAmendReason("");
+    setSaveSuccess(false);
+    setAmending(true);
+  };
+
+  const cancelAmend = () => {
+    setForm(savedFormRef.current);
+    setAmending(false);
+    setAmendError("");
+  };
+
+  const handleAmend = async () => {
+    if (!amendReason.trim()) {
+      setAmendError("Say why you're amending this record.");
+      return;
+    }
+    if (!form.diagnosis.trim()) {
+      setAmendError("A signed record needs a diagnosis.");
+      return;
+    }
+    setAmendSaving(true);
+    setAmendError("");
+    try {
+      const updated = await amendEmr(emr.id, { ...buildPayload(), reason: amendReason.trim() });
+      setEmr(updated);
+      const saved = formToEmr(updated);
+      setForm(saved);
+      savedFormRef.current = saved;
+      setAmending(false);
+      setAmendReason("");
+      setSaveSuccess(true);
+    } catch (err) {
+      setAmendError(err.message);
+    } finally {
+      setAmendSaving(false);
+    }
+  };
+
+  // Adding to or voiding on a signed record amends it — refresh the header
+  // (amended by/at, version) without touching the form.
+  const refreshRecordMeta = () => {
+    if (emr?.signed_at) getEmr(emr.id).then(setEmr).catch(() => {});
+  };
+
+  const VOID_SETTERS = {
+    prescriptions: (fn) => setPrescriptions(fn),
+    "lab-requests": (fn) => setLabRequests(fn),
+    referrals: (fn) => setReferrals(fn),
+  };
+
+  const voidItem = async (reason) => {
+    const { kind, id } = voidTarget;
+    const updated = await voidRecordItem(kind, id, reason);
+    VOID_SETTERS[kind]((list) => list.map((item) => (item.id === id ? updated : item)));
+    setVoidTarget(null);
+    refreshRecordMeta();
+  };
+
   const openAddPrescription = () => {
     setPrescriptionError("");
     setNewPrescription(EMPTY_PRESCRIPTION);
@@ -684,6 +865,7 @@ export default function EmrForm() {
       const created = await addPrescription(emr.id, newPrescription);
       setPrescriptions((list) => [created, ...list]);
       setAddingPrescription(false);
+      refreshRecordMeta();
     } catch (err) {
       setPrescriptionError(err.message);
     } finally {
@@ -695,6 +877,7 @@ export default function EmrForm() {
     const created = await addLabRequest(emr.id, body); // errors show in the window
     setLabRequests((list) => [created, ...list]);
     setLabOpen(false);
+    refreshRecordMeta();
   };
 
   const handleDeleteLabRequest = async (id) => {
@@ -711,6 +894,7 @@ export default function EmrForm() {
     const created = await addReferral(emr.id, body); // errors show in the window
     setReferrals((list) => [created, ...list]);
     setReferralOpen(false);
+    refreshRecordMeta();
   };
 
   const handleDeleteReferral = async (id) => {
@@ -762,13 +946,14 @@ export default function EmrForm() {
   const patientAge = appointment ? appointment.patient_age : emr?.patient_age;
   const visitDateDisplay = appointment ? appointment.schedule_date : form.visit_date;
   const isSigned = !!emr?.signed_at;
+  const locked = isSigned && !amending;
 
   // Diagnosis and at least one prescription are the only required inputs —
   // everything else on the form may stay blank — but they're only enforced
   // at sign time, since prescriptions can't be added until the draft exists.
   const missingForSign = [];
   if (!form.diagnosis.trim()) missingForSign.push("a diagnosis");
-  if (!prescriptions.length) missingForSign.push("at least one prescription");
+  if (!prescriptions.some((rx) => !rx.voided_at)) missingForSign.push("at least one prescription");
   const canSign = !!emr && missingForSign.length === 0;
 
   return (
@@ -792,12 +977,44 @@ export default function EmrForm() {
               {patientName} · {formatDate(visitDateDisplay)}
             </p>
           </div>
-          {isSigned && (
-            <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ background: Colors.greenTint, color: Colors.green }}>
-              Signed
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {emr?.amended_at && (
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">Amended</span>
+            )}
+            {isSigned && (
+              <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ background: Colors.greenTint, color: Colors.green }}>
+                Signed
+              </span>
+            )}
+          </div>
         </div>
+
+        {isSigned && (
+          <div
+            className={`mb-5 flex items-start gap-3 rounded-xl px-4 py-3 text-xs ${amending ? "border border-amber-200 bg-amber-50 text-amber-900" : "border border-green-100 bg-green-50 text-green-900"}`}
+          >
+            {amending ? <FilePen size={16} className="mt-0.5 shrink-0" /> : <Lock size={16} className="mt-0.5 shrink-0" />}
+            <p>
+              {amending ? (
+                <>
+                  <span className="font-semibold">Amending a signed record.</span> Make your corrections, then give a reason
+                  below. The signed version stays in the version history.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">Signed and locked.</span> To correct it, use Amend record; every version is
+                  kept. Prescriptions, lab requests and referrals added now are recorded as amendments.
+                  {emr.amended_at && (
+                    <span className="mt-1 block">
+                      Last amended {new Date(emr.amended_at).toLocaleString()} by {emr.amended_by_name}
+                      {emr.amended_by_license ? ` · Lic. ${emr.amended_by_license}` : ""}.
+                    </span>
+                  )}
+                </>
+              )}
+            </p>
+          </div>
+        )}
 
         {loadError && (
           <div className="mb-4 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }}>
@@ -806,6 +1023,7 @@ export default function EmrForm() {
         )}
 
         <div className="flex flex-col gap-5">
+          <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
           {/* Patient Demographics & Encounter Banner */}
           <Card title="Patient & Encounter Information">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -931,6 +1149,7 @@ export default function EmrForm() {
             )}
             <textarea value={form.notes} onChange={set("notes")} rows={8} className={softTextarea} placeholder="Clinical notes & consultation summary…" />
           </Card>
+          </fieldset>
 
           {/* Prescriptions */}
           <Card title="Prescriptions" required>
@@ -945,26 +1164,26 @@ export default function EmrForm() {
                     {prescriptions.map((rx) => (
                       <li
                         key={rx.id}
-                        className="flex items-start justify-between gap-3 rounded-xl p-3"
+                        className={`flex items-start justify-between gap-3 rounded-xl p-3 ${rx.voided_at ? "opacity-70" : ""}`}
                         style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}
                       >
                         <div>
-                          <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>{rx.medication_name}</p>
+                          <p className={`text-sm font-semibold ${rx.voided_at ? "line-through" : ""}`} style={{ color: Colors.textDark }}>{rx.medication_name}</p>
                           <p className="text-xs" style={{ color: Colors.textMute }}>
                             {[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(" • ")}
                           </p>
                           {rx.instructions && (
                             <p className="text-xs" style={{ color: Colors.textMute }}>{rx.instructions}</p>
                           )}
+                          <VoidedNote item={rx} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePrescription(rx.id)}
-                          aria-label="Remove prescription"
-                          className="shrink-0 text-slate-400 hover:text-red-500"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <ItemAction
+                          item={rx}
+                          signed={isSigned}
+                          label="prescription"
+                          onRemove={() => handleDeletePrescription(rx.id)}
+                          onVoid={() => setVoidTarget({ kind: "prescriptions", id: rx.id, noun: "prescription", label: rx.medication_name })}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -1072,7 +1291,7 @@ export default function EmrForm() {
                     {labRequests.map((lr) => (
                       <li
                         key={lr.id}
-                        className="flex items-start justify-between gap-3 rounded-xl p-3"
+                        className={`flex items-start justify-between gap-3 rounded-xl p-3 ${lr.voided_at ? "opacity-70" : ""}`}
                         style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}
                       >
                         <div className="min-w-0">
@@ -1100,15 +1319,15 @@ export default function EmrForm() {
                           {lr.preparation && (
                             <p className="mt-1.5 text-xs" style={{ color: Colors.textMute }}>{lr.preparation}</p>
                           )}
+                          <VoidedNote item={lr} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteLabRequest(lr.id)}
-                          aria-label="Remove lab request"
-                          className="shrink-0 text-slate-400 hover:text-red-500"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <ItemAction
+                          item={lr}
+                          signed={isSigned}
+                          label="lab request"
+                          onRemove={() => handleDeleteLabRequest(lr.id)}
+                          onVoid={() => setVoidTarget({ kind: "lab-requests", id: lr.id, noun: "lab request", label: lr.reference })}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -1154,7 +1373,7 @@ export default function EmrForm() {
                     {referrals.map((r) => (
                       <li
                         key={r.id}
-                        className="flex items-start justify-between gap-3 rounded-xl p-3"
+                        className={`flex items-start justify-between gap-3 rounded-xl p-3 ${r.voided_at ? "opacity-70" : ""}`}
                         style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}
                       >
                         <div className="min-w-0">
@@ -1170,15 +1389,15 @@ export default function EmrForm() {
                           <p className="text-xs" style={{ color: Colors.textMute }}>
                             {r.reference} · {new Date(r.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                           </p>
+                          <VoidedNote item={r} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteReferral(r.id)}
-                          aria-label="Remove referral"
-                          className="shrink-0 text-slate-400 hover:text-red-500"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <ItemAction
+                          item={r}
+                          signed={isSigned}
+                          label="referral"
+                          onRemove={() => handleDeleteReferral(r.id)}
+                          onVoid={() => setVoidTarget({ kind: "referrals", id: r.id, noun: "referral", label: `${r.reference} · ${r.receiving_facility}` })}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -1217,6 +1436,7 @@ export default function EmrForm() {
             )}
           </Card>
 
+          <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
           {/* Diagnosis */}
           <Card title="Diagnosis" required>
             <textarea value={form.diagnosis} onChange={set("diagnosis")} rows={3} required className={softTextarea} placeholder="Clinical assessment / diagnosis…" />
@@ -1224,7 +1444,23 @@ export default function EmrForm() {
 
           {/* Review of Systems */}
           <Card title="Review of Systems">
-            <textarea value={form.review_of_systems} onChange={set("review_of_systems")} rows={3} className={softTextarea} placeholder="Systematic inquiry into symptoms by organ system…" />
+            <p className="-mt-2 mb-3 text-xs" style={{ color: Colors.textMute }}>
+              Tick what the patient reports, or mark a system Normal when it was asked about and nothing was found.
+            </p>
+            <ReviewOfSystemsChecklist
+              value={form.ros_checklist}
+              onChange={(next) => setForm((f) => ({ ...f, ros_checklist: next }))}
+              disabled={locked}
+            />
+            <Field label="Other findings" className="mt-4">
+              <textarea
+                value={form.review_of_systems}
+                onChange={set("review_of_systems")}
+                rows={2}
+                className={softTextarea}
+                placeholder="Anything not on the checklist, or detail on a finding…"
+              />
+            </Field>
           </Card>
 
           {/* ================= SECTION 2: PATIENT'S HEALTH HISTORY ================= */}
@@ -1243,6 +1479,37 @@ export default function EmrForm() {
               Intake details &amp; health background
             </span>
           </div>
+
+          {historyChanges.length > 0 && (
+            <details className="rounded-xl bg-white px-4 py-3 text-xs shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+              <summary className="cursor-pointer font-semibold" style={{ color: Colors.textDark }}>
+                Health history changes ({historyChanges.length})
+                <span className="ml-2 font-normal" style={{ color: Colors.textMute }}>
+                  last: {historyChanges[0].field_label}, {new Date(historyChanges[0].created_at).toLocaleDateString()}
+                </span>
+              </summary>
+              <ul className="mt-3 space-y-2">
+                {historyChanges.map((c) => (
+                  <li key={c.id} className="border-t pt-2" style={{ borderColor: Colors.cardBorder }}>
+                    <p style={{ color: Colors.textDark }}>
+                      <span className="font-semibold">{c.field_label}</span>
+                      <span style={{ color: Colors.textMute }}>
+                        {" · "}
+                        {c.source === "patient" ? "updated by the patient" : c.source === "emr" ? "from a medical record" : "updated by the doctor"}
+                        {" · "}
+                        {new Date(c.created_at).toLocaleString()}
+                      </span>
+                    </p>
+                    <p style={{ color: Colors.textMute }}>
+                      <span className="line-through">{c.old_value || "empty"}</span>
+                      {" → "}
+                      <span style={{ color: Colors.textDark }}>{c.new_value || "empty"}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           {/* Clinic & Pharmacy: Room, Pharmacy */}
           <Card title="Pharmacy &amp; Clinic Details">
@@ -1344,6 +1611,7 @@ export default function EmrForm() {
               </Field>
             </div>
           </Card>
+          </fieldset>
           <Card title="Signatures">
             {isSigned ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1385,23 +1653,86 @@ export default function EmrForm() {
           className="sticky bottom-4 mt-6 flex flex-col gap-2 rounded-2xl bg-white p-3 shadow-lg sm:flex-row sm:items-center sm:justify-end"
           style={{ border: `1px solid ${Colors.cardBorder}` }}
         >
-          {saveSuccess && (
-            <span className="text-xs font-medium sm:mr-auto" style={{ color: Colors.green }}>
-              Saved.
-            </span>
+          {amending ? (
+            <>
+              <div className="flex-1">
+                <input
+                  value={amendReason}
+                  onChange={(e) => setAmendReason(e.target.value)}
+                  className={softInput}
+                  style={{ borderColor: Colors.cardBorder }}
+                  placeholder="Reason for amendment (required), e.g. corrected diagnosis"
+                  maxLength={500}
+                />
+                {amendError && <p className="mt-1 text-xs" style={{ color: Colors.danger }}>{amendError}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={cancelAmend}
+                disabled={amendSaving}
+                className="rounded-lg border px-5 py-2.5 text-sm font-medium disabled:opacity-50"
+                style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAmend}
+                disabled={amendSaving}
+                className="flex items-center justify-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                style={{ background: Colors.green }}
+              >
+                <Save size={15} />
+                {amendSaving ? "Saving…" : "Save Amendment"}
+              </button>
+            </>
+          ) : (
+            <>
+              {saveSuccess && (
+                <span className="text-xs font-medium sm:mr-auto" style={{ color: Colors.green }}>
+                  {isSigned ? "Amendment saved." : "Saved."}
+                </span>
+              )}
+              {emr && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border px-4 py-2.5 text-sm font-medium"
+                  style={{ borderColor: Colors.cardBorder, color: Colors.textMute }}
+                >
+                  <History size={15} />
+                  Version history{emr.current_version > 1 ? ` (v${emr.current_version})` : ""}
+                </button>
+              )}
+              {isSigned ? (
+                <button
+                  type="button"
+                  onClick={startAmend}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border px-5 py-2.5 text-sm font-semibold"
+                  style={{ borderColor: Colors.green, color: Colors.green }}
+                >
+                  <FilePen size={15} />
+                  Amend Record
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  disabled={saving}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border px-5 py-2.5 text-sm font-semibold disabled:opacity-50"
+                  style={{ borderColor: Colors.green, color: Colors.green }}
+                >
+                  <Save size={15} />
+                  {saving ? "Saving…" : "Save Draft"}
+                </button>
+              )}
+            </>
           )}
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            disabled={saving}
-            className="flex items-center justify-center gap-1.5 rounded-lg border px-5 py-2.5 text-sm font-semibold disabled:opacity-50"
-            style={{ borderColor: Colors.green, color: Colors.green }}
-          >
-            <Save size={15} />
-            {saving ? "Saving…" : "Save Draft"}
-          </button>
         </div>
       </main>
+
+      {historyOpen && emr && <EmrRevisionHistory emrId={emr.id} onClose={() => setHistoryOpen(false)} />}
+      {voidTarget && <VoidItemModal target={voidTarget} onClose={() => setVoidTarget(null)} onVoid={voidItem} />}
 
       {showSignModal && (
         <SignatureModal

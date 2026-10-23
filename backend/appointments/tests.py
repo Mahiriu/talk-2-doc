@@ -996,3 +996,164 @@ class PatientCancellationRuleTests(TestCase):
         self.assertEqual(data["remaining"], 3)
         self.assertEqual(data["window_hours"], 24)
         self.assertEqual(data["refreshes_at"], next_month.isoformat())
+
+
+class HistoryLogCancelRescheduleTests(TestCase):
+    """Cancelling and rescheduling show up in the patient's History Log with
+    the doctor and the appointment's date/time."""
+
+    setUp = AppointmentConfirmationWorkflowTests.setUp
+    _make_appointment = AppointmentConfirmationWorkflowTests._make_appointment
+
+    def _logs(self, action=None):
+        from core.models import ActivityLog
+        qs = ActivityLog.objects.filter(user=self.patient_user).order_by("created_at", "id")
+        return list(qs.filter(action=action) if action else qs)
+
+    def _post(self, appt, path, user, body):
+        resp = self.client.post(
+            f"/api/appointments/{appt.id}/{path}",
+            data=json.dumps(body),
+            content_type="application/json",
+            **_auth_header(user),
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp
+
+    def _label(self, d, hhmm):
+        from datetime import time
+        from appointments.activity import slot_label
+        h, m = map(int, hhmm.split(":"))
+        return slot_label(d, time(h, m))
+
+    def test_reschedule_request_and_accept_are_logged_with_both_slots(self):
+        from datetime import time, timedelta
+        monday = _next_weekday(0)
+        tuesday = monday + timedelta(days=1)
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=monday, schedule_time=time(10, 0))
+
+        self._post(appt, "reschedule-request", self.patient_user,
+                   {"schedule_date": str(tuesday), "schedule_time": "11:00:00", "reason": "Work trip"})
+        self._post(appt, "reschedule-review", self.doctor_user, {"decision": "accept"})
+
+        [requested] = self._logs("requested_reschedule")
+        self.assertIn(f"from {self._label(monday, '10:00')} to {self._label(tuesday, '11:00')}", requested.details)
+        self.assertIn("Dr. Gregory House", requested.details)
+        self.assertIn("Reason: Work trip", requested.details)
+        [moved] = self._logs("rescheduled_appointment")
+        self.assertEqual(moved.status, "success")
+        self.assertEqual(
+            moved.details,
+            f"Appointment with Dr. Gregory House moved from {self._label(monday, '10:00')} to {self._label(tuesday, '11:00')}.",
+        )
+
+    def test_declined_reschedule_is_logged_as_failed(self):
+        from datetime import time, timedelta
+        monday = _next_weekday(0)
+        tuesday = monday + timedelta(days=1)
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=monday, schedule_time=time(10, 0))
+        self._post(appt, "reschedule-request", self.patient_user,
+                   {"schedule_date": str(tuesday), "schedule_time": "11:00:00", "reason": "x"})
+        self._post(appt, "reschedule-review", self.doctor_user, {"decision": "reject", "reason": "Full"})
+
+        logs = self._logs("requested_reschedule")
+        self.assertEqual([entry.status for entry in logs], ["success", "failed"])
+        self.assertIn(f"to {self._label(tuesday, '11:00')}; it stays on {self._label(monday, '10:00')}", logs[1].details)
+        self.assertEqual(self._logs("rescheduled_appointment"), [])
+
+    def test_patient_cancellation_is_logged(self):
+        from datetime import time
+        monday = _next_weekday(0)
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=monday, schedule_time=time(14, 30))
+        self._post(appt, "request-cancellation", self.patient_user, {"reason": "Feeling better"})
+
+        [log] = self._logs("cancelled_appointment")
+        self.assertEqual(log.status, "warning")
+        self.assertEqual(log.module, "Appointment")
+        self.assertEqual(
+            log.details,
+            f"You cancelled your appointment with Dr. Gregory House on {self._label(monday, '14:30')}. Reason: Feeling better",
+        )
+
+    def test_declining_doctors_proposed_time_logs_proposal_and_cancellation(self):
+        from datetime import time, timedelta
+        monday = _next_weekday(0)
+        tuesday = monday + timedelta(days=1)
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED, schedule_date=monday, schedule_time=time(10, 0))
+        self._post(appt, "propose-reschedule", self.doctor_user,
+                   {"schedule_date": str(tuesday), "schedule_time": "09:00:00", "reason": "Conference"})
+        self._post(appt, "reschedule-response", self.patient_user, {"decision": "reject"})
+
+        [proposed] = self._logs("requested_reschedule")
+        self.assertTrue(proposed.details.startswith("Dr. Gregory House proposed moving your appointment"))
+        [cancelled] = self._logs("cancelled_appointment")
+        self.assertIn(self._label(monday, "10:00"), cancelled.details)
+        self.assertIn(f"declined the proposed new time ({self._label(tuesday, '09:00')})", cancelled.details)
+
+    def test_doctor_cancellation_is_logged_for_patient(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({"status": "cancelled", "reason": "Emergency surgery"}),
+            content_type="application/json",
+            **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        [log] = self._logs("cancelled_appointment")
+        self.assertTrue(log.details.startswith("Dr. Gregory House cancelled your appointment on "))
+
+    def test_unpaid_booking_expiry_is_logged(self):
+        from datetime import timedelta
+        from appointments.services import expire_stale_pending_payment
+        appt = self._make_appointment(status=Appointment.Status.PENDING_PAYMENT)
+        Appointment.objects.filter(pk=appt.pk).update(created_at=timezone.now() - timedelta(hours=3))
+        expire_stale_pending_payment()
+        [log] = self._logs("cancelled_appointment")
+        self.assertTrue(log.details.startswith("Unpaid booking with Dr. Gregory House on "))
+
+    def test_logs_are_listed_under_the_appointment_module(self):
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        self._post(appt, "request-cancellation", self.patient_user, {"reason": "r"})
+        resp = self.client.get("/api/core/activity-logs?module=Appointment", **_auth_header(self.patient_user))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("cancelled_appointment", [i["action"] for i in resp.json()["items"]])
+
+    def test_backfill_uses_event_time_and_slot_and_fills_old_reschedule_rows(self):
+        import importlib
+        from datetime import date, time, timedelta
+        from django.apps import apps
+        from appointments.models import AppointmentStatusHistory as History
+        from core.models import ActivityLog
+
+        backfill = importlib.import_module("core.migrations.0009_backfill_cancel_reschedule_logs").backfill
+        # Moved Jul 6 10:00 -> Jul 7 11:00, then cancelled by the patient.
+        appt = self._make_appointment(
+            status=Appointment.Status.CANCELLED, schedule_date=date(2026, 7, 7), schedule_time=time(11, 0)
+        )
+        t0 = timezone.now() - timedelta(days=10)
+        events = [
+            ("confirmed", "pending_confirmation", self.patient_user,
+             "Patient requested reschedule to 2026-07-07 11:00:00. Note: Trip", t0),
+            ("pending_confirmation", "confirmed", self.doctor_user,
+             "Doctor accepted reschedule from 2026-07-06 10:00:00 to 2026-07-07 11:00:00", t0 + timedelta(hours=1)),
+            ("confirmed", "cancelled", self.patient_user, "Patient cancelled: Sick", t0 + timedelta(days=1)),
+        ]
+        for old, new, by, reason, when in events:
+            row = History.objects.create(appointment=appt, changed_by=by, old_status=old, new_status=new, reason=reason)
+            History.objects.filter(pk=row.pk).update(changed_at=when)
+        old_log = ActivityLog.objects.create(
+            user=self.patient_user, action="rescheduled_appointment", details="Rescheduled with Dr. Gregory House"
+        )
+        ActivityLog.objects.filter(pk=old_log.pk).update(created_at=t0 + timedelta(hours=1, seconds=1))
+
+        backfill(apps, None)
+
+        [requested] = self._logs("requested_reschedule")
+        self.assertEqual(requested.created_at, t0)
+        self.assertIn("from Jul 6, 2026 at 10:00 AM to Jul 7, 2026 at 11:00 AM", requested.details)
+        [moved] = self._logs("rescheduled_appointment")
+        self.assertEqual(moved.pk, old_log.pk)
+        self.assertIn("moved from Jul 6, 2026 at 10:00 AM to Jul 7, 2026 at 11:00 AM", moved.details)
+        [cancelled] = self._logs("cancelled_appointment")
+        self.assertEqual(cancelled.created_at, t0 + timedelta(days=1))
+        self.assertIn("You cancelled your appointment with Dr. Gregory House on Jul 7, 2026 at 11:00 AM", cancelled.details)

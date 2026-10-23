@@ -1,5 +1,5 @@
 from django.db import models
-from accounts.models import Doctor, Patient
+from accounts.models import Doctor, Patient, User
 from appointments.models import Appointment
 
 
@@ -47,7 +47,10 @@ class Emr(models.Model):
 
     # Medications / history
     past_medical_surgical = models.TextField(blank=True)
+    # Free-text ROS findings ("Other findings" on the form); the checklist
+    # itself is ros_checklist — see medical_records/review_of_systems.py.
     review_of_systems = models.TextField(blank=True)
+    ros_checklist = models.JSONField(default=dict, blank=True)
 
     # social_history keys: tobacco_packs_per_day, tobacco_years,
     # alcohol_drinks_per, alcohol_period ("day"/"month"), drugs
@@ -65,6 +68,14 @@ class Emr(models.Model):
     signed_by_name = models.CharField(max_length=150, blank=True)
     signed_by_license = models.CharField(max_length=100, blank=True)
 
+    # Once signed, a record is locked: corrections are amendments (with a
+    # reason), and every version is kept in EmrRevision. These name the
+    # latest amendment; the original signature above never changes.
+    amended_at = models.DateTimeField(null=True, blank=True)
+    amended_by_name = models.CharField(max_length=150, blank=True)
+    amended_by_license = models.CharField(max_length=100, blank=True)
+
+    # The version number of the latest EmrRevision.
     current_version = models.IntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -74,7 +85,54 @@ class Emr(models.Model):
         return f"EMR #{self.id} - {self.patient.user.get_full_name()} ({date})"
 
 
-class Prescription(models.Model):
+class EmrRevision(models.Model):
+    """One version of an EMR: its clinical content right after a change,
+    who made the change, and why. Version 1 is the record as created."""
+
+    class Kind(models.TextChoices):
+        CREATED = "created", "Created"
+        EDITED = "edited", "Draft saved"
+        SIGNED = "signed", "Signed"
+        AMENDED = "amended", "Amended"
+        VOIDED = "voided", "Item voided"
+
+    # Changes a patient can see: the record from signing on. Draft saves
+    # before that are the doctor's working copy.
+    PATIENT_VISIBLE = (Kind.SIGNED, Kind.AMENDED, Kind.VOIDED)
+
+    emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="revisions")
+    version = models.PositiveIntegerField()
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    reason = models.TextField(blank=True)
+    # Field values (notes stay encrypted, as on Emr) plus the record's
+    # prescriptions / lab requests / referrals — see medical_records/versions.py.
+    snapshot = models.JSONField(default=dict)
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    changed_by_name = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["version", "id"]
+        constraints = [models.UniqueConstraint(fields=["emr", "version"], name="unique_emr_revision_version")]
+
+    def __str__(self):
+        return f"EMR #{self.emr_id} v{self.version} ({self.kind})"
+
+
+class VoidableItem(models.Model):
+    """Prescriptions, lab requests and referrals on a signed record aren't
+    deleted: they're voided with a reason and stay on the record, hidden
+    from the patient's lists."""
+
+    voided_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.TextField(blank=True)
+    voided_by_name = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+class Prescription(VoidableItem):
     emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="prescriptions")
     medication_name = models.CharField(max_length=150)
     dosage = models.CharField(max_length=100)
@@ -87,7 +145,7 @@ class Prescription(models.Model):
         return f"{self.medication_name} ({self.dosage}) - EMR# {self.emr_id}"
 
 
-class LabRequest(models.Model):
+class LabRequest(VoidableItem):
     """Laboratory tests a doctor asks the patient to have done, attached to
     the visit's EMR the same way prescriptions are. `tests` holds codes from
     medical_records/lab_tests.py; anything not on that list goes in
@@ -107,7 +165,7 @@ class LabRequest(models.Model):
     priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.ROUTINE)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    class Meta:
+    class Meta(VoidableItem.Meta):
         ordering = ["-created_at"]
 
     @property
@@ -118,7 +176,7 @@ class LabRequest(models.Model):
         return f"{self.reference} - EMR# {self.emr_id}"
 
 
-class Referral(models.Model):
+class Referral(VoidableItem):
     """A doctor referring the patient to another facility or specialist,
     attached to the visit's EMR like prescriptions and lab requests. The
     referring doctor, the patient's details and the doctor's signature come
@@ -152,7 +210,7 @@ class Referral(models.Model):
     treatment_given = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    class Meta:
+    class Meta(VoidableItem.Meta):
         ordering = ["-created_at"]
 
     @property
@@ -189,3 +247,29 @@ class PatientHealthHistory(models.Model):
 
     def __str__(self):
         return f"Health History: {self.patient.user.get_full_name()} with Dr. {self.doctor.user.get_full_name()}"
+
+
+class PatientHealthHistoryChange(models.Model):
+    """One field of a PatientHealthHistory changing: what it was, what it
+    became, who changed it and from where. Patients edit their own history
+    while booking and doctors through the EMR, so the log shows which."""
+
+    class Source(models.TextChoices):
+        PATIENT = "patient", "Patient"
+        DOCTOR = "doctor", "Doctor"
+        EMR = "emr", "Medical record"
+
+    history = models.ForeignKey(PatientHealthHistory, on_delete=models.CASCADE, related_name="changes")
+    field = models.CharField(max_length=50)
+    old_value = models.TextField(blank=True)
+    new_value = models.TextField(blank=True)
+    source = models.CharField(max_length=10, choices=Source.choices)
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    changed_by_name = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.field} changed on history #{self.history_id}"

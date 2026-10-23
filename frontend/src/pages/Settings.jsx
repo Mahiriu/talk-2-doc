@@ -1372,6 +1372,7 @@ function AccountDeletionPanel({ user }) {
 const ACTIVITY_ACTIONS = {
   doctor: [
     { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Medical Record" },
+    { value: "amended_medical_record", label: "Amended Medical Record", module: "Medical Record" },
     { value: "uploaded_prescription_result", label: "Upload Prescription result", module: "Prescription" },
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
@@ -1381,7 +1382,9 @@ const ACTIVITY_ACTIONS = {
   patient: [
     { value: "viewed_medical_record", label: "Viewed Medical Record", module: "Medical Record" },
     { value: "booked_appointment", label: "Booked Appointment", module: "Appointment" },
+    { value: "requested_reschedule", label: "Reschedule Request", module: "Appointment" },
     { value: "rescheduled_appointment", label: "Rescheduled Appointment", module: "Appointment" },
+    { value: "cancelled_appointment", label: "Cancelled Appointment", module: "Appointment" },
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },

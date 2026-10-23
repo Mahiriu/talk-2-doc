@@ -18,6 +18,12 @@ class SocialHistorySchema(Schema):
     drugs: str = ""
 
 
+# Review of systems checklist — see medical_records/review_of_systems.py.
+class RosChecklistSchema(Schema):
+    positive: dict[str, list[str]] = {}
+    normal: list[str] = []
+
+
 class PatientHealthHistoryInSchema(Schema):
     doctor_id: int | None = None
     patient_id: int | None = None
@@ -75,6 +81,7 @@ class EmrCreateSchema(Schema):
     nkda: bool = False
     past_medical_surgical: str = ""
     review_of_systems: str = ""
+    ros_checklist: RosChecklistSchema = RosChecklistSchema()
     social_history: SocialHistorySchema = SocialHistorySchema()
     diagnosis: str = ""
     notes: str = ""
@@ -99,9 +106,62 @@ class EmrUpdateSchema(Schema):
     nkda: bool | None = None
     past_medical_surgical: str | None = None
     review_of_systems: str | None = None
+    ros_checklist: RosChecklistSchema | None = None
     social_history: SocialHistorySchema | None = None
     diagnosis: str | None = None
     notes: str | None = None
+
+
+# A correction to a signed record: any of the update fields, plus why.
+class EmrAmendmentSchema(EmrUpdateSchema):
+    reason: str
+
+
+class VoidItemSchema(Schema):
+    reason: str
+
+
+class RevisionChangeSchema(Schema):
+    field: str
+    label: str
+    before: str
+    after: str
+
+
+class EmrRevisionOutSchema(Schema):
+    id: int
+    version: int
+    kind: str
+    kind_label: str
+    reason: str
+    changed_by_name: str
+    created_at: datetime
+    changes: list[RevisionChangeSchema] = []
+
+    @staticmethod
+    def resolve_kind_label(obj):
+        return obj.get_kind_display()
+
+
+class HealthHistoryChangeOutSchema(Schema):
+    id: int
+    field: str
+    field_label: str
+    old_value: str
+    new_value: str
+    source: str
+    source_label: str
+    changed_by_name: str
+    created_at: datetime
+
+    @staticmethod
+    def resolve_field_label(obj):
+        from .versions import FIELD_LABELS
+        return FIELD_LABELS.get(obj.field, obj.field)
+
+    @staticmethod
+    def resolve_source_label(obj):
+        return obj.get_source_display()
 
 from core.encryption import decrypt_value
 
@@ -136,6 +196,7 @@ class EmrOutSchema(Schema):
     nkda: bool
     past_medical_surgical: str
     review_of_systems: str
+    ros_checklist: RosChecklistSchema
     social_history: SocialHistorySchema
     diagnosis: str
     notes: str
@@ -143,6 +204,9 @@ class EmrOutSchema(Schema):
     signed_at: datetime | None
     signed_by_name: str
     signed_by_license: str
+    amended_at: datetime | None
+    amended_by_name: str
+    amended_by_license: str
     current_version: int
     created_at: datetime
     updated_at: datetime
@@ -202,6 +266,8 @@ class PrescriptionOutSchema(Schema):
     frequency: str
     duration: str
     instructions: str
+    voided_at: datetime | None
+    void_reason: str
     created_at: datetime
 
     @staticmethod
@@ -238,6 +304,8 @@ class LabRequestOutSchema(Schema):
     priority: str
     signature_url: str | None
     signed_at: datetime | None
+    voided_at: datetime | None
+    void_reason: str
     created_at: datetime
 
     @staticmethod
@@ -338,6 +406,8 @@ class ReferralOutSchema(Schema):
     patient_contact: str
     signature_url: str | None
     signed_at: datetime | None
+    voided_at: datetime | None
+    void_reason: str
     created_at: datetime
 
     @staticmethod
@@ -461,6 +531,7 @@ class EncounterOutSchema(Schema):
     diagnosis: str
     current_version: int
     signed_at: datetime | None
+    amended_at: datetime | None
 
     # Standalone EMRs (appointment is None — see medical_records.api.create_emr)
     # have no consultation_type/schedule_date of their own, so this and

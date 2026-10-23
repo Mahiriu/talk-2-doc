@@ -12,12 +12,15 @@ class ActivityLog(models.Model):
     class Action(models.TextChoices):
         BOOKED_APPOINTMENT = "booked_appointment", "Booked Appointment"
         RESCHEDULED_APPOINTMENT = "rescheduled_appointment", "Rescheduled Appointment"
+        REQUESTED_RESCHEDULE = "requested_reschedule", "Reschedule Request"
+        CANCELLED_APPOINTMENT = "cancelled_appointment", "Cancelled Appointment"
         UPLOADED_PRESCRIPTION_RESULT = "uploaded_prescription_result", "Upload Prescription result"
         UPDATED_PROFILE = "updated_profile", "Updated Profile"
         FAILED_LOG_IN = "failed_log_in", "Failed Log In"
         SUCCESSFUL_LOG_IN = "successful_log_in", "Successful Log In"
         CHANGED_PASSWORD = "changed_password", "Changed Password"
         VIEWED_MEDICAL_RECORD = "viewed_medical_record", "Viewed Medical Record"
+        AMENDED_MEDICAL_RECORD = "amended_medical_record", "Amended Medical Record"
         APPROVED_VERIFICATION = "approved_verification", "Approved Doctor Verification"
         REJECTED_VERIFICATION = "rejected_verification", "Rejected Doctor Verification"
         REQUESTED_REQUIREMENTS = "requested_requirements", "Requested Requirements"
@@ -40,12 +43,15 @@ class ActivityLog(models.Model):
     ACTION_MODULE = {
         Action.BOOKED_APPOINTMENT: "Appointment",
         Action.RESCHEDULED_APPOINTMENT: "Appointment",
+        Action.REQUESTED_RESCHEDULE: "Appointment",
+        Action.CANCELLED_APPOINTMENT: "Appointment",
         Action.UPLOADED_PRESCRIPTION_RESULT: "Prescription",
         Action.UPDATED_PROFILE: "Profile",
         Action.FAILED_LOG_IN: "Authentication",
         Action.SUCCESSFUL_LOG_IN: "Authentication",
         Action.CHANGED_PASSWORD: "Authentication",
         Action.VIEWED_MEDICAL_RECORD: "Medical Record",
+        Action.AMENDED_MEDICAL_RECORD: "Medical Record",
         Action.APPROVED_VERIFICATION: "Verification",
         Action.REJECTED_VERIFICATION: "Verification",
         Action.REQUESTED_REQUIREMENTS: "Verification",

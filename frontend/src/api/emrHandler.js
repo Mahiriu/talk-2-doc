@@ -230,3 +230,49 @@ export const deleteReferral = async (referralId) => {
     throw new Error(extractError(error), { cause: error });
   }
 };
+
+// POST a correction to a signed EMR: any of the record's fields plus a
+// required `reason`. The original signature stays; the record is marked
+// amended and the previous version kept.
+export const amendEmr = async (emrId, changes) => {
+  try {
+    const { data } = await api.post(`/medical-records/emr/${emrId}/amendments`, changes);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET every version of an EMR, newest first, each with `changes`
+// ([{ label, before, after }]) from the version before it.
+export const listEmrRevisions = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}/revisions`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST a void (with a reason) for an item on a signed EMR. `kind` is
+// "prescriptions", "lab-requests" or "referrals"; drafts use the delete calls.
+export const voidRecordItem = async (kind, id, reason) => {
+  try {
+    const { data } = await api.post(`/medical-records/${kind}/${id}/void`, { reason });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// GET who changed which health-history field and when (latest 50).
+export const listHealthHistoryChanges = async ({ doctorId, patientId } = {}) => {
+  try {
+    const { data } = await api.get("/medical-records/patient-health-history/changes", {
+      params: { doctor_id: doctorId || undefined, patient_id: patientId || undefined },
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};

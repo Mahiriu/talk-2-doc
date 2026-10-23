@@ -4,6 +4,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from payments.constants import UNPAID_TTL_MINUTES
 from payments.models import Payment
+from .activity import log_cancelled, log_reschedule_not_accepted
 from .models import Appointment, AppointmentStatusHistory
 
 CONFIRMATION_TTL_HOURS = 24
@@ -84,6 +85,7 @@ def expire_stale_pending_payment(doctor=None):
             new_status=Appointment.Status.CANCELLED,
             reason="Payment not completed in time",
         )
+        log_cancelled(appt, Appointment.Party.SYSTEM, "Payment not completed in time", unpaid=True)
         appt.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
 
         notify(
@@ -163,6 +165,7 @@ def expire_stale_pending_confirmation(doctor=None):
             new_status=Appointment.Status.CANCELLED,
             reason="Request expired without doctor confirmation",
         )
+        log_cancelled(appt, Appointment.Party.SYSTEM, "The doctor didn't confirm the booking in time")
 
         refund_request = open_refund(
             appt,
@@ -284,6 +287,7 @@ def expire_unanswered_reschedules(doctor=None):
                 new_status=Appointment.Status.CANCELLED,
                 reason=reason,
             )
+            log_cancelled(appt, Appointment.Party.SYSTEM, "You didn't answer the doctor's proposed new time in time")
             refund_request = open_refund(
                 appt,
                 reason=reason,
@@ -308,6 +312,7 @@ def expire_unanswered_reschedules(doctor=None):
         else:
             if now < original_start:
                 continue
+            asked_date, asked_time = appt.reschedule_date, appt.reschedule_time
             appt.status = Appointment.Status.CONFIRMED
             appt.is_reschedule = False
             appt.reschedule_date = None
@@ -321,6 +326,7 @@ def expire_unanswered_reschedules(doctor=None):
                 new_status=Appointment.Status.CONFIRMED,
                 reason="Reschedule request not answered before the original time; kept the original slot",
             )
+            log_reschedule_not_accepted(appt, asked_date, asked_time, expired=True)
             for user, body in (
                 (appt.patient.user, f"Your reschedule request wasn't answered in time, so your appointment stays at the original time ({appt.schedule_date} {appt.schedule_time.strftime('%I:%M %p').lstrip('0')})."),
                 (appt.doctor.user, f"{appt.patient.user.get_full_name()}'s reschedule request expired; the appointment stays at its original time and is starting now."),

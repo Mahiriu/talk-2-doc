@@ -178,7 +178,7 @@ def download_backup(request):
                     [Paragraph("Clinical Notes:", bold_label), Paragraph(safe_notes or "None", body_style)],
                 ]
 
-                prescriptions = list(emr.prescriptions.all())
+                prescriptions = list(emr.prescriptions.filter(voided_at__isnull=True))
                 if prescriptions:
                     rx_items = []
                     for rx in prescriptions:

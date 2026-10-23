@@ -10,6 +10,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
+from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule_requested, log_rescheduled, slot_label
 from payments.models import Payment, RefundRequest
 from payments.policy import earning_release_delay
 from payments.refunds import open_refund, patient_refund_note
@@ -555,6 +556,7 @@ def reject_appointment(request, id: int, data: RejectAppointmentSchema):
         new_status=Appointment.Status.CANCELLED,
         reason=f"Doctor declined appointment: {reason}",
     )
+    log_cancelled(appointment, Appointment.Party.DOCTOR, f"Doctor declined the booking: {reason}")
 
     refund_request = open_refund(
         appointment,
@@ -606,6 +608,7 @@ def request_reschedule(request, id: int, data: RescheduleRequestSchema):
         new_status=Appointment.Status.PENDING_CONFIRMATION,
         reason=f"Patient requested reschedule to {data.schedule_date} {data.schedule_time}. Note: {data.reason}",
     )
+    log_reschedule_requested(appointment, Appointment.Party.PATIENT, data.reason)
 
     patient_name = request.user.get_full_name()
     time_str = data.schedule_time.strftime("%I:%M %p").lstrip("0")
@@ -690,7 +693,7 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
             new_status=Appointment.Status.CONFIRMED,
             reason=f"Doctor accepted reschedule from {old_date} {old_time} to {new_date} {new_time}",
         )
-        log_activity(appointment.patient.user, ActivityLog.Action.RESCHEDULED_APPOINTMENT, f"Rescheduled with {doctor_label}")
+        log_rescheduled(appointment, old_date, old_time)
 
         time_str = new_time.strftime("%I:%M %p").lstrip("0")
         notify(
@@ -715,6 +718,7 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
             new_status=Appointment.Status.CONFIRMED,
             reason=f"Doctor declined reschedule to {rejected_date} {rejected_time}. Reverted to original slot.",
         )
+        log_reschedule_not_accepted(appointment, rejected_date, rejected_time)
 
         time_str = appointment.schedule_time.strftime("%I:%M %p").lstrip("0")
         notify(
@@ -761,6 +765,7 @@ def propose_reschedule(request, id: int, data: RescheduleRequestSchema):
         new_status=Appointment.Status.PENDING_CONFIRMATION,
         reason=f"Doctor proposed a new time: {data.schedule_date} {data.schedule_time}. Note: {data.reason}",
     )
+    log_reschedule_requested(appointment, Appointment.Party.DOCTOR, data.reason)
 
     time_str = data.schedule_time.strftime("%I:%M %p").lstrip("0")
     notify(
@@ -810,7 +815,7 @@ def respond_to_reschedule(request, id: int, data: RescheduleResponseSchema):
             new_status=Appointment.Status.CONFIRMED,
             reason=f"Patient accepted the doctor's new time: {old_date} {old_time} -> {appointment.schedule_date} {appointment.schedule_time}",
         )
-        log_activity(request.user, ActivityLog.Action.RESCHEDULED_APPOINTMENT, f"Rescheduled with {_doctor_label(doctor_user)}")
+        log_rescheduled(appointment, old_date, old_time)
         notify(
             recipient=doctor_user,
             notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
@@ -825,6 +830,7 @@ def respond_to_reschedule(request, id: int, data: RescheduleResponseSchema):
         raise HttpError(400, "Decision must be 'accept' or 'reject'")
 
     reason = (data.reason or "").strip() or "Patient declined the doctor's proposed new time"
+    declined_date, declined_time = appointment.reschedule_date, appointment.reschedule_time
     _clear_reschedule(appointment)
     appointment.status = Appointment.Status.CANCELLED
     appointment.cancellation_reason = reason
@@ -836,6 +842,11 @@ def respond_to_reschedule(request, id: int, data: RescheduleResponseSchema):
         old_status=Appointment.Status.PENDING_CONFIRMATION,
         new_status=Appointment.Status.CANCELLED,
         reason=reason,
+    )
+    log_cancelled(
+        appointment,
+        Appointment.Party.PATIENT,
+        f"You declined the proposed new time ({slot_label(declined_date, declined_time)}): {reason}",
     )
     refund_request = open_refund(
         appointment,
@@ -893,6 +904,7 @@ def request_cancellation(request, id: int, data: CancellationRequestSchema):
         new_status=Appointment.Status.CANCELLED,
         reason=f"{'Emergency cancellation' if emergency else 'Patient cancelled'}: {data.reason}",
     )
+    log_cancelled(appointment, Appointment.Party.PATIENT, f"{'Emergency: ' if emergency else ''}{data.reason}")
 
     refund_request = open_refund(
         appointment,
@@ -955,6 +967,7 @@ def void_payment(request, id: int, data: VoidPaymentSchema):
         new_status=Appointment.Status.CANCELLED,
         reason=f"Doctor approved cancellation: {reason}",
     )
+    log_cancelled(appointment, cancelled_by, reason)
 
     refund_request = open_refund(appointment, reason=reason, reason_code=reason_code, cancelled_by=cancelled_by)
 
@@ -1077,6 +1090,13 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
         new_status=new_status,
         reason=data.reason,
     )
+    if new_status == Appointment.Status.CANCELLED:
+        log_cancelled(
+            appointment,
+            appointment.cancelled_by,
+            data.reason,
+            unpaid=old_status == Appointment.Status.PENDING_PAYMENT,
+        )
 
     # A patient cancelling inside their window, or a doctor cancelling, is
     # refunded automatically (see payments.refunds).

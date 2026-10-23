@@ -216,7 +216,7 @@ export default function PatientRecords() {
             <thead>
               <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Ref/Name</th>
-                <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Description</th>
+                <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Reason for Consultation</th>
                 <th className="whitespace-nowrap px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date Appointment</th>
                 <th className="whitespace-nowrap px-5 py-3 font-medium text-right pr-6" style={{ color: Colors.textMute }}>Information</th>
               </tr>

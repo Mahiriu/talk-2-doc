@@ -36,6 +36,7 @@ import {
   uploadMyPatientPhoto,
 } from "../api/patientProfileHandler";
 import { downloadEmrPdf } from "../utils/emrPdf";
+import EmrRevisionHistory from "../components/EmrRevisionHistory";
 import { downloadLabRequestPdf } from "../utils/labRequestPdf";
 import { downloadReferralPdf } from "../utils/referralPdf";
 import { labTestLabel } from "../constants/labTests";
@@ -577,6 +578,7 @@ function NotesBlock({ notes }) {
 // and what was prescribed (everything else the doctor captured stays
 // internal to the doctor's own working copy of the EMR).
 function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, doctor = null }) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const dateLabel = new Date(record.date).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
@@ -630,6 +632,16 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
               Draft
             </span>
           )}
+          {record.amended_at && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              title={`Amended on ${new Date(record.amended_at).toLocaleDateString()} — see what changed`}
+              className="rounded-full bg-amber-100 px-2.5 py-1 text-[0.6875rem] font-semibold text-amber-800 transition hover:bg-amber-200"
+            >
+              Amended
+            </button>
+          )}
           {record.signed_at && (
             <button
               type="button"
@@ -653,6 +665,7 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
       {downloadError && (
         <p className="text-[0.6875rem]" style={{ color: "#dc2626" }}>{downloadError}</p>
       )}
+      {historyOpen && <EmrRevisionHistory emrId={record.id} onClose={() => setHistoryOpen(false)} />}
 
       <div className="mt-1 space-y-3">
         <DetailLine label="Diagnosis" value={record.diagnosis} />

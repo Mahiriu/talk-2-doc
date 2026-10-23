@@ -1,3 +1,4 @@
+import json
 from datetime import date, time
 from django.test import TestCase
 from ninja_jwt.tokens import RefreshToken
@@ -498,3 +499,179 @@ class RecordsBadgeTests(ReferralTests):
         note = Notification.objects.filter(recipient=self.patient_user).latest("id")
         self.client.patch(f"/api/notifications/{note.id}/read", **_auth_header(self.patient_user))
         self.assertEqual(self._counts()["referrals"], 0)
+
+
+class EmrVersioningTests(TestCase):
+    """Signed records are locked; corrections are amendments with a reason;
+    every version is kept; items on a signed record are voided, not deleted;
+    the ROS checklist is validated; health history changes are logged."""
+
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="verdoc", email="verdoc@test.com", password="pass1234",
+            first_name="Ada", last_name="Lovelace", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        self.patient_user = User.objects.create_user(
+            username="verpat", email="verpat@test.com", password="pass1234",
+            first_name="Grace", last_name="Hopper", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+        self.appointments = [
+            Appointment.objects.create(
+                doctor=self.doctor, patient=self.patient, consultation_type="Checkup",
+                schedule_date=date(2026, 10, day), schedule_time=time(10, 0), duration_minutes=30,
+                status=Appointment.Status.COMPLETED,
+            )
+            for day in (1, 15)
+        ]
+
+    def _api(self, method, path, body=None, user=None):
+        headers = _auth_header(user or self.doctor_user)
+        if method == "get":
+            return self.client.get(f"/api/medical-records{path}", **headers)
+        return getattr(self.client, method)(
+            f"/api/medical-records{path}", data=json.dumps(body or {}), content_type="application/json", **headers,
+        )
+
+    def _create(self, appointment=0, **fields):
+        body = {"appointment_id": self.appointments[appointment].id, "diagnosis": "Migraine", **fields}
+        resp = self._api("post", "/emr", body)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()["id"]
+
+    def _sign(self, emr_id):
+        from django.utils import timezone
+        Emr.objects.filter(id=emr_id).update(signed_at=timezone.now(), signed_by_name="Dr. Ada Lovelace")
+
+    def test_draft_saves_are_versioned_and_diffed(self):
+        emr_id = self._create(notes="first")
+        self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Cluster headache", "notes": "second"})
+        revisions = self._api("get", f"/emr/{emr_id}/revisions").json()
+        self.assertEqual([r["version"] for r in revisions], [2, 1])
+        self.assertEqual([r["kind"] for r in revisions], ["edited", "created"])
+        changes = {c["field"]: c for c in revisions[0]["changes"]}
+        self.assertEqual(changes["diagnosis"]["before"], "Migraine")
+        self.assertEqual(changes["diagnosis"]["after"], "Cluster headache")
+        self.assertEqual(changes["notes"]["after"], "second")  # shown decrypted
+        self.assertEqual(Emr.objects.get(id=emr_id).current_version, 2)
+
+    def test_saving_without_changes_adds_no_version(self):
+        emr_id = self._create()
+        self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Migraine"})
+        self.assertEqual(Emr.objects.get(id=emr_id).revisions.count(), 1)
+
+    def test_signed_record_is_locked_and_cannot_be_signed_again(self):
+        emr_id = self._create()
+        self._sign(emr_id)
+        resp = self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Changed"})
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(Emr.objects.get(id=emr_id).diagnosis, "Migraine")
+        resp = self.client.post(f"/api/medical-records/emr/{emr_id}/sign", **_auth_header(self.doctor_user))
+        self.assertIn(resp.status_code, (409, 422))  # already signed (or no file) — never re-signed
+        self.assertEqual(Emr.objects.get(id=emr_id).signed_by_name, "Dr. Ada Lovelace")
+
+    def test_amendment_needs_a_reason_and_a_change_and_keeps_the_signature(self):
+        from notifications.models import Notification
+        emr_id = self._create()
+        self._sign(emr_id)
+        signed_at = Emr.objects.get(id=emr_id).signed_at
+
+        self.assertEqual(self._api("post", f"/emr/{emr_id}/amendments", {"diagnosis": "X", "reason": " "}).status_code, 400)
+        self.assertEqual(self._api("post", f"/emr/{emr_id}/amendments", {"diagnosis": "Migraine", "reason": "r"}).status_code, 400)
+        self.assertEqual(self._api("post", f"/emr/{emr_id}/amendments", {"diagnosis": "", "reason": "r"}).status_code, 400)
+
+        resp = self._api("post", f"/emr/{emr_id}/amendments", {"diagnosis": "Migraine with aura", "reason": "Typo in diagnosis"})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        self.assertEqual(data["diagnosis"], "Migraine with aura")
+        self.assertEqual(data["amended_by_name"], "Dr. Ada Lovelace")
+        emr = Emr.objects.get(id=emr_id)
+        self.assertEqual(emr.signed_at, signed_at)
+        latest = self._api("get", f"/emr/{emr_id}/revisions").json()[0]
+        self.assertEqual((latest["kind"], latest["reason"]), ("amended", "Typo in diagnosis"))
+        self.assertTrue(ActivityLog.objects.filter(user=self.doctor_user, action="amended_medical_record").exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.patient_user, title="Medical record amended").exists())
+
+    def test_amending_a_draft_is_refused(self):
+        emr_id = self._create()
+        resp = self._api("post", f"/emr/{emr_id}/amendments", {"diagnosis": "X", "reason": "r"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_patient_sees_versions_from_signing_on_only(self):
+        emr_id = self._create()
+        self._api("patch", f"/emr/{emr_id}", {"notes": "draft note"})
+        self._sign(emr_id)
+        from medical_records.versions import record_revision
+        from medical_records.models import EmrRevision
+        record_revision(Emr.objects.get(id=emr_id), EmrRevision.Kind.SIGNED, self.doctor_user)
+        self._api("post", f"/emr/{emr_id}/amendments", {"notes": "final", "reason": "Clarified"})
+        kinds = [r["kind"] for r in self._api("get", f"/emr/{emr_id}/revisions", user=self.patient_user).json()]
+        self.assertEqual(kinds, ["amended", "signed"])
+
+    def test_items_on_signed_record_are_voided_not_deleted(self):
+        emr_id = self._create()
+        rx = self._api("post", f"/emr/{emr_id}/prescriptions", {
+            "medication_name": "Ibuprofen", "dosage": "400mg", "frequency": "TID", "duration": "5 days",
+        }).json()
+        self._sign(emr_id)
+
+        self.assertEqual(self.client.delete(
+            f"/api/medical-records/prescriptions/{rx['id']}", **_auth_header(self.doctor_user)
+        ).status_code, 409)
+        self.assertEqual(self._api("post", f"/prescriptions/{rx['id']}/void", {"reason": ""}).status_code, 400)
+        resp = self._api("post", f"/prescriptions/{rx['id']}/void", {"reason": "Wrong dose"})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["void_reason"], "Wrong dose")
+
+        doctor_list = self._api("get", f"/emr/{emr_id}/prescriptions").json()
+        self.assertEqual(len(doctor_list), 1)
+        self.assertIsNotNone(doctor_list[0]["voided_at"])
+        self.assertEqual(self._api("get", f"/emr/{emr_id}/prescriptions", user=self.patient_user).json(), [])
+        latest = self._api("get", f"/emr/{emr_id}/revisions").json()[0]
+        self.assertEqual(latest["kind"], "voided")
+        self.assertEqual(latest["changes"][0]["label"], "Prescription voided")
+
+    def test_adding_to_signed_record_is_an_amendment(self):
+        emr_id = self._create()
+        self._sign(emr_id)
+        self._api("post", f"/emr/{emr_id}/prescriptions", {
+            "medication_name": "Paracetamol", "dosage": "500mg", "frequency": "QID", "duration": "3 days",
+        })
+        emr = Emr.objects.get(id=emr_id)
+        self.assertIsNotNone(emr.amended_at)
+        latest = self._api("get", f"/emr/{emr_id}/revisions").json()[0]
+        self.assertEqual(latest["kind"], "amended")
+        self.assertEqual(latest["changes"][0]["label"], "Prescription added")
+
+    def test_ros_checklist_is_cleaned_and_validated(self):
+        emr_id = self._create(ros_checklist={
+            "positive": {"respiratory": ["wheezing", "cough", "cough"], "eyes": []},
+            "normal": ["respiratory", "skin"],
+        })
+        data = self._api("get", f"/emr/{emr_id}").json()
+        self.assertEqual(data["ros_checklist"], {"positive": {"respiratory": ["cough", "wheezing"]}, "normal": ["skin"]})
+        bad = self._api("patch", f"/emr/{emr_id}", {"ros_checklist": {"positive": {"respiratory": ["telepathy"]}}})
+        self.assertEqual(bad.status_code, 400)
+        bad = self._api("patch", f"/emr/{emr_id}", {"ros_checklist": {"normal": ["aura"]}})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_editing_an_older_record_does_not_overwrite_current_health_history(self):
+        from medical_records.models import PatientHealthHistory
+        old_id = self._create(appointment=0, allergies="Penicillin")
+        self._create(appointment=1, allergies="Penicillin, Sulfa")
+        self._api("patch", f"/emr/{old_id}", {"diagnosis": "Migraine (corrected)"})
+        history = PatientHealthHistory.objects.get(patient=self.patient, doctor=self.doctor)
+        self.assertEqual(history.allergies, "Penicillin, Sulfa")
+
+    def test_health_history_changes_are_logged_with_source(self):
+        self._create(allergies="Penicillin")
+        resp = self._api("post", "/patient-health-history", {
+            "doctor_id": self.doctor.id, "allergies": "Penicillin, Latex",
+        }, user=self.patient_user)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        changes = self._api("get", f"/patient-health-history/changes?patient_id={self.patient.id}").json()
+        latest = changes[0]
+        self.assertEqual((latest["field"], latest["old_value"], latest["new_value"]), ("allergies", "Penicillin", "Penicillin, Latex"))
+        self.assertEqual(latest["source"], "patient")
+        self.assertEqual(changes[-1]["source"], "emr")

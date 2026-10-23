@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AI_SCRIBE_MARK } from "../utils/aiScribe";
-import { createEmr, updateEmr, getEmr } from "../api/emrHandler";
+import { createEmr, updateEmr, amendEmr, getEmr } from "../api/emrHandler";
 import EmrNameDateModal from "./EmrNameDateModal";
 
 const Colors = {
@@ -120,7 +120,10 @@ export default function ScribeNotesModal({
       if (existing.notes && payload.notes) {
         payload.notes = `${existing.notes}\n\n${payload.notes}`;
       }
-      saved = await updateEmr(emrId, payload);
+      // A signed record is locked; adding notes to it is an amendment.
+      saved = existing.signed_at
+        ? await amendEmr(emrId, { ...payload, name: undefined, visit_date: undefined, reason: isManual ? "Added consultation notes" : "Added AI Scribe notes" })
+        : await updateEmr(emrId, payload);
     } else {
       payload.appointment_id = Number(appointmentId);
       saved = await createEmr(payload);
