@@ -81,10 +81,12 @@ function DoctorInfo({ doctors }) {
       </div>
       {/* Primary hospital, with the rest behind a "+N more" toggle. */}
       <AffiliationSummary affiliations={doctors.affiliations} fallback={doctors.location} />
-      <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
-        <Stethoscope size={14} className="shrink-0 text-gray-400" />
-        {doctors.specialty}
-      </p>
+      {doctors.specialty && (
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+          <Stethoscope size={14} className="shrink-0 text-gray-400" />
+          {doctors.specialty}
+        </p>
+      )}
       {/* Languages the doctor consults in — only shown once they have listed any. */}
       {doctors.languages && (
         <p className="mt-1 flex items-start gap-1.5 text-xs text-gray-500">
@@ -100,6 +102,9 @@ function DoctorInfo({ doctors }) {
   );
 }
 
+// One day of the doctor's weekly schedule: their hours, or "Off". These are
+// consultation hours, not whether the doctor is online now (the dot on the
+// photo and the "Online" label say that).
 function Availability({ slot }) {
   return (
     <div
@@ -108,11 +113,21 @@ function Availability({ slot }) {
           ? "bg-green-100 font-medium text-green-700"
           : "bg-gray-100 text-gray-400"
       }`}
+      title={slot.available ? `${slot.date}: ${slot.hours}` : `${slot.date}: no consultations`}
     >
       <span className="font-semibold sm:font-medium">{slot.date}</span>
-      <span>{slot.available ? "Available" : "Unavailable"}</span>
+      <span className="whitespace-nowrap">{slot.available ? slot.hours : "Off"}</span>
     </div>
   );
+}
+
+// "09:00:00" -> "9AM", "13:30:00" -> "1:30PM"
+function shortTime(t) {
+  const [h, m] = String(t || "").split(":").map(Number);
+  if (Number.isNaN(h)) return "";
+  const suffix = h >= 12 ? "PM" : "AM";
+  const hour = h % 12 || 12;
+  return m ? `${hour}:${String(m).padStart(2, "0")}${suffix}` : `${hour}${suffix}`;
 }
 
 function CardButtons({ doctors, onBook }) {
@@ -160,10 +175,13 @@ function DoctorCards({ doctors, onBook }) {
 
       {/* Slots + actions (responsive across mobile, tablet, and desktop) */}
       <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {(doctors.slots ?? []).map((slot, i) => (
-            <Availability key={i} slot={slot} />
-          ))}
+        <div>
+          <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">Weekly consultation hours</p>
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {(doctors.slots ?? []).map((slot, i) => (
+              <Availability key={i} slot={slot} />
+            ))}
+          </div>
         </div>
         <CardButtons doctors={doctors} onBook={onBook} />
       </div>
@@ -196,11 +214,16 @@ async function fetchDirectory(term) {
     Promise.all(items.map((doc) => getDoctorRates(doc.id).catch(() => []))),
   ]);
   return items.map((doc, i) => {
-    const weekdays = new Set(
-      (availabilityByDoctor[i] ?? [])
-        .filter((slot) => slot && slot.is_active !== false)
-        .map((slot) => String(slot.day_of_week || "").toLowerCase().trim())
-    );
+    // day -> "9AM–5PM" (earliest start to latest end of that day's slots)
+    const byDay = {};
+    for (const slot of availabilityByDoctor[i] ?? []) {
+      if (!slot || slot.is_active === false) continue;
+      const day = String(slot.day_of_week || "").toLowerCase().trim();
+      const d = (byDay[day] ??= { start: slot.start_time, end: slot.end_time });
+      if (slot.start_time < d.start) d.start = slot.start_time;
+      if (slot.end_time > d.end) d.end = slot.end_time;
+    }
+    const weekdays = new Map(Object.entries(byDay).map(([day, d]) => [day, `${shortTime(d.start)}–${shortTime(d.end)}`]));
     const rates = ratesByDoctor[i] ?? [];
     const cheapestFee = rates.length ? rates.reduce((min, r) => Math.min(min, r.rate_amount), Infinity) : null;
     return mapDoctor(doc, weekdays, cheapestFee);
@@ -233,6 +256,7 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee) {
     slots: WEEKDAY_CHIPS.map((d) => ({
       date: d.label,
       available: availableWeekdays.has(d.key.toLowerCase()),
+      hours: availableWeekdays.get(d.key.toLowerCase()) || "",
     })),
   };
 }
@@ -332,8 +356,6 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const initialQuery = searchParams.get("q")?.trim() || "";
   // Search + results state (replaces the sampleDocs constant)
   const [query, setQuery] = useState(initialQuery);
-  // What was last searched for (the box above holds what is being typed).
-  const [searchTerm, setSearchTerm] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const listTopRef = useRef(null);
 
@@ -390,21 +412,21 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   // search: coming back to this page shows the doctors at once and refreshes
   // them quietly (also when the browser tab is focused again, so schedule
   // changes show up). A new search loads its own entry.
+  // Every listed doctor is loaded once; typing in the box filters this list
+  // as you type (see textMatches below), with no Enter or wait needed.
   const directoryQuery = useQuery({
-    queryKey: ["doctors", "directory", searchTerm],
-    queryFn: () => fetchDirectory(searchTerm),
+    queryKey: ["doctors", "directory", ""],
+    queryFn: () => fetchDirectory(""),
   });
   const docs = directoryQuery.data ?? NONE;
   const loading = directoryQuery.isPending;
   const error = directoryQuery.data ? "" : directoryQuery.error?.message || "";
 
-  // Runs what is typed in the box. Searching the same words again refreshes
-  // them rather than doing nothing.
+  // The list already filters as you type; pressing Enter or the search icon
+  // just refreshes it (e.g. to pick up a doctor who has just been listed).
   const handleSearch = () => {
     setPage(1);
-    const term = query.trim();
-    if (term === searchTerm) directoryQuery.refetch();
-    else setSearchTerm(term);
+    directoryQuery.refetch();
   };
 
   const handleSearchKeyDown = (e) => {
@@ -458,7 +480,18 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   // selected region (an empty selection means no filter).
   const regionObjs = PH_REGIONS.filter((r) => regions.includes(r.label));
   const specObjs = SPECIALIZATIONS.filter((s) => specializations.includes(s.label));
+  // What's typed in the box: every word must appear in the doctor's name,
+  // specialization, hospitals or places.
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const textMatches = (d) => {
+    if (!words.length) return true;
+    const haystack = [d.name, d.specialty, d.location, d.hospital, ...(d.locations || []), ...(d.affiliations || []).map((a) => `${a.name} ${a.location}`)]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => haystack.includes(w));
+  };
   const matchingDocs = liveDocs
+    .filter(textMatches)
     .filter(
       (d) => !regionObjs.length || regionObjs.some((r) => d.locations.some((loc) => locationMatchesRegion(loc, r)))
     )
@@ -527,7 +560,10 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               onKeyDown={handleSearchKeyDown}
               placeholder="Search by doctor name or specialization"
               className="w-full rounded-full border border-gray-200 py-2.5 pl-11 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:border-teal-400 focus:outline-none"
@@ -708,7 +744,7 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
           <span className="font-semibold text-gray-700">
             {loading ? "—" : visibleDocs.length.toLocaleString()}
           </span>{" "}
-          physicians available for online consultation.
+          {visibleDocs.length === 1 ? "physician" : "physicians"} available for online consultation.
         </p>
 
         <div ref={listTopRef} className="mt-6 flex scroll-mt-24 flex-col gap-5">

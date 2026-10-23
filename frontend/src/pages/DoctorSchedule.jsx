@@ -16,8 +16,11 @@ import {
   createRate,
   updateRate,
   getMyDoctorProfile,
+  getMyListingStatus,
+  LISTING_STATUS_KEY,
 } from "../api/doctorProfileHandler";
 import StatusModal from "../components/StatusModal";
+import { queryClient } from "../api/queryClient";
 
 const DocDash = {
   page: "#f7f9fb",
@@ -557,8 +560,16 @@ export default function DoctorSchedule() {
       }
 
       await fetchAllData();
+      // Only say "live" when patients really can find the doctor now; a
+      // schedule and fee alone aren't enough (see accounts/listing.py).
+      const listing = await getMyListingStatus().catch(() => null);
+      queryClient.invalidateQueries({ queryKey: LISTING_STATUS_KEY });
       setSaveStatus("success");
-      setSaveMessage("Your weekly schedule and consultation fee are now live for patients.");
+      setSaveMessage(
+        !listing || listing.listed
+          ? "Your weekly schedule and consultation fee are now live for patients."
+          : `Saved. Patients can't find you yet. Still needed: ${listing.missing.join("; ")}. Your dashboard shows how to finish.`
+      );
     } catch (err) {
       setSaveStatus("error");
       setSaveMessage(err.message || "Failed to save schedule.");

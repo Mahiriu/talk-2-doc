@@ -44,3 +44,10 @@ export async function getVerificationRequirements() {
   const res = await api.get("/doctors/verification-requirements");
   return res.data;
 }
+
+// PATCH show (listed: true) or hide (false) a doctor in the public doctor
+// list, without suspending them. Returns the updated verification detail.
+export async function setDoctorListing(id, listed) {
+  const res = await api.patch(`/doctors/verifications/${id}/listing`, { listed });
+  return res.data;
+}

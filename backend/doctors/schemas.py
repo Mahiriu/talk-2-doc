@@ -166,6 +166,36 @@ class DoctorVerificationDocumentOutSchema(Schema):
 # submitted a license/verification yet (there'd be no DoctorIdentityVerification
 # row to key off at all otherwise, and they'd never appear). Status/review_notes
 # fall back to sensible defaults when no submission exists yet.
+def _duplicate_accounts(doctor):
+    """Other doctor accounts holding any PRC number this doctor registered —
+    usually the same person who signed up twice. Blank numbers don't count."""
+    from .models import DoctorLicense
+    numbers = [n for n in doctor.licenses.values_list("license_number", flat=True) if (n or "").strip()]
+    if not numbers:
+        return []
+    rows = (
+        DoctorLicense.objects.filter(license_number__in=numbers)
+        .exclude(doctor=doctor)
+        .select_related("doctor__user")
+        .order_by("doctor_id", "-created_at")
+    )
+    seen, out = set(), []
+    for r in rows:
+        if r.doctor_id in seen:
+            continue
+        seen.add(r.doctor_id)
+        u = r.doctor.user
+        out.append({
+            "doctor_id": r.doctor_id,
+            "name": f"{u.first_name} {u.last_name}".strip(),
+            "email": u.email,
+            "license_number": r.license_number,
+            "is_suspended": u.is_suspended,
+            "listed": r.doctor.is_listed,
+        })
+    return out
+
+
 class VerificationListItemSchema(Schema):
     id: int
     doctor_id: int
@@ -179,6 +209,19 @@ class VerificationListItemSchema(Schema):
     is_suspended: bool = False
     suspension_reason: str = ""
     applied_on: datetime
+    # Shown publicly to patients right now (accounts/listing.py).
+    listed: bool = False
+    # Other doctor accounts that registered the same PRC license number.
+    duplicate_accounts: list[dict] = []
+
+    @staticmethod
+    def resolve_listed(obj):
+        from accounts.listing import listing_status
+        return listing_status(obj)["listed"]
+
+    @staticmethod
+    def resolve_duplicate_accounts(obj):
+        return _duplicate_accounts(obj)
 
     @staticmethod
     def resolve_doctor_id(obj):
@@ -259,11 +302,24 @@ class VerificationDetailOutSchema(Schema):
     documents: list[DoctorVerificationDocumentOutSchema]
     checklist: list[VerificationChecklistItemSchema]
     status: str
+    # Public listing: shown to patients? what's missing? hidden by an admin?
+    listing: dict = {}
+    is_listed: bool = True
+    duplicate_accounts: list[dict] = []
     is_suspended: bool = False
     suspension_reason: str = ""
     review_notes: str
     requested_requirements: list[str]
     applied_on: datetime
+
+    @staticmethod
+    def resolve_listing(obj):
+        from accounts.listing import listing_status
+        return listing_status(obj)
+
+    @staticmethod
+    def resolve_duplicate_accounts(obj):
+        return _duplicate_accounts(obj)
 
     @staticmethod
     def resolve_doctor_id(obj):

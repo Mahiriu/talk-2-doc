@@ -361,7 +361,7 @@ return (
   {[
     {name:"General Medicine", icon:Spec1},
     {name:"Pediatrics", icon:Spec2},
-    {name:"Opthalmology", icon:Spec3},
+    {name:"Ophthalmology", icon:Spec3},
     {name:"Cardiology", icon:Spec4},
     {name:"Ears, Nose and Throat", icon:Spec5},
     {name:"Dermatology", icon:Spec6},
@@ -394,7 +394,7 @@ return (
       {name: "Diabetes", image:Concerns5},
       {name: "Acne & Eczema", image:Concerns6},
       {name: "Achilles Tendinitis", image:Concerns7},
-      {name: "Pancreas Inflamation", image:Concerns8},
+      {name: "Pancreas Inflammation", image:Concerns8},
       {name: "Allergic Rhinitis", image:Concerns9},
     ].map((concerns) => (<div key={concerns.name} className="flex flex-col">
       <div className="w-full aspect-[4/3] bg-white rounded-2xl shadow-sm overflow-hidden">

@@ -224,3 +224,19 @@ export const getMyVerificationHistory = async () => {
     throw new Error(extractError(error));
   }
 };
+
+// Query key for the listing status (shared by the dashboard card and the
+// schedule page, which refreshes it after saving).
+export const LISTING_STATUS_KEY = ["doctor", "listing-status"];
+
+// GET whether patients can find the logged-in doctor in the public list, and
+// what's still missing if not: { listed, steps: [{key,label,done,hint,link}],
+// blockers: [{key,label}], missing: [labels] } (backend accounts/listing.py).
+export const getMyListingStatus = async () => {
+  try {
+    const { data } = await api.get("/accounts/doctors/me/listing-status");
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};

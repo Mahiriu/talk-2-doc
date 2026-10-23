@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   User,
   MapPin,
@@ -12,9 +12,11 @@ import {
   FileText,
   ShieldAlert,
   Eye,
+  EyeOff,
+  Users,
 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getVerificationDetail, reviewVerification, getVerificationRequirements } from "../api/verificationHandler";
+import { getVerificationDetail, reviewVerification, getVerificationRequirements, setDoctorListing } from "../api/verificationHandler";
 import { extractError } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus } from "../utils/validators";
@@ -120,6 +122,98 @@ function RequirementBadges({ codes, labelFor }) {
           {labelFor(code)}
         </span>
       ))}
+    </div>
+  );
+}
+
+// Whether patients can see this doctor in the public list, what's missing if
+// not, a switch to hide/show the listing, and any other account that
+// registered the same PRC license number (usually a duplicate sign-up).
+function PublicListingCard({ v, onToggle }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const listing = v.listing || { listed: false, steps: [], blockers: [] };
+  const missing = (listing.steps || []).filter((s) => !s.done).map((s) => s.label);
+  const hidden = v.is_listed === false;
+  const toggle = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await onToggle();
+    } catch (e) {
+      setErr(extractError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-bold" style={{ color: Colors.textDark }}>Public listing</h3>
+          {listing.listed ? (
+            <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-700">
+              <Eye size={13} /> Shown to patients
+            </p>
+          ) : hidden ? (
+            <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600">
+              <EyeOff size={13} /> Hidden by Talk2Doc
+            </p>
+          ) : (
+            <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+              <EyeOff size={13} /> Not shown to patients yet
+            </p>
+          )}
+          {!listing.listed && (missing.length > 0 || (listing.blockers || []).some((b) => b.key !== "hidden")) && (
+            <p className="mt-2 text-xs" style={{ color: Colors.textMute }}>
+              Missing: {[...missing, ...(listing.blockers || []).filter((b) => b.key !== "hidden").map((b) => b.label)].join(" · ")}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={busy}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold disabled:opacity-50 ${
+            hidden ? "border-teal-600 bg-teal-600 text-white" : "border-red-300 bg-white text-red-600"
+          }`}
+        >
+          {hidden ? <Eye size={14} /> : <EyeOff size={14} />}
+          {busy ? "Saving…" : hidden ? "Show to patients" : "Hide from patients"}
+        </button>
+      </div>
+      {err && <p className="mt-2 text-xs text-red-600">{err}</p>}
+
+      {(v.duplicate_accounts || []).length > 0 && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5">
+          <p className="flex items-center gap-1.5 text-xs font-bold text-red-700">
+            <Users size={14} /> Same PRC license number as another account
+          </p>
+          <p className="mt-1 text-xs text-red-700/80">
+            Likely the same doctor signed up twice. Keep one account and hide or suspend the other.
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {v.duplicate_accounts.slice(0, 5).map((d) => (
+              <li key={d.doctor_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs">
+                <span className="min-w-0">
+                  <span className="font-semibold" style={{ color: Colors.textDark }}>Dr. {d.name || "—"}</span>
+                  <span style={{ color: Colors.textMute }}> · {d.email} · License {d.license_number}</span>
+                  {d.is_suspended && <span className="ml-1.5 font-semibold text-red-600">Suspended</span>}
+                  {!d.listed && <span className="ml-1.5 font-semibold text-amber-700">Hidden</span>}
+                </span>
+                <Link to={`/admin-verifications/${d.doctor_id}`} className="shrink-0 font-semibold text-teal-700 hover:underline">
+                  Open
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {v.duplicate_accounts.length > 5 && (
+            <p className="mt-2 text-xs font-semibold text-red-700">
+              +{v.duplicate_accounts.length - 5} more {v.duplicate_accounts.length - 5 === 1 ? "account" : "accounts"} with this license number
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -250,7 +344,7 @@ export default function AdminVerificationDetail() {
                 )}
                 <div className="min-w-0">
                   <h2 className="text-lg font-bold" style={{ color: Colors.textDark }}>Dr. {v.doctor_name}</h2>
-                  <p className="text-sm" style={{ color: Colors.textMute }}>{v.specialization || "General Medicine"}</p>
+                  <p className="text-sm" style={{ color: Colors.textMute }}>{v.specialization || "Specialization not set"}</p>
                 </div>
               </div>
 
@@ -263,6 +357,14 @@ export default function AdminVerificationDetail() {
                 <InfoRow Icon={Mail} label="Email" value={v.email} />
               </div>
             </div>
+
+            <PublicListingCard
+              v={v}
+              onToggle={async () => {
+                const updated = await setDoctorListing(id, !v.is_listed);
+                setVerification(updated);
+              }}
+            />
 
             {/* License details */}
             <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>

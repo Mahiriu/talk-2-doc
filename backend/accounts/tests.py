@@ -896,3 +896,90 @@ class PasswordSecurityTests(TestCase):
             self.assertEqual(self._post("/api/accounts/forgot-password/request", {"email": f"ip{i}@test.com"}).status_code, 200)
         resp = self._post("/api/accounts/forgot-password/request", {"email": "pw@test.com"})
         self.assertEqual(resp.status_code, 429)
+
+
+class PublicListingTests(TestCase):
+    """Who appears in the public doctor list, the doctor's own "why not"
+    checklist, the admin switch, and duplicate-license detection."""
+
+    def setUp(self):
+        from accounts.models import Doctor, User
+        self.doctor_user = User.objects.create_user(
+            username="list_doc@test.com", email="list_doc@test.com", password="Password123!",
+            first_name="Lia", last_name="Reyes", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        self.staff = User.objects.create_user(
+            username="list_staff@test.com", email="list_staff@test.com", password="Password123!", role=User.Role.STAFF,
+        )
+
+    def _complete_profile(self, payout=True):
+        from doctors.models import ConsultationRate, DoctorAvailability
+        from payments.models import DoctorPayoutDetail
+        ConsultationRate.objects.create(doctor=self.doctor, rate_amount=500, duration_minutes=30)
+        DoctorAvailability.objects.create(
+            doctor=self.doctor, day_of_week="monday", start_time="09:00:00", end_time="17:00:00", is_active=True,
+        )
+        if payout:
+            DoctorPayoutDetail.objects.create(doctor=self.doctor, method="gcash", is_enabled=True)
+
+    def _listed_ids(self):
+        return [d["id"] for d in self.client.get("/api/accounts/doctors").json()["items"]]
+
+    def _status(self):
+        return self.client.get("/api/accounts/doctors/me/listing-status", **_auth_header(self.doctor_user)).json()
+
+    def test_schedule_and_fee_without_payout_explains_why_not_listed(self):
+        self._complete_profile(payout=False)
+        self.assertNotIn(self.doctor.id, self._listed_ids())
+        status = self._status()
+        self.assertFalse(status["listed"])
+        missing = {s["key"] for s in status["steps"] if not s["done"]}
+        self.assertEqual(missing, {"payout"})
+        self.assertEqual(status["missing"], ["Payout method turned on"])
+
+    def test_complete_profile_is_listed(self):
+        self._complete_profile()
+        self.assertIn(self.doctor.id, self._listed_ids())
+        self.assertTrue(self._status()["listed"])
+
+    def test_admin_can_hide_and_show_the_listing(self):
+        from notifications.models import Notification
+        self._complete_profile()
+        url = f"/api/doctors/verifications/{self.doctor.id}/listing"
+        resp = self.client.patch(url, data={"listed": False}, content_type="application/json", **_auth_header(self.staff))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertFalse(resp.json()["is_listed"])
+        self.assertNotIn(self.doctor.id, self._listed_ids())
+        self.assertEqual([b["key"] for b in self._status()["blockers"]], ["hidden"])
+        self.assertTrue(Notification.objects.filter(recipient=self.doctor_user, title__icontains="hidden").exists())
+        self.client.patch(url, data={"listed": True}, content_type="application/json", **_auth_header(self.staff))
+        self.assertIn(self.doctor.id, self._listed_ids())
+
+    def test_only_staff_can_change_the_listing(self):
+        resp = self.client.patch(
+            f"/api/doctors/verifications/{self.doctor.id}/listing", data={"listed": False},
+            content_type="application/json", **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_patients_cannot_read_a_listing_status(self):
+        from accounts.models import User
+        patient = User.objects.create_user(username="lp@test.com", email="lp@test.com", password="x", role=User.Role.PATIENT)
+        resp = self.client.get("/api/accounts/doctors/me/listing-status", **_auth_header(patient))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_admin_sees_accounts_sharing_a_license_number(self):
+        from accounts.models import Doctor, User
+        from doctors.models import DoctorLicense
+        twin_user = User.objects.create_user(
+            username="twin@test.com", email="twin@test.com", password="x", first_name="Lia", last_name="Reyes", role=User.Role.DOCTOR,
+        )
+        twin = Doctor.objects.create(user=twin_user)
+        DoctorLicense.objects.create(doctor=self.doctor, license_number="0123456", registration_date="2020-01-01", valid_from="2020-01-01", expiry_date="2030-01-01", issuing_authority="PRC")
+        DoctorLicense.objects.create(doctor=twin, license_number="0123456", registration_date="2018-01-01", valid_from="2018-01-01", expiry_date="2021-01-01", issuing_authority="PRC")
+        detail = self.client.get(f"/api/doctors/verifications/{self.doctor.id}", **_auth_header(self.staff)).json()
+        self.assertEqual([d["email"] for d in detail["duplicate_accounts"]], ["twin@test.com"])
+        rows = self.client.get("/api/doctors/verifications", **_auth_header(self.staff)).json()["items"]
+        flagged = {r["doctor_id"] for r in rows if r["duplicate_accounts"]}
+        self.assertEqual(flagged, {self.doctor.id, twin.id})

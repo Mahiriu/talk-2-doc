@@ -123,6 +123,9 @@ class Doctor(models.Model):
     practice_location = models.CharField(max_length=255, blank=True)
     hospital_name = models.CharField(max_length=255, blank=True)
     verification_status = models.BooleanField(default=False)
+    # Talk2Doc can hide a doctor from the public list (e.g. a duplicate
+    # account) without suspending them; see accounts/listing.py.
+    is_listed = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 

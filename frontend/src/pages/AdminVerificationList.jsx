@@ -688,6 +688,14 @@ export default function AdminVerificationList() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-semibold truncate block" title={`Dr. ${row.doctor_name}`} style={{ color: Colors.textDark }}>Dr. {row.doctor_name}</span>
+                              {row.duplicate_accounts?.length > 0 && (
+                                <span
+                                  className="mt-0.5 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-red-600"
+                                  title="Another account registered the same PRC license number"
+                                >
+                                  Duplicate license
+                                </span>
+                              )}
                               {row.is_suspended && (
                                 <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[0.625rem] font-bold bg-red-100 text-red-700 border border-red-200" title={`Suspended: ${row.suspension_reason || "No reason specified"}`}>
                                   Suspended

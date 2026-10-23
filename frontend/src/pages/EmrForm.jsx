@@ -26,6 +26,7 @@ import { resolveMediaUrl } from "../api/axios";
 import DatePicker from "../components/DatePicker";
 import LabRequestModal from "../components/LabRequestModal";
 import ReferralModal from "../components/ReferralModal";
+import { hasAiScribeContent } from "../utils/aiScribe";
 import { LAB_TESTS } from "../constants/labTests";
 
 const Colors = {
@@ -199,7 +200,9 @@ function YesNoPills({ value, onChange }) {
 // hands back a single File that gets POSTed to /emr/{id}/sign. The doctor
 // signs once and that same image renders under both signature lines on the
 // finished record (this app has no separate clinical-staff role).
-function SignatureModal({ onClose, onSign, signing, signError }) {
+function SignatureModal({ onClose, onSign, signing, signError, aiContent = false }) {
+  // Records with AI Scribe notes need one more confirmation before signing.
+  const [aiReviewed, setAiReviewed] = useState(false);
   const [tab, setTab] = useState("draw");
   const [uploadFile, setUploadFile] = useState(null);
   const [uploadPreview, setUploadPreview] = useState(null);
@@ -270,7 +273,7 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
     }
   };
 
-  const canSubmit = tab === "draw" ? hasSignature || !!drawFile : !!uploadFile;
+  const canSubmit = (tab === "draw" ? hasSignature || !!drawFile : !!uploadFile) && (!aiContent || aiReviewed);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -283,6 +286,21 @@ function SignatureModal({ onClose, onSign, signing, signError }) {
             <X size={18} style={{ color: Colors.textMute }} />
           </button>
         </div>
+
+        {aiContent && (
+          <label className="mb-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <input
+              type="checkbox"
+              checked={aiReviewed}
+              onChange={(e) => setAiReviewed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
+            />
+            <span>
+              <span className="font-semibold">This record includes notes drafted by AI Scribe.</span> I&apos;ve reviewed
+              them and they&apos;re accurate. Signing makes them final.
+            </span>
+          </label>
+        )}
 
         <div className="mb-3 inline-flex w-full rounded-full p-1" style={{ background: "#eef2f4" }}>
           {[
@@ -906,6 +924,11 @@ export default function EmrForm() {
 
           {/* Notes */}
           <Card title="Notes">
+            {hasAiScribeContent(form.notes) && (
+              <p className="-mt-2 mb-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[0.6875rem] font-semibold text-indigo-700">
+                AI generated · drafted with AI Scribe — review before you sign
+              </p>
+            )}
             <textarea value={form.notes} onChange={set("notes")} rows={8} className={softTextarea} placeholder="Clinical notes & consultation summary…" />
           </Card>
 
@@ -1382,6 +1405,7 @@ export default function EmrForm() {
 
       {showSignModal && (
         <SignatureModal
+          aiContent={hasAiScribeContent(form.notes)}
           onClose={() => setShowSignModal(false)}
           onSign={handleSign}
           signing={signing}

@@ -37,6 +37,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AUTO_REFRESH_MS, userKey } from "../api/queryClient";
 import { useAppointmentPresence } from "../hooks/usePresence";
 import { getVerificationSteps } from "../utils/verificationSteps";
+import ListingStatusCard from "../components/ListingStatusCard";
 import { resolveMediaUrl } from "../api/axios";
 import DashboardSearch from "../components/DashboardSearch";
 import DoctorEarningsPanel from "../components/DoctorEarningsPanel";
@@ -518,6 +519,9 @@ export default function DoctorDashboard() {
             {error}
           </div>
         )}
+
+        {/* Whether patients can find this doctor, and what's missing if not. */}
+        <ListingStatusCard />
 
         {verificationSteps && (
           <VerificationStepsSummary

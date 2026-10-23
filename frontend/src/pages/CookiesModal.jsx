@@ -45,14 +45,15 @@ export default function CookiesModal({ autoHideMs = null }) {
       onTransitionEnd={(e) => {
         if (e.propertyName === "opacity" && !show) setVisible(false);
       }}
-      className={`fixed inset-x-4 bottom-4 z-[60] mx-auto w-auto max-w-md
-        sm:left-6 sm:right-auto sm:mx-0 sm:max-w-sm
-        rounded-2xl bg-teal-500 p-5 text-white shadow-xl ring-1 ring-black/5
+      // A slim bar at the very bottom (one line on wider screens) rather than
+      // a tall card, so it doesn't cover the page's headings or content.
+      className={`fixed inset-x-3 bottom-3 z-[60] mx-auto flex max-w-2xl items-center gap-3
+        rounded-xl bg-teal-600/95 px-4 py-2.5 text-white shadow-lg ring-1 ring-black/5 backdrop-blur-sm
         transition-all duration-500 ease-out
         ${show ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"}`}
     >
-      <p className="text-sm leading-relaxed sm:text-base">
-        This website uses cookies to ensure you get the best experience on our website.{" "}
+      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-sm">
+        We use cookies to give you the best experience.{" "}
         <Link
           to="/cookies-policy"
           className="font-medium underline underline-offset-2 hover:text-teal-50 transition-colors duration-300"
@@ -64,7 +65,7 @@ export default function CookiesModal({ autoHideMs = null }) {
       <button
         type="button"
         onClick={dismissHandler}
-        className="mt-4 rounded-xl bg-white px-6 py-2.5 text-sm font-semibold text-teal-600 shadow-sm hover:bg-teal-50 hover:cursor-pointer transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        className="shrink-0 rounded-lg bg-white px-4 py-1.5 text-xs font-semibold text-teal-700 shadow-sm hover:bg-teal-50 hover:cursor-pointer transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:text-sm"
       >
         Got it
       </button>

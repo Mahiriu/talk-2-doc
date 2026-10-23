@@ -1178,12 +1178,16 @@ def confirm_email_change(request, data: ChangeEmailConfirmSchema):
 def _bookable_doctors():
     # Only staff-verified, non-suspended doctors with an enabled payout method,
     # configured consultation rate(s), and active schedule slots are visible
-    # and bookable by patients. distinct() guards against joins duplicating rows.
+    # and bookable by patients, unless Talk2Doc has hidden the listing.
+    # accounts/listing.py spells the same rules out for the doctor's own
+    # checklist — keep the two in step. distinct() guards against joins
+    # duplicating rows.
     return (
         Doctor.objects.select_related("user")
         .prefetch_related("affiliations")
         .filter(
             verification_status=True,
+            is_listed=True,
             user__is_suspended=False,
             payout_details__is_enabled=True,
             consultation_rates__isnull=False,
@@ -1277,6 +1281,16 @@ def list_online_doctors(request, ids: str = ""):
         user__last_seen_at__gte=online_cutoff(),
     ).values_list("id", flat=True)
     return {"online_ids": list(online_ids)}
+
+
+# The signed-in doctor's own listing: whether patients can find them, and
+# what's still missing if not (accounts/listing.py). Before /doctors/{id}.
+@router.get("/doctors/me/listing-status", auth=JWTAuth())
+def my_listing_status(request):
+    if request.user.role != User.Role.DOCTOR:
+        raise HttpError(403, "Only doctors have a public listing")
+    from .listing import listing_status
+    return listing_status(request.user.doctor_profile)
 
 
 # doctor listing (single)

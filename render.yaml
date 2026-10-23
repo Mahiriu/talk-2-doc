@@ -38,6 +38,12 @@ services:
       # 6543, breaks Django's persistent connections / CONN_MAX_AGE).
       - key: DATABASE_URL
         sync: false
+      # Django's own admin site is off in production unless this is set to a
+      # private path (e.g. "manage-7f3c9a"); it is then served at
+      # https://api.talk2doc.online/<ADMIN_URL>/. The staff portal in the app
+      # doesn't need it. Leave unset to keep it off.
+      - key: ADMIN_URL
+        sync: false
       # One-time admin login, auto-created on first deploy by ensure_superuser
       # (safe to leave in place after that - it no-ops once the user exists).
       - key: DJANGO_SUPERUSER_USERNAME
@@ -119,6 +125,30 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+    # Security headers on every page. The Content-Security-Policy allows
+    # exactly what the app uses: its own files, the API, Google sign-in,
+    # LiveKit video calls, Supabase file links, and blob:/data: URLs for
+    # PDFs, previews and recordings. Add a source here before the app loads
+    # anything from a new place.
+    headers:
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(self), microphone=(self), geolocation=(), payment=()
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://api.talk2doc.online https://*.supabase.co wss://*.livekit.cloud https://*.livekit.cloud https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     envVars:
       - key: VITE_API_URL
         value: https://api.talk2doc.online

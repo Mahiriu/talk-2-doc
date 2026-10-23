@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 from dateutil.relativedelta import relativedelta
-from ninja import Router, File, Form
+from ninja import Router, File, Form, Schema
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
 from core.auth import JWTAuth
@@ -294,6 +294,35 @@ def get_verification(request, id: int):
     if doctor is None:
         raise HttpError(404, "Doctor not found")
     return _attach_latest_license_and_verification(doctor)
+
+class ListingSchema(Schema):
+    listed: bool
+
+
+# Hide a doctor from (or show them again in) the public list, without
+# suspending the account — e.g. a duplicate registration. The doctor is told.
+@router.patch("/verifications/{id}/listing", response=VerificationDetailOutSchema)
+def set_listing(request, id: int, data: ListingSchema):
+    _require_staff(request)
+    doctor = Doctor.objects.select_related("user").filter(id=id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    if doctor.is_listed != data.listed:
+        doctor.is_listed = data.listed
+        doctor.save(update_fields=["is_listed", "updated_at"])
+        notify(
+            recipient=doctor.user,
+            notification_type=Notification.NotificationType.VERIFICATION_REVIEWED,
+            title="Your profile is visible to patients again" if data.listed else "Your profile was hidden from patients",
+            body=(
+                "Talk2Doc has listed your profile again."
+                if data.listed
+                else "Talk2Doc has hidden your profile from the doctor list. Contact support if you think this is a mistake."
+            ),
+            link="/doctor-dashboard",
+        )
+    return _attach_latest_license_and_verification(doctor)
+
 
 @router.get("/verification-requirements", response=list[RequirementOptionSchema])
 def list_verification_requirements(request):

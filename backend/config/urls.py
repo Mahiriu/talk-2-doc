@@ -15,7 +15,12 @@ from core.api import router as core_router
 from chats.api import router as chat_router
 from payments.api import router as payments_router
 
-api = NinjaExtraAPI()
+# The interactive docs are only served when settings.API_DOCS_PUBLIC is on
+# (always while developing; opt-in in production).
+api = NinjaExtraAPI(
+    docs_url="/docs" if settings.API_DOCS_PUBLIC else None,
+    openapi_url="/openapi.json" if settings.API_DOCS_PUBLIC else None,
+)
 api.register_controllers(TokenController)
 api.add_router("/accounts/", accounts_router)
 api.add_router("/appointments/", appointments_router)
@@ -27,10 +32,12 @@ api.add_router("/core/", core_router)
 api.add_router("/chats/", chat_router)
 api.add_router("/payments/", payments_router)
 
-urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('api/', api.urls)
-]
+urlpatterns = [path('api/', api.urls)]
+
+# Django admin only at the path in settings.ADMIN_URL ("admin/" locally; a
+# private one, or none at all, in production).
+if settings.ADMIN_URL:
+    urlpatterns.insert(0, path(f"{settings.ADMIN_URL}/", admin.site.urls))
 
 
 # Local development only. django.conf.urls.static.static() returns [] whenever

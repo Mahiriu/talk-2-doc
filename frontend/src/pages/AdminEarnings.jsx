@@ -297,7 +297,7 @@ function ConfirmPayoutModal({ doctor, onClose, onConfirmed }) {
                 Dr. {doctor.doctor_name}
               </p>
               <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-                <Specializations value={doctor.specialization} fallback="General Medicine" />
+                <Specializations value={doctor.specialization} fallback="Specialization not set" />
               </p>
             </div>
           </div>
@@ -886,7 +886,7 @@ export default function AdminEarnings() {
                         </div>
                       </td>
                       <td className="px-4 py-4 text-slate-600">
-                        <Specializations value={r.specialization} fallback="General Medicine" />
+                        <Specializations value={r.specialization} fallback="Specialization not set" />
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
                         {r.appointment_count} consult{r.appointment_count === 1 ? "" : "s"}

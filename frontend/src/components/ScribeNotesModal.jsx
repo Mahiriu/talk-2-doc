@@ -8,7 +8,9 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
+  Sparkles,
 } from "lucide-react";
+import { AI_SCRIBE_MARK } from "../utils/aiScribe";
 import { createEmr, updateEmr, getEmr } from "../api/emrHandler";
 import EmrNameDateModal from "./EmrNameDateModal";
 
@@ -62,6 +64,8 @@ export default function ScribeNotesModal({
   const [allergies, setAllergies] = useState("");
 
   const [inserted, setInserted] = useState(false);
+  // AI drafts: the doctor confirms they've reviewed them before saving.
+  const [reviewed, setReviewed] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const [namingOpen, setNamingOpen] = useState(false);
 
@@ -86,6 +90,7 @@ export default function ScribeNotesModal({
       setAllergies("");
     }
     setInserted(false);
+    setReviewed(false);
   }, [notes, open, status]);
 
   if (!open) return null;
@@ -101,7 +106,9 @@ export default function ScribeNotesModal({
     const payload = {
       name: name || (isManual ? "Consultation Notes" : "AI Scribe Notes"),
       visit_date: date,
-      notes: formatSpeakerLabels(trimmedNotes),
+      // AI drafts keep a line saying so, so the record shows where they came
+      // from (and EmrForm asks for a second look before signing).
+      notes: isManual ? formatSpeakerLabels(trimmedNotes) : `${formatSpeakerLabels(trimmedNotes)}\n\n— ${AI_SCRIBE_MARK}`,
     };
     if (trimmedComplaint) payload.chief_complaint = formatSpeakerLabels(trimmedComplaint);
     if (trimmedDiagnosis) payload.diagnosis = formatSpeakerLabels(trimmedDiagnosis);
@@ -129,7 +136,8 @@ export default function ScribeNotesModal({
       ? "Drafting clinical notes…"
       : "";
 
-  const canSave = Boolean(manualNotes.trim() || chiefComplaint.trim() || diagnosis.trim());
+  // AI drafts can only be saved once the doctor confirms they've reviewed them.
+  const canSave = Boolean(manualNotes.trim() || chiefComplaint.trim() || diagnosis.trim()) && (isManual || reviewed);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4 py-6">
@@ -148,6 +156,11 @@ export default function ScribeNotesModal({
             <div className="min-w-0">
               <h2 className="text-sm font-bold sm:text-base" style={{ color: Colors.textDark }}>
                 {isManual ? "Consultation Notes" : "AI Scribe — Drafted Notes"}
+                {!isManual && (
+                  <span className="ml-2 inline-flex translate-y-[-1px] items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 align-middle text-[0.6875rem] font-semibold text-indigo-700">
+                    <Sparkles size={11} /> AI generated
+                  </span>
+                )}
               </h2>
               <p className="truncate text-xs" style={{ color: Colors.textMute }}>
                 {isManual
@@ -231,6 +244,16 @@ export default function ScribeNotesModal({
                 </div>
               )}
 
+              {!isManual && !inserted && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  <AlertTriangle size={14} className="mt-px shrink-0" />
+                  <span>
+                    <span className="font-semibold">AI-generated draft.</span> It was written from the call recording and can
+                    mishear or miss details. Read every field and correct it before adding it to the record.
+                  </span>
+                </div>
+              )}
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Chief Complaint <span className="text-slate-400 font-normal">(Optional)</span>
@@ -310,6 +333,21 @@ export default function ScribeNotesModal({
                     </div>
                   )}
                 </div>
+              )}
+
+              {!isManual && !inserted && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 p-3 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={reviewed}
+                    onChange={(e) => setReviewed(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600"
+                  />
+                  <span>
+                    <span className="font-semibold">I&apos;ve read these notes and corrected anything the AI got wrong.</span>{" "}
+                    Required before they can be added to the record.
+                  </span>
+                </label>
               )}
 
               {inserted && (

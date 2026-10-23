@@ -341,3 +341,47 @@ EMAIL_BACKEND = (
 # FIELD ENCRYPTION (DATA PRIVACY)
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
 
+
+# SECURITY HEADERS
+# Every response carries: X-Frame-Options DENY (no framing), nosniff,
+# Referrer-Policy, and Cross-Origin-Opener-Policy (Django's default). In
+# production also HSTS and secure cookies; Render terminates HTTPS in front of
+# Django, so its X-Forwarded-Proto header is what marks a request secure.
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))  # 1 year
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+# Public API documentation (/api/docs, /api/openapi.json): on while
+# developing, off in production unless API_DOCS_PUBLIC=True.
+API_DOCS_PUBLIC = DEBUG or os.getenv("API_DOCS_PUBLIC", "False") == "True"
+
+# Django's own admin site: at /admin/ while developing. In production it is
+# only mounted at a private path set in ADMIN_URL (e.g. "manage-7f3c9a/");
+# without it there is no admin page at all. The staff portal in the app does
+# not use it.
+ADMIN_URL = os.getenv("ADMIN_URL", "admin/" if DEBUG else "").strip().strip("/")
+
+# Content-Security-Policy for what this server renders (the admin pages; the
+# API itself returns JSON). Django 6's built-in middleware. The interactive
+# docs load Swagger UI from a CDN, so those sources are added only when the
+# docs are public.
+from django.utils.csp import CSP  # noqa: E402
+
+MIDDLEWARE.insert(MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1,
+                  "django.middleware.csp.ContentSecurityPolicyMiddleware")
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "img-src": [CSP.SELF, "data:"] + (["https://django-ninja.dev"] if API_DOCS_PUBLIC else []),
+    "script-src": [CSP.SELF] + (["https://cdn.jsdelivr.net", CSP.UNSAFE_INLINE] if API_DOCS_PUBLIC else []),
+    "style-src": [CSP.SELF] + (["https://cdn.jsdelivr.net", CSP.UNSAFE_INLINE] if API_DOCS_PUBLIC else []),
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
