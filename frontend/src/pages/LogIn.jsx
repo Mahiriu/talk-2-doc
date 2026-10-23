@@ -51,13 +51,13 @@ export default function LogIn() {
     // them on to that doctor's booking page instead of the dashboard. Only
     // patients can book, so a doctor logging in just drops the pending pick.
     const goAfterLogin = (user) => {
-        const pendingDoctor = takePendingBooking();
+        const pending = takePendingBooking();
         if (user.role === "doctor") {
             navigate("/doctor-dashboard");
-        } else if (pendingDoctor) {
+        } else if (pending) {
             // `fromLogin` tells the booking page its Back button should go to
             // the dashboard — plain history-back would return to this page.
-            navigate("/patient-booking", { replace: true, state: { doctor: pendingDoctor, fromLogin: true } });
+            navigate("/patient-booking", { replace: true, state: { doctor: pending.doctor, pick: pending.pick, fromLogin: true } });
         } else {
             navigate("/patient-dashboard");
         }

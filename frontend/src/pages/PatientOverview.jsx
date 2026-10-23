@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Loader2,
 } from "lucide-react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -22,13 +23,14 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { searchDoctors, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
+import { getAvailableSlots } from "../api/patientAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
 import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
-import { buildSlotsForDay, formatClock } from "../utils/scheduleSlots";
+import { buildSlotsForDay, formatClock, upcomingDatesFor, toDateKey, overlapsBooked, hasStarted } from "../utils/scheduleSlots";
 import Footer from "../components/Footer";
 import BackButton from "../components/BackButton";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
@@ -136,9 +138,12 @@ function Availability({ slot, onOpen }) {
   );
 }
 
-// One day of a doctor's schedule: their hours that day (one window for a
-// standard day, several for discrete time ranges) and every session time a
-// patient can pick, cut the same way as on the booking page.
+// One day of a doctor's schedule as a booking step: pick one of the next few
+// dates on that weekday, then a session time (cut the same way as on the
+// booking page), and Book Now carries both into the booking wizard, which
+// opens past its date/time step. Times already booked on the picked date are
+// marked when the visitor is signed in (the slots endpoint needs a login);
+// the booking page and the server re-check either way.
 function DayTimesModal({ doctor, slot, onClose, onBook }) {
   const isDoctor = getCurrentUser()?.role === "doctor";
   useEffect(() => {
@@ -152,6 +157,38 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
     .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
   const times = buildSlotsForDay(windows);
   const lengths = [...new Set(windows.map((w) => w.session_length_minutes || 30))];
+
+  const [dates] = useState(() => upcomingDatesFor(slot.key, 4));
+  const [dateKey, setDateKey] = useState(() => toDateKey(dates[0]));
+  const [choice, setChoice] = useState(null);
+  // Bookings on a date, tagged with that date so a slower answer for a date
+  // the patient already left is never shown against the new one.
+  const [bookedFor, setBookedFor] = useState({ date: null, rows: [] });
+  const checksBooked = isAuthenticated() && !isDoctor;
+
+  useEffect(() => {
+    if (!checksBooked) return undefined;
+    let active = true;
+    getAvailableSlots(doctor.id, dateKey)
+      .then((rows) => active && setBookedFor({ date: dateKey, rows: rows ?? [] }))
+      .catch(() => active && setBookedFor({ date: dateKey, rows: [] }));
+    return () => {
+      active = false;
+    };
+  }, [doctor.id, dateKey, checksBooked]);
+
+  const booked = bookedFor.date === dateKey ? bookedFor.rows : [];
+  const loadingBooked = checksBooked && bookedFor.date !== dateKey;
+  const statusOf = (t) => (overlapsBooked(t, booked) ? "booked" : hasStarted(t, dateKey) ? "past" : "open");
+  // A choice that turns out to be taken once the date's bookings load no
+  // longer counts as picked.
+  const picked = choice && statusOf(choice) === "open" ? choice : null;
+
+  const pickDate = (key) => {
+    setDateKey(key);
+    setChoice(null);
+  };
+  const todayKey = toDateKey(new Date());
 
   return createPortal(
     <div
@@ -171,7 +208,10 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
             </span>
             <div className="min-w-0">
               <h2 id="t2d-day-times-title" className="text-base font-bold text-gray-800">{slot.dayName}</h2>
-              <p className="truncate text-xs text-gray-500">{doctor.name} · consultation times</p>
+              <p className="text-xs text-gray-500">
+                {doctor.name} · {windows.map((w) => `${formatClock(w.start_time)} – ${formatClock(w.end_time)}`).join(", ")}
+                {lengths.length === 1 ? ` · ${lengths[0]}-min sessions` : ""}
+              </p>
             </div>
           </div>
           <button
@@ -186,38 +226,72 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
         </div>
 
         <div className="t2d-scroll min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">
-            {windows.length > 1 ? "Hours (separate time ranges)" : "Hours"}
-          </p>
-          <ul className="mb-4 space-y-1">
-            {windows.map((w) => (
-              <li key={`${w.start_time}-${w.end_time}`} className="text-sm font-medium text-gray-800">
-                {formatClock(w.start_time)} – {formatClock(w.end_time)}
-              </li>
-            ))}
-          </ul>
+          <p className="mb-1.5 text-sm font-semibold text-gray-800">Date:</p>
+          <div className="mb-4 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Date">
+            {dates.map((d) => {
+              const key = toDateKey(d);
+              const active = key === dateKey;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => pickDate(key)}
+                  className={`rounded-lg px-2 py-1.5 text-center text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-green-600 text-white"
+                      : "bg-green-50 text-green-800 ring-1 ring-inset ring-green-100 hover:bg-white hover:ring-green-600"
+                  }`}
+                >
+                  {key === todayKey ? "Today" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                </button>
+              );
+            })}
+          </div>
 
-          <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">
-            Times you can book{lengths.length === 1 ? ` · ${lengths[0]}-min sessions` : ""}
+          <p className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-gray-800">
+            Time:
+            {loadingBooked && <Loader2 size={13} className="animate-spin text-gray-400" aria-label="Checking booked times" />}
           </p>
           {times.length ? (
-            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {times.map((t) => (
-                <li
-                  key={t.start}
-                  title={t.label}
-                  className="rounded-lg bg-green-50 px-2 py-1.5 text-center text-xs font-medium text-green-800 ring-1 ring-inset ring-green-100"
-                >
-                  {formatClock(t.start)}
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-2" role="radiogroup" aria-label="Time">
+              {times.map((t) => {
+                const status = statusOf(t);
+                const disabled = status !== "open";
+                const checked = picked?.start === t.start;
+                return (
+                  <label
+                    key={t.start}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                      disabled
+                        ? "cursor-not-allowed border-gray-100 opacity-50"
+                        : checked
+                        ? "cursor-pointer border-green-500 bg-green-50"
+                        : "cursor-pointer border-gray-200 hover:border-green-300"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-gray-800">
+                      <input
+                        type="radio"
+                        name={`t2d-day-time-${doctor.id}`}
+                        disabled={disabled}
+                        checked={checked}
+                        onChange={() => setChoice(t)}
+                        className="accent-green-600"
+                      />
+                      {t.label}
+                    </span>
+                    <span className={disabled ? "text-red-500" : "text-green-600"}>
+                      {status === "booked" ? "Already booked" : status === "past" ? "Time passed" : "Available"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           ) : (
             <p className="text-sm text-gray-500">No full session fits in these hours.</p>
           )}
-          <p className="mt-3 text-xs text-gray-500">
-            These are the doctor&apos;s regular hours. Times already booked are left out when you pick a date.
-          </p>
         </div>
 
         <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-3.5">
@@ -231,11 +305,13 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
           {!isDoctor && (
             <button
               type="button"
+              disabled={!picked}
+              title={picked ? undefined : "Pick a time first"}
               onClick={() => {
                 onClose();
-                onBook(doctor);
+                onBook(doctor, { date: dateKey, start: picked.start, end: picked.end });
               }}
-              className="rounded-md px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+              className="rounded-md px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               style={{ backgroundColor: blue_book }}
             >
               Book Now
@@ -287,7 +363,7 @@ function CardButtons({ doctors, onBook }) {
 function DoctorCards({ doctors, onBook }) {
   const navigate = useNavigate();
   const [openDay, setOpenDay] = useState(null);
-  const book = (doc) => (onBook ? onBook(doc) : navigate("/patient-booking", { state: { doctor: doc } }));
+  const book = (doc, pick) => (onBook ? onBook(doc, pick) : navigate("/patient-booking", { state: { doctor: doc, pick } }));
   return (
     <div className="rounded-xl border border-teal-300 bg-white p-5 shadow-sm md:border-gray-100 md:shadow-md">
       <div className="flex flex-col md:flex-row md:items-start md:gap-8">
@@ -514,12 +590,14 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
     }
   }, []);
 
-  const handleBook = (doctor) => {
+  // `pick` ({ date, start, end }) comes from a day's times window; the
+  // booking page then opens with that date and time already chosen.
+  const handleBook = (doctor, pick) => {
     if (deletionRequest && (deletionRequest.status === "pending" || deletionRequest.status === "approved")) {
       setShowDeletionBlockedModal(true);
       return;
     }
-    navigate("/patient-booking", { state: { doctor } });
+    navigate("/patient-booking", { state: { doctor, pick } });
   };
 
   // Neither specialization nor region has a reliable backend field to filter

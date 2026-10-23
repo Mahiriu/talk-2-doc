@@ -39,3 +39,37 @@ export function buildSlotsForDay(slotsForDay) {
     .filter((s) => (seen.has(s.start) ? false : seen.add(s.start)))
     .sort((a, b) => a.start.localeCompare(b.start));
 }
+
+export const toDateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const minutesOf = (hhmmss) => {
+  const [h, m] = String(hhmmss || "").split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+// The next `count` dates (today included) that fall on `dayKey` ("monday"…).
+export function upcomingDatesFor(dayKey, count = 4) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  for (let i = 0; i < 7 && d.toLocaleDateString("en-US", { weekday: "long" }).toLowerCase() !== dayKey; i++) {
+    d.setDate(d.getDate() + 1);
+  }
+  return Array.from({ length: count }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + i * 7));
+}
+
+// Whether a session overlaps any appointment from GET /appointments/slots/
+// ([{ schedule_time, duration_minutes }]).
+export function overlapsBooked(slot, booked) {
+  const sStart = minutesOf(slot.start);
+  const sEnd = minutesOf(slot.end);
+  return (booked || []).some((b) => {
+    const bStart = minutesOf(b.schedule_time);
+    return sStart < bStart + (Number(b.duration_minutes) || 30) && bStart < sEnd;
+  });
+}
+
+// A session on `dateKey` that has already started.
+export function hasStarted(slot, dateKey, now = new Date()) {
+  if (dateKey !== toDateKey(now)) return dateKey < toDateKey(now);
+  return minutesOf(slot.start) <= now.getHours() * 60 + now.getMinutes();
+}

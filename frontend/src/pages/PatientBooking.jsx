@@ -17,7 +17,7 @@ import {
 import { getCurrentUser, saveUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { buildSlotsForDay } from "../utils/scheduleSlots";
+import { buildSlotsForDay, overlapsBooked } from "../utils/scheduleSlots";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
@@ -97,12 +97,6 @@ const slotKey = (date, time) => `${date}|${time}`;
 
 const pad = (n) => String(n).padStart(2, "0");
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-function timeToMinutes(hhmmss) {
-  if (!hhmmss) return 0;
-  const [h, m] = hhmmss.split(":").map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
 
 function formatLongDate(dateStr) {
   if (!dateStr) return "—";
@@ -240,15 +234,21 @@ export default function PatientBooking() {
   const navigate = useNavigate();
   const location = useLocation();
   const passedDoctor = location.state?.doctor;
+  // A date and time already chosen in the doctor list's day window
+  // ({ date: "YYYY-MM-DD", start, end }): the wizard opens at step 2 with them
+  // selected, and drops back to step 1 if that time turns out to be taken.
+  const passedPick = /^\d{4}-\d{2}-\d{2}$/.test(location.state?.pick?.date || "") ? location.state.pick : null;
+  const pickDate = passedPick ? new Date(`${passedPick.date}T00:00:00`) : null;
 
   // A guest is about to be redirected to /login by the guard above — remember
-  // the doctor they picked so logging in brings them straight back here.
+  // the doctor (and time) they picked so logging in brings them straight back here.
   useEffect(() => {
-    if (!isAuthenticated() && passedDoctor) savePendingBooking(passedDoctor);
+    if (!isAuthenticated() && passedDoctor) savePendingBooking(passedDoctor, passedPick);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(passedPick ? 2 : 1);
+  const [pickNotice, setPickNotice] = useState("");
 
   const doctorId = passedDoctor?.id;
   const user = getCurrentUser();
@@ -263,12 +263,18 @@ export default function PatientBooking() {
   const [loadError, setLoadError] = useState("");
 
   const today = new Date();
-  const [viewYear, setViewYear] = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth());
-  const [selectedDay, setSelectedDay] = useState(null);
-  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [viewYear, setViewYear] = useState((pickDate ?? today).getFullYear());
+  const [viewMonth, setViewMonth] = useState((pickDate ?? today).getMonth());
+  const [selectedDay, setSelectedDay] = useState(pickDate ? pickDate.getDate() : null);
+  const [selectedSlot, setSelectedSlot] = useState(
+    passedPick
+      ? { start: passedPick.start, end: passedPick.end, label: `${formatTime(passedPick.start)} – ${formatTime(passedPick.end)}` }
+      : null
+  );
   const [takenSlots, setTakenSlots] = useState(new Set());
   const [bookedSlots, setBookedSlots] = useState([]);
+  // The date bookedSlots was last fetched for (null until the first answer).
+  const [bookedFor, setBookedFor] = useState(null);
 
   // Step 2: concern is sent to the backend as consultation_type (the doctor's
   // "reason for visit" data); attachment is still UI-only for now.
@@ -529,13 +535,14 @@ export default function PatientBooking() {
       .then((booked) => {
         if (!active) return;
         setBookedSlots(booked ?? []);
+        setBookedFor(scheduleDate);
         setTakenSlots((prev) => {
           const next = new Set(prev);
           (booked ?? []).forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
           return next;
         });
       })
-      .catch(() => {});
+      .catch(() => active && setBookedFor(scheduleDate));
     return () => {
       active = false;
     };
@@ -546,15 +553,25 @@ export default function PatientBooking() {
   const isSlotTaken = (slot) => {
     if (!slot || !scheduleDate) return false;
     if (takenSlots.has(slotKey(scheduleDate, slot.start))) return true;
-    const sStart = timeToMinutes(slot.start);
-    const sEnd = timeToMinutes(slot.end);
-    return bookedSlots.some((b) => {
-      const bStart = timeToMinutes(b.schedule_time);
-      const bDuration = Number(b.duration_minutes) || 30;
-      const bEnd = bStart + bDuration;
-      return sStart < bEnd && bStart < sEnd;
-    });
+    return overlapsBooked(slot, bookedSlots);
   };
+
+  // A time picked on the doctor list is checked once, as soon as the doctor's
+  // schedule and that date's bookings have loaded; if it's no longer bookable
+  // the patient is sent back to the date/time step to choose again. (Done
+  // while rendering rather than in an effect, so the wrong step never shows.)
+  const [pickChecked, setPickChecked] = useState(!passedPick);
+  if (!pickChecked && !loadingDoctor && bookedFor === scheduleDate) {
+    setPickChecked(true);
+    const stillOffered =
+      selectedSlot && slotsForSelectedDay.some((s) => s.start === selectedSlot.start && s.end === selectedSlot.end);
+    const pickedDay = new Date(`${scheduleDate}T00:00:00`);
+    if (!stillOffered || pickedDay < todayAtMidnight || isSlotTaken(selectedSlot) || isPastSlot(selectedSlot)) {
+      setSelectedSlot(null);
+      setStep(1);
+      setPickNotice("The time you picked is no longer available. Please choose another one.");
+    }
+  }
 
   // Only writes back to the profile when the number actually changed, so
   // re-opening this step repeatedly doesn't spam PATCH requests. The saved
@@ -887,6 +904,11 @@ export default function PatientBooking() {
                   {/* Time slots */}
                   <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 flex flex-col">
                     <p className="text-sm font-semibold mb-3">Time:</p>
+                    {pickNotice && (
+                      <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
+                        {pickNotice}
+                      </p>
+                    )}
                     <div className="flex-1 space-y-2 overflow-y-auto max-h-72">
                       {!selectedDay ? (
                         <p className="text-xs" style={{ color: Colors.muted }}>
@@ -916,7 +938,10 @@ export default function PatientBooking() {
                                   name="timeslot"
                                   disabled={isDisabled}
                                   checked={isChecked}
-                                  onChange={() => setSelectedSlot(slot)}
+                                  onChange={() => {
+                                    setSelectedSlot(slot);
+                                    setPickNotice("");
+                                  }}
                                 />
                                 {slot.label}
                               </span>
@@ -966,6 +991,11 @@ export default function PatientBooking() {
                 </button>
 
                 <h2 className="text-lg font-bold">Patient Concern</h2>
+                {selectedSlot && scheduleDate && (
+                  <p className="mt-1 text-sm font-medium" style={{ color: Colors.greenDeep }}>
+                    {formatLongDate(scheduleDate)} · {selectedSlot.label}
+                  </p>
+                )}
                 <p className="text-sm mb-5" style={{ color: Colors.muted }}>
                   Patient details are required for your medical record. Please fill in all the details below.
                 </p>
