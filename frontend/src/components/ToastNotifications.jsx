@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Bell, X } from "lucide-react";
 import { isAuthenticated, getCurrentUser } from "../api/authService";
 import { getNotifications, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
@@ -14,6 +14,12 @@ const EXIT_ANIMATION_MS = 250;
 const BATCH_THRESHOLD = 3;
 const SEEN_ID_KEY = "t2d:last_seen_notification_id";
 
+// Sign-in and sign-up screens. A session left over on the device (say a
+// patient's) must not toast its notifications over someone else's log in,
+// so nothing polls or shows here.
+const AUTH_PATHS = ["/login", "/admin-login", "/staff-login", "/patient-register", "/doctor-register", "/verify-email"];
+const isAuthPath = (pathname) => AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
 function batchTitle(n) {
   const shown = n > 9 ? "9+" : n;
   return `You have ${shown} new notification${n === 1 ? "" : "s"}`;
@@ -21,10 +27,17 @@ function batchTitle(n) {
 
 export default function ToastNotifications() {
   const [toasts, setToasts] = useState([]);
-  // null = baseline not established yet this page load; a fresh mount always
-  // re-derives it from localStorage rather than assuming "everything is new",
-  // so logging in on a brand-new device is the only time the whole inbox
-  // would toast — after that, only ids above the stored baseline ever do.
+  const { pathname } = useLocation();
+  const onAuthPage = isAuthPath(pathname);
+  // Read by the interval's poll, which is created once and can't see props.
+  const onAuthPageRef = useRef(onAuthPage);
+  useEffect(() => {
+    onAuthPageRef.current = onAuthPage;
+  }, [onAuthPage]);
+  // null = baseline not established yet this page load; a fresh mount
+  // re-derives it from localStorage. With nothing stored (a new device or
+  // browser) the baseline is the newest notification, so the existing inbox
+  // never toasts as "new" — only notifications arriving after that do.
   const baselineRef = useRef(null);
   // Keyed per-user (notification ids are a single global sequence, not
   // per-account) so a shared device switching accounts can't have one user's
@@ -49,7 +62,7 @@ export default function ToastNotifications() {
 
   useEffect(() => {
     const poll = async () => {
-      if (!isAuthenticated() || pollingRef.current) return;
+      if (!isAuthenticated() || onAuthPageRef.current || pollingRef.current) return;
       const userId = getCurrentUser()?.id;
       if (userId !== baselineUserIdRef.current) {
         baselineUserIdRef.current = userId;
@@ -71,11 +84,15 @@ export default function ToastNotifications() {
         const maxId = real[real.length - 1].numericId;
         const seenKey = `${SEEN_ID_KEY}:${userId}`;
         if (baselineRef.current === null) {
-          const stored = Number(localStorage.getItem(seenKey));
+          // getItem returns null for a missing key, and Number(null) is 0 —
+          // which made every notification look new ("9+ new notifications").
+          const raw = localStorage.getItem(seenKey);
+          const stored = raw === null || raw === "" ? NaN : Number(raw);
           baselineRef.current = Number.isFinite(stored) ? stored : maxId;
         }
 
-        const fresh = real.filter((n) => n.numericId > baselineRef.current);
+        // Already-read ones (e.g. read on another device) aren't news either.
+        const fresh = real.filter((n) => n.numericId > baselineRef.current && !n.is_read);
         baselineRef.current = maxId;
         localStorage.setItem(seenKey, String(maxId));
         if (!fresh.length) return;
@@ -112,7 +129,7 @@ export default function ToastNotifications() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!toasts.length) return null;
+  if (!toasts.length || onAuthPage) return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-[72px] z-[200] flex flex-col items-center gap-2 px-4 sm:left-auto sm:right-4 sm:items-end">
