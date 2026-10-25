@@ -3,6 +3,8 @@ import {Eye, EyeOff, ChevronDown, Camera, X} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import BackButton from "../components/BackButton";
 import { registerPatient, googleAuth, extractError, logout } from "../api/authService"; // <-- service
+import { submitParentalConsent } from "../api/patientProfileHandler";
+import { FAMILY_ROLES, GUARDIAN_ID_TYPES } from "../constants/parentalConsent";
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
@@ -14,7 +16,6 @@ import {
     clearPendingVerification,
 } from "../hooks/useEmailVerificationWatcher";
 import GoogleAuthButton from "../components/GoogleAuthButton";
-import ParentalConsentModal from "../components/ParentalConsentModal";
 import DatePicker from "../components/DatePicker";
 
 const SESSION_KEY = "t2d_patient_register";
@@ -105,7 +106,8 @@ const accent = "#2563eb";
 
 const defaultSession = {
     step: 1,
-    form: {fName:"", lName:"", DoB:"", phone:"", email:"", idType:"national_id"},
+    // guardian*: the parent/guardian consent a patient under 18 must give.
+    form: {fName:"", lName:"", DoB:"", phone:"", email:"", idType:"national_id", guardianName:"", guardianRole:"", guardianIdType:""},
     pass: "",
     confirm: "",
     agree: false,
@@ -124,21 +126,22 @@ function IdPrivacyModal({ open, onClose, accent }) {
           <X size={20} />
         </button>
 
-        <h3 className="mb-4 pr-6 text-lg font-bold text-gray-900">Valid ID Collection Consent</h3>
+        <h3 className="mb-4 pr-6 text-lg font-bold text-gray-900">Guardian ID Collection Consent</h3>
 
         <div className="space-y-4 text-sm text-gray-600 leading-relaxed overflow-y-auto max-h-[60vh]">
           <p>
-            Under the <strong>Data Privacy Act of 2012 (DPA)</strong> and healthcare privacy standards, uploading a valid government ID is strictly optional.
+            Patients under 18 need a parent or legal guardian&apos;s consent before consultations can be booked. Under the{" "}
+            <strong>Data Privacy Act of 2012 (DPA)</strong> and healthcare privacy standards, here is how the guardian&apos;s ID is handled.
           </p>
-          
+
           <div>
             <strong className="text-gray-900 block mb-1">1. Legitimate Medical Purpose</strong>
-            We collect your Valid ID exclusively to verify your identity for medical record integrity, prescription issuance, and to prevent medical fraud. Your ID is not used for marketing.
+            We collect the guardian&apos;s valid ID only to confirm who consented to the minor&apos;s care, for medical record integrity and to prevent fraud. It is never used for marketing.
           </div>
 
           <div>
             <strong className="text-gray-900 block mb-1">2. Explicit & Separate Consent</strong>
-            We do not force you to upload an ID to use our service. If you choose to upload one, you must explicitly provide consent via the separate checkbox provided.
+            The guardian gives consent through the separate checkbox. Patients 18 and older don&apos;t upload an ID.
           </div>
 
           <div>
@@ -176,7 +179,9 @@ export default function PatientRegister() {
     const [agree, setAgree] = useState(saved.agree);
     const [idConsent, setIdConsent] = useState(saved.idConsent);
     const [showIdModal, setShowIdModal] = useState(false);
-    const [needsConsent, setNeedsConsent] = useState(false);
+    // Set once the account exists, so a failed guardian-consent upload can be
+    // retried without registering (the email is taken by then) a second time.
+    const [registered, setRegistered] = useState(false);
     // Registered, waiting for the email link to be opened (on any device).
     // Restored after a reload so the page returns to the waiting window.
     const [pendingVerification, setPendingVerification] = useState(loadPendingVerification);
@@ -215,13 +220,19 @@ export default function PatientRegister() {
             setError("Please enter a valid email address.");
             return false;
         }
-        if ((frontFile && !backFile) || (!frontFile && backFile)) {
-            setError("Please upload both front and back photos of your valid ID, or leave both empty.");
-            return false;
-        }
-        if ((frontFile || backFile) && !idConsent) {
-            setError("You must consent to the data privacy terms to upload a valid ID.");
-            return false;
+        if (isMinor) {
+            if (!form.guardianName?.trim() || !form.guardianRole || !form.guardianIdType) {
+                setError("Patients under 18 need a parent or guardian: fill in their name, relationship and ID type.");
+                return false;
+            }
+            if (!frontFile || !backFile) {
+                setError("Please upload the front and back of your parent or guardian's valid ID.");
+                return false;
+            }
+            if (!idConsent) {
+                setError("Your parent or guardian must tick the consent box.");
+                return false;
+            }
         }
         setError("");
         return true;
@@ -261,27 +272,45 @@ export default function PatientRegister() {
         setLoading(true);
         setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
         try {
-            await registerPatient({ ...form, pass }, frontFile, backFile); // merge password into payload
-            setStatusModal(null);
-            setPendingVerification(savePendingVerification(form.email.trim()));
+            if (!registered) {
+                // No patient ID upload any more: patients under 18 send their
+                // guardian's ID with the consent below; adults send none.
+                await registerPatient({ ...form, pass }, null, null); // merge password into payload
+                setRegistered(true);
+            }
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));
-        } finally {
             setLoading(false);
+            return;
         }
+        if (isMinor) {
+            // The new account's session is still active, which is what this
+            // upload authenticates with (the same call the old pop-up made).
+            setStatusModal({ status: "loading", title: "Sending guardian consent...", message: "Please wait a moment." });
+            try {
+                await submitParentalConsent(
+                    { guardianName: form.guardianName.trim(), familyRole: form.guardianRole, idType: form.guardianIdType },
+                    frontFile,
+                    backFile,
+                );
+            } catch (err) {
+                setStatusModal(null);
+                setError(`Your account was created, but the guardian consent didn't upload: ${extractError(err)} Press "Send Consent" to try again.`);
+                setLoading(false);
+                return;
+            }
+        }
+        setStatusModal(null);
+        setLoading(false);
+        setPendingVerification(savePendingVerification(form.email.trim()));
     };
 
-    // Runs once VerifyEmailWaiting sees the account verified. Minors still
-    // need a guardian's consent; everyone else logs in fresh.
+    // Runs once VerifyEmailWaiting sees the account verified. A minor's
+    // guardian consent was already sent with the registration.
     const handleVerified = (user) => {
         clearPendingVerification();
         setPendingVerification(null);
-        const age = calculateAge(user?.date_of_birth || form.DoB);
-        if (age !== null && age < 18) {
-            setNeedsConsent(true);
-            return;
-        }
         logout();
         clearSession(SESSION_KEY);
         setStatusModal({
@@ -308,6 +337,9 @@ export default function PatientRegister() {
     };
 
     const set = (k) => (e) => setForm((f)=> ({...f, [k]:e.target.value}));
+    const age = form.DoB ? calculateAge(form.DoB) : null;
+    // The guardian consent section only exists for patients under 18.
+    const isMinor = age !== null && age < 18;
 
     const rules = [
     { label: "8 characters", ok: pass.length >= 8 },
@@ -381,16 +413,8 @@ export default function PatientRegister() {
                             maxDate={new Date().toISOString().slice(0, 10)}
                             triggerClassName={inputBox}
                         />
-                        {form.DoB && calculateAge(form.DoB) !== null && (
-                            <div className="mt-1">
-                                <p className="text-xs text-gray-500 font-medium">Age: {calculateAge(form.DoB)} years old</p>
-                                {calculateAge(form.DoB) < 18 && (
-                                    <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 leading-snug">
-                                        <span className="font-semibold block">⚠️ Minor Patient Registration</span>
-                                        Patients under 18 require parental or legal guardian consent before telehealth consultations can be scheduled.
-                                    </div>
-                                )}
-                            </div>
+                        {age !== null && (
+                            <p className="mt-1 text-xs text-gray-500 font-medium">Age: {age} years old</p>
                         )}
                     </Field>
                     <Field label="Phone Number" required>
@@ -403,22 +427,40 @@ export default function PatientRegister() {
                         <input required type="email" className={inputBox} placeholder="your@gmail.com" value = {form.email} onChange={set("email")}/>
                     </Field>
                 </div>
-                <div className="mt-4 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-                    <Field label="Valid ID (Optional)">
-                        <div className="relative">
-                            <select className={inputBox + " appearance-none w-full"} value={form.idType} onChange={set("idType")}>
-                                <option value="national_id">National ID (PhilSys)</option>
-                                <option value="passport">Passport</option>
-                                <option value="drivers_license">Driver's License</option>
-                                <option value="prc_id">PRC ID</option>
-                                <option value="postal_id">Postal ID</option>
-                                <option value="voters_id">Voter's ID</option>
-                                <option value="senior_citizen_id">Senior Citizen ID</option>
-                                <option value="other">Other Valid ID</option>
-                            </select>
-                            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                        </div>
-                    </Field>
+                {/* Appears once the date of birth makes the patient under 18:
+                    their parent or guardian consents here, on the form, instead
+                    of in a pop-up after the email is verified. Hidden for 18+. */}
+                {isMinor && (
+                <div className="t2d-next mt-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm" role="group" aria-labelledby="t2d-guardian-title">
+                    <p id="t2d-guardian-title" className="text-[0.8125rem] font-semibold text-gray-800">
+                        Parent or Guardian Consent <span className="text-red-500 ml-0.5">*</span>
+                    </p>
+                    <p className="mt-0.5 text-[0.6875rem] leading-snug text-amber-800">
+                        You&apos;re under 18, so a parent or legal guardian must consent before consultations can be booked.
+                    </p>
+                    <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <Field label="Guardian's Full Name" required className="sm:col-span-2">
+                            <input className={inputBox} placeholder="Enter your parent or guardian's full name" value={form.guardianName || ""} onChange={set("guardianName")}/>
+                        </Field>
+                        <Field label="Relationship to You" required>
+                            <div className="relative">
+                                <select className={inputBox + " appearance-none w-full pr-9"} value={form.guardianRole || ""} onChange={set("guardianRole")}>
+                                    <option value="">Select relationship…</option>
+                                    {FAMILY_ROLES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                            </div>
+                        </Field>
+                        <Field label="Guardian's Valid ID" required>
+                            <div className="relative">
+                                <select className={inputBox + " appearance-none w-full pr-9"} value={form.guardianIdType || ""} onChange={set("guardianIdType")}>
+                                    <option value="">Select ID type…</option>
+                                    {GUARDIAN_ID_TYPES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                            </div>
+                        </Field>
+                    </div>
                     <div className="mt-4 grid grid-cols-2 gap-4">
                         <DocumentUploadBox label="Front" file={frontFile} onSelect={setFrontFile} />
                         <DocumentUploadBox label="Back" file={backFile} onSelect={setBackFile} />
@@ -433,11 +475,12 @@ export default function PatientRegister() {
                             style={{ accentColor: accent }}
                         />
                         <label htmlFor="idConsent" className="text-[0.6875rem] leading-relaxed text-gray-500 cursor-pointer select-none">
-                            I consent to the collection and use of my valid ID for medical verification purposes. 
+                            I am the patient&apos;s parent or legal guardian. I consent to their registration and use of Talk2Doc, and to the use of my valid ID to confirm this consent.
                             <button type="button" onClick={(e) => { e.preventDefault(); setShowIdModal(true); }} className="ml-1 underline font-medium" style={{ color: accent }}>Learn More</button>
                         </label>
                     </div>
                 </div>
+                )}
 
                 <p className="mt-5 text-center text-[0.75rem] text-gray-500">
                   Already have an account?{" "}
@@ -557,7 +600,7 @@ export default function PatientRegister() {
                             disabled={loading || !agree}
                             className="rounded-full border border-gray-200 px-8 py-2 text-sm font-medium shadow-sm transition hover:bg-gray-50 disabled:opacity-60"
                             style={{color:accent}}>
-                                {loading ? "Registering..." : "Register"}
+                                {loading ? "Registering..." : registered ? "Send Consent" : "Register"}
                             </button>
                     </div>
                 </div>
@@ -585,19 +628,6 @@ export default function PatientRegister() {
         />
       )}
 
-      <ParentalConsentModal
-        open={needsConsent}
-        onSubmitted={() => {
-            logout();
-            clearSession(SESSION_KEY);
-            setNeedsConsent(false);
-            setStatusModal({
-                status: "success",
-                title: "Account Verified!",
-                message: `Welcome to Talk2Doc, ${form.fName || "there"}! You can now log in.`,
-            });
-        }}
-      />
       <IdPrivacyModal 
         open={showIdModal} 
         onClose={() => setShowIdModal(false)} 

@@ -8,7 +8,6 @@ import {
   ClipboardCheck,
   DoorOpen,
   FilePlus2,
-  FileText,
   Inbox,
   Loader2,
   Star,
@@ -495,13 +494,6 @@ export default function DoctorDashboard() {
             >
               <CalendarClock size={15} />
               My Schedule
-            </Link>
-            <Link
-              to="/patient-records"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              <FileText size={15} />
-              Records
             </Link>
           </div>
         </div>

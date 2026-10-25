@@ -1,4 +1,4 @@
-// Shared with ParentalConsentModal.jsx — must match
+// Used by the guardian consent section of PatientRegister.jsx — must match
 // ParentalConsent.FamilyRole / ParentalConsent.IdType on the backend
 // (backend/accounts/models.py), same convention as constants/verification.js.
 export const FAMILY_ROLES = [

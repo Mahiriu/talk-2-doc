@@ -213,7 +213,10 @@ return (
     <div className="py-4 lg:py-20">
       <p className="text-teal-600 text-sm font-medium mb-2"> Talk to a Doctor Online</p>
       <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight">Get care <span className="text-emerald-400">anywhere.</span></h2>
-    <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center relative z-40">
+    {/* z-20: above the cards section below (z-10) so these dropdowns can
+        overlap it, but under the sticky navbar (z-40) — at z-40 this row
+        tied with the navbar and covered its open Explore menu. */}
+    <div className="mt-8 flex flex-col md:flex-row gap-3 md:items-center relative z-20">
       <div className="flex flex-col gap-3 md:contents">
         <MultiSelectDropdown
           containerRef={specRef}
