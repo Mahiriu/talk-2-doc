@@ -983,3 +983,87 @@ class PublicListingTests(TestCase):
         rows = self.client.get("/api/doctors/verifications", **_auth_header(self.staff)).json()["items"]
         flagged = {r["doctor_id"] for r in rows if r["duplicate_accounts"]}
         self.assertEqual(flagged, {self.doctor.id, twin.id})
+
+
+class SignInFixesTests(TestCase):
+    """Emails with stray spaces sign in; Google-only accounts get a clear
+    message; refresh tokens rotate so active sessions keep going."""
+
+    def setUp(self):
+        from accounts.models import Patient, User
+
+        self.user = User.objects.create_user(
+            username="sign@test.com", email="sign@test.com", password="Password123!",
+            first_name="Sol", last_name="Reyes", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.user)
+
+    def _post(self, url, body):
+        return self.client.post(url, data=json.dumps(body), content_type="application/json")
+
+    def test_login_ignores_spaces_around_the_email(self):
+        for email in ["sign@test.com ", " sign@test.com", "  SIGN@Test.com  "]:
+            resp = self._post("/api/accounts/login", {"email": email, "password": "Password123!"})
+            self.assertEqual(resp.status_code, 200, f"{email!r}: {resp.content}")
+
+    def test_staff_login_ignores_spaces_around_the_email(self):
+        from accounts.models import User
+
+        User.objects.create_user(
+            username="staff@test.com", email="staff@test.com", password="Password123!",
+            role=User.Role.STAFF, is_verified=True,
+        )
+        resp = self._post("/api/accounts/staff/login", {"email": " staff@test.com ", "password": "Password123!"})
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    def test_wrong_password_still_refused_and_logged(self):
+        from core.models import ActivityLog
+
+        resp = self._post("/api/accounts/login", {"email": "sign@test.com ", "password": "nope"})
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.json()["detail"], "Invalid Credentials")
+        self.assertTrue(ActivityLog.objects.filter(user=self.user, action="failed_log_in").exists())
+
+    def test_unknown_email_is_refused_and_counted_in_the_server_log(self):
+        with self.assertLogs("accounts.api", level="WARNING") as logs:
+            resp = self._post("/api/accounts/login", {"email": "nobody@test.com", "password": "x"})
+        self.assertEqual(resp.status_code, 401)
+        self.assertIn("login_failed_unknown_email", "\n".join(logs.output))
+        self.assertNotIn("nobody@test.com", "\n".join(logs.output))
+
+    def test_google_only_account_is_told_to_use_google(self):
+        from accounts.models import User
+        from core.models import ActivityLog
+
+        google = User.objects.create_user(
+            username="g@test.com", email="g@test.com", role=User.Role.PATIENT,
+            auth_provider="google", is_verified=True,
+        )
+        resp = self._post("/api/accounts/login", {"email": "g@test.com", "password": "anything"})
+        self.assertEqual(resp.status_code, 401)
+        self.assertIn("signs in with Google", resp.json()["detail"])
+        self.assertTrue(ActivityLog.objects.filter(user=google, action="failed_log_in").exists())
+
+    def test_refresh_token_rotates_and_lasts_seven_days(self):
+        from ninja_jwt.tokens import RefreshToken
+
+        login = self._post("/api/accounts/login", {"email": "sign@test.com", "password": "Password123!"}).json()
+        first = RefreshToken(login["refresh"])
+        self.assertEqual(first["exp"] - first["iat"], 7 * 24 * 3600)
+
+        resp = self._post("/api/token/refresh", {"refresh": login["refresh"]})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        self.assertIn("access", data)
+        self.assertNotEqual(data["refresh"], login["refresh"])
+        # The rotated token works in turn — an active session keeps extending.
+        self.assertEqual(self._post("/api/token/refresh", {"refresh": data["refresh"]}).status_code, 200)
+
+    def test_expired_refresh_token_is_refused(self):
+        from datetime import timedelta
+        from ninja_jwt.tokens import RefreshToken
+
+        token = RefreshToken.for_user(self.user)
+        token.set_exp(lifetime=-timedelta(seconds=1))
+        resp = self._post("/api/token/refresh", {"refresh": str(token)})
+        self.assertEqual(resp.status_code, 401)

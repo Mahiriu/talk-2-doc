@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 import os
 import sys
+from datetime import timedelta
 from decimal import Decimal
 import dj_database_url
 from pathlib import Path
@@ -206,6 +207,17 @@ STORAGES = {
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
+}
+
+# Log in tokens. The refresh token is replaced every time it's used, so an
+# active session keeps extending; one left unused for REFRESH_TOKEN_LIFETIME
+# ends. (Previously the defaults: a fixed 1 day from log in, so everyone was
+# logged out 24 hours after signing in, mid-use.) "Log out of other devices"
+# still ends every older session — see core/auth.py.
+NINJA_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(os.getenv("JWT_ACCESS_MINUTES", "5"))),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=int(os.getenv("JWT_REFRESH_DAYS", "7"))),
+    "ROTATE_REFRESH_TOKENS": True,
 }
 
 CORS_ALLOWED_ORIGINS = [

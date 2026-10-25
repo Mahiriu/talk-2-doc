@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 import axios from "axios";
+import { setLogoutReason, loginPathFor } from "../utils/logoutReason";
 
 // Your Django backend's address. The "/api" is included here so every call
 // you write is just the part after it, e.g. api.post("/accounts/login").
@@ -54,6 +55,14 @@ api.interceptors.response.use(
   (response) => response, // success: pass straight through
   async (error) => {
     const original = error.config;
+    // Read before any branch below clears it: staff go back to their own portal.
+    let storedUser = null;
+    try {
+      storedUser = JSON.parse(localStorage.getItem("user") || "null");
+    } catch {
+      // Unreadable — fall back to the patient/doctor log in.
+    }
+    const loginPath = loginPathFor(storedUser);
 
     // Check if the backend reports that the user no longer exists in the database
     // (e.g. account was deleted in Supabase/Postgres while keeping an active local session).
@@ -66,7 +75,7 @@ api.interceptors.response.use(
       localStorage.removeItem("refresh");
       localStorage.removeItem("user");
       sessionStorage.setItem("account_deleted", "true");
-      window.location.href = "/login";
+      window.location.href = loginPath;
       return Promise.reject(error);
     }
 
@@ -76,7 +85,7 @@ api.interceptors.response.use(
       localStorage.removeItem("refresh");
       localStorage.removeItem("user");
       sessionStorage.setItem("account_suspended_reason", rawDetail);
-      window.location.href = "/login";
+      window.location.href = loginPath;
       return Promise.reject(error);
     }
 
@@ -104,8 +113,11 @@ api.interceptors.response.use(
           { refresh }
         );
 
-        // Save the new token and retry the request that just failed.
+        // Save the new token(s) and retry the request that just failed. The
+        // refresh token is rotated too (ROTATE_REFRESH_TOKENS), so an active
+        // session keeps extending instead of ending a fixed time after log in.
         localStorage.setItem("access", res.data.access);
+        if (res.data.refresh) localStorage.setItem("refresh", res.data.refresh);
         original.headers.Authorization = `Bearer ${res.data.access}`;
         return api(original);
       } catch (refreshError) {
@@ -122,17 +134,20 @@ api.interceptors.response.use(
 
         if (refreshUserDeleted) {
           sessionStorage.setItem("account_deleted", "true");
-          window.location.href = "/login";
         } else if (refreshSuspended) {
           sessionStorage.setItem(
             "account_suspended_reason",
             refreshError.response?.data?.detail || "Your account has been suspended by an administrator."
           );
-          window.location.href = "/login";
         } else if (refreshSessionEnded) {
           sessionStorage.setItem("session_ended", "true");
-          window.location.href = "/login";
+        } else {
+          // Expired (or otherwise invalid) refresh token. This used to clear
+          // the session silently and leave the page showing the server's raw
+          // "Token is invalid or expired".
+          setLogoutReason("expired");
         }
+        window.location.href = loginPath;
         return Promise.reject(refreshError);
       }
     }

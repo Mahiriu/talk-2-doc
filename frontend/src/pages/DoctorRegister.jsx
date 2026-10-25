@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Camera, CheckCircle2, ChevronDown, Eye, EyeOff, LoaderCircle, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import BackButton from "../components/BackButton";
-import { registerDoctor, scanDoctorLicense, extractError, logout, getMe } from "../api/authService"; // <-- service
+import { registerDoctor, scanDoctorLicense, extractError, logout } from "../api/authService"; // <-- service
 import {
   isValidName,
   isValidSuffix,
@@ -18,6 +18,12 @@ import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import { PH_REGIONS } from "../utils/phRegions";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
+import VerifyEmailWaiting from "../components/VerifyEmailWaiting";
+import {
+  savePendingVerification,
+  loadPendingVerification,
+  clearPendingVerification,
+} from "../hooks/useEmailVerificationWatcher";
 import ScanFilledModal from "../components/ScanFilledModal";
 import DatePicker from "../components/DatePicker";
 import CameraCaptureModal from "../components/CameraCaptureModal";
@@ -623,6 +629,9 @@ export default function DoctorRegister() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [statusModal, setStatusModal] = useState(null);
+  // Registered, waiting for the email link to be opened (on any device).
+  // Restored after a reload so the page returns to the waiting window.
+  const [pendingVerification, setPendingVerification] = useState(loadPendingVerification);
 
   const navigate = useNavigate();
 
@@ -798,6 +807,15 @@ export default function DoctorRegister() {
     setStep(target);
   };
 
+  // Runs once VerifyEmailWaiting sees the account verified.
+  const handleVerified = () => {
+    clearPendingVerification();
+    setPendingVerification(null);
+    logout();
+    clearSession(SESSION_KEY);
+    setStatusModal({ status: "success", title: "Account Verified!", message: "You can now log in." });
+  };
+
   // The component handles validation + UI state. The network call and field
   // mapping live in registerDoctor() inside the service.
   const handleRegister = async () => {
@@ -807,33 +825,8 @@ export default function DoctorRegister() {
     setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
     try {
       await registerDoctor(form, frontFile, backFile);   // <-- one clean call, mapping done inside
-      
-      setStatusModal({ 
-          status: "loading", 
-          title: "Verify your email", 
-          message: "A verification link has been sent to your email. Please click it to verify your account. Waiting for confirmation..." 
-      });
-
-      // Poll for verification status
-      const pollId = setInterval(async () => {
-          try {
-              const user = await getMe();
-              if (user.is_verified) {
-                  clearInterval(pollId);
-                  
-                  logout();
-                  clearSession(SESSION_KEY);
-                  setStatusModal({
-                      status: "success",
-                      title: "Account Verified!",
-                      message: "You can now log in.",
-                  });
-              }
-          } catch (e) {
-              // Ignore errors during polling
-          }
-      }, 3000);
-
+      setStatusModal(null);
+      setPendingVerification(savePendingVerification(form.email.trim()));
     } catch (err) {
       setStatusModal(null);
       setError(extractError(err));
@@ -905,6 +898,16 @@ export default function DoctorRegister() {
         accent={TEAL}
         onClose={statusModal?.status === "success" ? () => navigate("/login") : undefined}
       />
+
+      {pendingVerification && (
+        <VerifyEmailWaiting
+          email={pendingVerification.email}
+          sentAt={pendingVerification.sentAt}
+          accent={TEAL}
+          onVerified={handleVerified}
+          onResent={() => setPendingVerification(savePendingVerification(pendingVerification.email))}
+        />
+      )}
     </div>
   );
 }

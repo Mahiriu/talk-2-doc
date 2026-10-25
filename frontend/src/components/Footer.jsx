@@ -17,16 +17,22 @@ function FooterDisplay() {
   );
 }
 
-function LinkColumn({ title, links }) {
+function LinkColumn({ title, links, newTab = false }) {
   return (
     <div className="min-w-0">
       <h4 className="mb-2 text-[0.6875rem] font-semibold text-white sm:mb-4 sm:text-sm">{title}</h4>
       <ul className="space-y-1.5 text-[0.6875rem] text-teal-100/80 sm:space-y-2.5 sm:text-sm">
         {links.map((l) => (
           <li key={l.label}>
-            {/* Opens in a new tab so clicking a footer link never navigates
-                the visitor away from whatever page (e.g. a form) they're on. */}
-            <Link to={l.to} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
+            {/* Site Map links are ordinary in-app navigation (several are
+                sections of the landing page itself), so they stay in this
+                tab. Legal pages open in a new one so reading them never
+                navigates a visitor away from a half-filled form. */}
+            <Link
+              to={l.to}
+              {...(newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+              className="hover:text-white transition-colors"
+            >
               {l.label}
             </Link>
           </li>
@@ -92,7 +98,7 @@ export default function Footer() {
           </div>
 
           <LinkColumn title="Site Map" links={SITE_MAP_LINKS} />
-          <LinkColumn title="Legal" links={legalLinks} />
+          <LinkColumn title="Legal" links={legalLinks} newTab />
         </div>
       </div>
     </footer>

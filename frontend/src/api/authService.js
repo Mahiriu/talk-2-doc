@@ -75,8 +75,10 @@ export async function getMe() {
 }
 
 // Log in, store the returned tokens, and hand the data back to the caller.
+// Emails are trimmed before sending: phone keyboards often add a space after
+// an autocompleted address, which the server would treat as another email.
 export async function login(email, password) {
-  const res = await api.post("/accounts/login", { email, password });
+  const res = await api.post("/accounts/login", { email: email.trim(), password });
   saveTokens(res.data); // assumes the API returns { access, refresh }
   saveUser(res.data.user); // so components can show the patient/doctor's name
   return res.data;
@@ -133,7 +135,7 @@ export async function linkGoogleAccount(credential) {
 // front/back photos ride along as files in the same request.
 export async function registerDoctor(form, frontFile, backFile) {
   const body = new FormData();
-  body.append("email", form.email);
+  body.append("email", form.email.trim());
   body.append("password", form.pass);
   body.append("first_name", form.fName);
   body.append("last_name", form.lName);
@@ -221,7 +223,7 @@ export async function confirmEmailChange(otp) {
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.
 export async function loginAdmin(email, password) {
-  const res = await api.post("/accounts/staff/login", { email, password });
+  const res = await api.post("/accounts/staff/login", { email: email.trim(), password });
   saveTokens(res.data);
   saveUser(res.data.user);
   return res.data;
@@ -294,7 +296,7 @@ export async function resendVerification(email) {
 // Register a patient. Note the patient form uses DoB (capital) for the date.
 export async function registerPatient(form, frontFile, backFile) {
   const body = new FormData();
-  body.append("email", form.email);
+  body.append("email", form.email.trim());
   body.append("password", form.pass);
   body.append("first_name", form.fName);
   body.append("last_name", form.lName);

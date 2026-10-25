@@ -85,6 +85,7 @@ import ToS from "./pages/ToS";
 import CookiesPolicy from "./pages/CookiesPolicy";
 
 import VerifyEmail from "./pages/VerifyEmail";
+import { setLogoutReason, loginPathFor } from "./utils/logoutReason";
 
 function useInactivityTimer() {
   const navigate = useNavigate();
@@ -96,8 +97,11 @@ function useInactivityTimer() {
       timerRef.current = setTimeout(() => {
         const token = localStorage.getItem("access");
         if (token) {
+          // Read before logout() clears it; the log in page says why.
+          const loginPath = loginPathFor(getCurrentUser());
+          setLogoutReason("inactive");
           logout();
-          navigate("/login");
+          navigate(loginPath);
         }
       }, 60 * 60 * 1000);
     };

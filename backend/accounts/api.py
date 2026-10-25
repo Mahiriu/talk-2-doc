@@ -508,16 +508,35 @@ def register_doctor(
         "user": user,
     }
 
+GOOGLE_ONLY_LOGIN_MESSAGE = (
+    "This account signs in with Google. Use \"Continue with Google\", or set a password with Forgot Password."
+)
+
+
+def _check_login_credentials(email, password):
+    """The account for this email and password, or a 401. The email is
+    trimmed first: phone keyboards often add a space after an autocompleted
+    address, which used to fail as "Invalid Credentials"."""
+    user = User.objects.filter(email__iexact=(email or "").strip()).first()
+    if user is None:
+        # No account's personal log could show this, so it goes to the server
+        # log instead (no address recorded) — counted, it shows how often
+        # people fail to sign in at all.
+        logger.warning("login_failed_unknown_email")
+        raise HttpError(401, "Invalid Credentials")
+    if not user.has_usable_password():
+        log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Password log in tried on a Google account", ActivityLog.Status.FAILED)
+        raise HttpError(401, GOOGLE_ONLY_LOGIN_MESSAGE)
+    if not user.check_password(password):
+        log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
+        raise HttpError(401, "Invalid Credentials")
+    return user
+
+
 # login for both doctor and patient
 @router.post("/login", response=TokenOutSchema)
 def login(request, data: LoginSchema):
-    user = User.objects.filter(email__iexact=data.email).first()
-    if user is None or not user.check_password(data.password):
-        # Only log the attempt when it matched a real account — an unknown
-        # email has no account whose personal log could ever show it.
-        if user is not None:
-            log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
-        raise HttpError(401, "Invalid Credentials")
+    user = _check_login_credentials(data.email, data.password)
 
     if user.is_suspended:
         reason = user.suspension_reason or "Account suspended by administrator."
@@ -683,11 +702,7 @@ def link_google_account(request, data: GoogleLinkSchema):
 # password for a patient/doctor account is rejected here too.
 @router.post("/staff/login", response=TokenOutSchema)
 def login_staff(request, data: StaffLoginSchema):
-    user = User.objects.filter(email__iexact=data.email).first()
-    if user is None or not user.check_password(data.password):
-        if user is not None:
-            log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
-        raise HttpError(401, "Invalid Credentials")
+    user = _check_login_credentials(data.email, data.password)
 
     if user.role != User.Role.STAFF:
         raise HttpError(403, "This portal is for staff accounts only")

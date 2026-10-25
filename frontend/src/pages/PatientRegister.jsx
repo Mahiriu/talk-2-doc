@@ -2,11 +2,17 @@ import {useState, useEffect, useRef} from "react";
 import {Eye, EyeOff, ChevronDown, Camera, X} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import BackButton from "../components/BackButton";
-import { registerPatient, googleAuth, extractError, logout, getMe } from "../api/authService"; // <-- service
+import { registerPatient, googleAuth, extractError, logout } from "../api/authService"; // <-- service
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import Logo from "../assets/logo.png";
 import StatusModal from "../components/StatusModal";
+import VerifyEmailWaiting from "../components/VerifyEmailWaiting";
+import {
+    savePendingVerification,
+    loadPendingVerification,
+    clearPendingVerification,
+} from "../hooks/useEmailVerificationWatcher";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import ParentalConsentModal from "../components/ParentalConsentModal";
 import DatePicker from "../components/DatePicker";
@@ -171,6 +177,9 @@ export default function PatientRegister() {
     const [idConsent, setIdConsent] = useState(saved.idConsent);
     const [showIdModal, setShowIdModal] = useState(false);
     const [needsConsent, setNeedsConsent] = useState(false);
+    // Registered, waiting for the email link to be opened (on any device).
+    // Restored after a reload so the page returns to the waiting window.
+    const [pendingVerification, setPendingVerification] = useState(loadPendingVerification);
     const [frontFile, setFrontFile] = useState(null);
     const [backFile, setBackFile] = useState(null);
     const navigate = useNavigate();
@@ -253,46 +262,33 @@ export default function PatientRegister() {
         setStatusModal({ status: "loading", title: "Creating your account...", message: "Please wait while we set things up." });
         try {
             await registerPatient({ ...form, pass }, frontFile, backFile); // merge password into payload
-            
-            setStatusModal({ 
-                status: "loading", 
-                title: "Verify your email", 
-                message: "A verification link has been sent to your email. Please click it to verify your account. Waiting for confirmation..." 
-            });
-
-            // Poll for verification status
-            const pollId = setInterval(async () => {
-                try {
-                    const user = await getMe();
-                    if (user.is_verified) {
-                        clearInterval(pollId);
-                        
-                        const age = calculateAge(form.DoB);
-                        if (age !== null && age < 18) {
-                            setStatusModal(null);
-                            setNeedsConsent(true);
-                        } else {
-                            logout();
-                            clearSession(SESSION_KEY);
-                            setStatusModal({
-                                status: "success",
-                                title: "Account Verified!",
-                                message: `Welcome to Talk2Doc, ${form.fName || "there"}! You can now log in.`,
-                            });
-                        }
-                    }
-                } catch (e) {
-                    // Ignore errors during polling
-                }
-            }, 3000);
-
-            // Cleanup on unmount handled gracefully if user navigates away
+            setStatusModal(null);
+            setPendingVerification(savePendingVerification(form.email.trim()));
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));
         } finally {
             setLoading(false);
         }
+    };
+
+    // Runs once VerifyEmailWaiting sees the account verified. Minors still
+    // need a guardian's consent; everyone else logs in fresh.
+    const handleVerified = (user) => {
+        clearPendingVerification();
+        setPendingVerification(null);
+        const age = calculateAge(user?.date_of_birth || form.DoB);
+        if (age !== null && age < 18) {
+            setNeedsConsent(true);
+            return;
+        }
+        logout();
+        clearSession(SESSION_KEY);
+        setStatusModal({
+            status: "success",
+            title: "Account Verified!",
+            message: `Welcome to Talk2Doc, ${user?.first_name || form.fName || "there"}! You can now log in.`,
+        });
     };
 
     // Unlike email/password registration, a Google sign-up already comes with
@@ -578,6 +574,16 @@ export default function PatientRegister() {
         accent={accent}
         onClose={statusModal?.status === "success" ? () => navigate("/login") : undefined}
       />
+
+      {pendingVerification && (
+        <VerifyEmailWaiting
+          email={pendingVerification.email}
+          sentAt={pendingVerification.sentAt}
+          accent={accent}
+          onVerified={handleVerified}
+          onResent={() => setPendingVerification(savePendingVerification(pendingVerification.email))}
+        />
+      )}
 
       <ParentalConsentModal
         open={needsConsent}
