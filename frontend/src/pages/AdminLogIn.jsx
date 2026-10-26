@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { loginAdmin, extractError } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
-import { takeLogoutReason } from "../utils/logoutReason";
+import { readLogoutReason, clearLogoutReason } from "../utils/logoutReason";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 
 const SESSION_KEY = "t2d_staff_login";
@@ -50,7 +50,7 @@ export default function AdminLogIn() {
 
     // Why the app logged this admin out (session expired, inactivity), if it did.
     useEffect(() => {
-        const logoutReason = takeLogoutReason();
+        const logoutReason = readLogoutReason();
         // eslint-disable-next-line react-hooks/set-state-in-effect
         if (logoutReason) setStatusModal({ status: "error", ...logoutReason });
     }, []);
@@ -214,7 +214,10 @@ export default function AdminLogIn() {
         title={statusModal?.title}
         message={statusModal?.message}
         accent={blue_button}
-        onClose={() => setStatusModal(null)}
+        onClose={() => {
+            clearLogoutReason();
+            setStatusModal(null);
+        }}
       />
 
       <ForgotPasswordModal

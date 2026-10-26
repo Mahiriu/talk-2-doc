@@ -6,7 +6,7 @@ import BackButton from "../components/BackButton";
 import { login, googleAuth, extractError, resendVerification } from "../api/authService"; // <-- service layer
 import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import { takePendingBooking } from "../utils/pendingBooking";
-import { takeLogoutReason } from "../utils/logoutReason";
+import { readLogoutReason, clearLogoutReason } from "../utils/logoutReason";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
@@ -89,7 +89,7 @@ export default function LogIn() {
                 message: "You were logged out because your password was changed on another device. Please log in again.",
             });
         }
-        const logoutReason = takeLogoutReason();
+        const logoutReason = readLogoutReason();
         if (logoutReason) {
             setStatusModal({ status: "error", ...logoutReason });
         }
@@ -361,7 +361,10 @@ export default function LogIn() {
         title={statusModal?.title}
         message={statusModal?.message}
         accent={blue_button}
-        onClose={() => setStatusModal(null)}
+        onClose={() => {
+            clearLogoutReason();
+            setStatusModal(null);
+        }}
       />
 
       <ForgotPasswordModal

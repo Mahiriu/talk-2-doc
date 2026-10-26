@@ -17,6 +17,8 @@
 
 import api from "./axios";
 import { queryClient } from "./queryClient";
+import { notifyAuthChanged } from "./authEvents";
+import { clearLogoutReason } from "../utils/logoutReason";
 
 // --- Token helpers ---------------------------------------------------------
 // Small wrappers so no component has to remember the localStorage key names.
@@ -26,15 +28,18 @@ import { queryClient } from "./queryClient";
 // never sees another's cached data, even in a shared browser.
 export function saveTokens({ access, refresh }) {
   queryClient.clear();
+  clearLogoutReason(); // a new session: any "why you were logged out" is old news
   if (access) localStorage.setItem("access", access);
   if (refresh) localStorage.setItem("refresh", refresh);
+  notifyAuthChanged();
 }
 
-// Swaps in fresh tokens for the SAME user (after "Log out of other devices"
+// Swaps in fresh tokensfor the SAME user (after "Log out of other devices"
 // revoked the old ones), so unlike saveTokens() the data cache is kept.
 export function replaceTokens({ access, refresh }) {
   if (access) localStorage.setItem("access", access);
   if (refresh) localStorage.setItem("refresh", refresh);
+  notifyAuthChanged();
 }
 
 export function clearTokens() {
@@ -42,6 +47,7 @@ export function clearTokens() {
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
+  notifyAuthChanged();
 }
 
 export function isAuthenticated() {
@@ -52,6 +58,7 @@ export function isAuthenticated() {
 // can show "Welcome back, <name>" without re-fetching it on every page.
 export function saveUser(user) {
   if (user) localStorage.setItem("user", JSON.stringify(user));
+  notifyAuthChanged();
 }
 
 export function getCurrentUser() {

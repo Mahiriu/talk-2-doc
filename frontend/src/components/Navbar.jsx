@@ -15,7 +15,7 @@ import {
   Send,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
-import { getCurrentUser, isAuthenticated } from "../api/authService";
+import { useAuthSession } from "../hooks/useAuthSession";
 import { resolveMediaUrl } from "../api/axios";
 import { getUnreadNotificationCount, getRecordsUnread, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import { useUserGuide } from "../hooks/useUserGuide";
@@ -167,7 +167,8 @@ export default function Navbar({ active, sidebarOnly = false }) {
   const rootRef = useRef(null);
   const { openGuide } = useUserGuide();
 
-  const rawUser = isAuthenticated() ? getCurrentUser() : null;
+  // Live: follows log in / log out in this tab and in other tabs.
+  const { user: rawUser } = useAuthSession();
   // Only patient/doctor sessions get the authed nav. A staff (or any other
   // unexpected) role falls back to the guest header instead of being
   // silently treated as a patient — page-level useRoleGuard checks are what

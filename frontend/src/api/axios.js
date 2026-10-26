@@ -147,6 +147,9 @@ api.interceptors.response.use(
           // "Token is invalid or expired".
           setLogoutReason("expired");
         }
+        // A full page load follows, so no live "session changed" signal here:
+        // a page guard reacting first would open the log in page in-app,
+        // which reads (and uses up) the reason above before this reload.
         window.location.href = loginPath;
         return Promise.reject(refreshError);
       }

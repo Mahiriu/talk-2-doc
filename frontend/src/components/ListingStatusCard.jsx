@@ -24,20 +24,15 @@ export default function ListingStatusCard() {
   }
 
   return (
-    <section className="mb-5 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5" aria-label="Visibility to patients">
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-          <AlertTriangle size={18} />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-800 sm:text-base">Patients can't find you yet</h2>
-          <p className="text-xs text-slate-600 sm:text-sm">
-            You'll appear in the doctor list as soon as everything below is ticked.
-          </p>
-        </div>
+    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Visibility to patients">
+      <div className="min-w-0">
+        <h2 className="text-sm font-bold text-slate-800 sm:text-base">Patients can't find you yet</h2>
+        <p className="text-xs text-slate-600 sm:text-sm">
+          You'll appear in the doctor list as soon as everything below is ticked.
+        </p>
       </div>
 
-      <ul className="mt-3 divide-y divide-amber-100 overflow-hidden rounded-xl border border-amber-100 bg-white">
+      <ul className="mt-3 divide-y divide-black overflow-hidden rounded-xl border border-black bg-white">
         {data.steps.map((s) => (
           <li key={s.key} className="flex items-start gap-3 px-3.5 py-2.5">
             {s.done ? (

@@ -85,7 +85,8 @@ import ToS from "./pages/ToS";
 import CookiesPolicy from "./pages/CookiesPolicy";
 
 import VerifyEmail from "./pages/VerifyEmail";
-import { setLogoutReason, loginPathFor } from "./utils/logoutReason";
+import { setLogoutReason, setLogoutReasonIfNone, loginPathFor } from "./utils/logoutReason";
+import { AUTH_CHANGED_EVENT } from "./api/authEvents";
 
 function useInactivityTimer() {
   const navigate = useNavigate();
@@ -120,6 +121,49 @@ function useInactivityTimer() {
       window.removeEventListener("scroll", handleActivity);
     };
   }, [navigate]);
+}
+
+// Session changes made in ANOTHER tab (the "storage" event only fires in the
+// other tabs). Logging out there: this tab's page guard sends it to log in
+// (useRoleGuard re-checks on session changes), and the log in page says why.
+// Signing in as a different account there: reload, so this tab never shows
+// one person's page and data under another person's session.
+function useCrossTabSession() {
+  useEffect(() => {
+    // Whether this tab was signed in just before the latest change. Kept
+    // here (not from React state, which may already have re-rendered by the
+    // time this listener runs) and refreshed on every session change.
+    let signedIn = Boolean(localStorage.getItem("access"));
+    const track = () => {
+      signedIn = Boolean(localStorage.getItem("access"));
+    };
+    const idOf = (raw) => {
+      try {
+        return JSON.parse(raw || "null")?.id ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const onStorage = (e) => {
+      if (e.storageArea !== localStorage) return;
+      const wasSignedIn = signedIn;
+      track();
+      const loggedOut = (e.key === "access" || e.key === null) && !signedIn;
+      if (loggedOut && wasSignedIn) {
+        setLogoutReasonIfNone("elsewhere");
+        return;
+      }
+      if (e.key === "user" && e.oldValue && e.newValue && idOf(e.oldValue) !== idOf(e.newValue)) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(AUTH_CHANGED_EVENT, track);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(AUTH_CHANGED_EVENT, track);
+    };
+  }, []);
 }
 
 // Which navbar item is highlighted on each page.
@@ -172,6 +216,7 @@ function PlainLayout() {
 
 function App  () {
     useInactivityTimer();
+    useCrossTabSession();
     usePresenceHeartbeat();
     useTextSize();
     useThemeSync();
