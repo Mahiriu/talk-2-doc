@@ -15,6 +15,7 @@ import {
   CalendarClock,
   CalendarPlus,
   ClipboardCheck,
+  ClipboardList,
   FileText,
   History,
   KeyRound,
@@ -256,6 +257,14 @@ const DOCTOR_ITEMS = [
     Icon: CalendarClock,
     group: "Actions",
     suggested: true,
+  },
+  {
+    label: "My Prescriptions",
+    hint: "Prescription templates for common conditions",
+    keywords: "templates prescription medicines favorites drugs rx",
+    to: "/my-prescriptions",
+    Icon: ClipboardList,
+    group: "Actions",
   },
   {
     label: "Change my consultation fee",

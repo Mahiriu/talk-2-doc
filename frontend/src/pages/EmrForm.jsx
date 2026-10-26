@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import SignatureCanvas from "react-signature-canvas";
 import {
-  ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send, History, Lock, Ban, FilePen,
+  ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send, History, Lock, Ban, FilePen, ClipboardList, BookmarkPlus,
 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -36,6 +36,9 @@ import { LAB_TESTS } from "../constants/labTests";
 import { EMPTY_ROS, toRos } from "../constants/reviewOfSystems";
 import ReviewOfSystemsChecklist from "../components/ReviewOfSystemsChecklist";
 import EmrRevisionHistory from "../components/EmrRevisionHistory";
+import UseTemplateModal from "../components/UseTemplateModal";
+import PrescriptionTemplateEditor from "../components/PrescriptionTemplateEditor";
+import { parsePrescription, cleanText } from "../constants/prescriptionOptions";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -564,6 +567,11 @@ export default function EmrForm() {
 
   const [prescriptions, setPrescriptions] = useState([]);
   const [addingPrescription, setAddingPrescription] = useState(false);
+  // Prescription templates ("My Prescriptions"): pick one to add, or save
+  // this record's prescriptions as a new one.
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState(null);
+  const [templateNote, setTemplateNote] = useState("");
   const [newPrescription, setNewPrescription] = useState(EMPTY_PRESCRIPTION);
   const [savingPrescription, setSavingPrescription] = useState(false);
   const [prescriptionError, setPrescriptionError] = useState("");
@@ -848,6 +856,25 @@ export default function EmrForm() {
     VOID_SETTERS[kind]((list) => list.map((item) => (item.id === id ? updated : item)));
     setVoidTarget(null);
     refreshRecordMeta();
+  };
+
+  const handleTemplateApplied = (created) => {
+    // Newest first, like the list.
+    setPrescriptions((list) => [...[...created].reverse(), ...list]);
+    setTemplatePickerOpen(false);
+    setTemplateNote(`Added ${created.length} ${created.length === 1 ? "prescription" : "prescriptions"} from the template.`);
+    refreshRecordMeta();
+  };
+
+  const openSaveAsTemplate = () => {
+    const active = prescriptions.filter((rx) => !rx.voided_at);
+    setTemplateNote("");
+    setTemplateDraft({
+      name: "",
+      condition: cleanText(form.diagnosis).slice(0, 80),
+      // Oldest first, the order they were prescribed in.
+      items: [...active].reverse().map(parsePrescription),
+    });
   };
 
   const openAddPrescription = () => {
@@ -1263,15 +1290,44 @@ export default function EmrForm() {
                     </div>
                   </form>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={openAddPrescription}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold"
-                    style={{ color: Colors.green }}
-                  >
-                    <Plus size={14} />
-                    Add Prescription
-                  </button>
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <button
+                      type="button"
+                      onClick={openAddPrescription}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                      style={{ color: Colors.green }}
+                    >
+                      <Plus size={14} />
+                      Add Prescription
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTemplateNote("");
+                        setTemplatePickerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                      style={{ color: Colors.green }}
+                    >
+                      <ClipboardList size={14} />
+                      Use Template
+                    </button>
+                    {prescriptions.some((rx) => !rx.voided_at) && (
+                      <button
+                        type="button"
+                        onClick={openSaveAsTemplate}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700"
+                      >
+                        <BookmarkPlus size={14} />
+                        Save as Template
+                      </button>
+                    )}
+                  </div>
+                )}
+                {templateNote && (
+                  <p className="mt-2 text-xs font-medium" role="status" style={{ color: Colors.green }}>
+                    {templateNote}
+                  </p>
                 )}
               </>
             )}
@@ -1732,6 +1788,31 @@ export default function EmrForm() {
       </main>
 
       {historyOpen && emr && <EmrRevisionHistory emrId={emr.id} onClose={() => setHistoryOpen(false)} />}
+      {templatePickerOpen && emr && (
+        <UseTemplateModal
+          emrId={emr.id}
+          diagnosis={form.diagnosis}
+          patient={{
+            age: patientAge,
+            allergies: form.allergies,
+            nkda: form.nkda,
+            isPregnant: form.is_pregnant === true,
+            isBreastfeeding: form.is_breastfeeding === true,
+          }}
+          onClose={() => setTemplatePickerOpen(false)}
+          onApplied={handleTemplateApplied}
+        />
+      )}
+      {templateDraft && (
+        <PrescriptionTemplateEditor
+          template={templateDraft}
+          onClose={() => setTemplateDraft(null)}
+          onSaved={(saved) => {
+            setTemplateDraft(null);
+            setTemplateNote(`Saved "${saved.name}" to My Prescriptions.`);
+          }}
+        />
+      )}
       {voidTarget && <VoidItemModal target={voidTarget} onClose={() => setVoidTarget(null)} onVoid={voidItem} />}
 
       {showSignModal && (

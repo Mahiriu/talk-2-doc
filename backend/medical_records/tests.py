@@ -675,3 +675,153 @@ class EmrVersioningTests(TestCase):
         self.assertEqual((latest["field"], latest["old_value"], latest["new_value"]), ("allergies", "Penicillin", "Penicillin, Latex"))
         self.assertEqual(latest["source"], "patient")
         self.assertEqual(changes[-1]["source"], "emr")
+
+
+class PrescriptionTemplateTests(TestCase):
+    """My Prescriptions: a doctor's own templates, strictly validated, and
+    applied to an EMR as ordinary prescriptions."""
+
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(
+            username="tpldoc", email="tpldoc@test.com", password="pass1234",
+            first_name="Ada", last_name="Lovelace", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        self.other_user = User.objects.create_user(
+            username="tplother", email="tplother@test.com", password="pass1234", role=User.Role.DOCTOR,
+        )
+        Doctor.objects.create(user=self.other_user, verification_status=True)
+        self.patient_user = User.objects.create_user(
+            username="tplpat", email="tplpat@test.com", password="pass1234",
+            first_name="Grace", last_name="Hopper", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+        appointment = Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_type="Checkup",
+            schedule_date=date(2026, 10, 1), schedule_time=time(10, 0), duration_minutes=30,
+            status=Appointment.Status.COMPLETED,
+        )
+        self.emr = Emr.objects.create(appointment=appointment, doctor=self.doctor, patient=self.patient, diagnosis="UTI")
+
+    def _api(self, method, path, body=None, user=None):
+        headers = _auth_header(user or self.doctor_user)
+        if method == "get":
+            return self.client.get(f"/api/medical-records{path}", **headers)
+        return getattr(self.client, method)(
+            f"/api/medical-records{path}", data=json.dumps(body or {}), content_type="application/json", **headers,
+        )
+
+    def _item(self, **over):
+        item = {"medication_name": "Nitrofurantoin", "dose_amount": "100", "dose_unit": "mg",
+                "frequency": "twice_daily", "duration_value": "5", "duration_unit": "day", "instructions": "With food"}
+        item.update(over)
+        return item
+
+    def _template(self, **over):
+        body = {"name": "Uncomplicated UTI (adult)", "condition": "UTI", "notes": "", "adult_only": True,
+                "items": [self._item(), self._item(medication_name="Paracetamol", dose_amount="500",
+                                                   frequency="as_needed", duration_value="3", instructions="")]}
+        body.update(over)
+        return body
+
+    def test_create_and_list_shows_readable_lines(self):
+        resp = self._api("post", "/prescription-templates", self._template(name="  Uncomplicated   UTI (adult) "))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        self.assertEqual(data["name"], "Uncomplicated UTI (adult)")  # spaces tidied
+        first = data["items"][0]
+        self.assertEqual((first["dose_text"], first["frequency_label"], first["duration_text"]), ("100 mg", "Twice a day", "5 days"))
+        self.assertEqual(first["dose_amount"], "100")
+        listed = self._api("get", "/prescription-templates?search=paracet").json()
+        self.assertEqual([t["name"] for t in listed], ["Uncomplicated UTI (adult)"])
+
+    def test_validation_messages_name_the_field_and_medicine(self):
+        cases = [
+            (self._template(name="  "), "Template name is required."),
+            (self._template(name="UT"), "Template name must be at least 3 characters."),
+            (self._template(condition="123"), "Condition must contain letters."),
+            (self._template(items=[]), "Add at least one medicine."),
+            (self._template(items=[self._item(dose_amount="abc")]), "Medicine 1: Dose must be a number."),
+            (self._template(items=[self._item(dose_amount="0")]), "Medicine 1: Dose must be greater than 0."),
+            (self._template(items=[self._item(dose_unit="mgg")]), "Medicine 1: Choose a dose unit from the list."),
+            (self._template(items=[self._item(frequency="twise")]), "Medicine 1: Choose how often from the list."),
+            (self._template(items=[self._item(duration_value="2.5")]), "Medicine 1: Duration must be a whole number."),
+            (self._template(items=[self._item(duration_value="13", duration_unit="month")]),
+             "Medicine 1: Duration must be between 1 and 12 months."),
+            (self._template(items=[self._item(), self._item(medication_name="nitrofurantoin ")]),
+             "Medicine 2: Nitrofurantoin is already medicine 1."),
+            (self._template(items=[self._item(medication_name="Amox<script>")]),
+             "Medicine 1: Medicine name has characters that aren't allowed."),
+        ]
+        for body, message in cases:
+            resp = self._api("post", "/prescription-templates", body)
+            self.assertEqual(resp.status_code, 400, (message, resp.content))
+            self.assertEqual(resp.json()["detail"], message)
+
+    def test_names_are_unique_per_doctor_case_insensitive(self):
+        self._api("post", "/prescription-templates", self._template())
+        resp = self._api("post", "/prescription-templates", self._template(name="uncomplicated uti (ADULT)"))
+        self.assertEqual(resp.status_code, 409)
+        # Another doctor may use the same name.
+        self.assertEqual(self._api("post", "/prescription-templates", self._template(), user=self.other_user).status_code, 200)
+
+    def test_templates_are_private(self):
+        tid = self._api("post", "/prescription-templates", self._template()).json()["id"]
+        self.assertEqual(self._api("get", f"/prescription-templates/{tid}", user=self.other_user).status_code, 404)
+        self.assertEqual(self._api("get", "/prescription-templates", user=self.other_user).json(), [])
+        self.assertEqual(self._api("get", "/prescription-templates", user=self.patient_user).status_code, 403)
+
+    def test_edit_duplicate_favorite_delete(self):
+        tid = self._api("post", "/prescription-templates", self._template()).json()["id"]
+        edited = self._api("put", f"/prescription-templates/{tid}", self._template(items=[self._item(dose_amount="50")]))
+        self.assertEqual(edited.status_code, 200, edited.content)
+        self.assertEqual(len(edited.json()["items"]), 1)
+        self.assertEqual(edited.json()["items"][0]["dose_text"], "50 mg")
+
+        copy1 = self._api("post", f"/prescription-templates/{tid}/duplicate").json()
+        copy2 = self._api("post", f"/prescription-templates/{tid}/duplicate").json()
+        self.assertEqual((copy1["name"], copy2["name"]), ("Uncomplicated UTI (adult) (copy)", "Uncomplicated UTI (adult) (copy 2)"))
+
+        fav = self._api("post", f"/prescription-templates/{copy2['id']}/favorite", {"is_favorite": True}).json()
+        self.assertTrue(fav["is_favorite"])
+        listed = self._api("get", "/prescription-templates").json()
+        self.assertEqual(listed[0]["id"], copy2["id"])  # favorites first
+        self.assertEqual([t["id"] for t in self._api("get", "/prescription-templates?favorites=true").json()], [copy2["id"]])
+
+        self.assertEqual(self._api("delete", f"/prescription-templates/{tid}").status_code, 200)
+        self.assertEqual(self._api("get", f"/prescription-templates/{tid}").status_code, 404)
+
+    def test_apply_adds_reviewed_lines_with_one_notification(self):
+        from notifications.models import Notification
+        tid = self._api("post", "/prescription-templates", self._template()).json()["id"]
+        before = Notification.objects.filter(recipient=self.patient_user).count()
+        resp = self._api("post", f"/emr/{self.emr.id}/prescriptions/from-template", {
+            "template_id": tid,
+            "items": [self._item(dose_amount="1", dose_unit="tablet"), self._item(medication_name="Paracetamol", dose_amount="0.5", dose_unit="g", duration_value="1", duration_unit="week")],
+        })
+        self.assertEqual(resp.status_code, 200, resp.content)
+        rows = [(p["medication_name"], p["dosage"], p["frequency"], p["duration"]) for p in resp.json()]
+        self.assertEqual(rows, [("Nitrofurantoin", "1 tablet", "Twice a day", "5 days"), ("Paracetamol", "0.5 g", "Twice a day", "1 week")])
+        self.assertEqual(Notification.objects.filter(recipient=self.patient_user).count(), before + 1)
+        latest = self._api("get", f"/emr/{self.emr.id}/revisions").json()[0]
+        self.assertIn('from template "Uncomplicated UTI (adult)"', latest["reason"])
+        # The patient sees them like any other prescription.
+        seen = self._api("get", f"/emr/{self.emr.id}/prescriptions", user=self.patient_user).json()
+        self.assertEqual(sorted(p["medication_name"] for p in seen), ["Nitrofurantoin", "Paracetamol"])
+
+    def test_apply_validates_and_stays_within_own_records(self):
+        bad = self._api("post", f"/emr/{self.emr.id}/prescriptions/from-template", {"items": [self._item(frequency="")]})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.emr.prescriptions.count(), 0)
+        other_tid = self._api("post", "/prescription-templates", self._template(), user=self.other_user).json()["id"]
+        resp = self._api("post", f"/emr/{self.emr.id}/prescriptions/from-template", {"template_id": other_tid, "items": [self._item()]})
+        self.assertEqual(resp.status_code, 404)
+        resp = self._api("post", f"/emr/{self.emr.id}/prescriptions/from-template", {"items": [self._item()]}, user=self.other_user)
+        self.assertEqual(resp.status_code, 404)
+
+    def test_apply_to_signed_record_is_an_amendment(self):
+        from django.utils import timezone
+        Emr.objects.filter(id=self.emr.id).update(signed_at=timezone.now())
+        resp = self._api("post", f"/emr/{self.emr.id}/prescriptions/from-template", {"items": [self._item()]})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertIsNotNone(Emr.objects.get(id=self.emr.id).amended_at)

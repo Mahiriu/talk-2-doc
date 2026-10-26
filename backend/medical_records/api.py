@@ -14,13 +14,16 @@ from core.models import ActivityLog
 from core.services import log_activity
 from .models import (
     Emr, EmrRevision, Prescription, PatientHealthHistory, PatientHealthHistoryChange, LabRequest, Referral,
+    PrescriptionTemplate, PrescriptionTemplateItem,
 )
+from .prescription_options import TemplateError, as_prescription, clean_items, clean_template, clean_text
 from .lab_tests import LAB_TESTS
 from .review_of_systems import clean_ros_checklist
 from .versions import HISTORY_FIELDS, changes_between, record_revision, update_health_history
 from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema, EmrAmendmentSchema, EmrRevisionOutSchema,
     VoidItemSchema, HealthHistoryChangeOutSchema,
+    PrescriptionTemplateInSchema, PrescriptionTemplateOutSchema, TemplateFavoriteSchema, ApplyTemplateSchema,
     PrescriptionCreateSchema, PrescriptionOutSchema,
     LabRequestCreateSchema, LabRequestOutSchema,
     ReferralCreateSchema, ReferralOutSchema,
@@ -73,6 +76,15 @@ POST   /emr/{emr_id}/referrals           - doctor refers the EMR's patient elsew
 GET    /emr/{emr_id}/referrals           - list referrals for an EMR
 GET    /me/referrals                     - list my referrals (doctor or patient)
 DELETE /referrals/{id}                   - doctor removes a referral from a draft
+
+GET    /prescription-templates           - doctor's own templates (?search=, ?favorites=true)
+POST   /prescription-templates           - doctor creates a template
+GET    /prescription-templates/{id}      - one template
+PUT    /prescription-templates/{id}      - doctor edits a template
+DELETE /prescription-templates/{id}      - doctor deletes a template
+POST   /prescription-templates/{id}/duplicate - copy of a template ("… (copy)")
+POST   /prescription-templates/{id}/favorite  - star / unstar
+POST   /emr/{emr_id}/prescriptions/from-template - add a template's reviewed medicines to an EMR
 POST   /referrals/{id}/void              - doctor voids a referral on a signed EMR
 
 GET    /patients                         - doctor lists the patients they treat (paginated)
@@ -898,3 +910,163 @@ def get_my_patient(request, id: int):
             if latest_emr else []
         ),
     }
+
+
+# ---------------------------------------------------------------------------
+# Prescription templates — each doctor's own reusable sets of medicines
+# ("My Prescriptions"). Choices and validation: prescription_options.py.
+# ---------------------------------------------------------------------------
+def _template_or_404(doctor, id):
+    template = PrescriptionTemplate.objects.prefetch_related("items").filter(id=id, doctor=doctor).first()
+    if template is None:
+        raise HttpError(404, "Template not found")
+    return template
+
+
+def _clean_template_input(doctor, data, exclude_id=None):
+    try:
+        name, condition, notes = clean_template(data.name, data.condition, data.notes)
+        items = clean_items([item.dict() for item in data.items])
+    except TemplateError as err:
+        raise HttpError(400, str(err))
+    taken = PrescriptionTemplate.objects.filter(doctor=doctor, name__iexact=name).exclude(id=exclude_id).exists()
+    if taken:
+        raise HttpError(409, f'You already have a template named "{name}". Choose another name.')
+    return name, condition, notes, items
+
+
+def _save_template_items(template, items):
+    template.items.all().delete()
+    PrescriptionTemplateItem.objects.bulk_create(
+        [PrescriptionTemplateItem(template=template, position=i, **line) for i, line in enumerate(items)]
+    )
+
+
+@router.get("/prescription-templates", response=list[PrescriptionTemplateOutSchema])
+def list_prescription_templates(request, search: str = "", favorites: bool = False):
+    doctor = _require_doctor(request)
+    qs = PrescriptionTemplate.objects.filter(doctor=doctor).prefetch_related("items")
+    term = clean_text(search)
+    if term:
+        qs = qs.filter(
+            Q(name__icontains=term) | Q(condition__icontains=term) | Q(items__medication_name__icontains=term)
+        ).distinct()
+    if favorites:
+        qs = qs.filter(is_favorite=True)
+    return qs
+
+
+@router.post("/prescription-templates", response=PrescriptionTemplateOutSchema)
+def create_prescription_template(request, data: PrescriptionTemplateInSchema):
+    doctor = _require_doctor(request)
+    name, condition, notes, items = _clean_template_input(doctor, data)
+    with transaction.atomic():
+        template = PrescriptionTemplate.objects.create(
+            doctor=doctor, name=name, condition=condition, notes=notes,
+            adult_only=data.adult_only, is_favorite=data.is_favorite,
+        )
+        _save_template_items(template, items)
+    return _template_or_404(doctor, template.id)
+
+
+@router.get("/prescription-templates/{id}", response=PrescriptionTemplateOutSchema)
+def get_prescription_template(request, id: int):
+    return _template_or_404(_require_doctor(request), id)
+
+
+@router.put("/prescription-templates/{id}", response=PrescriptionTemplateOutSchema)
+def update_prescription_template(request, id: int, data: PrescriptionTemplateInSchema):
+    doctor = _require_doctor(request)
+    template = _template_or_404(doctor, id)
+    name, condition, notes, items = _clean_template_input(doctor, data, exclude_id=template.id)
+    with transaction.atomic():
+        template.name, template.condition, template.notes = name, condition, notes
+        template.adult_only, template.is_favorite = data.adult_only, data.is_favorite
+        template.save()
+        _save_template_items(template, items)
+    return _template_or_404(doctor, template.id)
+
+
+@router.delete("/prescription-templates/{id}")
+def delete_prescription_template(request, id: int):
+    _template_or_404(_require_doctor(request), id).delete()
+    return {"success": True}
+
+
+@router.post("/prescription-templates/{id}/duplicate", response=PrescriptionTemplateOutSchema)
+def duplicate_prescription_template(request, id: int):
+    doctor = _require_doctor(request)
+    source = _template_or_404(doctor, id)
+    taken = {n.lower() for n in PrescriptionTemplate.objects.filter(doctor=doctor).values_list("name", flat=True)}
+    copy_number = 1
+    while True:
+        suffix = " (copy)" if copy_number == 1 else f" (copy {copy_number})"
+        name = source.name[: 80 - len(suffix)].rstrip() + suffix
+        if name.lower() not in taken:
+            break
+        copy_number += 1
+    with transaction.atomic():
+        copy = PrescriptionTemplate.objects.create(
+            doctor=doctor, name=name, condition=source.condition, notes=source.notes,
+            adult_only=source.adult_only, is_favorite=False,
+        )
+        PrescriptionTemplateItem.objects.bulk_create([
+            PrescriptionTemplateItem(
+                template=copy, position=item.position, medication_name=item.medication_name,
+                dose_amount=item.dose_amount, dose_unit=item.dose_unit, frequency=item.frequency,
+                duration_value=item.duration_value, duration_unit=item.duration_unit, instructions=item.instructions,
+            )
+            for item in source.items.all()
+        ])
+    return _template_or_404(doctor, copy.id)
+
+
+@router.post("/prescription-templates/{id}/favorite", response=PrescriptionTemplateOutSchema)
+def set_prescription_template_favorite(request, id: int, data: TemplateFavoriteSchema):
+    doctor = _require_doctor(request)
+    template = _template_or_404(doctor, id)
+    template.is_favorite = data.is_favorite
+    template.save(update_fields=["is_favorite", "updated_at"])
+    return template
+
+
+@router.post("/emr/{emr_id}/prescriptions/from-template", response=list[PrescriptionOutSchema])
+def add_prescriptions_from_template(request, emr_id: int, data: ApplyTemplateSchema):
+    """Adds the medicines of a template, as the doctor reviewed them for this
+    patient, in one go: one notification and one entry in the record's
+    history (an amendment if the record is signed), not one per medicine."""
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=emr_id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+    template = None
+    if data.template_id is not None:
+        template = PrescriptionTemplate.objects.filter(id=data.template_id, doctor=doctor).first()
+        if template is None:
+            raise HttpError(404, "Template not found")
+    try:
+        lines = clean_items([item.dict() for item in data.items])
+    except TemplateError as err:
+        raise HttpError(400, str(err))
+
+    with transaction.atomic():
+        created = [Prescription.objects.create(emr=emr, **as_prescription(line)) for line in lines]
+
+    names = [p.medication_name for p in created]
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+    source = f' from template "{template.name}"' if template else ""
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="New prescription added" if len(names) == 1 else "New prescriptions added",
+        body=f"{doctor_label} prescribed {listed} for you."[:500],
+        link=f"/patient-profile?tab=prescription&visit={emr.id}",
+    )
+    log_activity(
+        request.user,
+        ActivityLog.Action.UPLOADED_PRESCRIPTION_RESULT,
+        f"Uploaded prescriptions{source}: {', '.join(names)}"[:255],
+    )
+    _version_for_item_change(request, emr, f"Added prescriptions{source}: {', '.join(names)}"[:500])
+    return Prescription.objects.filter(id__in=[p.id for p in created]).select_related("emr__doctor__user").order_by("id")

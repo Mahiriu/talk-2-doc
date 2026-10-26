@@ -64,6 +64,7 @@ import AdminRefundDetail from "./pages/AdminRefundDetail";
 import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
+import PrescriptionTemplates from "./pages/PrescriptionTemplates";
 import PatientOverview from "./pages/PatientOverview";
 import PatientDoctors from "./pages/PatientDoctors";
 import PatientDashboard from "./pages/PatientDashboard";
@@ -233,6 +234,7 @@ function App  () {
                 <Route path="/doctor-dashboard" element={<DoctorDashboard/>}/>
                 <Route path="/doctor-profile" element={<DoctorProfile/>}/>
                 <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
+                <Route path="/my-prescriptions" element={<PrescriptionTemplates/>}/>
                 <Route path="/patient-dashboard" element={<PatientDashboard/>}/>
                 <Route path="/patient-profile" element={<PatientProfile/>}/>
                 <Route path="/patient-booking" element={<PatientBooking/>}/>

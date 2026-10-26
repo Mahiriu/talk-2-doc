@@ -559,3 +559,87 @@ class PatientDetailOutSchema(Schema):
     latest_emr: EmrOutSchema | None
     encounters: list[EncounterOutSchema]
     prescriptions: list[PrescriptionOutSchema]
+
+
+# Prescription templates. Numbers arrive as text or numbers so a bad value
+# gets prescription_options.py's plain message instead of a generic 422.
+class TemplateItemInSchema(Schema):
+    medication_name: str = ""
+    dose_amount: float | str | None = None
+    dose_unit: str = ""
+    frequency: str = ""
+    duration_value: int | str | None = None
+    duration_unit: str = ""
+    instructions: str = ""
+
+
+class PrescriptionTemplateInSchema(Schema):
+    name: str = ""
+    condition: str = ""
+    notes: str = ""
+    adult_only: bool = False
+    is_favorite: bool = False
+    items: list[TemplateItemInSchema] = []
+
+
+class TemplateFavoriteSchema(Schema):
+    is_favorite: bool
+
+
+class ApplyTemplateSchema(Schema):
+    # The template the lines came from (for the record's history), and the
+    # lines as the doctor reviewed them for this patient.
+    template_id: int | None = None
+    items: list[TemplateItemInSchema] = []
+
+
+class PrescriptionTemplateItemOutSchema(Schema):
+    id: int
+    position: int
+    medication_name: str
+    dose_amount: str
+    dose_unit: str
+    frequency: str
+    duration_value: int
+    duration_unit: str
+    instructions: str
+    # How it reads on a prescription: "500 mg", "Twice a day", "7 days".
+    dose_text: str
+    frequency_label: str
+    duration_text: str
+
+    @staticmethod
+    def resolve_dose_amount(obj):
+        from .prescription_options import _number
+        return _number(obj.dose_amount)
+
+    @staticmethod
+    def resolve_dose_text(obj):
+        from .prescription_options import dose_text
+        return dose_text(obj.dose_amount, obj.dose_unit)
+
+    @staticmethod
+    def resolve_frequency_label(obj):
+        from .prescription_options import FREQUENCIES
+        return FREQUENCIES.get(obj.frequency, obj.frequency)
+
+    @staticmethod
+    def resolve_duration_text(obj):
+        from .prescription_options import duration_text
+        return duration_text(obj.duration_value, obj.duration_unit)
+
+
+class PrescriptionTemplateOutSchema(Schema):
+    id: int
+    name: str
+    condition: str
+    notes: str
+    adult_only: bool
+    is_favorite: bool
+    created_at: datetime
+    updated_at: datetime
+    items: list[PrescriptionTemplateItemOutSchema]
+
+    @staticmethod
+    def resolve_items(obj):
+        return list(obj.items.all())

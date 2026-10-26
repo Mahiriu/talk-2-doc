@@ -273,3 +273,48 @@ class PatientHealthHistoryChange(models.Model):
 
     def __str__(self):
         return f"{self.field} changed on history #{self.history_id}"
+
+
+class PrescriptionTemplate(models.Model):
+    """A doctor's reusable set of medicines for one condition ("Uncomplicated
+    UTI (adult)"). Private to that doctor. Applying it to an EMR adds its
+    medicines as ordinary prescriptions, after the doctor reviews them."""
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="prescription_templates")
+    name = models.CharField(max_length=80)
+    condition = models.CharField(max_length=80)
+    notes = models.TextField(blank=True)
+    # Warn when applied to a patient under 18.
+    adult_only = models.BooleanField(default=False)
+    is_favorite = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-is_favorite", "name"]
+
+    def __str__(self):
+        return f"{self.name} (Dr. {self.doctor.user.get_full_name()})"
+
+
+class PrescriptionTemplateItem(models.Model):
+    """One medicine in a template, kept structured (amount + unit, a fixed
+    frequency, a duration) so it can be edited and checked; it's written out
+    as text ("500 mg", "Twice a day", "7 days") when applied. Choices and
+    validation: medical_records/prescription_options.py."""
+
+    template = models.ForeignKey(PrescriptionTemplate, on_delete=models.CASCADE, related_name="items")
+    position = models.PositiveSmallIntegerField(default=0)
+    medication_name = models.CharField(max_length=120)
+    dose_amount = models.DecimalField(max_digits=9, decimal_places=3)
+    dose_unit = models.CharField(max_length=20)
+    frequency = models.CharField(max_length=30)
+    duration_value = models.PositiveSmallIntegerField()
+    duration_unit = models.CharField(max_length=10)
+    instructions = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.medication_name} - template #{self.template_id}"
