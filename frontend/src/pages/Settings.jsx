@@ -15,7 +15,6 @@ import {
   Landmark,
   Download,
   ShieldAlert,
-  Compass,
 } from "lucide-react";
 
 import api from "../api/axios";
@@ -31,7 +30,6 @@ import {
   cancelAccountDeletion,
 } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { useUserGuide } from "../hooks/useUserGuide";
 import { updateMyDoctorProfile } from "../api/doctorProfileHandler";
 import { updateMyPatientProfile } from "../api/patientProfileHandler";
 import { getActivityLogs } from "../api/activityLogHandler";
@@ -43,7 +41,6 @@ import ResetPasswordModal, { LogoutOthersCheckbox } from "../components/ResetPas
 import GoogleIcon from "../components/GoogleIcon";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import DatePicker from "../components/DatePicker";
-import GuideTopics from "../components/GuideTopics";
 import TextSizeSetting from "../components/TextSizeSetting";
 import { isValidPhone } from "../utils/validators";
 
@@ -80,7 +77,6 @@ function getSections(role) {
   }
   sections.push(
     { key: "display", label: "Text Size" },
-    { key: "guide", label: "User Guide" },
     { key: "audit", label: role === "doctor" ? "Audit Logs" : "History Logs" }
   );
   return sections;
@@ -1055,44 +1051,6 @@ function SupportPanel() {
   );
 }
 
-// --------------------------------------------------------------------------
-// User Guide — the same guide the navbar's "?" button opens, readable in
-// place here. "Start guided tour" (and each topic's "Show me where") hands
-// over to the tour, which walks the user through the real pages and then
-// brings them back to this section.
-// --------------------------------------------------------------------------
-const GUIDE_SECTION_PATH = "/settings?section=guide";
-
-function UserGuidePanel() {
-  const { topics, startTour } = useUserGuide();
-
-  return (
-    <div>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div>
-          <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
-            User Guide
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-            Everything you can do on Talk2Doc, one topic at a time. Open a topic to read about it, or take the
-            guided tour to be shown each one on the real pages.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => startTour({ returnTo: GUIDE_SECTION_PATH })}
-          className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
-        >
-          <Compass size={16} />
-          Start guided tour
-        </button>
-      </div>
-
-      <GuideTopics topics={topics} onShow={(topicKey) => startTour({ topicKey, returnTo: GUIDE_SECTION_PATH })} />
-    </div>
-  );
-}
-
 function AccountDeletionPanel({ user }) {
   const [loading, setLoading] = useState(true);
   const [activeRequest, setActiveRequest] = useState(null);
@@ -1686,6 +1644,9 @@ export default function Settings() {
   // redirects it away before render.
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const sections = getSections(role);
+  // An unknown section (an old link such as ?section=guide, from when the
+  // User Guide lived here) opens Account instead of an empty panel.
+  const activeSection = sections.some((s) => s.key === section) ? section : "account";
 
   // Back returns to the page Settings was opened from (sidebar, profile
   // menu, a notification...). Opened directly, or straight after a Google
@@ -1703,7 +1664,7 @@ export default function Settings() {
     else navigate(role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard", { replace: true });
   };
 
-  if (section === "audit") {
+  if (activeSection === "audit") {
     return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
   }
 
@@ -1734,7 +1695,7 @@ export default function Settings() {
                 type="button"
                 onClick={() => { setSection(key); setMobileDetailOpen(true); }}
                 className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-slate-50 md:px-3 md:py-2 md:text-sm"
-                style={{ color: section === key ? Colors.green : Colors.textDark }}
+                style={{ color: activeSection === key ? Colors.green : Colors.textDark }}
               >
                 {label}
               </button>
@@ -1752,14 +1713,13 @@ export default function Settings() {
               Back to Settings
             </button>
 
-            {section === "account" && <AccountPanel user={user} role={role} onSaved={setUser} onOpenPassword={() => setSection("password")} />}
-            {section === "password" && <PasswordPanel user={user} onSaved={setUser} />}
-            {section === "payment" && role === "doctor" && <PaymentMethodsPanel />}
-            {section === "backup" && <BackupPanel />}
-            {section === "deletion" && <AccountDeletionPanel user={user} />}
-            {section === "support" && role === "patient" && <SupportPanel />}
-            {section === "display" && <TextSizeSetting />}
-            {section === "guide" && <UserGuidePanel />}
+            {activeSection === "account" && <AccountPanel user={user} role={role} onSaved={setUser} onOpenPassword={() => setSection("password")} />}
+            {activeSection === "password" && <PasswordPanel user={user} onSaved={setUser} />}
+            {activeSection === "payment" && role === "doctor" && <PaymentMethodsPanel />}
+            {activeSection === "backup" && <BackupPanel />}
+            {activeSection === "deletion" && <AccountDeletionPanel user={user} />}
+            {activeSection === "support" && role === "patient" && <SupportPanel />}
+            {activeSection === "display" && <TextSizeSetting />}
           </div>
         </div>
       </main>

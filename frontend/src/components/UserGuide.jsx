@@ -93,7 +93,7 @@ function WelcomeModal({ firstName, role, onStart, onDismiss }) {
           </button>
         </div>
         <p className="mt-4 text-xs leading-relaxed" style={{ color: Colors.textMute }}>
-          You can open the guide anytime from <strong>User Guide</strong> in the top bar{role === "staff" ? "." : ", or from Settings."}
+          You can open the guide anytime from <strong>User Guide</strong> in the {role === "staff" ? "top bar" : "menu"}.
         </p>
       </div>
     </div>,

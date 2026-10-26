@@ -553,7 +553,7 @@ export const GUIDE_CLOSING_STEP = {
     {
       target: ["nav-guide", "nav-menu"],
       title: "You're all set",
-      body: "Open this guide anytime from the User Guide button here, or from Settings › User Guide.",
+      body: "Open this guide anytime from the User Guide button here.",
       missing: "On a phone, open this menu and choose User Guide.",
     },
   ],
