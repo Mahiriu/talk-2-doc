@@ -18,6 +18,7 @@ import {
   Clock,
 } from "lucide-react";
 import { getCallToken } from "../api/telehealthHandler";
+import { clearScribeUploads, queueScribePart } from "../utils/scribeUploads";
 import { PresenceLabel } from "./PresenceBadge";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { isBareMedia } from "../utils/chatFiles";
@@ -494,11 +495,28 @@ function useLiveKitCall(appointmentId) {
 // leaves/rejoins), so the mix stays correct through the whole call without
 // restarting the recorder. If the patient never publishes audio (e.g. denied
 // mic permission), the mix simply falls back to doctor-only audio. Starts
-// once when `active` first turns true and stays running (pause/resume only
-// stop/start the MediaRecorder) until `stop()` is called when the meeting
-// ends, which resolves the final audio Blob handed to the backend
-// transcription endpoint.
-function useScribeRecording({ active, remoteAudioTrack }) {
+// once when `active` first turns true and stays running until `stop()` is
+// called when the meeting ends.
+//
+// The mix is recorded in SEGMENT_MS segments, each a complete audio file
+// (the MediaRecorder is restarted on the same mixed stream), and each one is
+// uploaded in the background as soon as it finishes (utils/scribeUploads).
+// So a long consultation is never one huge upload at the end, nothing
+// recorded is lost if the call drops, and the backend transcribes it in
+// pieces: running past the booked time is fine. `session` identifies this
+// recording run; a rejoin starts a new one and the backend joins them in
+// order.
+const SEGMENT_MS = 10 * 60 * 1000;
+// ~3.6 MB per 10-minute segment, far under OpenAI's 25 MB file limit.
+const SCRIBE_BITRATE = 48000;
+// Matches the backend's cap (24 segments per appointment = 4 hours): the
+// last segment simply keeps recording instead of starting another.
+const SCRIBE_MAX_SEGMENTS = 24;
+
+const newScribeSession = () =>
+  window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+function useScribeRecording({ active, remoteAudioTrack, appointmentId }) {
   const supported =
     typeof window !== "undefined" &&
     !!window.MediaRecorder &&
@@ -507,12 +525,14 @@ function useScribeRecording({ active, remoteAudioTrack }) {
   const [recording, setRecording] = useState(false);
   const micStreamRef = useRef(null);
   const recorderRef = useRef(null);
-  const chunksRef = useRef([]);
   const startedRef = useRef(false);
   const audioCtxRef = useRef(null);
   const destRef = useRef(null);
   const localSourceRef = useRef(null);
   const remoteSourceRef = useRef(null);
+  const sessionRef = useRef(null);
+  const segmentIndexRef = useRef(0);
+  const rotateTimerRef = useRef(null);
   const remoteAudioTrackRef = useRef(remoteAudioTrack);
   remoteAudioTrackRef.current = remoteAudioTrack;
 
@@ -531,6 +551,74 @@ function useScribeRecording({ active, remoteAudioTrack }) {
       source.connect(merger, 0, 1); // Patient on Right Channel (1)
       remoteSourceRef.current = source;
     }
+  };
+
+  // Records one segment on the mixed stream. When its recorder stops
+  // (rotation, end of meeting, leaving the call) the audio is queued for
+  // upload, unless the recorder was flagged `discard` (consent withdrawn).
+  const startSegment = () => {
+    const dest = destRef.current;
+    if (!dest) return;
+    const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(
+      (t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)
+    );
+    const recorder = new MediaRecorder(dest.stream, {
+      ...(mimeType ? { mimeType } : {}),
+      audioBitsPerSecond: SCRIBE_BITRATE,
+    });
+    const chunks = [];
+    const index = segmentIndexRef.current;
+    const session = sessionRef.current;
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      if (!recorder.discard && chunks.length) {
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        queueScribePart(appointmentId, { session, index, blob });
+      }
+      recorder.onDone?.();
+    };
+    recorderRef.current = recorder;
+    segmentIndexRef.current = index + 1;
+    recorder.start(1000);
+    scheduleRotation();
+  };
+
+  // Every SEGMENT_MS: finish the current segment and start the next. While
+  // paused, waits for the doctor to resume instead (a paused segment isn't
+  // growing).
+  const scheduleRotation = () => {
+    clearTimeout(rotateTimerRef.current);
+    if (segmentIndexRef.current >= SCRIBE_MAX_SEGMENTS) return;
+    rotateTimerRef.current = setTimeout(() => {
+      const recorder = recorderRef.current;
+      if (!recorder || recorder.state === "inactive") return;
+      if (recorder.state === "paused") {
+        scheduleRotation();
+        return;
+      }
+      recorder.stop();
+      startSegment();
+    }, SEGMENT_MS);
+  };
+
+  const teardown = () => {
+    clearTimeout(rotateTimerRef.current);
+    rotateTimerRef.current = null;
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localSourceRef.current?.disconnect();
+    remoteSourceRef.current?.disconnect();
+    audioCtxRef.current?.close().catch(() => {});
+    startedRef.current = false;
+    recorderRef.current = null;
+    micStreamRef.current = null;
+    localSourceRef.current = null;
+    remoteSourceRef.current = null;
+    audioCtxRef.current = null;
+    destRef.current = null;
+    mergerRef.current = null;
+    setRecording(false);
   };
 
   useEffect(() => {
@@ -559,15 +647,9 @@ function useScribeRecording({ active, remoteAudioTrack }) {
 
         attachRemoteTrack(remoteAudioTrackRef.current);
 
-        const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(
-          (t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)
-        );
-        const recorder = new MediaRecorder(dest.stream, mimeType ? { mimeType } : undefined);
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-        };
-        recorderRef.current = recorder;
-        recorder.start(1000);
+        sessionRef.current = newScribeSession();
+        segmentIndexRef.current = 0;
+        startSegment();
         setRecording(true);
       } catch {
         // mic permission denied/unavailable — leave `recording` false so the
@@ -576,25 +658,14 @@ function useScribeRecording({ active, remoteAudioTrack }) {
     })();
 
     return () => {
+      // Leaving the call view (or a rejoin): the segment so far is still
+      // uploaded — its onstop queues it — so it stays in the transcript.
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
         try {
           recorderRef.current.stop();
         } catch {}
       }
-      micStreamRef.current?.getTracks().forEach((t) => t.stop());
-      localSourceRef.current?.disconnect();
-      remoteSourceRef.current?.disconnect();
-      audioCtxRef.current?.close().catch(() => {});
-      chunksRef.current = [];
-      startedRef.current = false;
-      recorderRef.current = null;
-      micStreamRef.current = null;
-      localSourceRef.current = null;
-      remoteSourceRef.current = null;
-      audioCtxRef.current = null;
-      destRef.current = null;
-      mergerRef.current = null;
-      setRecording(false);
+      teardown();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supported, active]);
@@ -618,38 +689,25 @@ function useScribeRecording({ active, remoteAudioTrack }) {
     }
   };
 
-  // Stops the recorder (if any) and resolves the final Blob, releasing the
-  // mic and tearing down the mixing graph. Resolves null when AI Scribe was
-  // never started or nothing was captured, so the caller knows not to
-  // bother uploading anything.
-  const stop = () =>
+  // Ends recording: the last segment is queued for upload, then the mic is
+  // released and the mixing graph torn down. Resolves true when anything was
+  // recorded (so the caller knows to have it transcribed). With
+  // { discard: true } the last segment is thrown away instead (consent
+  // withdrawn) and it resolves false.
+  const stop = ({ discard = false } = {}) =>
     new Promise((resolve) => {
       const recorder = recorderRef.current;
+      const recorded = !!sessionRef.current && !discard;
       const finish = () => {
-        micStreamRef.current?.getTracks().forEach((t) => t.stop());
-        localSourceRef.current?.disconnect();
-        remoteSourceRef.current?.disconnect();
-        audioCtxRef.current?.close().catch(() => {});
-        const blob = chunksRef.current.length
-          ? new Blob(chunksRef.current, { type: recorder?.mimeType || "audio/webm" })
-          : null;
-        chunksRef.current = [];
-        startedRef.current = false;
-        recorderRef.current = null;
-        micStreamRef.current = null;
-        localSourceRef.current = null;
-        remoteSourceRef.current = null;
-        audioCtxRef.current = null;
-        destRef.current = null;
-        mergerRef.current = null;
-        setRecording(false);
-        resolve(blob);
+        teardown();
+        resolve(recorded);
       };
       if (!recorder || recorder.state === "inactive") {
         finish();
         return;
       }
-      recorder.onstop = finish;
+      recorder.discard = discard;
+      recorder.onDone = finish;
       recorder.stop();
     });
 
@@ -1021,6 +1079,7 @@ export default function CallStub({
   const scribeRecording = useScribeRecording({
     active: isDoctor && scribeStarted,
     remoteAudioTrack: call.remoteAudioTrack,
+    appointmentId,
   });
   const [seenCount, setSeenCount] = useState(messages.length);
   const chatCloseTimeoutRef = useRef(null);
@@ -1098,25 +1157,29 @@ export default function CallStub({
     if (scribeConsent !== "accepted") {
       if (scribeStarted) {
         setScribeStarted(false);
-        scribeRecording.stop().catch(() => {});
+        // Consent withdrawn: nothing more is uploaded (and the backend
+        // deletes what already was).
+        scribeRecording.stop({ discard: true }).catch(() => {});
+        clearScribeUploads(appointmentId);
       }
       if (scribeOpen) {
         closeScribe();
       }
     }
-  }, [scribeConsent, scribeStarted, scribeOpen, scribeRecording]);
+  }, [scribeConsent, scribeStarted, scribeOpen, scribeRecording, appointmentId]);
 
 
-  // Doctor's "End Meeting": stops the AI Scribe recording (if any) first so
-  // we can hand the finished audio Blob up to WaitingRoom, which uploads it
-  // for transcription once onEndMeet has flipped the appointment to
-  // completed. The LiveKit room itself is torn down by useLiveKitCall's
-  // unmount cleanup once callJoined flips false in the parent.
+  // Doctor's "End Meeting": stops the AI Scribe recording (if any) first,
+  // which queues its last segment for upload, then tells WaitingRoom whether
+  // anything was recorded; it waits for the uploads and starts transcription
+  // once onEndMeet has flipped the appointment to completed. The LiveKit
+  // room itself is torn down by useLiveKitCall's unmount cleanup once
+  // callJoined flips false in the parent.
   const handleEnd = async () => {
     setEnding(true);
     try {
-      const audioBlob = isDoctor && scribeStarted ? await scribeRecording.stop() : null;
-      onEnd(audioBlob);
+      const scribeRecorded = isDoctor && scribeStarted ? await scribeRecording.stop() : false;
+      onEnd({ scribeRecorded });
     } finally {
       setEnding(false);
     }

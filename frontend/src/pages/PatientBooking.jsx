@@ -83,6 +83,10 @@ function YesNoPills({ value, onChange }) {
   );
 }
 
+// Longest "Describe your concern" (matches CONCERN_MAX_LENGTH in
+// backend/appointments/api.py).
+const CONCERN_MAX = 500;
+
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -662,7 +666,7 @@ export default function PatientBooking() {
         appt = await bookAppointment({
           doctor_id: doctorId,
           consultation_rate_id: cheapestRate.id,
-          consultation_type: concern.trim().slice(0, 100),
+          consultation_type: concern.trim().slice(0, CONCERN_MAX),
           schedule_date: scheduleDate,
           schedule_time: selectedSlot.start,
         });
@@ -1003,14 +1007,18 @@ export default function PatientBooking() {
                 <label className="block text-sm font-medium mb-1.5">Describe your concern</label>
                 <textarea
                   value={concern}
-                  onChange={(e) => setConcern(e.target.value.slice(0, 100))}
-                  rows={4}
-                  maxLength={100}
-                  placeholder="Tell the doctor what's going on…"
-                  className="w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+                  onChange={(e) => setConcern(e.target.value.slice(0, CONCERN_MAX))}
+                  rows={5}
+                  maxLength={CONCERN_MAX}
+                  placeholder="Tell the doctor what's going on: your symptoms, how long you've had them, and anything that makes them better or worse…"
+                  className="block min-h-[7.5rem] max-h-72 w-full resize-y rounded-lg border border-gray-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition [overflow-wrap:anywhere] focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
                 />
-                <p className="mt-1 text-right text-xs" style={{ color: Colors.muted }}>
-                  {concern.length}/100
+                <p
+                  className="mt-1 text-right text-xs"
+                  style={{ color: concern.length >= CONCERN_MAX ? Colors.red : concern.length >= CONCERN_MAX - 50 ? "#b45309" : Colors.muted }}
+                  aria-live="polite"
+                >
+                  {concern.length}/{CONCERN_MAX}
                 </p>
 
                 <div className="mt-5 mb-2">

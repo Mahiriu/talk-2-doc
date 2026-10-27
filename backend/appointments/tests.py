@@ -1157,3 +1157,62 @@ class HistoryLogCancelRescheduleTests(TestCase):
         [cancelled] = self._logs("cancelled_appointment")
         self.assertEqual(cancelled.created_at, t0 + timedelta(days=1))
         self.assertIn("You cancelled your appointment with Dr. Gregory House on Jul 7, 2026 at 11:00 AM", cancelled.details)
+
+
+class PatientConcernTests(TestCase):
+    """"Describe your concern" takes up to 500 characters; invoices show a
+    short, escaped version of it."""
+
+    setUp = AppointmentConfirmationWorkflowTests.setUp
+    _make_appointment = AppointmentConfirmationWorkflowTests._make_appointment
+
+    def _book(self, concern):
+        from datetime import time
+        return self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": self.rate.id,
+                "consultation_type": concern,
+                "schedule_date": str(_next_weekday(0)),
+                "schedule_time": time(10, 0).isoformat(),
+            }),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+
+    def test_500_characters_are_kept(self):
+        concern = ("My 5yo daughter has had a runny nose, nasal congestion and a dry cough. " * 10)[:500]
+        resp = self._book(concern)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        appt = Appointment.objects.get(id=resp.json()["id"])
+        self.assertEqual(len(appt.consultation_type), len(" ".join(concern.split())))
+
+    def test_more_than_500_is_refused_clearly(self):
+        resp = self._book("x" * 501)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "Please keep your concern to 500 characters or fewer.")
+
+    def test_spaces_and_newlines_are_tidied(self):
+        resp = self._book("  Fever   since\n\nyesterday  ")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(Appointment.objects.get(id=resp.json()["id"]).consultation_type, "Fever since yesterday")
+
+    def test_invoice_shortens_and_escapes_the_concern(self):
+        from payments.invoice_service import build_invoice_data, generate_invoice_html, generate_invoice_pdf
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        appt.consultation_type = "Fever & cough <38C>, pain 7/10 <b>severe, " + "worse at night " * 40
+        appt.save(update_fields=["consultation_type"])
+
+        data = build_invoice_data(appt, appt.payments.first())
+        self.assertLessEqual(len(data["consultation_type"]), 120)
+        self.assertTrue(data["consultation_type"].endswith("…"))
+        self.assertIn("Fever & cough <38C>", data["consultation_type"])  # plain text for the invoice page
+
+        email = generate_invoice_html(data)
+        self.assertIn("Fever &amp; cough &lt;38C&gt;", email)
+        self.assertNotIn("<38C>", email)
+
+        # Tag-like text ("<b>severe") used to crash ReportLab's Paragraph.
+        pdf = generate_invoice_pdf(data)
+        self.assertTrue(pdf.startswith(b"%PDF"))

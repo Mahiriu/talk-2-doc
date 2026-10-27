@@ -603,7 +603,7 @@ export default function DoctorDashboard() {
                             </p>
                             <PresenceLabel online={online} />
                           </div>
-                          <p className="truncate text-xs" style={{ color: DocDash.textMute }}>
+                          <p className="truncate text-xs" style={{ color: DocDash.textMute }} title={a.reason ? `${a.time} · ${a.reason}` : undefined}>
                             {a.time} · {a.reason}
                           </p>
                         </div>

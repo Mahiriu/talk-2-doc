@@ -66,6 +66,37 @@ export const uploadScribeAudio = async (appointmentId, audioBlob, filename) => {
   }
 };
 
+// POST one ~10-minute segment of the call audio while the call is still going
+// (see CallStub's useScribeRecording). `session` identifies one recording run
+// (a rejoin starts another); `index` is the segment's position within it.
+// A re-upload of the same session+index replaces the earlier copy. Doctor-only.
+export const uploadScribePart = async (appointmentId, { session, index, blob }) => {
+  try {
+    const formData = new FormData();
+    formData.append("session", session);
+    formData.append("index", String(index));
+    formData.append("file", blob, `call-audio-${index}.${extensionForBlob(blob)}`);
+    const { data } = await api.post(`/telehealth/appointments/${appointmentId}/scribe/parts`, formData, {
+      timeout: 120000,
+    });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
+// POST start (or retry) transcription + note drafting of the uploaded
+// segments. Returns at once with status "processing"; poll
+// getScribeTranscript for progress (parts_done/parts_total) and the result.
+export const startScribeProcessing = async (appointmentId) => {
+  try {
+    const { data } = await api.post(`/telehealth/appointments/${appointmentId}/scribe/process`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // POST generate a clinical note draft from the stored transcript. Doctor-only.
 export const generateScribeNotes = async (appointmentId) => {
   try {

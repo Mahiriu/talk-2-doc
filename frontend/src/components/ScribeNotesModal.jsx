@@ -51,6 +51,8 @@ export default function ScribeNotesModal({
   transcript,
   notes,
   scribeError,
+  partsDone = 0,
+  partsTotal = 0,
   reason, // "declined" | "not_opened" | "error_fallback"
   defaultDate,
   onRetry,
@@ -132,12 +134,21 @@ export default function ScribeNotesModal({
     onSaved?.(saved);
   };
 
+  // "processing" runs on the server: segments are transcribed (partsDone of
+  // partsTotal), then the note is drafted.
+  const transcribing = status === "processing" && partsDone < partsTotal;
   const statusLabel =
     status === "uploading"
-      ? "Transcribing the call audio…"
-      : status === "generating"
+      ? "Sending the last of the recording…"
+      : transcribing
+      ? partsTotal > 1
+        ? `Transcribing the call audio — part ${Math.min(partsDone + 1, partsTotal)} of ${partsTotal}…`
+        : "Transcribing the call audio…"
+      : status === "processing" || status === "generating"
       ? "Drafting clinical notes…"
       : "";
+  const busy = status === "uploading" || status === "processing" || status === "generating";
+  const progress = partsTotal > 0 ? Math.round((Math.min(partsDone, partsTotal) / (partsTotal + 1)) * 100) : 0;
 
   // AI drafts can only be saved once the doctor confirms they've reviewed them.
   const canSave = Boolean(manualNotes.trim() || chiefComplaint.trim() || diagnosis.trim()) && (isManual || reviewed);
@@ -185,14 +196,28 @@ export default function ScribeNotesModal({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6">
-          {(status === "uploading" || status === "generating") && (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
+          {busy && (
+            <div className="flex flex-col items-center gap-3 py-10 text-center" aria-live="polite">
               <Loader2 size={24} className="animate-spin" style={{ color: Colors.indigo }} />
-              <p className="text-sm font-medium" style={{ color: Colors.textDark }}>
+              <p className="text-sm font-medium [overflow-wrap:anywhere]" style={{ color: Colors.textDark }}>
                 {statusLabel}
               </p>
-              <p className="text-xs" style={{ color: Colors.textMute }}>
-                This can take a minute or two for longer calls.
+              {status === "processing" && partsTotal > 1 && (
+                <div
+                  className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-indigo-50"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress}
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{ width: `${Math.max(progress, 4)}%`, background: Colors.indigo }}
+                  />
+                </div>
+              )}
+              <p className="max-w-sm text-xs" style={{ color: Colors.textMute }}>
+                Longer calls can take a few minutes. Keep this window open — the draft appears here when it&apos;s ready.
               </p>
             </div>
           )}

@@ -13,7 +13,11 @@ import { PresenceDot, PresenceLabel } from "./PresenceBadge";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { isBareMedia } from "../utils/chatFiles";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
-import { uploadScribeAudio, generateScribeNotes } from "../api/telehealthHandler";
+import { getScribeTranscript, startScribeProcessing } from "../api/telehealthHandler";
+import { clearScribeUploads, settleScribeUploads } from "../utils/scribeUploads";
+
+// How often the AI Scribe note draft is checked on while the server works on it.
+const SCRIBE_POLL_MS = 4000;
 
 const Colors = {
   green: "#16a34a",
@@ -302,12 +306,15 @@ export default function WaitingRoom({
   const [showScribeConsent, setShowScribeConsent] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
   const [showScribeNotes, setShowScribeNotes] = useState(false);
-  // idle -> uploading (transcribing the recorded call audio) -> generating
-  // (drafting the clinical note from that transcript) -> ready, or error at
-  // either step. lastBlobRef keeps the recorded audio around so a failed
-  // upload/generate step can be retried without re-recording anything.
+  // idle -> uploading (the last recorded segments are still being sent) ->
+  // processing (the backend transcribes the segments and drafts the note in
+  // the background; partsDone/partsTotal is its progress) -> ready, or
+  // error. The audio stays on the server until the note is drafted, so a
+  // failure can be retried without re-recording anything.
   const [scribeState, setScribeState] = useState({ status: "idle", transcript: "", notes: "", error: "" });
-  const lastScribeBlobRef = useRef(null);
+  // Bumped to abandon a running poll (modal closed, a new meeting, …).
+  const scribeRunRef = useRef(0);
+  useEffect(() => () => { scribeRunRef.current += 1; }, []);
   const [localHasEmr, setLocalHasEmr] = useState(hasEmr);
   const [localEmrId, setLocalEmrId] = useState(emrId);
 
@@ -321,7 +328,7 @@ export default function WaitingRoom({
 
   useEffect(() => {
     setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-    lastScribeBlobRef.current = null;
+    scribeRunRef.current += 1;
     setShowScribeNotes(false);
   }, [appointmentId]);
 
@@ -338,7 +345,7 @@ export default function WaitingRoom({
       setLocalEmrId(savedEmr.id);
     }
     setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-    lastScribeBlobRef.current = null;
+    scribeRunRef.current += 1;
     pushToast({
       title: "Record saved",
       message: `Consultation notes saved to ${patientDetails?.name || otherName}'s medical record.`,
@@ -473,7 +480,8 @@ export default function WaitingRoom({
     try {
       await onStartMeet();
       setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-      lastScribeBlobRef.current = null;
+      scribeRunRef.current += 1;
+      clearScribeUploads(appointmentId); // a new meeting: the backend cleared its audio too
       setShowScribeNotes(false);
       setCallJoined(true);
       setShowCall(true);
@@ -512,32 +520,63 @@ export default function WaitingRoom({
     }
   };
 
-  // Runs the actual AI Scribe pipeline against the backend: upload the
-  // recorded call audio for transcription, then draft a clinical note from
-  // that transcript. Split into two awaited calls (rather than one) so the
-  // modal can show which step is in flight — transcription alone can take
-  // up to ~2 minutes for a long call.
-  const runScribePipeline = async (audioBlob) => {
+  // Runs the AI Scribe pipeline: the call audio was uploaded in segments
+  // during the call (CallStub's useScribeRecording), so this waits for the
+  // last ones, asks the backend to process them, and polls until the note
+  // draft is ready. Processing runs on the server, so a long call can take
+  // several minutes without any request timing out; the modal shows
+  // progress meanwhile. Also the "Try again" after a failure — segments
+  // already transcribed aren't redone.
+  const runScribePipeline = async ({ manualIfNoAudio = false } = {}) => {
+    const run = ++scribeRunRef.current;
+    const live = () => scribeRunRef.current === run;
     setScribeState({ status: "uploading", transcript: "", notes: "", error: "" });
     try {
-      const transcriptResult = await uploadScribeAudio(appointmentId, audioBlob);
-      const text = transcriptResult.transcript_text || "";
-      const wordCount = text.trim().split(/\s+/).filter(w => w.length > 0).length;
-      
-      if (wordCount < 5) {
-        setScribeState((s) => ({ ...s, status: "error", transcript: text, error: "No audible conversation was detected in this call." }));
+      const unsent = await settleScribeUploads(appointmentId);
+      if (!live()) return;
+      if (unsent) {
+        throw new Error(
+          `${unsent === 1 ? "A part" : `${unsent} parts`} of the recording couldn't be uploaded. Check your connection and press Try again.`
+        );
+      }
+      let result = await startScribeProcessing(appointmentId);
+      while (live() && result.status === "processing") {
+        setScribeState((s) => ({
+          ...s,
+          status: "processing",
+          partsDone: result.parts_done,
+          partsTotal: result.parts_total,
+        }));
+        await new Promise((r) => setTimeout(r, SCRIBE_POLL_MS));
+        if (!live()) return;
+        try {
+          result = await getScribeTranscript(appointmentId);
+        } catch {
+          // A blip while polling: keep waiting, the job carries on regardless.
+        }
+      }
+      if (!live()) return;
+      if (result.status === "failed") {
+        setScribeState((s) => ({ ...s, status: "error", transcript: result.transcript_text || "", error: result.error_message }));
         return;
       }
-
-      setScribeState((s) => ({ ...s, status: "generating", transcript: text }));
-      const notesResult = await generateScribeNotes(appointmentId);
-      setScribeState({ status: "ready", transcript: notesResult.transcript_text, notes: notesResult.notes_text, error: "" });
+      clearScribeUploads(appointmentId);
+      setScribeState({ status: "ready", transcript: result.transcript_text, notes: result.notes_text, error: "" });
     } catch (err) {
+      if (!live()) return;
+      if (manualIfNoAudio && /no call audio/i.test(err.message)) {
+        // AI Scribe was allowed but never started during the meet.
+        setScribeState({ status: "manual", transcript: "", notes: "", error: "", reason: "not_opened" });
+        return;
+      }
       setScribeState((s) => ({ ...s, status: "error", error: err.message }));
     }
   };
 
-  const handleEnd = async (audioBlob) => {
+  // `scribeRecorded` comes from CallStub's End Meeting. Ending from the
+  // waiting room instead (after leaving the call view) still processes what
+  // was recorded before leaving, if AI Scribe was used.
+  const handleEnd = async ({ scribeRecorded = false } = {}) => {
     setMeetBusy(true);
     setMeetError("");
     try {
@@ -545,10 +584,9 @@ export default function WaitingRoom({
       setShowCall(false);
       setCallJoined(false);
       if (isDoctor) {
-        if (audioBlob && audioBlob instanceof Blob && audioBlob.size > 0) {
-          lastScribeBlobRef.current = audioBlob;
+        if (scribeConsent === "accepted") {
           setShowScribeNotes(true);
-          runScribePipeline(audioBlob);
+          runScribePipeline({ manualIfNoAudio: !scribeRecorded });
         } else {
           // AI Scribe was disabled due to consent rejection, or wasn't opened during the meet
           setScribeState({
@@ -654,7 +692,7 @@ export default function WaitingRoom({
                       type="button"
                       onClick={() => {
                         setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-                        lastScribeBlobRef.current = null;
+                        scribeRunRef.current += 1;
                         setShowScribeNotes(false);
                         setCallJoined(true);
                         setShowCall(true);
@@ -667,7 +705,7 @@ export default function WaitingRoom({
                     </button>
                     <button
                       type="button"
-                      onClick={handleEnd}
+                      onClick={() => handleEnd()}
                       disabled={meetBusy}
                       className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
                       style={{ borderColor: "#fecaca", color: Colors.danger }}
@@ -906,7 +944,7 @@ export default function WaitingRoom({
           onClose={() => {
             setShowScribeNotes(false);
             setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
-            lastScribeBlobRef.current = null;
+            scribeRunRef.current += 1;
           }}
           appointmentId={appointmentId}
           hasEmr={localHasEmr}
@@ -916,9 +954,11 @@ export default function WaitingRoom({
           transcript={scribeState.transcript}
           notes={scribeState.notes}
           scribeError={scribeState.error}
+          partsDone={scribeState.partsDone}
+          partsTotal={scribeState.partsTotal}
           reason={scribeState.reason}
           defaultDate={scheduleDate}
-          onRetry={() => lastScribeBlobRef.current && runScribePipeline(lastScribeBlobRef.current)}
+          onRetry={() => runScribePipeline()}
           onSwitchToManual={() =>
             setScribeState({
               status: "manual",

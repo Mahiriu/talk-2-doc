@@ -1,3 +1,4 @@
+import html
 import io
 import logging
 import os
@@ -85,6 +86,30 @@ def invoice_fee_lines(invoice_data: dict) -> list:
     return lines
 
 
+# The patient's concern can be up to 500 characters; an invoice line shows a
+# short version of it.
+INVOICE_REASON_MAX = 120
+
+
+def _invoice_reason(text) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= INVOICE_REASON_MAX else text[: INVOICE_REASON_MAX - 1].rstrip() + "…"
+
+
+# Text the patient typed. Escaped where it's written into the email's HTML
+# and ReportLab's Paragraph markup: a "<" or "&" in it ("fever & cough")
+# would otherwise break the PDF or end up as markup in the email. Not
+# escaped in invoice_data itself, which the invoice page also shows as text.
+_PATIENT_FREE_TEXT = ("consultation_type", "patient_address")
+
+
+def _escape_free_text(invoice_data: dict) -> dict:
+    data = dict(invoice_data)
+    for key in _PATIENT_FREE_TEXT:
+        data[key] = html.escape(str(data.get(key) or ""), quote=False)
+    return data
+
+
 def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dict:
     """
     Extracts and standardizes consultation invoice data from an Appointment
@@ -164,7 +189,7 @@ def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dic
         "appointment_ref": f"APPT-{appointment.id:04d}",
         "consultation_date": appointment.schedule_date,
         "time_slot": time_slot,
-        "consultation_type": appointment.consultation_type or "Online Medical Consultation",
+        "consultation_type": _invoice_reason(appointment.consultation_type) or "Online Medical Consultation",
         "unit_price": consultation_fee,
         "payment_method": payment_method,
         "payment_provider": "Simulation" if payment and payment.mode == "simulation" else "PayMongo Gateway",
@@ -218,6 +243,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
     Renders an HTML email layout matching frontend/src/templates/InvoiceTemplate.jsx.
     Includes the official Talk2Doc icon and consultation details.
     """
+    invoice_data = _escape_free_text(invoice_data)
     gross_fmt = f"&#8369;{Decimal(invoice_data['gross_amount']):,.2f}"
     unit_fmt = f"&#8369;{Decimal(invoice_data['unit_price']):,.2f}"
     fee_rows_html = "".join(
@@ -478,6 +504,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
     Generates a clean consultation invoice PDF matching frontend/src/templates/InvoiceTemplate.jsx
     using ReportLab. Includes the official Talk2Doc logo image.
     """
+    invoice_data = _escape_free_text(invoice_data)
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,

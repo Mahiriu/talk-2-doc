@@ -74,5 +74,7 @@ def delete_scribe_for_appointment(appointment):
     """Clears any existing AI Scribe transcript and notes for the appointment
     so a new consultation session starts with a clean slate."""
     from .models import ScribeTranscript
+    from .scribe_jobs import delete_parts
+    delete_parts(appointment)  # any stored call audio, too
     ScribeTranscript.objects.filter(appointment=appointment).delete()
 

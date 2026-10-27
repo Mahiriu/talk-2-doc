@@ -260,7 +260,7 @@ function DoctorRow({ doctor, info }) {
             {doctor?.specialization || "General Medicine"}
           </p>
           {info.appointment.consultation_type && (
-            <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+            <p className="truncate text-xs" style={{ color: Colors.textMute }} title={info.appointment.consultation_type}>
               {info.appointment.consultation_type}
             </p>
           )}
@@ -614,7 +614,9 @@ function MedicalRecordCard({ record, prescriptions = [], patientProfile = null, 
             <p className="text-xs font-medium" style={{ color: Colors.blue }}>{record.doctor_name}</p>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Wraps onto a second line on narrow phones instead of pushing the
+            card wider (Signed + Amended + Download don't fit in one row). */}
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           {record.signed_at ? (
             <span
               className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold"

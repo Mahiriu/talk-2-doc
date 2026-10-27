@@ -192,7 +192,7 @@ function TopVisitReasonsChart({ reasons }) {
         {items.map((it) => (
           <div key={it.reason} className="flex items-center gap-2 text-sm">
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: it.color }} />
-            <span className="shrink-0 truncate max-w-[45%]" style={{ color: DocDash.textDark }}>
+            <span className="min-w-0 shrink-0 truncate max-w-[45%]" style={{ color: DocDash.textDark }} title={it.reason}>
               {it.reason}
             </span>
             <span className="flex-1 border-b border-dashed" style={{ borderColor: DocDash.cardBorder, transform: "translateY(-3px)" }} />

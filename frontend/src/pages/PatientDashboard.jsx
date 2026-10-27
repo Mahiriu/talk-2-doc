@@ -616,7 +616,7 @@ export default function PatientDashboard() {
                     <p className="truncate text-base font-semibold">{nextDoctor.name}</p>
                     <PresenceLabel online={nextDoctor.online} />
                   </div>
-                  <p className="truncate text-sm" style={{ color: Colors.textMute }}>
+                  <p className="truncate text-sm" style={{ color: Colors.textMute }} title={nextDoctor.field}>
                     {nextDoctor.field}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" style={{ color: Colors.textMute }}>

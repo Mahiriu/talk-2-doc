@@ -212,11 +212,15 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess, as
         <div className="flex items-center justify-between px-5 py-4 sm:px-6 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-3">
             <div className="h-6 w-1.5 bg-[#2bb673] rounded-full" />
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base font-semibold text-slate-800">
                 {asDoctor ? "Propose a New Time" : "Reschedule Consultation"}
               </h2>
-              <p className="text-xs text-slate-500">
+              {/* The concern can be long: two lines here, all of it on hover. */}
+              <p
+                className="line-clamp-2 text-xs text-slate-500 [overflow-wrap:anywhere]"
+                title={appointment.consultation_type || undefined}
+              >
                 {doctorName || "Doctor"}
                 {appointment.consultation_type ? ` • ${appointment.consultation_type}` : ""}
               </p>

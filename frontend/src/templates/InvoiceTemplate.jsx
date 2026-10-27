@@ -74,7 +74,7 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
           <p className="text-xs mb-1"><span style={{ color: Colors.mute }}>Ref:</span> <strong style={{ color: Colors.green }}>{invoice.appointment_ref}</strong></p>
           <p className="text-xs mb-1"><span style={{ color: Colors.mute }}>Consultation Date:</span> <strong>{invoice.consultation_date}</strong></p>
           <p className="text-xs mb-1"><span style={{ color: Colors.mute }}>Time Slot:</span> <strong>{invoice.time_slot}</strong></p>
-          <p className="text-xs"><span style={{ color: Colors.mute }}>Type:</span> <strong>{invoice.consultation_type}</strong></p>
+          <p className="text-xs [overflow-wrap:anywhere]"><span style={{ color: Colors.mute }}>Type:</span> <strong>{invoice.consultation_type}</strong></p>
         </div>
       </div>
 
@@ -92,7 +92,7 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
           <tr className="border-b border-dashed" style={{ borderColor: "#e5e7eb" }}>
             <td className="py-4">
               <p className="font-bold">Online Medical Consultation</p>
-              <p className="text-xs mt-0.5" style={{ color: Colors.mute }}>{invoice.consultation_type} with {invoice.doctor_name}</p>
+              <p className="text-xs mt-0.5 [overflow-wrap:anywhere]" style={{ color: Colors.mute }}>{invoice.consultation_type} with {invoice.doctor_name}</p>
             </td>
             <td className="py-4 text-center font-mono text-xs">1</td>
             <td className="py-4 text-right font-mono text-xs">{formatPesoAmount(invoice.unit_price)}</td>

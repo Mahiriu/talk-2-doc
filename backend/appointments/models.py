@@ -35,7 +35,9 @@ class Appointment(models.Model):
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
     consultation_rate = models.ForeignKey(ConsultationRate, on_delete=models.SET_NULL, null=True, blank=True, related_name="appointments")
-    consultation_type = models.CharField(max_length=100)
+    # The patient's own description of their concern ("Describe your
+    # concern" when booking), up to CONCERN_MAX_LENGTH characters.
+    consultation_type = models.CharField(max_length=500)
     schedule_date = models.DateField()
     schedule_time = models.TimeField()
     duration_minutes = models.IntegerField(default=30)

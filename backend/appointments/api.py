@@ -14,6 +14,7 @@ from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule
 from payments.models import Payment, RefundRequest
 from payments.policy import earning_release_delay
 from payments.refunds import open_refund, patient_refund_note
+from telehealth.scribe_jobs import delete_parts as delete_scribe_audio
 from telehealth.services import delete_room_for_appointment, delete_scribe_for_appointment
 from .models import Appointment, AppointmentStatusHistory, Review
 from .services import (
@@ -68,6 +69,9 @@ GET    /doctors/{doctor_id}/reviews - public: list a doctor's reviews (paginated
 """
 
 router = Router(auth=JWTAuth())
+
+# Longest "Describe your concern" a patient can send (Appointment.consultation_type).
+CONCERN_MAX_LENGTH = 500
 
 # Which statuses an appointment can legally move to through PATCH /status.
 # Starting and finishing a session only go through start-meet/end-meet (they
@@ -178,6 +182,11 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, excl
 def create_appointment(request, data: AppointmentCreateSchema):
     if request.user.role != "patient":
         raise HttpError(403, "Only patients can book appointments")
+    # Tidy the patient's concern (trim, collapse runs of spaces/newlines) and
+    # hold it to the length the booking form allows.
+    data.consultation_type = " ".join((data.consultation_type or "").split())
+    if len(data.consultation_type) > CONCERN_MAX_LENGTH:
+        raise HttpError(400, f"Please keep your concern to {CONCERN_MAX_LENGTH} characters or fewer.")
 
     has_scheduled_deletion = request.user.deletion_requests.filter(
         status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
@@ -1338,6 +1347,10 @@ def set_scribe_consent(request, id: int, data: ScribeConsentUpdateSchema):
 
     appointment.ai_scribe_consent = data.consent
     appointment.save()
+
+    if data.consent == Appointment.ScribeConsent.DECLINED:
+        # Consent withdrawn: drop any call audio already uploaded for AI Scribe.
+        delete_scribe_audio(appointment)
 
     patient_label = f"{request.user.first_name} {request.user.last_name}".strip()
     accepted = data.consent == Appointment.ScribeConsent.ACCEPTED
