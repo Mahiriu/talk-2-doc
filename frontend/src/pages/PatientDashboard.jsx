@@ -121,6 +121,7 @@ const ATTENTION_PREVIEW = 4;
 const RECORDS_PREVIEW = 3;
 
 const STATUS_CHIPS = {
+  queued: { label: "In Queue", className: "bg-teal-50 text-teal-700 border-teal-200" },
   confirmed: { label: "Confirmed", className: "bg-green-50 text-green-700 border-green-200" },
   in_progress: { label: "In progress", className: "bg-blue-50 text-blue-700 border-blue-200" },
   pending_confirmation: { label: "Pending Confirmation", className: "bg-amber-50 text-amber-700 border-amber-200" },
@@ -268,6 +269,18 @@ function GlanceTile({ icon, label, value, sub }) {
 // otherwise a muted button that explains why not.
 function RoomButton({ a, onBlocked, large = false }) {
   const size = large ? "px-5 py-2.5 text-sm" : "px-3 py-1.5 text-xs";
+  if (a.status === "queued") {
+    // Waiting in a "Consult now" queue: their place in line, not a room yet.
+    return (
+      <Link
+        to={`/queue/${a.id}`}
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-600 font-semibold text-white transition hover:bg-teal-700 ${size}`}
+      >
+        <DoorOpen size={large ? 16 : 13} />
+        Your place in line
+      </Link>
+    );
+  }
   if (a.room_available) {
     return (
       <Link
@@ -404,7 +417,17 @@ export default function PatientDashboard() {
     active.forEach((a) => {
       const who = a.doctor_name ? `Dr. ${a.doctor_name}` : "your doctor";
       const when = formatDay(appointmentDateTime(a));
-      if (a.status === "pending_confirmation" && a.is_reschedule) {
+      if (a.status === "queued") {
+        items.push({
+          key: `queue-${a.id}`,
+          Icon: Clock,
+          tone: "teal",
+          title: `You're in ${who}'s queue`,
+          text: "Keep Talk2Doc open — we'll alert you when it's your turn.",
+          to: `/queue/${a.id}`,
+          action: "Your place",
+        });
+      } else if (a.status === "pending_confirmation" && a.is_reschedule) {
         items.push({
           key: `reschedule-${a.id}`,
           Icon: CalendarClock,

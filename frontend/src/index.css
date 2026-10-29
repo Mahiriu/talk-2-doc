@@ -590,6 +590,93 @@ html[data-theme="dark"] {
   }
 }
 
+/* "Consult now" queue (components/QueueUI.jsx). Motion only where it explains
+   something: cards rise in one after another, the place-in-line number
+   settles when it changes, and the "It's your turn" call-out lands with one
+   bold beat. All of it is switched off for reduced motion (below). */
+@keyframes t2d-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.t2d-rise {
+  animation: t2d-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--t2d-rise-i, 0) * 70ms);
+}
+
+@keyframes t2d-number-settle {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.08);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.t2d-number-settle {
+  display: inline-block;
+  animation: t2d-number-settle 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes t2d-callout-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-28px) skewX(-12deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(4px) skewX(-12deg);
+  }
+  100% {
+    transform: translateX(0) skewX(-12deg);
+  }
+}
+
+/* The slanted band behind the call-out's headline. */
+.t2d-callout-band {
+  transform: skewX(-12deg);
+  animation: t2d-callout-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Undoes the band's slant for the text sitting on it. */
+.t2d-callout-band > * {
+  display: inline-block;
+  transform: skewX(12deg);
+}
+
+@keyframes t2d-live-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(20, 184, 166, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(20, 184, 166, 0);
+  }
+}
+
+.t2d-live-dot {
+  animation: t2d-live-dot 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t2d-rise,
+  .t2d-number-settle,
+  .t2d-callout-band,
+  .t2d-live-dot {
+    animation: none;
+  }
+}
+
 /* User Guide tour (components/GuideTour.jsx): the ring drawn around whatever
    the current step is pointing at, and the spinner shown if that element is
    slow to appear — delayed so it never flashes on a normal, fast step. */

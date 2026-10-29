@@ -1,6 +1,6 @@
 import TestModeBanner from "../components/TestModeBanner";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Loader2, Mail, XCircle } from "lucide-react";
 import { getPaymentStatus } from "../api/paymentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -21,6 +21,7 @@ export default function PaymentSuccess() {
   useRoleGuard(["patient"]);
   const [searchParams] = useSearchParams();
   const appointmentId = searchParams.get("appointment");
+  const navigate = useNavigate();
 
   const [state, setState] = useState("checking"); // checking | paid | pending | error
   const [error, setError] = useState("");
@@ -41,6 +42,11 @@ export default function PaymentSuccess() {
         const data = await getPaymentStatus(appointmentId);
         if (!active) return;
         if (data.is_paid) {
+          // A "Consult now" payment puts the patient in line: show their place.
+          if (data.status === "queued" || data.kind === "on_demand") {
+            navigate(`/queue/${appointmentId}`, { replace: true });
+            return;
+          }
           setState("paid");
           return;
         }
@@ -62,7 +68,7 @@ export default function PaymentSuccess() {
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [appointmentId]);
+  }, [appointmentId, navigate]);
 
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-100 text-slate-800">

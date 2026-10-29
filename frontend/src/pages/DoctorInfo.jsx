@@ -19,6 +19,7 @@ import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
 import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { savePendingBooking } from "../utils/pendingBooking";
+import { formatWait, useOpenQueues } from "../hooks/useQueue";
 import { resolveMediaUrl } from "../api/axios";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
@@ -190,6 +191,8 @@ export default function DoctorInfo() {
     sessionStorage.getItem("last_viewed_doctor_id");
 
   const isDoctor = getCurrentUser()?.role === "doctor";
+  // Online with their queue open: "Consult now" beside Book Now.
+  const walkIn = useOpenQueues(doctorId ? [Number(doctorId)] : []).get(Number(doctorId));
 
   const [doctorDetail, setDoctorDetail] = useState(null);
   const [availability, setAvailability] = useState([]);
@@ -446,6 +449,18 @@ export default function DoctorInfo() {
                       style={{ borderColor: Colors.blue, color: Colors.blue }}
                     >
                       Sign Up
+                    </button>
+                  )}
+                  {walkIn && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/consult-now/${doctorId}`)}
+                      title={`${walkIn.waiting} waiting · ${formatWait(walkIn.estimated_wait_minutes)}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white cursor-pointer transition-colors hover:bg-teal-700"
+                    >
+                                            <span className="t2d-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-white" aria-hidden="true" />
+                      Consult now
+                      <span className="rounded-full bg-white/20 px-1.5 text-xs">{walkIn.waiting} waiting</span>
                     </button>
                   )}
                   <button

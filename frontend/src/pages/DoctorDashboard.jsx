@@ -12,6 +12,7 @@ import {
   Inbox,
   Loader2,
   Star,
+  Users,
   Wallet,
 } from "lucide-react";
 import {
@@ -502,6 +503,13 @@ export default function DoctorDashboard() {
             >
               <ClipboardList size={15} />
               My Prescriptions
+            </Link>
+            <Link
+              to="/my-queue"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              <Users size={15} />
+              My Queue
             </Link>
           </div>
         </div>

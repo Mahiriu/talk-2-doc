@@ -65,6 +65,9 @@ import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
 import PrescriptionTemplates from "./pages/PrescriptionTemplates";
+import DoctorQueue from "./pages/DoctorQueue";
+import ConsultNow from "./pages/ConsultNow";
+import QueueStatus from "./pages/QueueStatus";
 import PatientOverview from "./pages/PatientOverview";
 import PatientDoctors from "./pages/PatientDoctors";
 import PatientDashboard from "./pages/PatientDashboard";
@@ -170,7 +173,9 @@ function useCrossTabSession() {
 // Which navbar item is highlighted on each page.
 function activeNavKey(pathname) {
     if (["/doctor-dashboard", "/patient-dashboard", "/patient-booking"].includes(pathname) || pathname.startsWith("/payment/")) return "dashboard";
-    if (pathname === "/appointments") return "appointments";
+    if (pathname === "/appointments" || pathname.startsWith("/queue/")) return "appointments";
+    if (pathname === "/my-queue") return "queue";
+    if (pathname.startsWith("/consult-now/")) return "dashboard";
     if (pathname === "/notifications") return "alerts";
     if (pathname === "/settings") return "settings";
     if (pathname === "/patient-records" || pathname.startsWith("/emr/")) return "records";
@@ -235,6 +240,9 @@ function App  () {
                 <Route path="/doctor-profile" element={<DoctorProfile/>}/>
                 <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
                 <Route path="/my-prescriptions" element={<PrescriptionTemplates/>}/>
+                <Route path="/my-queue" element={<DoctorQueue/>}/>
+                <Route path="/consult-now/:doctorId" element={<ConsultNow/>}/>
+                <Route path="/queue/:appointmentId" element={<QueueStatus/>}/>
                 <Route path="/patient-dashboard" element={<PatientDashboard/>}/>
                 <Route path="/patient-profile" element={<PatientProfile/>}/>
                 <Route path="/patient-booking" element={<PatientBooking/>}/>

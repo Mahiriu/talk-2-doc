@@ -79,6 +79,8 @@ ALLOWED_TRANSITIONS = {
     # An unpaid booking isn't cancelled: backing out deletes it, leaving no
     # record (DELETE /{id}/booking-hold, see booking_holds.py).
     Appointment.Status.PENDING_PAYMENT: set(),
+    # Queue entries move only through the queue endpoints (queue_api.py).
+    Appointment.Status.QUEUED: set(),
     Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
     Appointment.Status.PENDING_CONFIRMATION: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
     Appointment.Status.CONFIRMED: {Appointment.Status.CANCELLED},
@@ -162,6 +164,9 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, excl
             Appointment.Status.CANCELLATION_REQUESTED,
             Appointment.Status.IN_PROGRESS,
         ],
+    ).exclude(
+        # A "Consult now" join still in checkout has no time slot yet.
+        kind=Appointment.Kind.ON_DEMAND, status=Appointment.Status.PENDING_PAYMENT,
     )
     if exclude_appointment_id:
         candidates = candidates.exclude(id=exclude_appointment_id)
@@ -179,17 +184,11 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, excl
                 return True
     return False
 
-@router.post("/", response=AppointmentOutSchema)
-def create_appointment(request, data: AppointmentCreateSchema):
-    if request.user.role != "patient":
-        raise HttpError(403, "Only patients can book appointments")
-    # Tidy the patient's concern (trim, collapse runs of spaces/newlines) and
-    # hold it to the length the booking form allows.
-    data.consultation_type = " ".join((data.consultation_type or "").split())
-    if len(data.consultation_type) > CONCERN_MAX_LENGTH:
-        raise HttpError(400, f"Please keep your concern to {CONCERN_MAX_LENGTH} characters or fewer.")
-
-    has_scheduled_deletion = request.user.deletion_requests.filter(
+def _check_patient_may_book(user, date_of_birth=None):
+    """Who may book (or join a doctor's queue): no account deletion pending,
+    a date of birth on file or given, and guardian consent for a minor.
+    `date_of_birth` is the one typed into the booking form, if any."""
+    has_scheduled_deletion = user.deletion_requests.filter(
         status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
     ).exists()
     if has_scheduled_deletion:
@@ -202,13 +201,13 @@ def create_appointment(request, data: AppointmentCreateSchema):
     # The booking form's date of birth (saved to the profile once paid —
     # see booking_holds.py) counts for the checks below.
     try:
-        validate_intake_dob(request.user, data.date_of_birth)
+        validate_intake_dob(user, date_of_birth)
     except ValueError as exc:
         raise HttpError(400, str(exc))
 
-    patient = getattr(request.user, "patient_profile", None)
+    patient = getattr(user, "patient_profile", None)
     if patient:
-        dob = data.date_of_birth or request.user.date_of_birth
+        dob = date_of_birth or user.date_of_birth
         if not dob:
             raise HttpError(400, "Please update your date of birth in your profile before booking an appointment.")
         today = timezone.localdate()
@@ -218,10 +217,8 @@ def create_appointment(request, data: AppointmentCreateSchema):
         if is_minor and (consent is None or not consent.consent_given):
             raise HttpError(403, "Parental or legal guardian consent is required before booking consultations for minor patients.")
 
-    doctor = Doctor.objects.filter(id=data.doctor_id).first()
-    if doctor is None:
-        raise HttpError(404, "Doctor not found")
 
+def _check_doctor_bookable(doctor):
     doctor_has_scheduled_deletion = doctor.user.deletion_requests.filter(
         status__in=[AccountDeletionRequest.Status.PENDING, AccountDeletionRequest.Status.APPROVED]
     ).exists()
@@ -239,6 +236,24 @@ def create_appointment(request, data: AppointmentCreateSchema):
         # hides doctors with no enabled payout method, but a stale link
         # could still point straight at this doctor_id.
         raise HttpError(400, "This doctor hasn't set up a payment method yet")
+
+
+@router.post("/", response=AppointmentOutSchema)
+def create_appointment(request, data: AppointmentCreateSchema):
+    if request.user.role != "patient":
+        raise HttpError(403, "Only patients can book appointments")
+    # Tidy the patient's concern (trim, collapse runs of spaces/newlines) and
+    # hold it to the length the booking form allows.
+    data.consultation_type = " ".join((data.consultation_type or "").split())
+    if len(data.consultation_type) > CONCERN_MAX_LENGTH:
+        raise HttpError(400, f"Please keep your concern to {CONCERN_MAX_LENGTH} characters or fewer.")
+
+    _check_patient_may_book(request.user, data.date_of_birth)
+
+    doctor = Doctor.objects.filter(id=data.doctor_id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    _check_doctor_bookable(doctor)
 
     rate = doctor.consultation_rates.filter(id=data.consultation_rate_id).first()
     if rate is None:
@@ -311,7 +326,7 @@ def list_booked_slots(request, doctor: int, date: date):
         doctor=doctor_obj,
         schedule_date=date,
         status__in=active_statuses,
-    )
+    ).exclude(kind=Appointment.Kind.ON_DEMAND, status=Appointment.Status.PENDING_PAYMENT)
     rescheduled = Appointment.objects.filter(
         doctor=doctor_obj,
         is_reschedule=True,
@@ -389,6 +404,10 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             Q(is_paid=True)
             | Q(payments__status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED])
             | Q(status=Appointment.Status.CANCELED_REFUNDED)
+        ).exclude(
+            # Patients waiting in the doctor's queue live on /my-queue until
+            # they're called in.
+            status=Appointment.Status.QUEUED
         ).distinct()
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
@@ -413,6 +432,9 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
 
     if tab == "upcoming":
         active_statuses = [
+            # A patient's own "Consult now" place in line shows with their
+            # upcoming visits (doctors see their queue on its own page).
+            *([Appointment.Status.QUEUED] if request.user.role == "patient" else []),
             Appointment.Status.CONFIRMED,
             Appointment.Status.IN_PROGRESS,
             Appointment.Status.PENDING_CONFIRMATION,

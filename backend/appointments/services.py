@@ -43,7 +43,7 @@ def get_patient_cancellation_status(patient):
 
     Backing out of an unpaid booking (old_status pending_payment) doesn't
     count — that's abandoning a checkout, not cancelling a booked
-    appointment."""
+    appointment — and neither does leaving a "Consult now" queue."""
     start, end = _current_month_bounds()
     used = AppointmentStatusHistory.objects.filter(
         appointment__patient=patient,
@@ -51,7 +51,7 @@ def get_patient_cancellation_status(patient):
         new_status=Appointment.Status.CANCELLED,
         changed_at__date__gte=start,
         changed_at__date__lt=end,
-    ).exclude(old_status=Appointment.Status.PENDING_PAYMENT).count()
+    ).exclude(old_status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.QUEUED]).count()
     remaining = max(PATIENT_MAX_MONTHLY_CANCELLATIONS - used, 0)
     return {
         "used": used,
@@ -380,8 +380,10 @@ def run_all_sweeps(doctor=None):
     `manage.py run_payment_sweeps`."""
     from payments.refunds import sync_open_refunds
     from payments.services import release_due_earnings
+    from .queue import sweep_queues
 
     return {
+        "queue": sweep_queues(doctor),
         "expired_unpaid": expire_stale_pending_payment(doctor),
         "expired_unconfirmed": expire_stale_pending_confirmation(doctor),
         "expired_reschedules": expire_unanswered_reschedules(doctor),

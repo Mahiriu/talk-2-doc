@@ -85,6 +85,8 @@ class AppointmentOutSchema(Schema):
     consultation_fee: int | None
     currency: str
     status: str
+    # "scheduled" (booked a time) or "on_demand" (joined a Consult now queue).
+    kind: str = "scheduled"
     is_reschedule: bool = False
     reschedule_date: date | None = None
     reschedule_time: time | None = None

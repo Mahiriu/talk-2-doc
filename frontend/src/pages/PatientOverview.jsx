@@ -27,6 +27,7 @@ import { getAvailableSlots } from "../api/patientAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 import { savePendingBooking } from "../utils/pendingBooking";
+import { formatWait, useOpenQueues } from "../hooks/useQueue";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
@@ -362,7 +363,7 @@ function GuestSignUpButton({ doctor, pick = null, className }) {
   );
 }
 
-function CardButtons({ doctors, onBook }) {
+function CardButtons({ doctors, onBook, walkIn }) {
   const navigate = useNavigate();
   const isDoctor = getCurrentUser()?.role === "doctor";
 
@@ -381,6 +382,19 @@ function CardButtons({ doctors, onBook }) {
           className="rounded-md border bg-white px-5 py-2 text-sm font-medium transition-colors hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
         />
       )}
+      {!isDoctor && walkIn && (
+        // The doctor is online with their queue open: skip the calendar.
+        <button
+          type="button"
+          onClick={() => navigate(`/consult-now/${doctors.id}`)}
+          title={`${walkIn.waiting} waiting · ${formatWait(walkIn.estimated_wait_minutes)}`}
+          className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
+        >
+                    <span className="t2d-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-white" aria-hidden="true" />
+          Consult now
+          <span className="rounded-full bg-white/20 px-1.5 text-xs">{walkIn.waiting} waiting</span>
+        </button>
+      )}
       {!isDoctor && (
         <button
           data-guide="book-now"
@@ -395,7 +409,7 @@ function CardButtons({ doctors, onBook }) {
   );
 }
 
-function DoctorCards({ doctors, onBook }) {
+function DoctorCards({ doctors, onBook, walkIn }) {
   const navigate = useNavigate();
   const [openDay, setOpenDay] = useState(null);
   const book = (doc, pick) => (onBook ? onBook(doc, pick) : navigate("/patient-booking", { state: { doctor: doc, pick } }));
@@ -424,7 +438,7 @@ function DoctorCards({ doctors, onBook }) {
             ))}
           </div>
         </div>
-        <CardButtons doctors={doctors} onBook={onBook} />
+        <CardButtons doctors={doctors} onBook={onBook} walkIn={walkIn} />
       </div>
       {openDay && <DayTimesModal doctor={doctors} slot={openDay} onClose={() => setOpenDay(null)} onBook={book} />}
     </div>
@@ -755,6 +769,8 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const safePage = Math.min(page, totalPages);
   const pageStart = pageSize ? (safePage - 1) * pageSize : 0;
   const pagedDocs = pageSize ? visibleDocs.slice(pageStart, pageStart + pageSize) : visibleDocs;
+  // Which of the doctors shown take walk-ins right now ("Consult now").
+  const openQueues = useOpenQueues(pagedDocs.map((d) => d.id));
 
   const handlePageChange = (next) => {
     setPage(Math.min(Math.max(1, next), totalPages));
@@ -1004,7 +1020,7 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
               {error}
             </p>
           ) : visibleDocs.length ? (
-            pagedDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} onBook={handleBook} />)
+            pagedDocs.map((doctors) => <DoctorCards key={doctors.id} doctors={doctors} onBook={handleBook} walkIn={openQueues.get(doctors.id)} />)
           ) : onlineOnly && matchingDocs.length ? (
             <p className="py-10 text-center text-sm text-gray-500">
               None of these doctors are online right now. Turn off “Online now” to see everyone — you can still

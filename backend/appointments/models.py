@@ -21,6 +21,14 @@ class Appointment(models.Model):
         # The doctor started the session and waited, the patient never joined:
         # no refund (unless an admin approves an appeal).
         PATIENT_NO_SHOW = "patient_no_show", "Patient No-Show"
+        # Paid and waiting in the doctor's "Consult now" queue; becomes
+        # in_progress when the doctor calls them (appointments/queue.py).
+        QUEUED = "queued", "In Queue"
+
+    class Kind(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        # Joined a doctor's queue instead of booking a time.
+        ON_DEMAND = "on_demand", "Consult Now"
 
     class Party(models.TextChoices):
         PATIENT = "patient", "Patient"
@@ -48,6 +56,12 @@ class Appointment(models.Model):
     consultation_fee = models.IntegerField(null=True, blank=True)
     currency = models.CharField(max_length=10, default="PHP")
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.PENDING)
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.SCHEDULED)
+    # Queue only: when payment cleared (the place in line — first paid, first
+    # served) and when the doctor called them in. schedule_date/time hold
+    # the call time once called.
+    queued_at = models.DateTimeField(null=True, blank=True)
+    called_at = models.DateTimeField(null=True, blank=True)
     is_reschedule = models.BooleanField(default=False)
     reschedule_date = models.DateField(null=True, blank=True)
     reschedule_time = models.TimeField(null=True, blank=True)

@@ -11,6 +11,7 @@ class PaymentStatusOutSchema(Schema):
     appointment_id: int
     is_paid: bool
     status: str
+    kind: str = "scheduled"
 
 class SimulatePaymentInSchema(Schema):
     outcome: str  # "paid" or "failed"

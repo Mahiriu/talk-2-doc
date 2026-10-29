@@ -408,7 +408,7 @@ export default function WaitingRoom({
         <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is not available.</p>
         <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{roomUnavailableReason}</p>
         <Link to={backTo} className="mt-4 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
-          Back to Appointments
+          {backTo === "/my-queue" ? "Back to My Queue" : "Back to Appointments"}
         </Link>
       </div>
     );
@@ -718,6 +718,16 @@ export default function WaitingRoom({
                     <p className="text-xs" style={{ color: Colors.textMute }}>
                       {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
                     </p>
+                    {/* A walk-in from the doctor's queue: straight back to call the next one. */}
+                    {backTo === "/my-queue" && (
+                      <Link
+                        to="/my-queue"
+                        className="flex w-full items-center justify-center rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                        style={{ background: Colors.teal }}
+                      >
+                        Back to My Queue
+                      </Link>
+                    )}
                     {status === "completed" && (
                       <button
                         type="button"

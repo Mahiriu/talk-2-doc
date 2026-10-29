@@ -183,7 +183,9 @@ export default function Room() {
   const otherOnline = Boolean(amDoctor ? appointment.patient_is_online : appointment.doctor_is_online);
 
   let roomUnavailableReason = `Room access closes 3 days after the appointment (${formatLongDate(appointment.room_expires_at)}).`;
-  if (appointment.status === "pending_confirmation") {
+  if (appointment.status === "queued") {
+    roomUnavailableReason = "You're in the doctor's queue. The room opens when they call you in — see your place in line from My Appointments.";
+  } else if (appointment.status === "pending_confirmation") {
     roomUnavailableReason = "This appointment is awaiting doctor confirmation. Room access is not available until your doctor accepts the request.";
   } else if (appointment.status === "cancellation_requested") {
     roomUnavailableReason = "Cancellation has been requested for this appointment. Room access is unavailable.";
@@ -278,7 +280,7 @@ export default function Room() {
       <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 lg:flex lg:h-dvh lg:max-w-none lg:flex-col lg:py-5">
         <WaitingRoom
           key={appointmentId}
-          backTo="/appointments"
+          backTo={amDoctor && appointment.kind === "on_demand" ? "/my-queue" : "/appointments"}
           roomAvailable={appointment.room_available}
           roomUnavailableReason={roomUnavailableReason}
           otherName={otherName}

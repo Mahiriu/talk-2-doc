@@ -16,6 +16,7 @@ import {
   Star,
   ExternalLink,
   AlertCircle,
+  Users,
 } from "lucide-react";
 import { getMeetingWindow } from "../utils/meetingWindow";
 import {
@@ -197,6 +198,8 @@ function statusMeta(status, isReschedule, cancellationReason, rescheduleRequeste
       return isReschedule
         ? { label: "Reschedule Pending", bg: "#fef3c7", color: "#b45309" }
         : { label: "Pending Confirmation", bg: Colors.amberBg, color: Colors.amberText };
+    case "queued":
+      return { label: "In Queue", bg: "#ccfbf1", color: "#0f766e" };
     case "doctor_no_show":
       return { label: "Doctor No-Show", bg: "#fee2e2", color: Colors.danger };
     case "patient_no_show":
@@ -818,6 +821,7 @@ export default function Appointments() {
                       name, still right-aligned. */}
                   <div className="flex flex-col gap-2 sm:ml-auto sm:items-end">
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      {a.status !== "queued" && (
                       <MeetingTimer
                         scheduleDate={a.schedule_date}
                         scheduleTime={a.schedule_time}
@@ -826,6 +830,7 @@ export default function Appointments() {
                         meetingStartedAt={a.meeting_started_at}
                         compact
                       />
+                      )}
                       <StatusBadge
                         status={a.status}
                         isReschedule={a.is_reschedule}
@@ -860,7 +865,13 @@ export default function Appointments() {
                           className="flex flex-wrap items-center gap-2 border-t pt-2.5 sm:justify-end sm:border-t-0 sm:pt-0"
                           style={{ borderColor: Colors.cardBorder }}
                         >
-                          {a.room_available ? (
+                          {a.status === "queued" ? (
+                            // A "Consult now" visit waiting to be called in.
+                            <Link to={`/queue/${a.id}`} className={`${ACTION_BUTTON} ${ACTION_TONES.primary}`}>
+                              <Users size={14} />
+                              See your place in line
+                            </Link>
+                          ) : a.room_available ? (
                             <Link
                               to={`/room/${a.id}`}
                               state={{ appointment: a }}

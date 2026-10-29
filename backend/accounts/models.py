@@ -126,6 +126,10 @@ class Doctor(models.Model):
     # Talk2Doc can hide a doctor from the public list (e.g. a duplicate
     # account) without suspending them; see accounts/listing.py.
     is_listed = models.BooleanField(default=True)
+    # "Consult now" queue (appointments/queue.py): whether patients can join
+    # this doctor's line right now, and how many may wait at once.
+    queue_open = models.BooleanField(default=False)
+    queue_max = models.PositiveSmallIntegerField(default=10)
     updated_at = models.DateTimeField(auto_now=True)
 
 

@@ -7,6 +7,7 @@ from ninja_extra import NinjaExtraAPI
 from core.auth import TokenController
 from accounts.api import router as accounts_router
 from appointments.api import router as appointments_router
+from appointments.queue_api import router as queue_router
 from telehealth.api import router as telehealth_router
 from doctors.api import router as doctors_router
 from medical_records.api import router as medical_records_router
@@ -24,6 +25,7 @@ api = NinjaExtraAPI(
 api.register_controllers(TokenController)
 api.add_router("/accounts/", accounts_router)
 api.add_router("/appointments/", appointments_router)
+api.add_router("/queue/", queue_router)
 api.add_router("/telehealth/", telehealth_router)
 api.add_router("/doctors/", doctors_router)
 api.add_router("/medical-records/", medical_records_router)

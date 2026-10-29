@@ -15,6 +15,7 @@ from decimal import Decimal
 from accounts.models import Doctor
 from appointments.models import Appointment, AppointmentStatusHistory
 from appointments.booking_holds import apply_booking_intake
+from appointments.queue import after_paid, enqueue_paid
 from doctors.models import ConsultationRate
 from notifications.models import Notification
 from notifications.services import notify
@@ -187,6 +188,7 @@ def payment_status(request, appointment_id: int):
         "appointment_id": appointment_id,
         "is_paid": appointment.is_paid,
         "status": appointment.status,
+        "kind": appointment.kind,
     }
 
 
@@ -358,16 +360,20 @@ def _mark_paid(payment, method_used=""):
             currency=payment.currency,
         )
 
+        joins_queue = completes_booking and appointment.kind == Appointment.Kind.ON_DEMAND
         if not is_late:
             old_status = appointment.status
             appointment.is_paid = True
             appointment.paid_at = timezone.now()
-            if appointment.status == Appointment.Status.PENDING_PAYMENT:
+            if appointment.status == Appointment.Status.PENDING_PAYMENT and not joins_queue:
                 appointment.status = Appointment.Status.PENDING_CONFIRMATION
             appointment.save()
             record_earning(appointment, payment)
-
-            if old_status != appointment.status:
+            if joins_queue:
+                # A "Consult now" visit goes into the doctor's queue instead
+                # of waiting for them to confirm a time (appointments/queue.py).
+                enqueue_paid(appointment)
+            elif old_status != appointment.status:
                 AppointmentStatusHistory.objects.create(
                     appointment=appointment,
                     changed_by=None,
@@ -395,7 +401,10 @@ def _mark_paid(payment, method_used=""):
         except Exception:
             logger.exception("Couldn't apply booking details for appointment %s", appointment.id)
 
-    _notify_payment_confirmed(appointment)
+    if joins_queue:
+        after_paid(appointment)
+    else:
+        _notify_payment_confirmed(appointment)
 
     try:
         send_invoice_email(appointment, payment)
