@@ -11,17 +11,20 @@ Doctor:   GET  /queue/doctor              their queue
           POST /queue/doctor/call-next    call the first patient in
           POST /queue/doctor/entries/{id}/remove
 """
-from datetime import datetime
+from datetime import date, datetime
 
 from django.utils import timezone
-from ninja import Router, Schema
+from ninja import Field, Router, Schema
 from ninja.errors import HttpError
 
 from accounts.models import Doctor
 from core.auth import JWTAuth
 
 from . import queue
+from medical_records.schemas import PatientHealthHistoryInSchema
+
 from .api import CONCERN_MAX_LENGTH, _check_doctor_bookable, _check_patient_may_book
+from .booking_holds import build_intake
 from .models import Appointment
 
 router = Router(auth=JWTAuth())
@@ -54,6 +57,11 @@ class DoctorQueueInfoOut(Schema):
 
 class JoinIn(Schema):
     consultation_type: str
+    # The same patient details the booking wizard sends for a scheduled
+    # booking; held on the visit and saved only once it's paid.
+    date_of_birth: date | None = None
+    gender: str | None = Field(None, max_length=10)
+    health_history: PatientHealthHistoryInSchema | None = None
 
 
 class JoinOut(Schema):
@@ -254,7 +262,7 @@ def join_queue(request, doctor_id: int, data: JoinIn):
         raise HttpError(400, "Please describe your concern.")
     if len(concern) > CONCERN_MAX_LENGTH:
         raise HttpError(400, f"Please keep your concern to {CONCERN_MAX_LENGTH} characters or fewer.")
-    _check_patient_may_book(request.user)
+    _check_patient_may_book(request.user, data.date_of_birth)
     doctor = Doctor.objects.select_related("user").filter(id=doctor_id).first()
     if doctor is None:
         raise HttpError(404, "Doctor not found")
@@ -262,7 +270,7 @@ def join_queue(request, doctor_id: int, data: JoinIn):
     queue.sweep_queues(doctor)
     doctor.refresh_from_db()
     try:
-        hold = queue.create_hold(doctor, patient, concern)
+        hold = queue.create_hold(doctor, patient, concern, build_intake(data))
     except queue.QueueError as exc:
         raise HttpError(409, str(exc))
     return {"appointment_id": hold.id}

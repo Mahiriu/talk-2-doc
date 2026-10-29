@@ -393,9 +393,10 @@ def _mark_paid(payment, method_used=""):
         _notify_late_payment(appointment, refund_request)
         return False
 
-    if completes_booking:
+    if completes_booking and not joins_queue:
         # The booking is complete only now: save the details from the
-        # booking form and log it (appointments/booking_holds.py).
+        # booking form and log it (appointments/booking_holds.py). A queue
+        # visit does this in after_paid, once it's sure to stay in line.
         try:
             apply_booking_intake(appointment)
         except Exception:

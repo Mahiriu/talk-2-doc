@@ -20,10 +20,11 @@ export const getOpenQueues = (doctorIds) =>
 // GET one doctor's queue for the join page (fee, wait, whether it's open). Public.
 export const getDoctorQueueInfo = (doctorId) => call(() => api.get(`/queue/doctors/${doctorId}`));
 
-// POST join: creates the unpaid hold; checkout (startCheckout) comes next.
-// Resolves { appointment_id }.
-export const joinQueue = (doctorId, concern) =>
-  call(() => api.post(`/queue/doctors/${doctorId}/join`, { consultation_type: concern }));
+// POST join (the booking wizard's "As soon as possible"): creates the
+// unpaid hold; checkout (startCheckout) comes next. `details` carries the
+// same fields as a booking: consultation_type, date_of_birth, gender,
+// health_history. Resolves { appointment_id }.
+export const joinQueue = (doctorId, details) => call(() => api.post(`/queue/doctors/${doctorId}/join`, details));
 
 // GET the patient's current place in a queue, or null.
 export const getMyQueueEntry = () => call(() => api.get("/queue/mine"));
