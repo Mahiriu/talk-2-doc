@@ -14,20 +14,18 @@ import {
   AlertTriangle,
 } from "lucide-react";
 
-import { getCurrentUser, saveUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { buildSlotsForDay, overlapsBooked } from "../utils/scheduleSlots";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
-import { getDoctorById, getDoctorAvailability, getDoctorRates, updateAppointmentStatus } from "../api/doctorAppointmentHandler";
-import { bookAppointment, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
+import { bookAppointment, discardBookingHold, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods, getFeeQuote } from "../api/paymentHandler";
 import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
 import TestModeBanner from "../components/TestModeBanner";
-import { updateMyPatientProfile } from "../api/patientProfileHandler";
-import { getPatientHealthHistory, savePatientHealthHistory } from "../api/emrHandler";
-import { isValidPhone } from "../utils/validators";
+import { getPatientHealthHistory } from "../api/emrHandler";
 import StatusModal from "../components/StatusModal";
 import DatePicker from "../components/DatePicker";
 import { PresenceLabel } from "../components/PresenceBadge";
@@ -230,6 +228,15 @@ function useFilePreview(file) {
   return preview;
 }
 
+// Marks a field the booking can't go ahead without.
+function RequiredMark() {
+  return (
+    <span className="text-red-500" title="Required">
+      *<span className="sr-only"> (required)</span>
+    </span>
+  );
+}
+
 export default function PatientBooking() {
   // Guests can browse doctors freely, but booking requires an account — a
   // logged-out visitor who clicks "Book Now" is sent to log in (the login
@@ -288,18 +295,16 @@ export default function PatientBooking() {
   const fileInputRef = useRef(null);
   const attachmentPreview = useFilePreview(attachment);
 
-  // Date of birth/sex/phone pre-fill from the patient's profile when
-  // available, but stay editable here since the profile may not have them
-  // on file yet. Phone is required — GCash/GrabPay/Maya on PayMongo's
-  // checkout page all need one to complete payment, and until now nothing
-  // in this app actually enforced having one on file.
+  // Date of birth/sex pre-fill from the patient's profile when available,
+  // but stay editable here since the profile may not have them on file yet.
+  // Nothing typed into this wizard is saved anywhere until the booking is
+  // paid for: it all travels with the booking (handleBook) and the backend
+  // writes it to the patient's records once payment goes through.
   const [dob, setDob] = useState(user?.date_of_birth || "");
   const [sex, setSex] = useState(
     user?.gender ? user.gender.charAt(0).toUpperCase() + user.gender.slice(1).toLowerCase() : ""
   );
-  const [phone, setPhone] = useState(user?.phone || "");
-  const [phoneError, setPhoneError] = useState("");
-  const [savingDetails, setSavingDetails] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
 
   useEffect(() => {
     if (user?.gender) {
@@ -308,9 +313,6 @@ export default function PatientBooking() {
     }
     if (user?.date_of_birth) {
       setDob((prev) => prev || user.date_of_birth);
-    }
-    if (user?.phone) {
-      setPhone((prev) => prev || user.phone);
     }
   }, [user]);
 
@@ -354,8 +356,6 @@ export default function PatientBooking() {
     social_history: { ...EMPTY_SOCIAL },
   });
   const [loadingHealthHistory, setLoadingHealthHistory] = useState(false);
-  const [savingHealthHistory, setSavingHealthHistory] = useState(false);
-  const [healthHistoryError, setHealthHistoryError] = useState("");
 
   useEffect(() => {
     if (!doctorId) return;
@@ -389,30 +389,18 @@ export default function PatientBooking() {
   const setHistorySocial = (key) => (e) =>
     setHealthHistory((h) => ({ ...h, social_history: { ...h.social_history, [key]: e.target.value } }));
 
-  const handleContinueFromHealthHistory = async () => {
-    if (savingHealthHistory) return;
-    setSavingHealthHistory(true);
-    setHealthHistoryError("");
-    try {
-      await savePatientHealthHistory({
-        doctor_id: doctorId,
-        pharmacy: (healthHistory.pharmacy || "").trim(),
-        room: (healthHistory.room || "").trim(),
-        is_pregnant: healthHistory.is_pregnant,
-        is_breastfeeding: healthHistory.is_breastfeeding,
-        lmp: healthHistory.lmp || null,
-        allergies: healthHistory.nkda ? "" : (healthHistory.allergies || "").trim(),
-        nkda: healthHistory.nkda,
-        past_medical_surgical: (healthHistory.past_medical_surgical || "").trim(),
-        social_history: healthHistory.social_history,
-      });
-      setStep(4);
-    } catch (err) {
-      setHealthHistoryError(err.message || "Failed to save health history.");
-    } finally {
-      setSavingHealthHistory(false);
-    }
-  };
+  // The health history as the booking sends it (saved only once paid).
+  const healthHistoryPayload = () => ({
+    pharmacy: (healthHistory.pharmacy || "").trim(),
+    room: (healthHistory.room || "").trim(),
+    is_pregnant: healthHistory.is_pregnant,
+    is_breastfeeding: healthHistory.is_breastfeeding,
+    lmp: healthHistory.lmp || null,
+    allergies: healthHistory.nkda ? "" : (healthHistory.allergies || "").trim(),
+    nkda: healthHistory.nkda,
+    past_medical_surgical: (healthHistory.past_medical_surgical || "").trim(),
+    social_history: healthHistory.social_history,
+  });
 
   useEffect(() => {
     if (!doctorId) {
@@ -577,47 +565,17 @@ export default function PatientBooking() {
     }
   }
 
-  // Only writes back to the profile when the number actually changed, so
-  // re-opening this step repeatedly doesn't spam PATCH requests. The saved
-  // phone is what start_checkout() later reads to fill in PayMongo's
-  // billing.phone, so this has to land before payment, not just locally.
-  const handleContinueFromDetails = async () => {
+  // Checked here, saved only once the booking is paid (see handleBook).
+  const handleContinueFromDetails = () => {
     if (hasActiveDeletion) {
-      setPhoneError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
+      setDetailsError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
       return;
     }
-    if (!isValidPhone(phone)) {
-      setPhoneError("Please enter a valid phone number (e.g. 09123456789).");
+    if (dob && dob > new Date().toISOString().slice(0, 10)) {
+      setDetailsError("Date of birth cannot be in the future.");
       return;
     }
-    setPhoneError("");
-
-    const phoneChanged = phone.trim() !== (user?.phone || "").trim();
-    const genderChanged = sex && sex !== user?.gender;
-    const dobChanged = dob && dob !== user?.date_of_birth;
-
-    if (phoneChanged || genderChanged || dobChanged) {
-      setSavingDetails(true);
-      try {
-        const patchData = {};
-        if (phoneChanged) patchData.phone = phone.trim();
-        if (genderChanged) patchData.gender = sex;
-        if (dobChanged) patchData.date_of_birth = dob;
-
-        const updated = await updateMyPatientProfile(patchData);
-        saveUser({
-          ...user,
-          phone: updated.phone || user?.phone,
-          gender: updated.gender || user?.gender,
-          date_of_birth: updated.date_of_birth || user?.date_of_birth,
-        });
-      } catch (err) {
-        setPhoneError(err.message);
-        setSavingDetails(false);
-        return;
-      }
-      setSavingDetails(false);
-    }
+    setDetailsError("");
     setStep(3);
   };
 
@@ -669,6 +627,9 @@ export default function PatientBooking() {
           consultation_type: concern.trim().slice(0, CONCERN_MAX),
           schedule_date: scheduleDate,
           schedule_time: selectedSlot.start,
+          date_of_birth: dob || null,
+          gender: sex || null,
+          health_history: healthHistoryPayload(),
         });
         setConfirmedAppointment(appt);
       }
@@ -686,12 +647,11 @@ export default function PatientBooking() {
     }
   };
 
-  // handleBook creates the appointment (status "pending_payment") before the
-  // patient ever pays, so if they back out of the wizard afterwards — e.g.
-  // checkout failed and they retreat instead of retrying — that row must be
-  // cancelled here, or it's left orphaned in the DB with no way for the
-  // patient to see or cancel it themselves (pending_payment is hidden from
-  // "My Appointments"). Every Back button in the wizard routes through this.
+  // handleBook holds the slot (an unpaid "pending_payment" booking) before
+  // the patient pays. A booking only counts once it's paid, so if they back
+  // out of the wizard afterwards — e.g. checkout failed and they retreat
+  // instead of retrying — the hold is deleted here, leaving no record. Every
+  // Back button in the wizard routes through this.
   const goBack = async (leave) => {
     if (cancelling) return;
     const appt = confirmedAppointment;
@@ -704,13 +664,10 @@ export default function PatientBooking() {
     setSelectedPaymentMethod(null);
     setBookError("");
     try {
-      await updateAppointmentStatus(appt.id, {
-        status: "cancelled",
-        reason: "Patient went back before completing payment",
-      });
+      await discardBookingHold(appt.id);
     } catch {
-      // Already cancelled/expired/paid by the time we got here — nothing
-      // more to do; the important part is we never reuse this appt.id again.
+      // Already released/paid by the time we got here — nothing more to
+      // do; the important part is we never reuse this appt.id again.
     } finally {
       setCancelling(false);
       leave();
@@ -907,7 +864,7 @@ export default function PatientBooking() {
 
                   {/* Time slots */}
                   <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5 flex flex-col">
-                    <p className="text-sm font-semibold mb-3">Time:</p>
+                    <p className="text-sm font-semibold mb-3">Time: <RequiredMark /></p>
                     {pickNotice && (
                       <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
                         {pickNotice}
@@ -1001,11 +958,16 @@ export default function PatientBooking() {
                   </p>
                 )}
                 <p className="text-sm mb-5" style={{ color: Colors.muted }}>
-                  Patient details are required for your medical record. Please fill in all the details below.
+                  Patient details are required for your medical record. Fields marked <RequiredMark /> are required.
                 </p>
 
-                <label className="block text-sm font-medium mb-1.5">Describe your concern</label>
+                <label htmlFor="booking-concern" className="block text-sm font-medium mb-1.5">
+                  Describe your concern <RequiredMark />
+                </label>
                 <textarea
+                  id="booking-concern"
+                  required
+                  aria-required="true"
                   value={concern}
                   onChange={(e) => setConcern(e.target.value.slice(0, CONCERN_MAX))}
                   rows={5}
@@ -1067,26 +1029,7 @@ export default function PatientBooking() {
                     <p><span className="font-medium">Email:</span> {user?.email || "—"}</p>
 
                     <label className="block">
-                      <span className="block font-medium mb-1">Phone</span>
-                      <input
-                        type="tel"
-                        maxLength={11}
-                        value={phone}
-                        onChange={(e) => {
-                          setPhone(e.target.value);
-                          setPhoneError("");
-                        }}
-                        placeholder="09XXXXXXXXX"
-                        required
-                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
-                      />
-                      <span className="mt-1 block text-xs" style={{ color: Colors.muted }}>
-                        Required — GCash, GrabPay, and Maya need this to complete payment.
-                      </span>
-                    </label>
-
-                    <label className="block">
-                      <span className="block font-medium mb-1">Date of Birth</span>
+                      <span className="block font-medium mb-1">Date of Birth <RequiredMark /></span>
                       <DatePicker
                         value={dob}
                         onChange={setDob}
@@ -1097,8 +1040,10 @@ export default function PatientBooking() {
                     </label>
 
                     <label className="block">
-                      <span className="block font-medium mb-1">Sex</span>
+                      <span className="block font-medium mb-1">Sex <RequiredMark /></span>
                       <select
+                        required
+                        aria-required="true"
                         value={sex}
                         onChange={(e) => setSex(e.target.value)}
                         className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
@@ -1126,25 +1071,24 @@ export default function PatientBooking() {
                   <a href="/privacy-policy" target="_blank" className="underline" style={{ color: Colors.blue }}>
                     Privacy Policy
                   </a>
-                  .
+                  . <RequiredMark />
                 </label>
 
-                {phoneError && (
+                {detailsError && (
                   <p className="mt-3 text-sm" style={{ color: Colors.red }}>
-                    {phoneError}
+                    {detailsError}
                   </p>
                 )}
 
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={!agree || !dob || !sex || !concern.trim() || !phone.trim() || savingDetails || hasActiveDeletion}
+                    disabled={!agree || !dob || !sex || !concern.trim() || hasActiveDeletion}
                     onClick={handleContinueFromDetails}
                     className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                     style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
                   >
-                    {savingDetails && <Loader2 size={14} className="animate-spin" />}
-                    {savingDetails ? "Saving…" : "Continue"}
+                    Continue
                   </button>
                 </div>
               </div>
@@ -1348,22 +1292,15 @@ export default function PatientBooking() {
                   </div>
                 </div>
 
-                {healthHistoryError && (
-                  <p className="mt-3 text-sm" style={{ color: Colors.red }}>
-                    {healthHistoryError}
-                  </p>
-                )}
-
                 <div className="mt-6 flex justify-end">
                   <button
                     type="button"
-                    disabled={savingHealthHistory || hasActiveDeletion}
-                    onClick={handleContinueFromHealthHistory}
+                    disabled={hasActiveDeletion}
+                    onClick={() => setStep(4)}
                     className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                     style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
                   >
-                    {savingHealthHistory && <Loader2 size={14} className="animate-spin" />}
-                    {savingHealthHistory ? "Saving…" : "Continue to Payment"}
+                    Continue to Payment
                   </button>
                 </div>
               </div>

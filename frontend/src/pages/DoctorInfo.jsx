@@ -17,7 +17,8 @@ import {
 
 import Footer from "../components/Footer";
 import { getDoctorById, getDoctorAvailability, getDoctorRates, getDoctorReviews } from "../api/doctorAppointmentHandler";
-import { getCurrentUser, getMyDeletionRequest } from "../api/authService";
+import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
+import { savePendingBooking } from "../utils/pendingBooking";
 import { resolveMediaUrl } from "../api/axios";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
@@ -431,16 +432,33 @@ export default function DoctorInfo() {
               )}
 
               {!isDoctor && (
-                <button
-                  type="button"
-                  onClick={handleBookNow}
-                  className="mt-auto self-end rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
-                  style={{ backgroundColor: Colors.blue }}
-                  onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
-                  onMouseOut={(e) => (e.currentTarget.style.backgroundColor = Colors.blue)}
-                >
-                  Book Now
-                </button>
+                <div className="mt-auto flex flex-wrap justify-end gap-2 self-end">
+                  {/* Logged-out visitors can create an account first; the
+                      doctor is remembered so logging in continues to booking. */}
+                  {!isAuthenticated() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        savePendingBooking(doctor);
+                        navigate("/patient-register");
+                      }}
+                      className="rounded-lg border bg-white px-5 py-2 text-sm font-semibold cursor-pointer transition-colors hover:bg-slate-50"
+                      style={{ borderColor: Colors.blue, color: Colors.blue }}
+                    >
+                      Sign Up
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleBookNow}
+                    className="rounded-lg px-5 py-2 text-sm font-semibold cursor-pointer text-white transition-all duration-300"
+                    style={{ backgroundColor: Colors.blue }}
+                    onMouseOver={(e) => (e.currentTarget.style.backgroundColor = Colors.blueHover)}
+                    onMouseOut={(e) => (e.currentTarget.style.backgroundColor = Colors.blue)}
+                  >
+                    Book Now
+                  </button>
+                </div>
               )}
             </div>
           </div>

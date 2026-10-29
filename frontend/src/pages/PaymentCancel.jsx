@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { XCircle, Loader2 } from "lucide-react";
 import { startCheckout } from "../api/paymentHandler";
-import { updateAppointmentStatus } from "../api/doctorAppointmentHandler";
+import { discardBookingHold } from "../api/patientAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 
 const Colors = {
@@ -35,17 +35,17 @@ export default function PaymentCancel() {
     }
   };
 
-  // Leaving without paying — free up the slot instead of leaving an unpaid
-  // booking sitting around. Best-effort: still navigate away even if the
-  // appointment was already cancelled/expired server-side.
+  // Leaving without paying — the unfinished booking is deleted (it leaves no
+  // record) and the slot freed. Best-effort: still navigate away even if it
+  // was already released server-side.
   const goToAppointments = async () => {
     if (leaving) return;
     setLeaving(true);
     if (appointmentId) {
       try {
-        await updateAppointmentStatus(appointmentId, { status: "cancelled", reason: "Payment cancelled by patient" });
+        await discardBookingHold(appointmentId);
       } catch {
-        // Already cancelled/expired or otherwise not cancellable — fine, just move on.
+        // Already released or paid — fine, just move on.
       }
     }
     navigate("/appointments");

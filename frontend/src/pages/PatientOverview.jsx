@@ -26,6 +26,7 @@ import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/au
 import { getAvailableSlots } from "../api/patientAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
+import { savePendingBooking } from "../utils/pendingBooking";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
@@ -303,6 +304,13 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
             Close
           </button>
           {!isDoctor && (
+            <GuestSignUpButton
+              doctor={doctor}
+              pick={picked ? { date: dateKey, start: picked.start, end: picked.end } : null}
+              className="rounded-md border bg-white px-4 py-2 text-sm font-medium transition-colors hover:bg-indigo-50"
+            />
+          )}
+          {!isDoctor && (
             <button
               type="button"
               disabled={!picked}
@@ -333,12 +341,33 @@ function shortTime(t) {
   return m ? `${hour}:${String(m).padStart(2, "0")}${suffix}` : `${hour}${suffix}`;
 }
 
+// For a logged-out visitor, beside Book Now: create an account first. The
+// doctor (and time, if picked) is remembered, so logging in to the new
+// account continues to that booking.
+function GuestSignUpButton({ doctor, pick = null, className }) {
+  const navigate = useNavigate();
+  if (isAuthenticated()) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        savePendingBooking(doctor, pick);
+        navigate("/patient-register");
+      }}
+      className={className}
+      style={{ borderColor: blue_book, color: blue_book }}
+    >
+      Sign Up
+    </button>
+  );
+}
+
 function CardButtons({ doctors, onBook }) {
   const navigate = useNavigate();
   const isDoctor = getCurrentUser()?.role === "doctor";
 
   return (
-    <div className="flex shrink-0 gap-3">
+    <div className="flex shrink-0 flex-wrap gap-3">
       <button
         data-guide="view-info"
         onClick={() => navigate("/doctor-info", { state: { doctor: doctors } })}
@@ -346,6 +375,12 @@ function CardButtons({ doctors, onBook }) {
       >
         View Info
       </button>
+      {!isDoctor && (
+        <GuestSignUpButton
+          doctor={doctors}
+          className="rounded-md border bg-white px-5 py-2 text-sm font-medium transition-colors hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+        />
+      )}
       {!isDoctor && (
         <button
           data-guide="book-now"

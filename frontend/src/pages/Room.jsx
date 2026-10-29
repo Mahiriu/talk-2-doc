@@ -23,6 +23,11 @@ const Colors = {
 // websocket, long enough not to hammer the API.
 const POLL_MS = 2000;
 
+// Same messages, same read state: nothing for the chat to re-render.
+function sameMessages(a, b) {
+  return a.length === b.length && a.every((m, i) => m.id === b[i].id && m.is_read === b[i].is_read);
+}
+
 function formatLongDate(dateStr) {
   if (!dateStr) return "—";
   const d = new Date(`${dateStr}T00:00:00`);
@@ -53,7 +58,9 @@ export default function Room() {
   const loadAppointment = useCallback(async () => {
     try {
       const data = await getAppointmentDetail(appointmentId);
-      setAppointment(data);
+      // Polled every few seconds: keep the same object when nothing changed,
+      // so the room doesn't re-render for nothing.
+      setAppointment((prev) => (prev && JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
       return data;
     } catch (err) {
       setError(err.message);
@@ -100,20 +107,41 @@ export default function Room() {
   }, [appointmentId]);
 
   // Poll for appointment status changes (meet presence) and new messages.
+  // Each round starts only once the previous one has finished: a fixed
+  // interval kept starting new requests while slow ones were still pending,
+  // so on a slow connection they piled up without end (the page's memory and
+  // the server's load growing the whole time the room was open).
+  const myId = user?.id;
   useEffect(() => {
-    const id = setInterval(async () => {
-      loadAppointment();
-      if (thread) {
-        try {
-          setMessages(await listMessages(thread.id));
-          markThreadRead(thread.id).catch(() => {}); // best-effort, doesn't block the chat
-        } catch {
-          // transient poll failure — next tick will retry
+    let stopped = false;
+    let timer = null;
+    const tick = async () => {
+      try {
+        await loadAppointment();
+        if (thread && !stopped) {
+          try {
+            const msgs = await listMessages(thread.id);
+            if (stopped) return;
+            setMessages((prev) => (sameMessages(prev, msgs) ? prev : msgs));
+            // Only when the other side sent something still unread: marking
+            // read makes the navbar badge and notification toasts refetch.
+            if (msgs.some((m) => !m.is_read && Number(m.sender_id) !== Number(myId))) {
+              await markThreadRead(thread.id).catch(() => {}); // best-effort, doesn't block the chat
+            }
+          } catch {
+            // transient poll failure — next round will retry
+          }
         }
+      } finally {
+        if (!stopped) timer = setTimeout(tick, POLL_MS);
       }
-    }, POLL_MS);
-    return () => clearInterval(id);
-  }, [loadAppointment, thread]);
+    };
+    timer = setTimeout(tick, POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [loadAppointment, thread, myId]);
 
   if (loading) {
     return (

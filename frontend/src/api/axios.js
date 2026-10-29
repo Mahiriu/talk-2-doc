@@ -45,6 +45,40 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// One refresh at a time. Several requests usually fail together when the
+// access token runs out (the room, notifications and presence all poll), and
+// each used to start its own refresh; now they all wait for the same one.
+let refreshInFlight = null;
+function refreshAccessToken(refresh) {
+  if (!refreshInFlight) {
+    // NOTE: we use plain `axios` here, not `api`, on purpose.
+    // Using `api` would re-attach the EXPIRED token and could loop.
+    refreshInFlight = axios
+      .post(`${BACKEND_ORIGIN}/api/token/refresh`, { refresh })
+      .then((res) => {
+        // The refresh token is rotated too (ROTATE_REFRESH_TOKENS), so an
+        // active session keeps extending instead of ending a fixed time
+        // after log in.
+        localStorage.setItem("access", res.data.access);
+        if (res.data.refresh) localStorage.setItem("refresh", res.data.refresh);
+        return res.data.access;
+      })
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
+// Only the server actually turning the refresh token down ends the session.
+// A dropped connection, a timeout or a server error (e.g. the backend waking
+// up or restarting during a deploy) says nothing about the session — that
+// used to log people out at random with "session expired".
+function refreshWasRejected(refreshError) {
+  const status = refreshError.response?.status;
+  return status === 400 || status === 401 || status === 403;
+}
+
 // ---------------------------------------------------------------------------
 // RESPONSE interceptor: runs AFTER every response comes back.
 // If a request fails with 401 (token expired), it tries ONCE to get a fresh
@@ -105,22 +139,25 @@ api.interceptors.response.use(
         return Promise.reject(error);
       }
 
-      try {
-        // NOTE: we use plain `axios` here, not `api`, on purpose.
-        // Using `api` would re-attach the EXPIRED token and could loop.
-        const res = await axios.post(
-          `${BACKEND_ORIGIN}/api/token/refresh`,
-          { refresh }
-        );
+      // Another request (or another tab) already got a fresh token while
+      // this one was in flight: just send it again with that.
+      const sentWith = String(original.headers?.Authorization || "").replace(/^Bearer /, "");
+      const current = localStorage.getItem("access");
+      if (current && current !== sentWith) {
+        original.headers.Authorization = `Bearer ${current}`;
+        return api(original);
+      }
 
-        // Save the new token(s) and retry the request that just failed. The
-        // refresh token is rotated too (ROTATE_REFRESH_TOKENS), so an active
-        // session keeps extending instead of ending a fixed time after log in.
-        localStorage.setItem("access", res.data.access);
-        if (res.data.refresh) localStorage.setItem("refresh", res.data.refresh);
-        original.headers.Authorization = `Bearer ${res.data.access}`;
+      try {
+        const access = await refreshAccessToken(refresh);
+        original.headers.Authorization = `Bearer ${access}`;
         return api(original);
       } catch (refreshError) {
+        // Couldn't reach the server (or it errored): keep the session and
+        // let this request fail on its own; the next one refreshes again.
+        if (!refreshWasRejected(refreshError)) {
+          return Promise.reject(error);
+        }
         // Refresh token is also dead — the session is genuinely over.
         const refreshDetail = String(refreshError.response?.data?.detail || "").toLowerCase();
         const refreshUserDeleted = refreshDetail.includes("user not found");

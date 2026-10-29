@@ -1,7 +1,8 @@
-from ninja import Schema
+from ninja import Field, Schema
 from datetime import date, time, datetime, timedelta
 from decimal import Decimal
 from django.utils import timezone
+from medical_records.schemas import PatientHealthHistoryInSchema
 
 
 def _age_from_dob(dob):
@@ -64,6 +65,11 @@ class AppointmentCreateSchema(Schema):
     consultation_type: str
     schedule_date: date
     schedule_time: time
+    # Patient details from the booking form. Saved to the patient's profile
+    # and health history only once the booking is paid (booking_holds.py).
+    date_of_birth: date | None = None
+    gender: str | None = Field(None, max_length=10)
+    health_history: PatientHealthHistoryInSchema | None = None
 
 class AppointmentOutSchema(Schema):
     id: int

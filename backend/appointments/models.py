@@ -38,6 +38,10 @@ class Appointment(models.Model):
     # The patient's own description of their concern ("Describe your
     # concern" when booking), up to CONCERN_MAX_LENGTH characters.
     consultation_type = models.CharField(max_length=500)
+    # Patient details typed into the booking form (date of birth, sex, health
+    # history), held here until the booking is paid for and only then saved
+    # to the patient's records — see appointments/booking_holds.py.
+    booking_intake = models.JSONField(default=dict, blank=True)
     schedule_date = models.DateField()
     schedule_time = models.TimeField()
     duration_minutes = models.IntegerField(default=30)

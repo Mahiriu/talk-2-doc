@@ -202,9 +202,19 @@ export default function Navbar({ active, sidebarOnly = false }) {
   useEffect(() => {
     if (!authed) return;
     let mounted = true;
+    // One check at a time: a re-poll asked for while one is still pending
+    // (a slow connection, or several "changed" signals in a row) is skipped
+    // instead of stacking up more requests.
+    let polling = false;
     const poll = () => {
-      getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)).catch(() => {});
-      if (role === "patient") getRecordsUnread().then((c) => mounted && setRecordsUnread(c || {})).catch(() => {});
+      if (polling) return;
+      polling = true;
+      Promise.allSettled([
+        getUnreadNotificationCount().then((n) => mounted && setUnreadCount(n)),
+        role === "patient" ? getRecordsUnread().then((c) => mounted && setRecordsUnread(c || {})) : null,
+      ]).finally(() => {
+        polling = false;
+      });
     };
     poll();
     const id = setInterval(poll, UNREAD_POLL_MS);

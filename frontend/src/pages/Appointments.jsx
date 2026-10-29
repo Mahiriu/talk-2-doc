@@ -1334,10 +1334,15 @@ export default function Appointments() {
                       onSubmit={(e) => submitCancel(e, a)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm sm:basis-full"
                     >
-                      <label className="block text-xs font-medium text-slate-700">
-                        {cancelEmergency ? "What's the emergency?" : "Reason for cancellation"}
+                      <label htmlFor={`cancel-reason-${a.id}`} className="block text-xs font-medium text-slate-700">
+                        {cancelEmergency ? "What's the emergency?" : "Reason for cancellation"}{" "}
+                        <span className="text-red-500" title="Required">
+                          *<span className="sr-only"> (required)</span>
+                        </span>
                       </label>
                       <input
+                        id={`cancel-reason-${a.id}`}
+                        aria-required="true"
                         value={cancelReason}
                         onChange={(e) => setCancelReason(e.target.value)}
                         required

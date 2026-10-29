@@ -3,7 +3,7 @@ from appointments.services import expire_stale_pending_payment
 
 
 class Command(BaseCommand):
-    help = "Cancel pending_payment appointments older than the unpaid TTL, freeing their slot."
+    help = "Release (delete) unpaid booking holds older than the unpaid TTL, freeing their slot."
 
     def handle(self, *args, **options):
         count = expire_stale_pending_payment()

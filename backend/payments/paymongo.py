@@ -54,6 +54,17 @@ def retrieve_checkout_session(session_id):
     response.raise_for_status()
     return response.json()["data"]
 
+def expire_checkout_session(session_id):
+    """Closes an unpaid checkout session so it can no longer be paid (used
+    when an abandoned booking hold is discarded)."""
+    response = requests.post(
+        f"{PAYMONGO_API_BASE}/checkout_sessions/{session_id}/expire",
+        headers=_auth_header(),
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["data"]
+
 def verify_webhook_signature(raw_body, signature_header):
     if not signature_header or not settings.PAYMONGO_WEBHOOK_SECRET:
         return False

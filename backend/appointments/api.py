@@ -8,8 +8,7 @@ from django.utils import timezone
 from accounts.models import AccountDeletionRequest, Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
-from core.models import ActivityLog
-from core.services import log_activity
+from .booking_holds import build_intake, discard_booking_hold, validate_intake_dob
 from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule_requested, log_rescheduled, slot_label
 from payments.models import Payment, RefundRequest
 from payments.policy import earning_release_delay
@@ -77,7 +76,9 @@ CONCERN_MAX_LENGTH = 500
 # Starting and finishing a session only go through start-meet/end-meet (they
 # record who joined), so the payout hold can't be skipped from here.
 ALLOWED_TRANSITIONS = {
-    Appointment.Status.PENDING_PAYMENT: {Appointment.Status.CANCELLED},
+    # An unpaid booking isn't cancelled: backing out deletes it, leaving no
+    # record (DELETE /{id}/booking-hold, see booking_holds.py).
+    Appointment.Status.PENDING_PAYMENT: set(),
     Appointment.Status.PENDING: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
     Appointment.Status.PENDING_CONFIRMATION: {Appointment.Status.CONFIRMED, Appointment.Status.CANCELLED},
     Appointment.Status.CONFIRMED: {Appointment.Status.CANCELLED},
@@ -198,9 +199,16 @@ def create_appointment(request, data: AppointmentCreateSchema):
             "Please cancel your account deletion request in Settings to book an appointment."
         )
 
+    # The booking form's date of birth (saved to the profile once paid —
+    # see booking_holds.py) counts for the checks below.
+    try:
+        validate_intake_dob(request.user, data.date_of_birth)
+    except ValueError as exc:
+        raise HttpError(400, str(exc))
+
     patient = getattr(request.user, "patient_profile", None)
     if patient:
-        dob = request.user.date_of_birth
+        dob = data.date_of_birth or request.user.date_of_birth
         if not dob:
             raise HttpError(400, "Please update your date of birth in your profile before booking an appointment.")
         today = timezone.localdate()
@@ -260,15 +268,26 @@ def create_appointment(request, data: AppointmentCreateSchema):
         duration_minutes=duration,
         consultation_fee=rate.rate_amount,
         currency=rate.currency,
-        # Booking creates an UNPAID appointment; the patient pays next, and the
-        # PayMongo webhook is what flips it to confirmed + is_paid=True.
+        # Booking creates an UNPAID hold on the slot; the patient pays next,
+        # and the PayMongo webhook is what flips it to confirmed + is_paid.
+        # Until then it isn't a record of any kind (booking_holds.py): the
+        # booking is logged, and the form's details saved, once it's paid.
         status=Appointment.Status.PENDING_PAYMENT,
+        booking_intake=build_intake(data),
     )
-
-    doctor_label = f"Dr. {doctor.user.first_name} {doctor.user.last_name}".strip()
-    log_activity(request.user, ActivityLog.Action.BOOKED_APPOINTMENT, f"Appointment with {doctor_label}")
-
     return appointment
+
+
+@router.delete("/{id}/booking-hold")
+def discard_my_booking_hold(request, id: int):
+    """The patient backed out before paying: the unpaid booking is deleted,
+    leaving no record. `discarded` is false if it was paid in the meantime
+    (it's then a real booking) or couldn't be released yet (it expires on
+    its own shortly)."""
+    appointment = Appointment.objects.filter(id=id, patient__user=request.user).first()
+    if appointment is None:
+        return {"discarded": True}  # already gone
+    return {"discarded": discard_booking_hold(appointment)}
 
 
 @router.get("/slots/", response=list[BookedSlotOutSchema])
@@ -378,9 +397,10 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
                 Q(patient__user__first_name__icontains=search) | Q(patient__user__last_name__icontains=search)
             )
     elif request.user.role == "patient":
+        # Unpaid booking holds aren't bookings yet (booking_holds.py).
         qs = Appointment.objects.select_related("doctor__user", "patient__user", "refund_request", "review").filter(
             patient__user=request.user
-        )
+        ).exclude(status=Appointment.Status.PENDING_PAYMENT)
         if search:
             qs = qs.filter(
                 Q(doctor__user__first_name__icontains=search) | Q(doctor__user__last_name__icontains=search)
@@ -436,10 +456,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             qs = qs.exclude(Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff))
         elif request.user.role == "patient":
             cutoff = date.today() - timedelta(days=3)
-            qs = qs.exclude(
-                Q(status=Appointment.Status.PENDING_PAYMENT)
-                | Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff)
-            )
+            qs = qs.exclude(Q(status=Appointment.Status.COMPLETED, schedule_date__lt=cutoff))
         return qs.order_by("-schedule_date", "-schedule_time")
 
 

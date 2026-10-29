@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from accounts.models import Doctor
 from appointments.models import Appointment, AppointmentStatusHistory
+from appointments.booking_holds import apply_booking_intake
 from doctors.models import ConsultationRate
 from notifications.models import Notification
 from notifications.services import notify
@@ -99,8 +100,6 @@ def start_checkout(request, appointment_id: int):
         raise HttpError(400, "This appointment was cancelled")
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
-    if not (appointment.patient.user.phone or "").strip():
-        raise HttpError(400, "Please add a phone number to your profile before paying — GCash, GrabPay, and Maya all require one.")
 
     mode = payments_mode()
     recent_cutoff = timezone.now() - timedelta(minutes=UNPAID_TTL_MINUTES)
@@ -146,10 +145,17 @@ def start_checkout(request, appointment_id: int):
             reference_number=f"appt-{appointment_id}-pay-{payment.id}",
             success_url=f"{settings.FRONTEND_URL}/payment/success?appointment={appointment_id}",
             cancel_url=f"{settings.FRONTEND_URL}/payment/cancel?appointment={appointment_id}",
-            billing={
-                "name": f"{patient_user.first_name} {patient_user.last_name}".strip(),
-                "phone": patient_user.phone or "",
-            },
+            # Prefilled when the patient has a phone number on file. Without
+            # one, no billing is sent and PayMongo's checkout page asks for
+            # the details itself (e-wallets need a phone number).
+            billing=(
+                {
+                    "name": f"{patient_user.first_name} {patient_user.last_name}".strip(),
+                    "phone": patient_user.phone.strip(),
+                }
+                if (patient_user.phone or "").strip()
+                else None
+            ),
 
         )
     except Exception:
@@ -331,6 +337,7 @@ def _mark_paid(payment, method_used=""):
 
         appointment = payment.appointment
         is_late = appointment.status == Appointment.Status.CANCELLED
+        completes_booking = appointment.status == Appointment.Status.PENDING_PAYMENT
 
         payment.status = Payment.Status.REFUND_PENDING if is_late else Payment.Status.PAID
         payment.paid_at = timezone.now()
@@ -379,6 +386,14 @@ def _mark_paid(payment, method_used=""):
         )
         _notify_late_payment(appointment, refund_request)
         return False
+
+    if completes_booking:
+        # The booking is complete only now: save the details from the
+        # booking form and log it (appointments/booking_holds.py).
+        try:
+            apply_booking_intake(appointment)
+        except Exception:
+            logger.exception("Couldn't apply booking details for appointment %s", appointment.id)
 
     _notify_payment_confirmed(appointment)
 

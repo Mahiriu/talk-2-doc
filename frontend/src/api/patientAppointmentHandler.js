@@ -118,3 +118,15 @@ export const requestRefundReview = async (appointmentId, { reason }) => {
     throw new Error(extractError(error), { cause: error });
   }
 };
+// DELETE the unpaid hold on a slot when the patient backs out before paying.
+// An unfinished booking leaves no record, so it's deleted, not cancelled.
+// Resolves { discarded } — false if it was paid meanwhile or couldn't be
+// released yet (it then expires on its own within a few minutes).
+export const discardBookingHold = async (appointmentId) => {
+  try {
+    const { data } = await api.delete(`/appointments/${appointmentId}/booking-hold`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
