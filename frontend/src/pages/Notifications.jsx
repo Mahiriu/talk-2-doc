@@ -28,6 +28,10 @@ import AdminHeader from "../components/AdminHeader";
 
 const NOTIFICATIONS_POLL_MS = 30000;
 
+// Notifications that only say the proof of payment was emailed; they have
+// nothing to open. The old title is kept for notifications sent before the rename.
+const EMAILED_RECEIPT_TITLES = ["Proof of Payment Sent to Email", "Invoice Sent to Email"];
+
 const Colors = {
   page: "#f7f9fb",
   cardBorder: "#eef0f2",
@@ -121,7 +125,7 @@ function StatCard({ filter, count, active, onClick }) {
 function NotificationRow({ n, onMarkRead, onView }) {
   const meta = TYPE_META[n.notification_type] || DEFAULT_META;
   const { Icon, bg, color } = meta;
-  const hasLink = Boolean(n.link) && n.title !== "Invoice Sent to Email";
+  const hasLink = Boolean(n.link) && !EMAILED_RECEIPT_TITLES.includes(n.title);
 
   return (
     <div

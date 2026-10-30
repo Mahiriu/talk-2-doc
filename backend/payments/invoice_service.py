@@ -263,7 +263,6 @@ def generate_invoice_html(invoice_data: dict) -> str:
     """
     invoice_data = _escape_free_text(invoice_data)
     gross_fmt = f"&#8369;{Decimal(invoice_data['gross_amount']):,.2f}"
-    unit_fmt = f"&#8369;{Decimal(invoice_data['unit_price']):,.2f}"
     fee_rows_html = "".join(
         f"""<tr>
                         <td>{label}:</td>
@@ -295,18 +294,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
     consult_date_str = _format_date(invoice_data["consultation_date"])
     paid_time_str = _format_datetime(invoice_data["paid_timestamp"])
 
-    doctor_parts = invoice_data["doctor_name"].split()
-    if len(doctor_parts) > 1:
-        initials = "".join(f"{p[0]}." for p in doctor_parts[:-1])
-        doctor_sig = f"{initials} {doctor_parts[-1]}"
-    else:
-        doctor_sig = invoice_data["doctor_name"]
-
     provider_badge = invoice_data["payment_provider"].split()[0].upper()
-
-    prc_row = ""
-    if invoice_data.get("doctor_prc") and invoice_data["doctor_prc"] != "N/A":
-        prc_row = f"<p style='margin: 0 0 3px 0; font-size: 12px; color: #6b7280;'>PRC License No.: {invoice_data['doctor_prc']}</p>"
 
     frontend_url = getattr(settings, "FRONTEND_URL", "https://www.talk2doc.online").rstrip("/")
     logo_img_url = f"{frontend_url}/logo.png"
@@ -316,7 +304,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Consultation Invoice - Talk2Doc</title>
+  <title>Proof of Payment - Talk2Doc</title>
 </head>
 <body style="margin: 0; padding: 24px 12px; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111827;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -353,10 +341,10 @@ def generate_invoice_html(invoice_data: dict) -> str:
                     </table>
                   </td>
                   <td valign="top" align="right" style="vertical-align: top; text-align: right;">
-                    <span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; border-radius: 4px; letter-spacing: 0.5px;">CONSULTATION INVOICE</span>
+                    <span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; border-radius: 4px; letter-spacing: 0.5px;">PROOF OF PAYMENT</span>
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right" style="font-size: 12px; line-height: 18px; color: #374151; margin-top: 10px;">
                       <tr>
-                        <td align="right" style="color: #6b7280; padding-right: 6px;">Invoice No:</td>
+                        <td align="right" style="color: #6b7280; padding-right: 6px;">Reference No:</td>
                         <td align="left"><strong>{invoice_data['invoice_no']}</strong></td>
                       </tr>
                       <tr>
@@ -372,59 +360,21 @@ def generate_invoice_html(invoice_data: dict) -> str:
                 </tr>
               </table>
 
-              <!-- Doctor Details -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 24px;">
+              <!-- Paid By & Payment For -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom: 1px solid #e5e7eb; padding-bottom: 20px; margin-bottom: 24px;">
                 <tr>
-                  <td>
-                    <h2 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 700; color: #111827;">{invoice_data['doctor_name']}</h2>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Specialization: {invoice_data['doctor_specialization']}</p>
-                    {prc_row}
-                    <p style="margin: 0; font-size: 12px; color: #6b7280;">Clinic: {invoice_data['doctor_clinic']}</p>
+                  <td width="45%" valign="top" style="vertical-align: top;">
+                    <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAID BY</p>
+                    <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #111827;">{invoice_data['patient_name']}</h3>
+                  </td>
+                  <td width="55%" valign="top" align="right" style="vertical-align: top; text-align: right;">
+                    <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAYMENT FOR</p>
+                    <p style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: #111827;">Online consultation with {invoice_data['doctor_name']}</p>
+                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">{invoice_data['doctor_specialization']}</p>
+                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Appointment: <strong style="color: #2bb673;">{invoice_data['appointment_ref']}</strong></p>
+                    <p style="margin: 0; font-size: 12px; color: #6b7280;">Schedule: <strong>{consult_date_str}, {invoice_data['time_slot']}</strong></p>
                   </td>
                 </tr>
-              </table>
-
-              <!-- Patient & Appointment Details -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; padding: 20px 0; margin-bottom: 24px;">
-                <tr>
-                  <td width="55%" valign="top" style="vertical-align: top;">
-                    <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">BILLED TO (PATIENT)</p>
-                    <h3 style="margin: 0 0 4px 0; font-size: 15px; font-weight: 700; color: #111827;">{invoice_data['patient_name']}</h3>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Email: {invoice_data['patient_email']}</p>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Contact: {invoice_data['patient_contact']}</p>
-                    <p style="margin: 0; font-size: 12px; color: #6b7280;">Address: {invoice_data['patient_address']}</p>
-                  </td>
-                  <td width="45%" valign="top" align="right" style="vertical-align: top; text-align: right;">
-                    <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">APPOINTMENT DETAILS</p>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Ref: <strong style="color: #2bb673;">{invoice_data['appointment_ref']}</strong></p>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Consultation Date: <strong>{consult_date_str}</strong></p>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Time Slot: <strong>{invoice_data['time_slot']}</strong></p>
-                    <p style="margin: 0; font-size: 12px; color: #6b7280;">Type: <strong>{invoice_data['consultation_type']}</strong></p>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Line Items Table -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 24px;">
-                <thead>
-                  <tr style="border-bottom: 1px solid #e5e7eb;">
-                    <th align="left" style="padding: 8px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">ITEM DESCRIPTION</th>
-                    <th align="center" style="padding: 8px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">QTY</th>
-                    <th align="right" style="padding: 8px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">UNIT PRICE</th>
-                    <th align="right" style="padding: 8px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">AMOUNT</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style="border-bottom: 1px dashed #e5e7eb;">
-                    <td style="padding: 16px 0;">
-                      <strong style="font-size: 14px; color: #111827;">Online Medical Consultation</strong>
-                      <p style="margin: 2px 0 0 0; font-size: 11px; color: #6b7280;">{invoice_data['consultation_type']} with {invoice_data['doctor_name']}</p>
-                    </td>
-                    <td align="center" style="padding: 16px 0; font-size: 13px; color: #111827;">1</td>
-                    <td align="right" style="padding: 16px 0; font-size: 13px; color: #111827;">{unit_fmt}</td>
-                    <td align="right" style="padding: 16px 0; font-size: 14px; font-weight: 700; color: #111827;">{gross_fmt}</td>
-                  </tr>
-                </tbody>
               </table>
 
               <!-- Payment Breakdown & Totals -->
@@ -448,10 +398,6 @@ def generate_invoice_html(invoice_data: dict) -> str:
                         <tr>
                           <td>Provider:</td>
                           <td align="right"><strong>{invoice_data['payment_provider']}</strong></td>
-                        </tr>
-                        <tr>
-                          <td>Payment Intent:</td>
-                          <td align="right"><span style="font-family: monospace; font-size: 10px;">{invoice_data['payment_intent_id']}</span></td>
                         </tr>
                         <tr>
                           <td>Transaction Ref:</td>
@@ -487,17 +433,13 @@ def generate_invoice_html(invoice_data: dict) -> str:
 
               {refund_html}
 
-              <!-- Notice and Doctor Signature -->
+              <!-- Notice -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #e5e7eb; padding-top: 20px;">
                 <tr>
-                  <td width="65%" valign="bottom" style="vertical-align: bottom;">
+                  <td valign="bottom" style="vertical-align: bottom;">                  <td width="65%" valign="bottom" style="vertical-align: bottom;">
                     <p style="margin: 0 0 2px 0; font-size: 11px; font-weight: 700; color: #111827;">Notice to Patient:</p>
-                    <p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated electronic consultation invoice issued by Talk2Doc Telehealth Platform.</p>
+                    <p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated proof of payment from Talk2Doc Telehealth Platform. It is not a BIR-registered official receipt or invoice.</p>
                     <p style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for trusting Talk2Doc for your telehealth care.</p>
-                  </td>
-                  <td width="35%" valign="bottom" align="center" style="vertical-align: bottom; text-align: center;">
-                    <p style="margin: 0 0 4px 0; font-size: 15px; font-style: italic; font-weight: bold; font-family: Georgia, serif; color: #111827;">{doctor_sig}</p>
-                    <div style="border-top: 1px solid #9ca3af; width: 150px; margin: 0 auto; padding-top: 4px; font-size: 10px; color: #6b7280;">Physician's Signature</div>
                   </td>
                 </tr>
               </table>
@@ -505,7 +447,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
               <!-- PDF Attachment Notice -->
               <div style="text-align: center; margin-top: 32px; padding: 14px 20px; background-color: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1;">
                 <p style="margin: 0; font-size: 12px; color: #475569; font-weight: 500;">
-                  A copy of your consultation invoice has been attached to this email as a downloadable PDF file.
+                  A copy of your proof of payment has been attached to this email as a downloadable PDF file.
                 </p>
               </div>
 
@@ -532,7 +474,7 @@ def _draw_pdf_background(canvas_obj, doc):
 
 def generate_invoice_pdf(invoice_data: dict) -> bytes:
     """
-    Generates a clean consultation invoice PDF matching frontend/src/templates/InvoiceTemplate.jsx
+    Generates the proof-of-payment PDF matching frontend/src/templates/InvoiceTemplate.jsx
     using ReportLab. Includes the official Talk2Doc logo image.
     """
     invoice_data = _escape_free_text(invoice_data)
@@ -654,7 +596,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
     date_issued_str = _format_date(invoice_data["date_issued"])
     right_header = [
         Paragraph(
-            "<font color='white'><b>CONSULTATION INVOICE</b></font>",
+            "<font color='white'><b>PROOF OF PAYMENT</b></font>",
             ParagraphStyle(
                 "Badge",
                 fontName="Helvetica-Bold",
@@ -666,7 +608,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         ),
         Spacer(1, 4),
         Paragraph(
-            f"<b>Invoice No:</b> {invoice_data['invoice_no']}",
+            f"<b>Reference No:</b> {invoice_data['invoice_no']}",
             ParagraphStyle(
                 "Meta1",
                 fontName="Helvetica",
@@ -716,63 +658,28 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         )
     )
 
-    # 2. Doctor Information
-    doc_info = [
-        Paragraph(f"<b>{invoice_data['doctor_name']}</b>", heading_style),
-        Spacer(1, 2),
-        Paragraph(
-            f"Specialization: {invoice_data['doctor_specialization']}", body_mute
-        ),
-    ]
-    if invoice_data.get("doctor_prc") and invoice_data["doctor_prc"] != "N/A":
-        doc_info.append(Paragraph(f"PRC License No.: {invoice_data['doctor_prc']}", body_mute))
-    doc_info.append(Paragraph(f"Clinic: {invoice_data['doctor_clinic']}", body_mute))
-
-    story.extend(doc_info)
-    story.append(
-        HRFlowable(
-            width="100%", thickness=0.5, color=c_border, spaceBefore=6, spaceAfter=8
-        )
-    )
-
-    # 3. Patient & Appointment Row
-    patient_col = [
-        Paragraph("BILLED TO (PATIENT)", section_label),
+    # 2. Paid By & Payment For
+    consult_date_str = _format_date(invoice_data["consultation_date"])
+    right = lambda name, parent: ParagraphStyle(name, parent=parent, alignment=2)
+    paid_by_col = [
+        Paragraph("PAID BY", section_label),
         Spacer(1, 3),
         Paragraph(f"<b>{invoice_data['patient_name']}</b>", heading_style),
-        Spacer(1, 2),
-        Paragraph(f"Email: {invoice_data['patient_email']}", body_mute),
-        Paragraph(f"Contact: {invoice_data['patient_contact']}", body_mute),
-        Paragraph(f"Address: {invoice_data['patient_address']}", body_mute),
     ]
-
-    consult_date_str = _format_date(invoice_data["consultation_date"])
-    appt_col = [
-        Paragraph(
-            "APPOINTMENT DETAILS",
-            ParagraphStyle("SecR", parent=section_label, alignment=2),
-        ),
+    payment_for_col = [
+        Paragraph("PAYMENT FOR", right("SecR", section_label)),
         Spacer(1, 3),
+        Paragraph(f"<b>Online consultation with {invoice_data['doctor_name']}</b>", right("ForDoc", body_style)),
+        Paragraph(invoice_data["doctor_specialization"], right("ForSpec", body_mute)),
         Paragraph(
-            f"<b>Ref:</b> <font color='#2bb673'><b>{invoice_data['appointment_ref']}</b></font>",
-            ParagraphStyle("ApptRef", parent=body_style, alignment=2),
+            f"<b>Appointment:</b> <font color='#2bb673'><b>{invoice_data['appointment_ref']}</b></font>",
+            right("ApptRef", body_style),
         ),
-        Paragraph(
-            f"<b>Consultation Date:</b> {consult_date_str}",
-            ParagraphStyle("ApptD", parent=body_style, alignment=2),
-        ),
-        Paragraph(
-            f"<b>Time Slot:</b> {invoice_data['time_slot']}",
-            ParagraphStyle("ApptT", parent=body_style, alignment=2),
-        ),
-        Paragraph(
-            f"<b>Type:</b> {invoice_data['consultation_type']}",
-            ParagraphStyle("ApptTyp", parent=body_style, alignment=2),
-        ),
+        Paragraph(f"<b>Schedule:</b> {consult_date_str}, {invoice_data['time_slot']}", right("ApptD", body_style)),
     ]
 
-    patient_table = Table([[patient_col, appt_col]], colWidths=[260, 260])
-    patient_table.setStyle(
+    parties_table = Table([[paid_by_col, payment_for_col]], colWidths=[220, 300])
+    parties_table.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -780,65 +687,15 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
             ]
         )
     )
-    story.append(patient_table)
+    story.append(parties_table)
     story.append(
         HRFlowable(
             width="100%", thickness=1, color=c_border, spaceBefore=8, spaceAfter=10
         )
     )
 
-    # 4. Line Items Table
-    unit_str = f"PHP {Decimal(invoice_data['unit_price']):,.2f}"
+    # 3. Payment Breakdown & Totals (2 columns)
     gross_str = f"PHP {Decimal(invoice_data['gross_amount']):,.2f}"
-
-    line_headers = [
-        Paragraph("<b>ITEM DESCRIPTION</b>", section_label),
-        Paragraph(
-            "<b>QTY</b>", ParagraphStyle("QtyH", parent=section_label, alignment=1)
-        ),
-        Paragraph(
-            "<b>UNIT PRICE</b>",
-            ParagraphStyle("PriceH", parent=section_label, alignment=2),
-        ),
-        Paragraph(
-            "<b>AMOUNT</b>", ParagraphStyle("AmtH", parent=section_label, alignment=2)
-        ),
-    ]
-
-    item_desc = [
-        Paragraph("<b>Online Medical Consultation</b>", body_style),
-        Paragraph(
-            f"{invoice_data['consultation_type']} with {invoice_data['doctor_name']}",
-            body_mute,
-        ),
-    ]
-
-    line_row = [
-        item_desc,
-        Paragraph("1", ParagraphStyle("Qty", parent=body_style, alignment=1)),
-        Paragraph(unit_str, ParagraphStyle("UP", parent=body_style, alignment=2)),
-        Paragraph(
-            f"<b>{gross_str}</b>",
-            ParagraphStyle("Tot", parent=body_style, alignment=2),
-        ),
-    ]
-
-    items_table = Table([line_headers, line_row], colWidths=[280, 50, 95, 95])
-    items_table.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LINEBELOW", (0, 0), (-1, 0), 1, c_border),
-                ("LINEBELOW", (0, 1), (-1, 1), 0.5, c_border),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ]
-        )
-    )
-    story.append(items_table)
-    story.append(Spacer(1, 10))
-
-    # 5. Payment Breakdown & Totals (2 columns)
     provider_pill = invoice_data["payment_provider"].split()[0].upper()
     paid_time_str = _format_datetime(invoice_data["paid_timestamp"])
 
@@ -855,9 +712,6 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         ),
         Paragraph(
             f"<b>Payment Provider:</b> {invoice_data['payment_provider']}", body_mute
-        ),
-        Paragraph(
-            f"<b>Payment Intent ID:</b> {invoice_data['payment_intent_id']}", body_mute
         ),
         Paragraph(
             f"<b>Transaction Ref:</b> {invoice_data['transaction_ref']}", body_mute
@@ -971,7 +825,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
             )
         )
 
-    # 6. Footer (Notice and Doctor Signature)
+    # 4. Footer notice
     notice = [
         Paragraph(
             "<b>Notice to Patient:</b>",
@@ -984,7 +838,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         ),
         Spacer(1, 2),
         Paragraph(
-            "This is a system-generated electronic consultation invoice issued by Talk2Doc Telehealth Platform.",
+            "This is a system-generated proof of payment from Talk2Doc Telehealth Platform. It is not a BIR-registered official receipt or invoice.",
             body_mute,
         ),
         Paragraph(
@@ -993,45 +847,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         ),
     ]
 
-    doctor_parts = invoice_data["doctor_name"].split()
-    if len(doctor_parts) > 1:
-        initials = "".join(f"{p[0]}." for p in doctor_parts[:-1])
-        doctor_sig = f"{initials} {doctor_parts[-1]}"
-    else:
-        doctor_sig = invoice_data["doctor_name"]
-
-    sig = [
-        Paragraph(
-            f"<i><b>{doctor_sig}</b></i>",
-            ParagraphStyle(
-                "Sig",
-                fontName="Times-BoldItalic",
-                fontSize=13,
-                textColor=c_ink,
-                alignment=1,
-            ),
-        ),
-        HRFlowable(
-            width=150,
-            thickness=0.8,
-            color=c_mute,
-            spaceBefore=3,
-            spaceAfter=3,
-            hAlign="CENTER",
-        ),
-        Paragraph(
-            "Physician's Signature",
-            ParagraphStyle(
-                "SigLbl",
-                fontName="Helvetica",
-                fontSize=7,
-                textColor=c_mute,
-                alignment=1,
-            ),
-        ),
-    ]
-
-    footer_table = Table([[notice, sig]], colWidths=[340, 180])
+    footer_table = Table([[notice]], colWidths=[520])
     footer_table.setStyle(
         TableStyle(
             [
@@ -1068,12 +884,12 @@ def send_invoice_email(appointment: Appointment, payment: Payment = None) -> boo
         text_message = (
             f"Hi {invoice_data['patient_name']},\n\n"
             f"Thank you for your payment for appointment {invoice_data['appointment_ref']}.\n\n"
-            f"Your consultation invoice ({invoice_data['invoice_no']}) has been generated "
+            f"Your proof of payment ({invoice_data['invoice_no']}) has been generated "
             f"and is attached to this email as a PDF file.\n\n"
             f"— Talk2Doc Team"
         )
 
-        subject = f"{'[TEST] ' if invoice_data.get('is_test') else ''}Consultation Invoice {invoice_data['invoice_no']} - Talk2Doc"
+        subject = f"{'[TEST] ' if invoice_data.get('is_test') else ''}Proof of Payment {invoice_data['invoice_no']} - Talk2Doc"
 
         email = EmailMultiAlternatives(
             subject=subject,

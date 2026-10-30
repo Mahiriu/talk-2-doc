@@ -99,10 +99,10 @@ export default function PaymentSuccess() {
                   </div>
                   <div>
                     <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                      Invoice Sent to Email
+                      Proof of Payment Sent to Email
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Your consultation invoice has been sent to your registered email address with a downloadable PDF attachment.
+                      Your proof of payment has been sent to your registered email address with a downloadable PDF attachment.
                     </p>
                   </div>
                 </div>

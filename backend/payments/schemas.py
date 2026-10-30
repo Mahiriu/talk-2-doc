@@ -62,6 +62,10 @@ class DoctorPaymentMethodOutSchema(Schema):
     is_enabled: bool
 
 class EarningsSummaryOutSchema(Schema):
+    total_gross: Decimal = Decimal("0.00")      # consultation fees before deductions
+    platform_fee: Decimal = Decimal("0.00")     # deducted from the doctor
+    transfer_fee: Decimal = Decimal("0.00")     # deducted from the doctor
+    withholding_tax: Decimal = Decimal("0.00")  # withheld for the BIR
     total_earned: Decimal
     on_hold: Decimal = Decimal("0.00")  # paid by patients, session not done / still in review window
     pending_payout: Decimal             # released, waiting for the next payout
@@ -74,6 +78,10 @@ class StaffDoctorEarningsSchema(Schema):
     doctor_name: str
     specialization: str
     profile_picture: Optional[str] = None
+    total_gross: Decimal = Decimal("0.00")      # consultation fees before deductions
+    platform_fee: Decimal = Decimal("0.00")     # deducted from the doctor
+    transfer_fee: Decimal = Decimal("0.00")     # deducted from the doctor
+    withholding_tax: Decimal = Decimal("0.00")  # withheld for the BIR
     total_earned: Decimal
     on_hold: Decimal = Decimal("0.00")
     pending_payout: Decimal
@@ -164,6 +172,10 @@ class OwedDoctorSchema(Schema):
     profile_picture: Optional[str] = None
     pending_count: int
     total_owed: Decimal
+    gross_amount: Decimal = Decimal("0.00")
+    platform_fee: Decimal = Decimal("0.00")
+    transfer_fee: Decimal = Decimal("0.00")
+    withholding_tax: Decimal = Decimal("0.00")
     currency: str
     has_payout_detail: bool
     payout_method: Optional[str] = None
@@ -372,6 +384,11 @@ class TransactionFeeLogOutSchema(Schema):
     transfer_fee: Decimal
     platform_fee: Decimal = Decimal("0.00")
     tax_amount: Decimal = Decimal("0.00")
+    consultation_amount: Decimal = Decimal("0.00")
+    withholding_tax: Decimal = Decimal("0.00")
+    doctor_net: Decimal = Decimal("0.00")
+    refunded_amount: Decimal = Decimal("0.00")
+    talk2doc_net: Decimal = Decimal("0.00")  # what Talk2Doc keeps; negative when a refund cost it the gateway fee
     mode: str = "live"
     payment_method: str
     status: str
@@ -382,6 +399,11 @@ class TransactionFeeLogOutSchema(Schema):
 class TransactionFeeSummaryOutSchema(Schema):
     total_gross_volume: Decimal
     total_transfer_fees: Decimal
+    total_platform_fees: Decimal = Decimal("0.00")
+    total_tax: Decimal = Decimal("0.00")
+    total_withholding: Decimal = Decimal("0.00")
+    total_doctor_net: Decimal = Decimal("0.00")
+    total_talk2doc_net: Decimal = Decimal("0.00")
     transaction_count: int
     currency: str = "PHP"
     logs: list[TransactionFeeLogOutSchema]

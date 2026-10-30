@@ -451,8 +451,8 @@ def _notify_payment_confirmed(appointment):
     notify(
         recipient=patient,
         notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
-        title="Invoice Sent to Email",
-        body=f"Your consultation invoice has been sent to your registered email ({patient.email}).",
+        title="Proof of Payment Sent to Email",
+        body=f"Your proof of payment has been sent to your registered email ({patient.email}).",
         link="",
     )
 
@@ -528,13 +528,18 @@ def list_transaction_fee_logs(request):
     _require_role(request, "staff")
     payments = (
         Payment.objects.filter(status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED])
-        .select_related("appointment__patient__user", "appointment__doctor__user")
+        .select_related(
+            "appointment__patient__user", "appointment__doctor__user",
+            "appointment__earning", "appointment__refund_request",
+        )
         .order_by("-paid_at", "-created_at")
     )
 
+    cent = Decimal("0.01")
     logs = []
-    total_gross = Decimal("0.00")
-    total_fees = Decimal("0.00")
+    totals = {key: Decimal("0.00") for key in (
+        "gross", "transfer", "platform", "tax", "withholding", "doctor_net", "talk2doc_net",
+    )}
 
     for p in payments:
         appt = p.appointment
@@ -544,14 +549,42 @@ def list_transaction_fee_logs(request):
         doctor_user = getattr(appt.doctor, "user", None) if appt and appt.doctor else None
         doctor_name = doctor_user.get_full_name() if doctor_user else "Doctor"
 
-        amount_pesos = payment_total(p).quantize(Decimal("0.01"))
-        # The rate saved on the payment at checkout — blank until the BIR
-        # interview sets TRANSFER_FEE_RATE.
-        transfer_fee = Decimal(p.transfer_fee_amount or 0).quantize(Decimal("0.01"))
+        amount_pesos = payment_total(p).quantize(cent)
+        # Fees and tax saved on the payment at checkout.
+        transfer_fee = Decimal(p.transfer_fee_amount or 0).quantize(cent)
+        platform_fee = Decimal(p.platform_fee_amount or 0).quantize(cent)
+        tax_amount = Decimal(p.tax_amount or 0).quantize(cent)
+        consultation = Decimal(p.consultation_amount or amount_pesos).quantize(cent)
 
+        # Where the money went: the doctor's net and the withholding tax come
+        # from their earning (voided = the doctor gets nothing), the VAT goes
+        # to the BIR and the transfer fee to the gateway; Talk2Doc keeps the rest.
+        earning = getattr(appt, "earning", None) if appt else None
+        refunded_amount = Decimal("0.00")
+        if p.status == Payment.Status.REFUNDED:
+            refund = getattr(appt, "refund_request", None) if appt else None
+            refunded_amount = Decimal(refund.amount if refund and refund.amount is not None else amount_pesos)
+            withholding = doctor_net = Decimal("0.00")
+            tax_amount = Decimal("0.00")  # reversed with the refund
+        elif earning is not None and earning.status == DoctorEarning.Status.VOID:
+            withholding = doctor_net = Decimal("0.00")
+        elif earning is not None:
+            withholding = Decimal(earning.withholding_tax)
+            doctor_net = Decimal(earning.net_amount)
+        else:
+            withholding = Decimal("0.00")
+            doctor_net = consultation
+        talk2doc_net = amount_pesos - refunded_amount - doctor_net - withholding - tax_amount - transfer_fee
+
+        # The gateway keeps its fee even on a refund, so it always counts.
+        totals["transfer"] += transfer_fee
+        totals["talk2doc_net"] += talk2doc_net
         if p.status != Payment.Status.REFUNDED:
-            total_gross += amount_pesos
-            total_fees += transfer_fee
+            totals["gross"] += amount_pesos
+            totals["platform"] += platform_fee
+            totals["tax"] += tax_amount
+            totals["withholding"] += withholding
+            totals["doctor_net"] += doctor_net
 
         method_raw = (p.payment_method_used or p.provider or "").lower()
         if method_raw == "qrph" or method_raw == "paymongo":
@@ -573,8 +606,13 @@ def list_transaction_fee_logs(request):
             "amount": amount_pesos,
             "fee_percent": float(p.transfer_fee_rate) if p.transfer_fee_rate is not None else None,
             "transfer_fee": transfer_fee,
-            "platform_fee": Decimal(p.platform_fee_amount or 0).quantize(Decimal("0.01")),
-            "tax_amount": Decimal(p.tax_amount or 0).quantize(Decimal("0.01")),
+            "platform_fee": platform_fee,
+            "tax_amount": tax_amount,
+            "consultation_amount": consultation,
+            "withholding_tax": withholding,
+            "doctor_net": doctor_net,
+            "refunded_amount": refunded_amount,
+            "talk2doc_net": talk2doc_net,
             "mode": p.mode,
             "payment_method": payment_method,
             "status": p.status,
@@ -584,8 +622,13 @@ def list_transaction_fee_logs(request):
         })
 
     return {
-        "total_gross_volume": total_gross,
-        "total_transfer_fees": total_fees,
+        "total_gross_volume": totals["gross"],
+        "total_transfer_fees": totals["transfer"],
+        "total_platform_fees": totals["platform"],
+        "total_tax": totals["tax"],
+        "total_withholding": totals["withholding"],
+        "total_doctor_net": totals["doctor_net"],
+        "total_talk2doc_net": totals["talk2doc_net"],
         "transaction_count": len([l for l in logs if l["status"] != Payment.Status.REFUNDED]),
         "currency": "PHP",
         "logs": logs,
@@ -663,13 +706,24 @@ def _earnings_summary_for(doctor):
         held=Sum("net_amount", filter=Q(status=DoctorEarning.Status.HELD)),
         pending=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PENDING)),
         paid=Sum("net_amount", filter=Q(status=DoctorEarning.Status.PAID)),
+        gross=Sum("gross_amount"),
+        platform_fee=Sum("platform_fee"),
+        transfer_fee=Sum("transfer_fee"),
+        withholding_tax=Sum("withholding_tax"),
         count=Count("id"),
     )
-    held = totals["held"] or Decimal("0.00")
-    pending = totals["pending"] or Decimal("0.00")
-    paid = totals["paid"] or Decimal("0.00")
+    # SQLite's SUM drops the decimal places; put them back.
+    totals = {key: Decimal(value or 0).quantize(Decimal("0.01")) if key != "count" else value
+              for key, value in totals.items()}
+    held, pending, paid = totals["held"], totals["pending"], totals["paid"]
     currency = rows.values_list("currency", flat=True).first() or "PHP"
     return {
+        # Consultation fees before deductions; total_earned is what's left
+        # after the fees the doctor bears and the withholding tax.
+        "total_gross": totals["gross"],
+        "platform_fee": totals["platform_fee"],
+        "transfer_fee": totals["transfer_fee"],
+        "withholding_tax": totals["withholding_tax"],
         "total_earned": held + pending + paid,
         "on_hold": held,
         "pending_payout": pending,
@@ -712,7 +766,14 @@ def payouts_owed(request):
     rows = (
         _payable_earnings()
         .values("doctor", "currency")
-        .annotate(total_owed=Sum("net_amount"), pending_count=Count("id"))
+        .annotate(
+            total_owed=Sum("net_amount"),
+            gross_amount=Sum("gross_amount"),
+            platform_fee=Sum("platform_fee"),
+            transfer_fee=Sum("transfer_fee"),
+            withholding_tax=Sum("withholding_tax"),
+            pending_count=Count("id"),
+        )
     )
     out = []
     for r in rows:
@@ -725,6 +786,10 @@ def payouts_owed(request):
             "profile_picture": doctor.user.profile_picture.url if (doctor.user and doctor.user.profile_picture) else None,
             "pending_count": r["pending_count"],
             "total_owed": r["total_owed"],
+            "gross_amount": r["gross_amount"],
+            "platform_fee": r["platform_fee"],
+            "transfer_fee": r["transfer_fee"],
+            "withholding_tax": r["withholding_tax"],
             "currency": r["currency"],
             "has_payout_detail": bool(detail),
             "payout_method": detail.get_method_display() if detail else None,

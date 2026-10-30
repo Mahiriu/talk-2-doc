@@ -83,12 +83,6 @@ function formatMoney(amount, currency = "PHP") {
   return `${symbol}${Number(amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-// Platform/transfer fee cells. The API doesn't report most of these yet (no
-// rate has been set), so a missing value shows as a dash rather than ₱0.00.
-function formatFeeAmount(amount, currency) {
-  return amount == null ? "—" : formatMoney(amount, currency);
-}
-
 // Date with the time on a second, smaller line — keeps the column narrow so
 // the wide fee tables fit without scrolling sideways.
 function DateTimeCell({ iso }) {
@@ -504,7 +498,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
         ) : (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <EarningsStatTile label="Total Earned" value={formatMoney(detail.total_earned, detail.currency)} accent={Colors.blue} />
+              <EarningsStatTile label="Total Earned (net)" value={formatMoney(detail.total_earned, detail.currency)} accent={Colors.blue} subtext={`${formatMoney(detail.total_gross, detail.currency)} gross less ${formatMoney(detail.withholding_tax, detail.currency)} withholding`} />
               <EarningsStatTile label="On Hold" value={formatMoney(detail.on_hold, detail.currency)} accent="#475569" />
               <EarningsStatTile label="Available for Payout" value={formatMoney(detail.pending_payout, detail.currency)} accent="#b45309" />
               <EarningsStatTile label="Paid Out" value={formatMoney(detail.paid_out, detail.currency)} accent="#16a34a" />
@@ -598,13 +592,14 @@ function DoctorEarningsModal({ doctorId, onClose }) {
               Recent Earnings
             </h3>
             <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-              <table className="w-full min-w-[620px] text-left text-sm">
+              <table className="w-full min-w-[720px] text-left text-sm">
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                     <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
-                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Amount</th>
-                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Gross</th>
+                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Fees deducted</th>
+                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Withholding</th>
+                    <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Net</th>
                     <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
                   </tr>
                 </thead>
@@ -619,10 +614,13 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                           {formatMoney(e.gross_amount ?? e.amount ?? e.net_amount, e.currency)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
-                          {formatFeeAmount(e.platform_fee, e.currency)}
+                          {formatMoney(Number(e.platform_fee || 0) + Number(e.transfer_fee || 0), e.currency)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
-                          {formatFeeAmount(e.transfer_fee, e.currency)}
+                          {formatMoney(e.withholding_tax, e.currency)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-emerald-700">
+                          {formatMoney(e.net_amount, e.currency)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
                           <span
@@ -637,7 +635,7 @@ function DoctorEarningsModal({ doctorId, onClose }) {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
+                      <td colSpan={6} className="py-8 text-center text-sm" style={{ color: Colors.textMute }}>
                         No completed consultations yet.
                       </td>
                     </tr>
@@ -743,7 +741,6 @@ export default function AdminEarnings() {
       .catch(() => {});
   };
 
-  const grandTotal = rows.reduce((sum, r) => sum + Number(r.total_earned || 0), 0);
   const currency = rows[0]?.currency || feeSummary?.currency || "PHP";
 
   // Paginated Doctors (5 items per page)
@@ -796,39 +793,53 @@ export default function AdminEarnings() {
 
         <h1 className="text-xl font-bold sm:text-2xl">Overall Earnings & Platform Fees</h1>
         <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-          Earnings gained by every verified doctor as soon as a patient's payment succeeds. Unpaid or failed payments never
-          count. Review total platform earnings, doctor disbursements, and the payment rail transfer fees absorbed by Talk2Doc.
+          Where every successful patient payment goes: the doctor's net earning, the VAT and withholding tax owed to the
+          BIR, the payment gateway's transfer fee, and what Talk2Doc keeps. Unpaid or failed payments never count.
         </p>
 
         {/* Top Summary Cards */}
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <EarningsStatTile
-            label="Total Platform Earnings (undeducted)"
-            value={formatMoney(grandTotal, currency)}
+            label="Total Collected from Patients"
+            value={formatMoney(feeSummary?.total_gross_volume || 0, currency)}
             accent={Colors.blue}
-            subtext="100% credited to doctors without deductions"
+            subtext={`${feeSummary?.transaction_count || 0} paid consultation${feeSummary?.transaction_count === 1 ? "" : "s"}, refunds excluded`}
             icon={Banknote}
           />
           <EarningsStatTile
+            label="Doctors' Net Earnings"
+            value={formatMoney(feeSummary?.total_doctor_net || 0, currency)}
+            accent={Colors.green}
+            subtext="Consultation fees less withholding tax"
+            icon={Receipt}
+          />
+          <EarningsStatTile
             label="Platform Fees"
-            value={formatFeeAmount(feeSummary?.total_platform_fees, currency)}
+            value={formatMoney(feeSummary?.total_platform_fees || 0, currency)}
             accent={Colors.blue}
-            subtext="Platform fee rate not set yet"
+            subtext="Paid by patients, VAT included"
             icon={Landmark}
           />
           <EarningsStatTile
-            label="Platform Payment Transfer Fees"
+            label="Taxes to Remit to BIR"
+            value={formatMoney(Number(feeSummary?.total_tax || 0) + Number(feeSummary?.total_withholding || 0), currency)}
+            accent={Colors.amber}
+            subtext={`VAT ${formatMoney(feeSummary?.total_tax || 0, currency)} · Withholding ${formatMoney(feeSummary?.total_withholding || 0, currency)}`}
+            icon={Landmark}
+          />
+          <EarningsStatTile
+            label="Transfer Fees Absorbed"
             value={formatMoney(feeSummary?.total_transfer_fees || 0, currency)}
             accent={Colors.amber}
-            subtext="Transfer fee rate not set yet (saved per payment once set)"
+            subtext="Payment gateway fees paid by Talk2Doc, refunded payments included"
             icon={CreditCard}
           />
           <EarningsStatTile
-            label="Total Paid Transfers"
-            value={`${feeSummary?.transaction_count || 0} Transfers`}
+            label="Talk2Doc Net"
+            value={formatMoney(feeSummary?.total_talk2doc_net || 0, currency)}
             accent={Colors.green}
-            subtext="Successful payments with absorbed fees"
-            icon={Receipt}
+            subtext="Platform fees less VAT and transfer fees"
+            icon={Banknote}
           />
         </div>
 
@@ -850,9 +861,9 @@ export default function AdminEarnings() {
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Specialization</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Total earned</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Gross fees</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Withholding tax</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Net earned</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
               </thead>
@@ -891,14 +902,14 @@ export default function AdminEarnings() {
                       <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
                         {r.appointment_count} consult{r.appointment_count === 1 ? "" : "s"}
                       </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(r.total_gross, r.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(r.withholding_tax, r.currency)}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-4 font-semibold text-emerald-700">
                         {formatMoney(r.total_earned, r.currency)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
-                        {formatFeeAmount(r.platform_fee, r.currency)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
-                        {formatFeeAmount(r.transfer_fee, r.currency)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-right">
                         <button
@@ -975,9 +986,9 @@ export default function AdminEarnings() {
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultations</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Current Balance</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Gross fees</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Withholding tax</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Net payable</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment Method</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium text-right" style={{ color: Colors.textMute }}>Action</th>
                 </tr>
@@ -1018,14 +1029,14 @@ export default function AdminEarnings() {
                       <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
                         {doc.pending_count} consult{doc.pending_count === 1 ? "" : "s"}
                       </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(doc.gross_amount, doc.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(doc.withholding_tax, doc.currency)}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-4 font-semibold text-emerald-700">
                         {formatMoney(doc.total_owed, doc.currency)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
-                        {formatFeeAmount(doc.platform_fee, doc.currency)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
-                        {formatFeeAmount(doc.transfer_fee, doc.currency)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4">
                         {doc.payout_method ? (
@@ -1073,10 +1084,10 @@ export default function AdminEarnings() {
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold sm:text-lg" style={{ color: Colors.textDark }}>
-                Platform Payment Transfer Fee Logs
+                Payment Transaction Logs
               </h2>
               <p className="mt-0.5 text-xs sm:text-sm" style={{ color: Colors.textMute }}>
-                Real-time log of every patient transfer and the payment gateway fees paid by the platform.
+                Every patient payment split into the doctor's share, taxes, the gateway's transfer fee and what Talk2Doc keeps.
               </p>
             </div>
           </div>
@@ -1117,15 +1128,20 @@ export default function AdminEarnings() {
 
           {/* Table Card */}
           <div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-            <table className="w-full min-w-[880px] text-left text-sm">
+            <table className="w-full min-w-[1280px] text-left text-sm">
               <thead>
                 <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Patient</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Date &amp; time</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Payment method</th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultation fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Total paid</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Consultation</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Platform fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>VAT</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Transfer fee</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Withholding</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor net</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Talk2Doc net</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Doctor</th>
                   <th className="whitespace-nowrap px-4 py-3.5 font-medium" style={{ color: Colors.textMute }}>Status</th>
                 </tr>
@@ -1133,13 +1149,13 @@ export default function AdminEarnings() {
               <tbody>
                 {logsLoading ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
-                      Loading transfer fee logs…
+                    <td colSpan={13} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                      Loading payment logs…
                     </td>
                   </tr>
                 ) : logsError ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-sm" style={{ color: Colors.danger }}>
+                    <td colSpan={13} className="py-12 text-center text-sm" style={{ color: Colors.danger }}>
                       {logsError}
                     </td>
                   </tr>
@@ -1160,10 +1176,29 @@ export default function AdminEarnings() {
                         {formatMoney(log.amount, log.currency)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-slate-600">
-                        {formatFeeAmount(log.platform_fee, log.currency)}
+                        {formatMoney(log.consultation_amount, log.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(log.platform_fee, log.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(log.tax_amount, log.currency)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-semibold text-amber-700">
                         {formatMoney(log.transfer_fee, log.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(log.withholding_tax, log.currency)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-slate-600">
+                        {formatMoney(log.doctor_net, log.currency)}
+                      </td>
+                      <td
+                        className="whitespace-nowrap px-4 py-4 font-semibold"
+                        style={{ color: Number(log.talk2doc_net) < 0 ? Colors.danger : "#047857" }}
+                        title={Number(log.refunded_amount) ? `Refunded ${formatMoney(log.refunded_amount, log.currency)}` : undefined}
+                      >
+                        {formatMoney(log.talk2doc_net, log.currency)}
                       </td>
                       <td className="px-4 py-4" style={{ color: Colors.textDark }}>
                         Dr. {log.doctor_name}
@@ -1184,8 +1219,8 @@ export default function AdminEarnings() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
-                      No transfer fee logs found.
+                    <td colSpan={13} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
+                      No payment logs found.
                     </td>
                   </tr>
                 )}

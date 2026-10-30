@@ -1213,8 +1213,9 @@ class PatientConcernTests(TestCase):
         self.assertTrue(data["consultation_type"].endswith("…"))
         self.assertIn("Fever & cough <38C>", data["consultation_type"])  # plain text for the invoice page
 
+        # The proof of payment doesn't print the concern at all.
         email = generate_invoice_html(data)
-        self.assertIn("Fever &amp; cough &lt;38C&gt;", email)
+        self.assertNotIn("Fever", email)
         self.assertNotIn("<38C>", email)
 
         # Tag-like text ("<b>severe") used to crash ReportLab's Paragraph.

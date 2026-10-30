@@ -301,6 +301,61 @@ class FeeTests(PaymentTestBase):
         # A full refund returns everything the patient paid.
         self.assertEqual(refund_amount_for(payment), Decimal("550.00"))
 
+        # Admin dashboard: where the P550 went.
+        summary = self.client.get("/api/payments/transaction-fee-logs", **_auth(self.staff)).json()
+        log = next(l for l in summary["logs"] if l["appointment_id"] == appointment.id)
+        self.assertEqual(log["amount"], "550.00")
+        self.assertEqual(log["consultation_amount"], "500.00")
+        self.assertEqual(log["platform_fee"], "50.00")
+        self.assertEqual(log["tax_amount"], "5.36")
+        self.assertEqual(log["transfer_fee"], "8.25")
+        self.assertEqual(log["withholding_tax"], "2.50")
+        self.assertEqual(log["doctor_net"], "497.50")
+        self.assertEqual(log["talk2doc_net"], "36.39")
+        self.assertEqual(summary["total_talk2doc_net"], "36.39")
+        self.assertEqual(summary["total_withholding"], "2.50")
+        self.assertEqual(summary["total_tax"], "5.36")
+
+        # Doctor and admin earnings totals show the gross and the withholding.
+        mine = self.client.get("/api/payments/earnings/summary", **_auth(self.doctor.user)).json()
+        self.assertEqual(mine["total_gross"], "500.00")
+        self.assertEqual(mine["withholding_tax"], "2.50")
+        self.assertEqual(mine["total_earned"], "497.50")
+
+        # A full refund costs Talk2Doc the gateway's fee and nothing else.
+        appointment.status = Appointment.Status.CANCELLED
+        appointment.save(update_fields=["status"])
+        open_refund(appointment, reason="Doctor cancelled", reason_code=Code.DOCTOR_CANCELLED, cancelled_by="doctor")
+        summary = self.client.get("/api/payments/transaction-fee-logs", **_auth(self.staff)).json()
+        log = next(l for l in summary["logs"] if l["appointment_id"] == appointment.id)
+        self.assertEqual(log["refunded_amount"], "550.00")
+        self.assertEqual(log["talk2doc_net"], "-8.25")
+        self.assertEqual(summary["total_withholding"], "0.00")
+        self.assertEqual(summary["total_transfer_fees"], "8.25")
+
+    def test_recalculate_fees_updates_past_test_payments(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        old = self.make_appointment(fee=500)  # paid before any rate was set
+        live = self.make_appointment(fee=500, mode="live")
+        with override_settings(PLATFORM_FEE_RATE=Decimal("10"), PLATFORM_FEE_PAID_BY="patient",
+                               TRANSFER_FEE_RATE=Decimal("1.5"), TRANSFER_FEE_PAID_BY="platform",
+                               TAX_RATE=Decimal("12"), TAX_BASE="platform_fee", TAX_PRICING="inclusive",
+                               WITHHOLDING_TAX_RATE=Decimal("0.5")):
+            call_command("recalculate_fees", stdout=StringIO())
+            self.assertEqual(old.payments.get().total_amount, Decimal("500.00"))  # preview changes nothing
+
+            call_command("recalculate_fees", "--apply", stdout=StringIO())
+
+        payment = old.payments.get()
+        self.assertEqual(payment.total_amount, Decimal("550.00"))
+        self.assertEqual(payment.transfer_fee_amount, Decimal("8.25"))
+        self.assertEqual(self.earning(old).withholding_tax, Decimal("2.50"))
+        self.assertEqual(self.earning(old).net_amount, Decimal("497.50"))
+        # Live payments keep what was actually charged.
+        self.assertEqual(live.payments.get().total_amount, Decimal("500.00"))
+
     def test_fee_quote_and_config_endpoints(self):
         rate = ConsultationRate.objects.create(doctor=self.doctor, label="Checkup", rate_amount=800, duration_minutes=30)
         resp = self.client.get(f"/api/payments/fee-quote?consultation_rate_id={rate.id}", **_auth(self.patient.user))
