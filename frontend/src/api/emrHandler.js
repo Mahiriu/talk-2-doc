@@ -52,6 +52,16 @@ export const getEmr = async (emrId) => {
 };
 
 // PATCH an EMR (diagnosis / notes / etc. are all optional/partial).
+// GET everything the PDF copy of a signed record shows, read fresh (doctor only).
+export const getEmrExport = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}/export`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 export const updateEmr = async (emrId, changes) => {
   try {
     const { data } = await api.patch(`/medical-records/emr/${emrId}`, changes);

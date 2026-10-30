@@ -478,6 +478,48 @@ class ReferralOutSchema(Schema):
         return obj.emr.signed_at
 
 
+# The doctor's PDF copy of a signed record (GET /emr/{id}/export).
+class EmrExportVisitSchema(Schema):
+    id: int
+    visit_date: date | None
+    title: str
+    diagnosis: str
+    medicines: list[str]
+
+    @staticmethod
+    def resolve_visit_date(obj):
+        if obj.visit_date:
+            return obj.visit_date
+        return obj.appointment.schedule_date if obj.appointment_id else obj.signed_at.date()
+
+    @staticmethod
+    def resolve_title(obj):
+        return obj.name or (obj.appointment.consultation_type if obj.appointment_id else "")
+
+    @staticmethod
+    def resolve_medicines(obj):
+        return [
+            " ".join(part for part in (rx.medication_name, rx.dosage) if part)
+            for rx in obj.prescriptions.all()
+            if rx.voided_at is None
+        ]
+
+
+class EmrExportOutSchema(Schema):
+    emr: EmrOutSchema
+    visit_date: date | None
+    consultation_type: str
+    doctor_specialization: str
+    doctor_facility: str
+    prescriptions: list[PrescriptionOutSchema]
+    lab_requests: list[LabRequestOutSchema]
+    referrals: list[ReferralOutSchema]
+    revisions: list[EmrRevisionOutSchema]
+    health_history: PatientHealthHistoryOutSchema | None
+    other_visits: list[EmrExportVisitSchema]
+    generated_at: datetime
+
+
 # Patients (doctor's own patient list / detail)
 class PatientListOutSchema(Schema):
     id: int

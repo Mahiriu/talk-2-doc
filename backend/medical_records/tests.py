@@ -825,3 +825,99 @@ class PrescriptionTemplateTests(TestCase):
         resp = self._api("post", f"/emr/{self.emr.id}/prescriptions/from-template", {"items": [self._item()]})
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertIsNotNone(Emr.objects.get(id=self.emr.id).amended_at)
+
+
+class EmrExportTests(TestCase):
+    """GET /emr/{id}/export: what the doctor's PDF copy of a signed record shows."""
+
+    def setUp(self):
+        from django.utils import timezone
+        from core.encryption import encrypt_value
+
+        self.doctor_user = User.objects.create_user(
+            username="xdoc", email="xdoc@test.com", password="x", first_name="Ada", last_name="Lovelace", role=User.Role.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True, specialization="Cardiology, Internal Medicine")
+        self.patient_user = User.objects.create_user(
+            username="xpat", email="xpat@test.com", password="x", first_name="Grace", last_name="Hopper", role=User.Role.PATIENT,
+        )
+        self.patient = Patient.objects.create(user=self.patient_user)
+        self.emr = Emr.objects.create(
+            doctor=self.doctor, patient=self.patient, name="Follow-up", visit_date=date(2026, 10, 20), diagnosis="Hypertension",
+            notes=encrypt_value("Secret clinical note"), allergies="Penicillin", signed_at=timezone.now(), signed_by_name="Dr. Ada Lovelace",
+        )
+        self.emr.prescriptions.create(medication_name="Amlodipine", dosage="5 mg", frequency="Once a day", duration="30 days")
+        self.emr.prescriptions.create(
+            medication_name="Losartan", dosage="50 mg", frequency="Once a day", duration="30 days",
+            voided_at=timezone.now(), void_reason="Wrong medicine",
+        )
+        self.url = f"/api/medical-records/emr/{self.emr.id}/export"
+
+    def _get(self, user=None, url=None):
+        return self.client.get(url or self.url, **_auth_header(user or self.doctor_user))
+
+    def test_returns_the_full_record(self):
+        resp = self._get()
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        self.assertEqual(data["emr"]["diagnosis"], "Hypertension")
+        self.assertEqual(data["emr"]["notes"], "Secret clinical note")
+        self.assertEqual(data["visit_date"], "2026-10-20")
+        self.assertEqual(data["doctor_specialization"], "Cardiology")
+        # Voided items stay on a signed record, marked as voided.
+        self.assertEqual([(p["medication_name"], bool(p["voided_at"])) for p in data["prescriptions"]],
+                         [("Amlodipine", False), ("Losartan", True)])
+
+    def test_health_history_is_current_not_a_copy_from_signing(self):
+        from medical_records.models import PatientHealthHistory
+
+        PatientHealthHistory.objects.create(patient=self.patient, doctor=self.doctor, allergies="Penicillin")
+        self.assertEqual(self._get().json()["health_history"]["allergies"], "Penicillin")
+        PatientHealthHistory.objects.filter(patient=self.patient).update(allergies="Penicillin, Sulfa")
+        data = self._get().json()
+        self.assertEqual(data["health_history"]["allergies"], "Penicillin, Sulfa")
+        self.assertEqual(data["emr"]["allergies"], "Penicillin")
+
+    def test_other_visits_are_this_doctors_signed_ones_only(self):
+        from django.utils import timezone
+
+        earlier = Emr.objects.create(doctor=self.doctor, patient=self.patient, visit_date=date(2026, 1, 5), diagnosis="Flu", signed_at=timezone.now())
+        earlier.prescriptions.create(medication_name="Paracetamol", dosage="500 mg", frequency="As needed", duration="3 days")
+        earlier.prescriptions.create(medication_name="Voided", dosage="1", frequency="x", duration="1", voided_at=timezone.now())
+        later = Emr.objects.create(doctor=self.doctor, patient=self.patient, visit_date=date(2026, 10, 25), diagnosis="Check", signed_at=timezone.now())
+        Emr.objects.create(doctor=self.doctor, patient=self.patient, visit_date=date(2026, 10, 26), diagnosis="Draft")
+        other_user = User.objects.create_user(username="xdoc2", email="xdoc2@test.com", password="x", role=User.Role.DOCTOR)
+        other = Doctor.objects.create(user=other_user, verification_status=True)
+        Emr.objects.create(doctor=other, patient=self.patient, visit_date=date(2026, 10, 27), diagnosis="Elsewhere", signed_at=timezone.now())
+
+        visits = self._get().json()["other_visits"]
+        self.assertEqual([v["id"] for v in visits], [later.id, earlier.id])
+        self.assertEqual(visits[1]["medicines"], ["Paracetamol 500 mg"])
+
+    def test_includes_amendments_and_reflects_them(self):
+        resp = self.client.post(
+            f"/api/medical-records/emr/{self.emr.id}/amendments",
+            data=json.dumps({"diagnosis": "Stage 2 hypertension", "reason": "Lab results came back"}),
+            content_type="application/json", **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = self._get().json()
+        self.assertEqual(data["emr"]["diagnosis"], "Stage 2 hypertension")
+        self.assertEqual([(r["kind"], r["reason"]) for r in data["revisions"]], [("amended", "Lab results came back")])
+
+    def test_only_signed_records(self):
+        Emr.objects.filter(id=self.emr.id).update(signed_at=None)
+        resp = self._get()
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Sign this record", resp.json()["detail"])
+
+    def test_only_the_records_doctor(self):
+        self.assertEqual(self._get(user=self.patient_user).status_code, 403)
+        other_user = User.objects.create_user(username="xdoc3", email="xdoc3@test.com", password="x", role=User.Role.DOCTOR)
+        Doctor.objects.create(user=other_user, verification_status=True)
+        self.assertEqual(self._get(user=other_user).status_code, 404)
+
+    def test_download_is_logged(self):
+        self._get()
+        log = ActivityLog.objects.filter(user=self.doctor_user, action=ActivityLog.Action.VIEWED_MEDICAL_RECORD).latest("id")
+        self.assertIn(f"Downloaded medical record #{self.emr.id}", log.details)

@@ -29,6 +29,7 @@ from .schemas import (
     ReferralCreateSchema, ReferralOutSchema,
     PatientListOutSchema, PatientDetailOutSchema,
     PatientHealthHistoryInSchema, PatientHealthHistoryOutSchema,
+    EmrExportOutSchema, EmrExportVisitSchema,
     _age_from_dob,
 )
 from core.encryption import decrypt_value, encrypt_value
@@ -279,36 +280,41 @@ def get_patient_health_history(request, doctor_id: int | None = None, patient_id
             raise HttpError(404, "Doctor profile not found")
         if not patient_id:
             raise HttpError(400, "patient_id is required")
-
-        history = PatientHealthHistory.objects.filter(doctor=doctor, patient_id=patient_id).first()
-        if history:
-            return history
-
-        fallback = PatientHealthHistory.objects.filter(patient_id=patient_id).order_by("-updated_at").first()
-        if fallback:
-            return fallback
-
-        latest_emr = Emr.objects.filter(patient_id=patient_id, doctor=doctor).order_by("-created_at").first()
-        if latest_emr:
-            history, _ = PatientHealthHistory.objects.get_or_create(
-                patient_id=patient_id,
-                doctor=doctor,
-                defaults={
-                    "pharmacy": latest_emr.pharmacy,
-                    "room": latest_emr.room,
-                    "is_pregnant": latest_emr.is_pregnant,
-                    "is_breastfeeding": latest_emr.is_breastfeeding,
-                    "lmp": latest_emr.lmp,
-                    "allergies": latest_emr.allergies,
-                    "nkda": latest_emr.nkda,
-                    "past_medical_surgical": latest_emr.past_medical_surgical,
-                    "social_history": latest_emr.social_history,
-                },
-            )
-            return history
-        return None
+        return _history_for_doctor(doctor, patient_id)
 
     raise HttpError(403, "Not authorized")
+
+
+def _history_for_doctor(doctor, patient_id):
+    """The patient's health history as this doctor sees it: their own copy, or
+    else the most recently updated one, or else started from their latest record."""
+    history = PatientHealthHistory.objects.filter(doctor=doctor, patient_id=patient_id).first()
+    if history:
+        return history
+
+    fallback = PatientHealthHistory.objects.filter(patient_id=patient_id).order_by("-updated_at").first()
+    if fallback:
+        return fallback
+
+    latest_emr = Emr.objects.filter(patient_id=patient_id, doctor=doctor).order_by("-created_at").first()
+    if latest_emr:
+        history, _ = PatientHealthHistory.objects.get_or_create(
+            patient_id=patient_id,
+            doctor=doctor,
+            defaults={
+                "pharmacy": latest_emr.pharmacy,
+                "room": latest_emr.room,
+                "is_pregnant": latest_emr.is_pregnant,
+                "is_breastfeeding": latest_emr.is_breastfeeding,
+                "lmp": latest_emr.lmp,
+                "allergies": latest_emr.allergies,
+                "nkda": latest_emr.nkda,
+                "past_medical_surgical": latest_emr.past_medical_surgical,
+                "social_history": latest_emr.social_history,
+            },
+        )
+        return history
+    return None
 
 
 @router.post("/patient-health-history", response=PatientHealthHistoryOutSchema)
@@ -483,6 +489,47 @@ def get_emr(request, id: int):
             f"Viewed medical record #{emr.id} from {doctor_name}".strip(),
         )
     return emr
+
+
+@router.get("/emr/{id}/export", response=EmrExportOutSchema)
+def export_emr(request, id: int):
+    """Everything the doctor's PDF copy of a signed record shows, read fresh at
+    download time: the record and all its items (voided ones too, as they stay
+    on a signed record), plus the patient's current health history."""
+    doctor = _require_doctor(request)
+    emr = Emr.objects.select_related("appointment", "doctor__user", "patient__user").filter(id=id, doctor=doctor).first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+    if not emr.signed_at:
+        raise HttpError(400, "Sign this record before downloading it.")
+
+    other_visits = (
+        Emr.objects.filter(doctor=doctor, patient=emr.patient, signed_at__isnull=False)
+        .exclude(id=emr.id)
+        .select_related("appointment")
+        .prefetch_related("prescriptions")
+    )
+    patient_name = emr.patient.user.get_full_name() or emr.patient.user.email
+    log_activity(
+        request.user,
+        ActivityLog.Action.VIEWED_MEDICAL_RECORD,
+        f"Downloaded medical record #{emr.id} for {patient_name}".strip(),
+    )
+    return {
+        "emr": emr,
+        "visit_date": emr.visit_date or (emr.appointment.schedule_date if emr.appointment_id else None),
+        "consultation_type": emr.appointment.consultation_type if emr.appointment_id else "",
+        "doctor_specialization": (doctor.specialization or "").split(",")[0].strip(),
+        "doctor_facility": emr.facility or doctor.hospital_name or "Talk2Doc teleconsultation",
+        "prescriptions": emr.prescriptions.select_related("emr__doctor__user").order_by("created_at", "id"),
+        "lab_requests": emr.lab_requests.select_related(*_LAB_REQUEST_RELATED).order_by("created_at", "id"),
+        "referrals": emr.referrals.select_related(*_REFERRAL_RELATED).order_by("created_at", "id"),
+        "revisions": emr.revisions.filter(kind__in=[EmrRevision.Kind.AMENDED, EmrRevision.Kind.VOIDED]),
+        "health_history": _history_for_doctor(doctor, emr.patient_id),
+        "other_visits": sorted(other_visits, key=EmrExportVisitSchema.resolve_visit_date, reverse=True),
+        "generated_at": timezone.now(),
+    }
+
 
 @router.patch("/emr/{id}", response=EmrOutSchema)
 def update_emr(request, id: int, data: EmrUpdateSchema):

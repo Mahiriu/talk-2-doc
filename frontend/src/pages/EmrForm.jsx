@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import SignatureCanvas from "react-signature-canvas";
 import {
-  ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send, History, Lock, Ban, FilePen, ClipboardList, BookmarkPlus,
+  ArrowLeft, Loader2, Save, PenLine, Upload, X, RotateCcw, Plus, Trash2, FlaskConical, Send, History, Lock, Ban, FilePen, ClipboardList, BookmarkPlus, Download,
 } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
@@ -10,6 +10,7 @@ import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
 import { getMyDoctorProfile } from "../api/doctorProfileHandler";
 import {
   getEmr,
+  getEmrExport,
   createEmr,
   updateEmr,
   amendEmr,
@@ -32,6 +33,7 @@ import DatePicker from "../components/DatePicker";
 import LabRequestModal from "../components/LabRequestModal";
 import ReferralModal from "../components/ReferralModal";
 import { hasAiScribeContent } from "../utils/aiScribe";
+import { downloadMedicalRecordPdf } from "../utils/medicalRecordPdf";
 import { LAB_TESTS } from "../constants/labTests";
 import { EMPTY_ROS, toRos } from "../constants/reviewOfSystems";
 import ReviewOfSystemsChecklist from "../components/ReviewOfSystemsChecklist";
@@ -562,6 +564,8 @@ export default function EmrForm() {
   const [amendError, setAmendError] = useState("");
   const [amendSaving, setAmendSaving] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [voidTarget, setVoidTarget] = useState(null);
   const [historyChanges, setHistoryChanges] = useState([]);
 
@@ -975,6 +979,19 @@ export default function EmrForm() {
   const isSigned = !!emr?.signed_at;
   const locked = isSigned && !amending;
 
+  // Fetched at the moment of the click, so the copy can't be out of date.
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      await downloadMedicalRecordPdf(await getEmrExport(emr.id));
+    } catch (err) {
+      setDownloadError(err.message || "Couldn't create the PDF. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   // Diagnosis and at least one prescription are the only required inputs —
   // everything else on the form may stay blank — but they're only enforced
   // at sign time, since prescriptions can't be added until the draft exists.
@@ -1013,8 +1030,27 @@ export default function EmrForm() {
                 Signed
               </span>
             )}
+            {locked && (
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={downloading}
+                title="Download this record and the patient's health history as a PDF"
+                className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+                style={{ background: Colors.green }}
+              >
+                {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                {downloading ? "Preparing…" : "Download PDF"}
+              </button>
+            )}
           </div>
         </div>
+
+        {downloadError && (
+          <div role="alert" className="mb-4 rounded-xl px-4 py-3 text-sm" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: Colors.danger }}>
+            {downloadError}
+          </div>
+        )}
 
         {isSigned && (
           <div
