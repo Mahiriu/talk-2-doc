@@ -101,13 +101,14 @@ class CallTokenEndpointTests(TestCase):
         data = resp.json()
         self.assertEqual(data["room_name"], SESSION_NAME)
         self.assertEqual(data["livekit_url"], settings.LIVEKIT_URL)
-        self.assertEqual(data["identity"], "Ada Lovelace")
+        self.assertEqual(data["identity"], f"user-{self.doctor_user.id}")
         self.assertTrue(data["is_owner"])
         self.assertTrue(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
 
         claims = _decode(data["token"])
         self.assertEqual(claims["iss"], settings.LIVEKIT_API_KEY)
-        self.assertEqual(claims["sub"], "Ada Lovelace")
+        self.assertEqual(claims["sub"], f"user-{self.doctor_user.id}")
+        self.assertEqual(claims["name"], "Ada Lovelace")
         self.assertEqual(claims["video"]["room"], SESSION_NAME)
         self.assertTrue(claims["video"]["roomJoin"])
         self.assertTrue(claims["video"]["roomAdmin"])
@@ -209,6 +210,17 @@ class CallTokenEndpointTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(TelehealthRoom.objects.filter(appointment=self.appointment).exists())
+
+
+    def test_doctor_and_patient_with_the_same_name_get_different_identities(self):
+        # LiveKit disconnects a participant when the same identity connects
+        # again, so sharing a name must not mean sharing an identity.
+        User.objects.filter(pk=self.patient_user.pk).update(first_name="Ada", last_name="Lovelace")
+        url = f"/api/telehealth/appointments/{self.appointment.id}/token"
+        doctor = _decode(self.client.post(url, **_auth_header(self.doctor_user)).json()["token"])
+        patient = _decode(self.client.post(url, **_auth_header(self.patient_user)).json()["token"])
+        self.assertNotEqual(doctor["sub"], patient["sub"])
+        self.assertEqual(doctor["name"], patient["name"])
 
 
 class ScribeEndpointTests(TestCase):

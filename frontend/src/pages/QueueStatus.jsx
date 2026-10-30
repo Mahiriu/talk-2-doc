@@ -235,7 +235,7 @@ export default function QueueStatus() {
             <h2 className="text-xl font-semibold text-slate-900">It&apos;s your turn</h2>
             <p className="mt-1 text-sm text-slate-500">{entry.doctor_name} is ready for you.</p>
             <CountdownRing seconds={secondsLeft ?? 0} total={(entry.call_join_minutes || 5) * 60} />
-            <button type="button" onClick={() => navigate(`/room/${entry.id}`)} className={PRIMARY}>
+            <button type="button" onClick={() => navigate(`/room/${entry.id}`, { state: { autoJoin: true } })} className={PRIMARY}>
               Join now
             </button>
             <p className="mt-3 text-xs text-slate-500">Join before the timer ends to keep your place.</p>

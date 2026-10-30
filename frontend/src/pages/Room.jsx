@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useLocation, Link } from "react-router-dom";
+import { useParams, useLocation, useNavigate, Link } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet, markPatientNoShow, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, sendAttachment, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { resolveMediaUrl } from "../api/axios";
+import { stableMediaUrl } from "../api/axios";
 import WaitingRoom from "../components/WaitingRoom";
 import Navbar from "../components/Navbar";
 
@@ -44,7 +44,15 @@ export default function Room() {
   useRoleGuard(["patient", "doctor"]);
   const { appointmentId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const user = getCurrentUser();
+
+  // Used once: taken off the history entry, so coming back to this page later
+  // (browser Back, a reload) doesn't put anyone into the call unasked.
+  const [autoJoin] = useState(() => Boolean(location.state?.autoJoin));
+  useEffect(() => {
+    if (location.state?.autoJoin) navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
 
   const prefetched = location.state?.appointment ?? null;
   const [appointment, setAppointment] = useState(prefetched);
@@ -171,13 +179,15 @@ export default function Room() {
     : appointment.doctor_name || (appointment.doctor_first_name ? `${appointment.doctor_first_name} ${appointment.doctor_last_name || ""}`.trim() : "Doctor");
   const myName = user ? `${user.first_name || ""} ${user.last_name || ""}`.trim() : "You";
   
-  const myPhotoRaw = user?.profile_picture || (amDoctor ? appointment.doctor_profile_picture : appointment.patient_profile_picture);
-  const myPhoto = myPhotoRaw ? resolveMediaUrl(myPhotoRaw) : null;
+  // The appointment's link comes first: it's fresh from the server, while the
+  // copy in the saved user was signed at login and expires.
+  const myPhotoRaw = (amDoctor ? appointment.doctor_profile_picture : appointment.patient_profile_picture) || user?.profile_picture;
+  const myPhoto = stableMediaUrl(myPhotoRaw);
 
   const otherPhotoRaw = amDoctor
     ? (appointment.patient_profile_picture || thread?.other_participant?.profile_picture)
     : (appointment.doctor_profile_picture || thread?.other_participant?.profile_picture);
-  const otherPhoto = otherPhotoRaw ? resolveMediaUrl(otherPhotoRaw) : null;
+  const otherPhoto = stableMediaUrl(otherPhotoRaw);
   // Activity status of the person on the other side of this room. Rides along
   // on the appointment poll above, so it stays current with no extra request.
   const otherOnline = Boolean(amDoctor ? appointment.patient_is_online : appointment.doctor_is_online);
@@ -207,7 +217,7 @@ export default function Room() {
     reason: appointment.consultation_type,
     phone: appointment.patient_phone,
     email: appointment.patient_email,
-    photoUrl: patientPhotoRaw ? resolveMediaUrl(patientPhotoRaw) : null,
+    photoUrl: stableMediaUrl(patientPhotoRaw),
     // Only present once the full detail fetch lands (list-view prefetch doesn't include it).
     lastConsultation: appointment.last_consultation,
   };
@@ -319,6 +329,7 @@ export default function Room() {
           onCallPresence={handleCallPresence}
           hasEmr={appointment.has_emr}
           emrId={appointment.emr_id}
+          autoJoin={autoJoin}
         />
       </main>
     </div>

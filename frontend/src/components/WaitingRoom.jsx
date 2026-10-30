@@ -3,13 +3,13 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Video, Stethoscope, Phone, Mail, History, FileText, X } from "lucide-react";
 import MeetingTimer from "./MeetingTimer";
-import CallStub from "./CallStub";
 import ConnectionTest from "./ConnectionTest";
 import JoinCallModal from "./JoinCallModal";
 import ScribeConsentModal from "./ScribeConsentModal";
 import ScribeNotesModal from "./ScribeNotesModal";
 import Toast from "./Toast";
 import { PresenceDot, PresenceLabel } from "./PresenceBadge";
+import { closeCall, openCall, setCallAttached, updateCallProps, useCallView } from "../hooks/useActiveCall";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { isBareMedia } from "../utils/chatFiles";
 import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindow";
@@ -246,8 +246,23 @@ function DetailRow({ icon: Icon, label, value }) {
 // Reusable "meeting + chat" surface for an appointment (or, later, any other
 // scheduled pairing). Fully controlled — the caller owns data-fetching and
 // polling; this component only owns local, presentation-only state (whether
-// the call overlay is showing, and whether the call session itself is
-// joined — see the showCall/callJoined split below).
+// its dialogs are showing). The call itself lives above the routes
+// (useActiveCall, ActiveCallHost), so it carries on when this page closes.
+// Keeps the call, which renders in ActiveCallHost, up to date with this page.
+function PublishCallProps({ appointmentId, ...props }) {
+  useEffect(() => {
+    setCallAttached(appointmentId, true);
+    return () => setCallAttached(appointmentId, false);
+  }, [appointmentId]);
+
+  // Every render: this page's data and handlers are what the call shows and uses.
+  useEffect(() => {
+    updateCallProps(appointmentId, props);
+  });
+
+  return null;
+}
+
 export default function WaitingRoom({
   backTo = "/appointments",
   roomAvailable,
@@ -288,17 +303,14 @@ export default function WaitingRoom({
   onCallPresence,
   hasEmr,
   emrId,
+  autoJoin = false,
 }) {
-  const [showCall, setShowCall] = useState(false);
-  // showCall is purely visual (is the full-screen call UI on top right now);
-  // callJoined is "have I actually joined this call session" — CallStub stays
-  // mounted (still ticking: elapsed timer, AI Scribe recording, mic/camera
-  // state, presence) whenever callJoined is true, even while showCall is
-  // false. That split is what lets the in-call "back" arrow return to this
-  // waiting-room view without ending anything — only the doctor's End
-  // Meeting (or the meeting ending from the other side) flips callJoined
-  // back to false; the patient has no leave button of their own.
-  const [callJoined, setCallJoined] = useState(false);
+  // callJoined is "have I actually joined this call session". The call stays
+  // running (elapsed timer, AI Scribe recording, mic/camera state, presence)
+  // while it's minimized to the floating panel: only the doctor's End Meeting
+  // (or the meeting ending from the other side) closes it; the patient has no
+  // leave button of their own.
+  const callJoined = useCallView(appointmentId) !== "none";
   // The Media / Files / Links window for this conversation.
   const [sharedOpen, setSharedOpen] = useState(false);
   // Phones and tablets: the full Patient Details window.
@@ -396,10 +408,23 @@ export default function WaitingRoom({
   // didn't click that button.
   useEffect(() => {
     if (callJoined && ["completed", "cancelled", "canceled_refunded", "patient_no_show", "doctor_no_show"].includes(status)) {
-      setShowCall(false);
-      setCallJoined(false);
+      closeCall(appointmentId);
     }
-  }, [status, callJoined]);
+  }, [status, callJoined, appointmentId]);
+
+  // Arrived from the queue's "Call in" or "Join now": that press was the join,
+  // so open the call instead of asking for another click here. A patient who
+  // hasn't answered the AI Scribe question still answers it first.
+  const autoJoinDone = useRef(false);
+  useEffect(() => {
+    if (!autoJoin || autoJoinDone.current || status !== "in_progress") return;
+    autoJoinDone.current = true;
+    if (!isDoctor && scribeConsent === "not_requested") {
+      setShowScribeConsent(true);
+      return;
+    }
+    openCall(appointmentId, currentUserId);
+  }, [autoJoin, status, isDoctor, scribeConsent, appointmentId, currentUserId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -486,8 +511,7 @@ export default function WaitingRoom({
       scribeRunRef.current += 1;
       clearScribeUploads(appointmentId); // a new meeting: the backend cleared its audio too
       setShowScribeNotes(false);
-      setCallJoined(true);
-      setShowCall(true);
+      openCall(appointmentId, currentUserId);
     } catch (err) {
       setMeetError(err.message);
     } finally {
@@ -507,8 +531,7 @@ export default function WaitingRoom({
       setShowScribeConsent(true);
       return;
     }
-    setCallJoined(true);
-    setShowCall(true);
+    openCall(appointmentId, currentUserId);
   };
 
   const handleScribeDecision = async (consent) => {
@@ -518,8 +541,7 @@ export default function WaitingRoom({
     } finally {
       setConsentBusy(false);
       setShowScribeConsent(false);
-      setCallJoined(true);
-      setShowCall(true);
+      openCall(appointmentId, currentUserId);
     }
   };
 
@@ -584,8 +606,7 @@ export default function WaitingRoom({
     setMeetError("");
     try {
       await onEndMeet();
-      setShowCall(false);
-      setCallJoined(false);
+      closeCall(appointmentId);
       if (isDoctor) {
         if (scribeConsent === "accepted") {
           setShowScribeNotes(true);
@@ -616,8 +637,7 @@ export default function WaitingRoom({
     setMeetError("");
     try {
       await onMarkNoShow();
-      setShowCall(false);
-      setCallJoined(false);
+      closeCall(appointmentId);
     } catch (err) {
       setMeetError(err.message);
     } finally {
@@ -697,14 +717,13 @@ export default function WaitingRoom({
                         setScribeState({ status: "idle", transcript: "", notes: "", error: "" });
                         scribeRunRef.current += 1;
                         setShowScribeNotes(false);
-                        setCallJoined(true);
-                        setShowCall(true);
+                        openCall(appointmentId, currentUserId);
                       }}
                       className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
                       style={{ background: Colors.teal }}
                     >
                       <Video size={15} />
-                      Rejoin Call
+                      {callJoined ? "Back to Call" : "Rejoin Call"}
                     </button>
                     <button
                       type="button"
@@ -775,7 +794,7 @@ export default function WaitingRoom({
                   style={{ background: Colors.teal }}
                 >
                   <Video size={15} />
-                  Join Meet
+                  {callJoined ? "Back to Call" : "Join Meet"}
                 </button>
               )}
             </div>
@@ -888,42 +907,35 @@ export default function WaitingRoom({
       </div>
 
       {callJoined && (
-        // Hidden (not unmounted) while showCall is false, so stepping back to
-        // this view via CallStub's back arrow doesn't reset the elapsed
-        // timer, mic/camera state, chat dock, or AI Scribe's recording —
-        // everything just keeps running off-screen until the meeting ends.
-        <div className={showCall ? undefined : "hidden"}>
-          <CallStub
-            myName={myName}
-            otherName={otherName}
-            myPhoto={myPhoto}
-            otherPhoto={otherPhoto}
-            otherOnline={otherOnline}
-            startedAt={meetingStartedAt}
-            isDoctor={isDoctor}
-            onEnd={handleEnd}
-            onMarkNoShow={onMarkNoShow ? handleNoShow : undefined}
-            endError={meetError}
-            patientJoined={patientJoined}
-            noShowAvailableAt={noShowAvailableAt}
-            scheduleDate={scheduleDate}
-            scheduleTime={scheduleTime}
-            durationMinutes={durationMinutes}
-            nextAppointmentStart={nextAppointmentStart}
-            overrunWarningMinutes={overrunWarningMinutes}
-            onBack={() => setShowCall(false)}
-            messages={messages}
-            onSendMessage={onSendMessage}
-            onSendAttachment={onSendAttachment}
-            threadId={threadId}
-            sending={sending}
-            currentUserId={currentUserId}
-            appointmentId={appointmentId}
-            otherInCall={isDoctor ? patientInCall : doctorInCall}
-            scribeConsent={scribeConsent}
-            onPresenceChange={onCallPresence}
-          />
-        </div>
+        <PublishCallProps
+          myName={myName}
+          otherName={otherName}
+          myPhoto={myPhoto}
+          otherPhoto={otherPhoto}
+          otherOnline={otherOnline}
+          startedAt={meetingStartedAt}
+          isDoctor={isDoctor}
+          onEnd={handleEnd}
+          onMarkNoShow={onMarkNoShow ? handleNoShow : undefined}
+          endError={meetError}
+          patientJoined={patientJoined}
+          noShowAvailableAt={noShowAvailableAt}
+          scheduleDate={scheduleDate}
+          scheduleTime={scheduleTime}
+          durationMinutes={durationMinutes}
+          nextAppointmentStart={nextAppointmentStart}
+          overrunWarningMinutes={overrunWarningMinutes}
+          messages={messages}
+          onSendMessage={onSendMessage}
+          onSendAttachment={onSendAttachment}
+          threadId={threadId}
+          sending={sending}
+          currentUserId={currentUserId}
+          appointmentId={appointmentId}
+          otherInCall={isDoctor ? patientInCall : doctorInCall}
+          scribeConsent={scribeConsent}
+          onPresenceChange={onCallPresence}
+        />
       )}
 
       <PatientDetailsModal open={detailsOpen} patientDetails={patientDetails} onClose={() => setDetailsOpen(false)} />

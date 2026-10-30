@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { useAuthSession } from "../hooks/useAuthSession";
-import { resolveMediaUrl } from "../api/axios";
+import { resolveMediaUrl, signedUrlExpiry } from "../api/axios";
+import { getMe } from "../api/authService";
 import { getUnreadNotificationCount, getRecordsUnread, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import { useUserGuide } from "../hooks/useUserGuide";
 import ProfileMenu from "./ProfileMenu";
@@ -179,6 +180,15 @@ export default function Navbar({ active, sidebarOnly = false }) {
   const role = user?.role === "doctor" ? "doctor" : "patient";
   const navItems = role === "doctor" ? DOCTOR_NAV_ITEMS : PATIENT_NAV_ITEMS;
   const photoUrl = user?.profile_picture ? resolveMediaUrl(user.profile_picture) : undefined;
+
+  // The saved user's photo link was signed at login and expires: when it does,
+  // fetch the profile again, which saves a new link and updates this picture.
+  useEffect(() => {
+    const expiry = photoUrl ? signedUrlExpiry(photoUrl) : null;
+    if (expiry == null) return undefined;
+    const timer = setTimeout(() => getMe().catch(() => {}), Math.max(0, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [photoUrl]);
 
   // On the profile page, the open records tab lights up its sidebar link.
   const { pathname, search } = useLocation();

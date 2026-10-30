@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Room, RoomEvent, Track, ConnectionQuality, AudioPresets, VideoPresets } from "livekit-client";
+import { Room, RoomEvent, Track, ConnectionQuality, AudioPresets, VideoPresets, DisconnectReason } from "livekit-client";
 import {
   Mic,
   MicOff,
   Video,
   VideoOff,
   PhoneOff,
+  Maximize2,
+  Minimize2,
   MessageSquare,
   X,
-  ArrowLeft,
   Captions,
   Loader2,
   AlertTriangle,
@@ -271,10 +272,14 @@ function useLiveKitCall(appointmentId) {
     const onReconnecting = () => setReconnecting(true);
     const onReconnected = () => setReconnecting(false);
     // Only fires once LiveKit's own retries have given up.
-    const onDisconnected = () => {
+    const onDisconnected = (reason) => {
       setReconnecting(false);
       if (cancelled || selfInitiated) return;
-      setError("The connection was lost and couldn't be restored. Check your internet, then try again.");
+      setError(
+        reason === DisconnectReason.DUPLICATE_IDENTITY
+          ? "You joined this call from another tab or device, so it closed here."
+          : "The connection was lost and couldn't be restored. Check your internet, then try again."
+      );
       setStatus("error");
     };
     const onConnectionQualityChanged = (quality, participant) => {
@@ -829,7 +834,7 @@ function SignalBadge({ level }) {
 // initials avatar when the camera track is absent (camera off, or not yet
 // subscribed). `micOff` is passed in separately (rather than derived here)
 // since it comes from the audio track, not the video track this tile renders.
-function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null, speaking = false }) {
+function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null, speaking = false, compact = false }) {
   const containerRef = useRef(null);
   const [imgError, setImgError] = useState(false);
 
@@ -860,7 +865,7 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null
 
   return (
     <div
-      className={`relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 p-6 transition-shadow duration-150 ${
+      className={`relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-white/5 transition-shadow duration-150 ${compact ? "p-2 pb-10" : "rounded-2xl p-6"} ${
         speaking && showVideo ? "ring-4 ring-emerald-400" : "ring-0 ring-transparent"
       }`}
     >
@@ -871,11 +876,11 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null
           src={photoUrl}
           alt={name}
           onError={() => setImgError(true)}
-          className={`h-20 w-20 rounded-full object-cover sm:h-28 sm:w-28 ${avatarRing}`}
+          className={`rounded-full object-cover ${compact ? "h-12 w-12" : "h-20 w-20 sm:h-28 sm:w-28"} ${avatarRing}`}
         />
       ) : (
         <span
-          className={`flex h-20 w-20 items-center justify-center rounded-full text-2xl font-semibold sm:h-28 sm:w-28 ${avatarRing}`}
+          className={`flex items-center justify-center rounded-full font-semibold ${compact ? "h-12 w-12 text-base" : "h-20 w-20 text-2xl sm:h-28 sm:w-28"} ${avatarRing}`}
           style={{ background: avatarColor(name || "?"), color: "#374151" }}
         >
           {nicknNames(name || "?")}
@@ -892,10 +897,10 @@ function LiveKitVideoTile({ name, track, micOff = false, photoUrl, signal = null
 
       {/* Mic/camera status badges, upper-right corner so they never collide
           with the name tag. */}
-      {(cameraOff || micOff) && (
+      {((cameraOff && !compact) || micOff) && (
         <div className="absolute right-3 top-3 flex gap-1.5">
           {micOff && <StatusBadge icon={MicOff} />}
-          {cameraOff && <StatusBadge icon={VideoOff} />}
+          {cameraOff && !compact && <StatusBadge icon={VideoOff} />}
         </div>
       )}
 
@@ -933,7 +938,7 @@ function RemoteAudioTrack({ track }) {
 // call-presence heartbeat (see onPresenceChange), arriving via the same
 // appointment poll as everything else in Room.jsx — so it can lag by up to
 // one poll tick, same as the scribe-consent toast.
-function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, speaking }) {
+function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, speaking, compact = false }) {
   const [mounted, setMounted] = useState(present);
   const [visible, setVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
@@ -953,7 +958,7 @@ function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, 
   return (
     <div className="relative flex flex-1">
       <div
-        className={`absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white/5 p-6 text-center transition-opacity duration-300 ease-out ${
+        className={`absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/5 text-center transition-opacity duration-300 ease-out ${compact ? "p-2 pb-10" : "rounded-2xl p-6"} ${
           visible ? "opacity-0" : "opacity-100"
         }`}
       >
@@ -981,11 +986,22 @@ function PresenceTile({ name, present, online, track, micOff, photoUrl, signal, 
             photoUrl={photoUrl}
             signal={signal}
             speaking={speaking}
+            compact={compact}
           />
         </div>
       )}
     </div>
   );
+}
+
+// Keeps the floating panel on screen, a small gap from every edge.
+const MINI_EDGE_GAP = 8;
+function clampMiniPosition(pos, el) {
+  if (!el) return pos;
+  const { width, height } = el.getBoundingClientRect();
+  const right = Math.max(MINI_EDGE_GAP, Math.min(pos.right, window.innerWidth - width - MINI_EDGE_GAP));
+  const bottom = Math.max(MINI_EDGE_GAP, Math.min(pos.bottom, window.innerHeight - height - MINI_EDGE_GAP));
+  return right === pos.right && bottom === pos.bottom ? pos : { right, bottom };
 }
 
 // Real video call, backed by LiveKit Cloud: connects to the appointment's
@@ -1054,6 +1070,8 @@ export default function CallStub({
   otherInCall = false,
   onPresenceChange,
   scribeConsent,
+  mini = false,
+  onExpand,
 }) {
   const call = useLiveKitCall(appointmentId);
   const [now, setNow] = useState(() => Date.now());
@@ -1085,6 +1103,33 @@ export default function CallStub({
   const chatCloseTimeoutRef = useRef(null);
   const scribeCloseTimeoutRef = useRef(null);
   const presenceLeaveTimerRef = useRef(null);
+  // The floating panel: where it sits, measured from the bottom-right corner
+  // so it stays put there when the window is resized.
+  const rootRef = useRef(null);
+  const miniDragRef = useRef(null);
+  const [miniPos, setMiniPos] = useState({ right: 16, bottom: 16 });
+
+  useEffect(() => {
+    if (!mini) return undefined;
+    const keepOnScreen = () => setMiniPos((pos) => clampMiniPosition(pos, rootRef.current));
+    keepOnScreen();
+    window.addEventListener("resize", keepOnScreen);
+    return () => window.removeEventListener("resize", keepOnScreen);
+  }, [mini]);
+
+  const startMiniDrag = (e) => {
+    if (e.target.closest("button")) return;
+    miniDragRef.current = { x: e.clientX, y: e.clientY, ...miniPos };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveMiniDrag = (e) => {
+    const drag = miniDragRef.current;
+    if (!drag) return;
+    setMiniPos(clampMiniPosition({ right: drag.right - (e.clientX - drag.x), bottom: drag.bottom - (e.clientY - drag.y) }, rootRef.current));
+  };
+  const endMiniDrag = () => {
+    miniDragRef.current = null;
+  };
 
 
 
@@ -1258,18 +1303,39 @@ export default function CallStub({
   const stacked = chatMounted && scribeMounted;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
+    // One element at both sizes, so the video and audio carry on untouched when
+    // the call shrinks to the floating panel or grows back.
+    <div
+      ref={rootRef}
+      {...(mini
+        ? {
+            role: "region",
+            "aria-label": `Call with ${otherName}`,
+            style: { right: miniPos.right, bottom: miniPos.bottom },
+            onPointerDown: startMiniDrag,
+            onPointerMove: moveMiniDrag,
+            onPointerUp: endMiniDrag,
+            onPointerCancel: endMiniDrag,
+          }
+        : {})}
+      className={
+        mini
+          ? "fixed z-40 flex h-40 w-64 cursor-move touch-none select-none flex-col overflow-hidden rounded-2xl bg-slate-900 text-white shadow-2xl sm:h-48 sm:w-80"
+          : "fixed inset-0 z-50 flex flex-col bg-slate-900 text-white"
+      }
+    >
       <EndingSoonToast toast={endingSoon} />
-      <div className="flex items-center justify-between px-4 py-3 sm:px-6">
+      <div className={mini ? "hidden" : "flex items-center justify-between px-4 py-3 sm:px-6"}>
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            aria-label="Back to waiting room"
+            aria-label="Minimize call"
+            title="Minimize call"
             className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/20"
             style={{ background: "rgba(255,255,255,0.12)" }}
           >
-            <ArrowLeft size={18} />
+            <Minimize2 size={18} />
           </button>
           {call.status === "joined" && call.reconnecting ? (
             <span className="flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-200">
@@ -1315,7 +1381,7 @@ export default function CallStub({
         </span>
       </div>
 
-      {showOverrunWarning && (
+      {!mini && showOverrunWarning && (
         <div
           role="status"
           className="mx-4 rounded-xl bg-amber-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm"
@@ -1326,13 +1392,13 @@ export default function CallStub({
         </div>
       )}
 
-      {isDoctor && endError && (
+      {!mini && isDoctor && endError && (
         <div role="alert" className="mx-4 mt-2 rounded-xl bg-red-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm">
           {endError}
         </div>
       )}
 
-      {call.status === "joined" && call.reconnecting && (
+      {!mini && call.status === "joined" && call.reconnecting && (
         <div
           role="status"
           className="mx-4 flex items-center justify-center gap-2 rounded-xl bg-amber-500/90 px-4 py-2 text-center text-xs font-semibold sm:mx-6 sm:text-sm"
@@ -1343,28 +1409,30 @@ export default function CallStub({
       )}
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6">
+        <div className={mini ? "flex min-w-0 flex-1" : "flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:p-6"}>
           {call.status === "error" ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-white/5 p-6 text-center">
-              <AlertTriangle size={28} className="text-red-400" />
-              <p className="max-w-sm text-sm text-white/80">{call.error}</p>
+            <div className={`flex flex-1 flex-col items-center justify-center bg-white/5 text-center ${mini ? "gap-1.5 p-2 pb-10" : "gap-3 rounded-2xl p-6"}`}>
+              <AlertTriangle size={mini ? 18 : 28} className="text-red-400" />
+              <p className={mini ? "line-clamp-2 text-xs text-white/80" : "max-w-sm text-sm text-white/80"}>{call.error}</p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={call.retry}
-                  className="rounded-lg px-4 py-2 text-sm font-semibold"
+                  className={`rounded-lg font-semibold ${mini ? "px-3 py-1 text-xs" : "px-4 py-2 text-sm"}`}
                   style={{ background: Colors.teal }}
                 >
                   Try again
                 </button>
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="rounded-lg px-4 py-2 text-sm font-semibold"
-                  style={{ background: "rgba(255,255,255,0.12)" }}
-                >
-                  Back to waiting room
-                </button>
+                {!mini && (
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="rounded-lg px-4 py-2 text-sm font-semibold"
+                    style={{ background: "rgba(255,255,255,0.12)" }}
+                  >
+                    Minimize
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -1378,22 +1446,25 @@ export default function CallStub({
                 photoUrl={otherPhoto}
                 signal={call.remoteSignal}
                 speaking={call.remoteSpeaking && !call.remoteMicOff}
+                compact={mini}
               />
-              <LiveKitVideoTile
-                name={`${myName} (You)`}
-                track={call.cameraOn ? call.localVideoTrack : null}
-                micOff={!call.micOn}
-                photoUrl={myPhoto}
-                signal={call.status === "joined" ? call.localSignal : null}
-                speaking={call.localSpeaking}
-              />
+              <div className={mini ? "hidden" : "contents"}>
+                <LiveKitVideoTile
+                  name={`${myName} (You)`}
+                  track={call.cameraOn ? call.localVideoTrack : null}
+                  micOff={!call.micOn}
+                  photoUrl={myPhoto}
+                  signal={call.status === "joined" ? call.localSignal : null}
+                  speaking={call.localSpeaking}
+                />
+              </div>
             </>
           )}
         </div>
 
         {dockMounted && (
           <div
-            className={`fixed inset-0 z-10 flex flex-col overflow-hidden bg-white transition-all duration-300 ease-out sm:static sm:w-80 sm:shrink-0 sm:rounded-l-2xl sm:border-l ${
+            className={`fixed inset-0 z-10 flex-col overflow-hidden bg-white transition-all duration-300 ease-out sm:static sm:w-80 sm:shrink-0 sm:rounded-l-2xl sm:border-l ${mini ? "hidden" : "flex"} ${
               dockVisible ? "translate-x-0 opacity-100" : "translate-x-full opacity-0"
             }`}
             style={{ borderColor: Colors.cardBorder }}
@@ -1439,7 +1510,85 @@ export default function CallStub({
 
       {call.remoteAudioTrack && <RemoteAudioTrack track={call.remoteAudioTrack} />}
 
-      <div className="flex items-center justify-center gap-3 px-4 pb-8 pt-2 sm:px-6">
+      {mini && (
+        <div
+          className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-2.5 pb-2 pt-5"
+          style={{ background: "linear-gradient(to top, rgba(0,0,0,0.75), transparent)" }}
+        >
+          <span className="flex min-w-0 items-center gap-1.5 text-xs">
+            {call.status === "joined" && call.reconnecting ? (
+              <>
+                <Loader2 size={12} className="shrink-0 animate-spin text-amber-300" />
+                <span className="truncate text-amber-200">Reconnecting…</span>
+              </>
+            ) : (
+              <span className={`font-mono ${showOverrunWarning || (msLeft != null && msLeft < 0) ? "text-amber-300" : ""}`}>
+                {formatElapsed(elapsed)}
+              </span>
+            )}
+            {isDoctor && scribeStarted && scribeRecording.recording && (
+              <span
+                aria-label="AI Scribe is recording"
+                title="AI Scribe is recording"
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full"
+                style={{ background: Colors.danger }}
+              />
+            )}
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={call.toggleMic}
+              disabled={call.micBusy}
+              aria-label={call.micOn ? "Mute microphone" : "Unmute microphone"}
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition ${call.micBusy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+              style={{ background: call.micOn ? "rgba(255,255,255,0.18)" : Colors.danger }}
+            >
+              {call.micOn ? <Mic size={15} /> : <MicOff size={15} />}
+            </button>
+            <button
+              type="button"
+              onClick={call.toggleCamera}
+              disabled={call.cameraBusy}
+              aria-label={call.cameraOn ? "Turn camera off" : "Turn camera on"}
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition ${call.cameraBusy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+              style={{ background: call.cameraOn ? "rgba(255,255,255,0.18)" : Colors.danger }}
+            >
+              {call.cameraOn ? <Video size={15} /> : <VideoOff size={15} />}
+            </button>
+            <button
+              type="button"
+              onClick={onExpand}
+              aria-label="Expand call"
+              title="Expand call"
+              className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition"
+              style={{ background: Colors.teal }}
+            >
+              <Maximize2 size={15} />
+              {unreadCount > 0 && (
+                <span
+                  aria-label={`${unreadCount} unread messages`}
+                  className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full"
+                  style={{ background: Colors.danger }}
+                />
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mini && call.audioBlocked && (
+        <button
+          type="button"
+          onClick={call.retryAudio}
+          className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-amber-500/90 px-2.5 py-1 text-[0.6875rem] font-semibold"
+        >
+          <AlertTriangle size={11} />
+          Enable audio
+        </button>
+      )}
+
+      <div className={mini ? "hidden" : "flex items-center justify-center gap-3 px-4 pb-8 pt-2 sm:px-6"}>
         <button
           type="button"
           onClick={() => (chatOpen ? closeChat() : openChat())}
@@ -1527,8 +1676,8 @@ export default function CallStub({
         })()}
 
         {/* Only the doctor can end the meeting. The patient has no leave
-            button: they stay in the call until the doctor ends it (the back
-            arrow above still takes them to the chat without hanging up). */}
+            button: they stay in the call until the doctor ends it (minimizing
+            above still takes them to the chat without hanging up). */}
         {isDoctor && (
           <button
             type="button"

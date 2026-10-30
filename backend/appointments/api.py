@@ -1402,7 +1402,7 @@ def set_scribe_consent(request, id: int, data: ScribeConsentUpdateSchema):
         raise HttpError(400, "Consent must be 'accepted' or 'declined'")
 
     appointment.ai_scribe_consent = data.consent
-    appointment.save()
+    appointment.save(update_fields=["ai_scribe_consent", "updated_at"])
 
     if data.consent == Appointment.ScribeConsent.DECLINED:
         # Consent withdrawn: drop any call audio already uploaded for AI Scribe.
@@ -1449,15 +1449,20 @@ def set_call_presence(request, id: int, data: CallPresenceUpdateSchema):
     # The first time each side really opens the call is kept as evidence for
     # the no-show / completed decision.
     now = timezone.now()
+    # Saves only this side's fields: both sides report at about the same time
+    # when they join, and writing the whole row could put the other side's
+    # flag back to "not in call" while they're connected.
     if request.user.role == "doctor":
         appointment.doctor_in_call = data.in_call
         if data.in_call and appointment.doctor_joined_at is None:
             appointment.doctor_joined_at = now
+        fields = ["doctor_in_call", "doctor_joined_at"]
     else:
         appointment.patient_in_call = data.in_call
         if data.in_call and appointment.patient_joined_at is None:
             appointment.patient_joined_at = now
-    appointment.save()
+        fields = ["patient_in_call", "patient_joined_at"]
+    appointment.save(update_fields=[*fields, "updated_at"])
     return appointment
 
 

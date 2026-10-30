@@ -3,6 +3,7 @@ from datetime import date, time, timedelta
 
 from unittest.mock import patch
 
+from django.db.models.signals import pre_save
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
@@ -141,6 +142,25 @@ class ConsultNowQueueTests(TestCase):
         # The room works as for any appointment.
         detail = self.client.get(f"/api/appointments/{first.id}", **_auth(self.patients[0])).json()
         self.assertTrue(detail["room_available"])
+
+    def test_joining_at_the_same_moment_keeps_both_presence_flags(self):
+        first = self._queued(self.patients[0])
+        self.assertEqual(self._call_next().status_code, 200)
+
+        # The doctor's report lands between the patient's read and save.
+        def doctor_reports_meanwhile(sender, instance, **kwargs):
+            Appointment.objects.filter(pk=instance.pk).update(doctor_in_call=True)
+
+        pre_save.connect(doctor_reports_meanwhile, sender=Appointment)
+        self.addCleanup(pre_save.disconnect, doctor_reports_meanwhile, sender=Appointment)
+        resp = self.client.patch(
+            f"/api/appointments/{first.id}/call-presence", data=json.dumps({"in_call": True}),
+            content_type="application/json", **_auth(self.patients[0]),
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        first.refresh_from_db()
+        self.assertTrue(first.patient_in_call)
+        self.assertTrue(first.doctor_in_call)
 
     def test_bookings_come_first(self):
         self._queued(self.patients[0])

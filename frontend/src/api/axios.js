@@ -32,6 +32,40 @@ export function resolveMediaUrl(path) {
   return `${origin}${cleanPath}`;
 }
 
+// When a signed storage link stops working (ms since epoch), or null for a
+// link that isn't signed, such as a local /media/ path.
+export function signedUrlExpiry(url) {
+  try {
+    const params = new URL(url).searchParams;
+    const signedAt = params.get("X-Amz-Date")?.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+    const lifetime = Number(params.get("X-Amz-Expires"));
+    if (signedAt && lifetime) {
+      const [, y, mo, d, h, mi, s] = signedAt.map(Number);
+      return Date.UTC(y, mo - 1, d, h, mi, s) + lifetime * 1000;
+    }
+    const expires = Number(params.get("Expires"));
+    return expires ? expires * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+// Private storage signs a new link for the same file on every API response. A
+// page that polls would reload the image each time, so this keeps using the
+// first link for a file until it's about to expire.
+const keptMediaUrls = new Map();
+const MEDIA_URL_RENEW_MS = 5 * 60_000;
+
+export function stableMediaUrl(path) {
+  const url = resolveMediaUrl(path);
+  if (!url || signedUrlExpiry(url) == null) return url;
+  const file = url.split("?")[0];
+  const kept = keptMediaUrls.get(file);
+  if (kept && signedUrlExpiry(kept) - Date.now() > MEDIA_URL_RENEW_MS) return kept;
+  keptMediaUrls.set(file, url);
+  return url;
+}
+
 // ---------------------------------------------------------------------------
 // REQUEST interceptor: runs right BEFORE every request leaves the browser.
 // It grabs the saved access token and attaches it as an Authorization header,

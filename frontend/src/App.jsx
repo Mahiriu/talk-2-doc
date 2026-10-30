@@ -54,6 +54,7 @@ function PatientOverviewRoute() {
 }
 import ScrollToTop from "./components/ScrollToTop";
 import ToastNotifications from "./components/ToastNotifications";
+import ActiveCallHost from "./components/ActiveCallHost";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Navbar from "./components/Navbar";
 import UserGuideProvider from "./components/UserGuide";
@@ -295,6 +296,7 @@ function App  () {
                 <Route path="/invoice/:appointmentId" element={<Navigate to="/appointments" replace />} />
             </Route>
         </Routes>
+        <ActiveCallHost/>
         </UserGuideProvider>
     );
 }

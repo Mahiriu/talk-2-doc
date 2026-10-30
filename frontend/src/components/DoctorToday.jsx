@@ -79,7 +79,8 @@ export default function DoctorToday({ onReview }) {
   const callIn = () =>
     act("call", async () => {
       const { appointment_id } = await callNextPatient();
-      navigate(`/room/${appointment_id}`);
+      // Calling in already started the session, so go straight into the call.
+      navigate(`/room/${appointment_id}`, { state: { autoJoin: true } });
     });
   const remove = (id) =>
     act(`remove-${id}`, async () => {

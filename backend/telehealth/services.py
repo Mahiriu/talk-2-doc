@@ -14,13 +14,16 @@ logger = logging.getLogger(__name__)
 SESSION_TOKEN_TTL = timedelta(hours=6)
 
 
-def create_room_token(room_name, identity, is_owner):
+def create_room_token(room_name, identity, is_owner, display_name=None):
     """Signs a LiveKit access token. Like Zoom's Video SDK before it, this
     needs no server-to-server call to "create" anything first — the room
     comes into existence the moment the first token-holder connects, and
     LiveKit tears it down automatically once every participant has left.
     That means signing never depends on LiveKit's servers being reachable;
-    only the actual join (done client-side, later) does."""
+    only the actual join (done client-side, later) does.
+
+    `identity` must be unique to the person: LiveKit disconnects a participant
+    when someone else connects to the room with the same identity."""
     if not settings.LIVEKIT_URL or not settings.LIVEKIT_API_KEY or not settings.LIVEKIT_API_SECRET:
         raise RuntimeError("LiveKit credentials are not configured")
 
@@ -36,7 +39,7 @@ def create_room_token(room_name, identity, is_owner):
         return (
             api.AccessToken(settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET)
             .with_identity(identity)
-            .with_name(identity)
+            .with_name(display_name or identity)
             .with_grants(grants)
             .with_ttl(SESSION_TOKEN_TTL)
             .to_jwt()

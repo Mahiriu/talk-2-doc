@@ -50,8 +50,11 @@ def get_call_token(request, id: int):
 
     room = get_or_create_room_for_appointment(appointment)
     user_name = f"{user.first_name} {user.last_name}".strip() or user.email
+    # The account id, not the name: a doctor and a patient who share a name
+    # would otherwise keep disconnecting each other from the room.
+    identity = f"user-{user.id}"
     try:
-        token = create_room_token(room.room_name, user_name, is_doctor)
+        token = create_room_token(room.room_name, identity, is_doctor, display_name=user_name)
     except RuntimeError:
         raise HttpError(503, "Video calling is temporarily unavailable")
 
@@ -59,7 +62,7 @@ def get_call_token(request, id: int):
         "livekit_url": settings.LIVEKIT_URL,
         "room_name": room.room_name,
         "token": token,
-        "identity": user_name,
+        "identity": identity,
         "is_owner": is_doctor,
     }
 
