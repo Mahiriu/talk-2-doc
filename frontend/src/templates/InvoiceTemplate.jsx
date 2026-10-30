@@ -1,6 +1,6 @@
 import React, { forwardRef } from 'react';
 import Logo from "../assets/logo.png";
-import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
+import { buildFeeLines, buildTaxLines, formatPesoAmount } from "../utils/feeLines";
 
 const Colors = {
   green: "#2bb673",
@@ -130,6 +130,15 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
           <div className="flex justify-between items-center border-t border-b-2 py-3" style={{ borderColor: Colors.ink }}>
             <span className="font-bold tracking-wide">TOTAL AMOUNT PAID:</span>
             <span className="font-mono font-bold text-lg" style={{ color: Colors.green }}>{formatPesoAmount(invoice.gross_amount)}</span>
+          </div>
+          <div className="space-y-1.5 text-xs mt-4">
+            <p className="text-[0.625rem] font-bold tracking-wider" style={{ color: Colors.mute }}>TAX BREAKDOWN</p>
+            {buildTaxLines(invoice).map((line) => (
+              <div key={line.key} className="flex justify-between gap-3">
+                <span style={{ color: Colors.mute }}>{line.label}:</span>
+                <span className="font-mono shrink-0">{formatPesoAmount(line.amount)}</span>
+              </div>
+            ))}
           </div>
         </div>
       </div>

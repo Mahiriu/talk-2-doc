@@ -86,6 +86,18 @@ def invoice_fee_lines(invoice_data: dict) -> list:
     return lines
 
 
+def invoice_tax_lines(invoice_data: dict) -> list:
+    """The receipt's tax breakdown under the total, as (label, amount) pairs:
+    the three add up to the total paid. Always shown, at 0.00 VAT while no
+    tax rate is set."""
+    d = invoice_data
+    return [
+        ("VAT-exempt sales", Decimal(d["vat_exempt_sales"])),
+        ("VATable sales", Decimal(d["vatable_sales"])),
+        (f"VAT ({_rate_label(d['tax_rate'])})", Decimal(d["tax_amount"])),
+    ]
+
+
 # The patient's concern can be up to 500 characters; an invoice line shows a
 # short version of it.
 INVOICE_REASON_MAX = 120
@@ -166,6 +178,12 @@ def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dic
     tax_base = (payment.tax_base if payment else "") or "none"
     tax_amount = Decimal(payment.tax_amount) if payment else Decimal("0.00")
     tax_base_amount = Decimal(payment.tax_base_amount) if payment else Decimal("0.00")
+    tax_pricing = (payment.tax_pricing if payment else "") or "exclusive"
+    # VATable sales are net of VAT: when the tax is already inside its base,
+    # take it out.
+    vatable_sales = Decimal("0.00")
+    if tax_amount:
+        vatable_sales = tax_base_amount - tax_amount if tax_pricing == "inclusive" else tax_base_amount
 
     refund = getattr(appointment, "refund_request", None)
     if refund is not None and refund.payment_id != (payment.id if payment else None):
@@ -208,12 +226,12 @@ def build_invoice_data(appointment: Appointment, payment: Payment = None) -> dic
         "tax_base_label": _TAX_BASE_LABELS.get(tax_base, tax_base),
         "tax_base_amount": tax_base_amount,
         "tax_amount": tax_amount,
-        "tax_pricing": (payment.tax_pricing if payment else "") or "exclusive",
+        "tax_pricing": tax_pricing,
         "gross_amount": total_paid,
         # VAT-able vs exempt follows the tax lines: whatever the tax was
-        # applied to is VAT-able, the rest exempt.
-        "vatable_sales": tax_base_amount if tax_amount else Decimal("0.00"),
-        "vat_exempt_sales": total_paid - (tax_base_amount if tax_amount else Decimal("0.00")),
+        # applied to is VAT-able, the rest (less the VAT itself) exempt.
+        "vatable_sales": vatable_sales,
+        "vat_exempt_sales": total_paid - vatable_sales - tax_amount,
         "discount": Decimal("0.00"),
         "refund_status": refund.disbursement_status if refund else None,
         "refund_number": (refund.refund_number or None) if refund else None,
@@ -252,6 +270,13 @@ def generate_invoice_html(invoice_data: dict) -> str:
                         <td align="right">&#8369;{amount:,.2f}</td>
                       </tr>"""
         for label, amount in invoice_fee_lines(invoice_data)
+    )
+    tax_rows_html = "".join(
+        f"""<tr>
+                        <td>{label}:</td>
+                        <td align="right">&#8369;{amount:,.2f}</td>
+                      </tr>"""
+        for label, amount in invoice_tax_lines(invoice_data)
     )
     test_banner_html = (
         """<div style="margin-bottom: 16px; padding: 8px 12px; background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 12px; font-weight: 700; color: #92400e; text-align: center;">TEST MODE &mdash; no real money was charged. This is not an official receipt.</div>"""
@@ -449,6 +474,12 @@ def generate_invoice_html(invoice_data: dict) -> str:
                         <td style="font-size: 13px; font-weight: 700; color: #111827; letter-spacing: 0.3px;">TOTAL AMOUNT PAID:</td>
                         <td align="right" style="font-size: 18px; font-weight: 800; color: #2bb673;">{gross_fmt}</td>
                       </tr>
+                    </table>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563; margin-top: 10px;">
+                      <tr>
+                        <td colspan="2" style="font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.5px;">TAX BREAKDOWN</td>
+                      </tr>
+                      {tax_rows_html}
                     </table>
                   </td>
                 </tr>
@@ -881,6 +912,18 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
             ),
         ],
     ]
+    tax_heading_row = len(tot_details)
+    tot_details += [
+        [Paragraph("<b>TAX BREAKDOWN</b>", body_mute), ""],
+    ] + [
+        [
+            Paragraph(f"{label}:", body_mute),
+            Paragraph(
+                f"PHP {amount:,.2f}", ParagraphStyle(f"TL{i}", parent=body_mute, alignment=2)
+            ),
+        ]
+        for i, (label, amount) in enumerate(invoice_tax_lines(invoice_data))
+    ]
     tot_table = Table(tot_details, colWidths=[175, 85])
     tot_table.setStyle(
         TableStyle(
@@ -892,6 +935,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
                 ("LINEBELOW", (0, total_row), (-1, total_row), 1.5, c_ink),
                 ("TOPPADDING", (0, total_row), (-1, total_row), 5),
                 ("BOTTOMPADDING", (0, total_row), (-1, total_row), 5),
+                ("TOPPADDING", (0, tax_heading_row), (-1, tax_heading_row), 8),
             ]
         )
     )

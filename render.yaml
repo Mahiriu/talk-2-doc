@@ -61,14 +61,23 @@ services:
       # Optional: test | simulation | live. Blank follows the key's prefix.
       - key: PAYMENTS_MODE
         sync: false
-      # Fee/tax rates (percent): leave unset until the BIR values are known.
-      # See backend/.env.example for the other payment settings.
+      # Fees and tax (percent). See backend/.env.example for what each means.
       - key: PLATFORM_FEE_RATE
-        sync: false
+        value: "10"
       - key: TRANSFER_FEE_RATE
-        sync: false
+        value: "1.5"
       - key: TAX_RATE
-        sync: false
+        value: "12"
+      - key: WITHHOLDING_TAX_RATE
+        value: "0.5"
+      - key: PLATFORM_FEE_PAID_BY
+        value: patient
+      - key: TRANSFER_FEE_PAID_BY
+        value: platform
+      - key: TAX_BASE
+        value: platform_fee
+      - key: TAX_PRICING
+        value: inclusive
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: LIVEKIT_URL

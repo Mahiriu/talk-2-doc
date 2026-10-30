@@ -48,6 +48,17 @@ export function buildFeeLines(data) {
   return lines;
 }
 
+// The receipt's tax breakdown under the total; the three add up to the total
+// paid. Mirrors invoice_tax_lines() in backend/payments/invoice_service.py.
+export function buildTaxLines(invoice) {
+  if (!invoice) return [];
+  return [
+    { key: "vat_exempt", label: "VAT-exempt sales", amount: num(invoice.vat_exempt_sales) },
+    { key: "vatable", label: "VATable sales", amount: num(invoice.vatable_sales) },
+    { key: "vat", label: `VAT (${rateLabel(invoice.tax_rate)})`, amount: num(invoice.tax_amount) },
+  ];
+}
+
 export function formatPesoAmount(value) {
   return `₱${num(value).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }

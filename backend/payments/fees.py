@@ -39,9 +39,10 @@ def compute_fee_breakdown(consultation_fee):
     tax_pricing = _choice("TAX_PRICING", ("exclusive", "inclusive"), "exclusive")
 
     platform_fee = _percent_of(consultation, platform_rate)
-    # PayMongo charges its fee on what passes through it; the consultation is
-    # used as the base so the fee doesn't depend on itself.
-    transfer_fee = _percent_of(consultation, transfer_rate)
+    # The gateway charges its fee on everything the patient pays. When the
+    # patient pays that fee too, the consultation is the base so the fee
+    # doesn't depend on itself; otherwise it's set below, once the total is known.
+    transfer_fee = _percent_of(consultation, transfer_rate) if transfer_paid_by == "patient" else ZERO
 
     patient_fees = ZERO
     if platform_paid_by == "patient":
@@ -65,6 +66,8 @@ def compute_fee_breakdown(consultation_fee):
         tax_amount = _percent_of(tax_base_amount, tax_rate)
 
     total = consultation + patient_fees + (tax_amount if tax_pricing == "exclusive" else ZERO)
+    if transfer_paid_by != "patient":
+        transfer_fee = _percent_of(total, transfer_rate)
 
     doctor_deductions = ZERO
     if platform_paid_by == "doctor":

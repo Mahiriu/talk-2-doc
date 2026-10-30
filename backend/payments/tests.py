@@ -18,10 +18,12 @@ from doctors.models import ConsultationRate, DoctorAvailability
 from notifications.models import Notification
 from .api import _earnings_summary_for, _mark_paid
 from .fees import compute_fee_breakdown
-from .invoice_service import build_invoice_data, generate_invoice_pdf, invoice_fee_lines
+from .invoice_service import (
+    build_invoice_data, generate_invoice_html, generate_invoice_pdf, invoice_fee_lines, invoice_tax_lines,
+)
 from .models import DoctorEarning, DoctorPayoutDetail, Payment, PaymentTransaction, RefundRequest
 from .paymongo import get_payment_id_from_checkout_session
-from .refunds import approve_refund, open_refund, reject_refund, sync_refund
+from .refunds import approve_refund, open_refund, refund_amount_for, reject_refund, sync_refund
 from .services import record_earning, release_due_earnings
 
 Code = RefundRequest.ReasonCode
@@ -211,12 +213,13 @@ class FeeTests(PaymentTestBase):
     def test_sample_rates(self):
         b = compute_fee_breakdown(1000)
         self.assertEqual(b["platform_fee_amount"], Decimal("100.00"))
-        self.assertEqual(b["transfer_fee_amount"], Decimal("20.00"))
         self.assertEqual(b["tax_base_amount"], Decimal("100.00"))
         self.assertEqual(b["tax_amount"], Decimal("12.00"))
-        # Patient pays consultation + platform fee + tax; transfer fee is the doctor's.
+        # Patient pays consultation + platform fee + tax; transfer fee is the
+        # doctor's, charged on everything the patient paid (2% of 1112).
         self.assertEqual(b["total_amount"], Decimal("1112.00"))
-        self.assertEqual(b["doctor_net"], Decimal("980.00"))
+        self.assertEqual(b["transfer_fee_amount"], Decimal("22.24"))
+        self.assertEqual(b["doctor_net"], Decimal("977.76"))
 
     @override_settings(TAX_RATE=Decimal("12"), TAX_BASE="consultation", TAX_PRICING="inclusive")
     def test_inclusive_tax_is_extracted_not_added(self):
@@ -254,6 +257,49 @@ class FeeTests(PaymentTestBase):
         self.assertEqual(data["gross_amount"], Decimal("1100.00"))
         self.assertTrue(data["is_test"])
         self.assertTrue(generate_invoice_pdf(data).startswith(b"%PDF"))
+
+    @override_settings(PLATFORM_FEE_RATE=Decimal("10"), PLATFORM_FEE_PAID_BY="patient",
+                       TRANSFER_FEE_RATE=Decimal("1.5"), TRANSFER_FEE_PAID_BY="platform",
+                       TAX_RATE=Decimal("12"), TAX_BASE="platform_fee", TAX_PRICING="inclusive",
+                       WITHHOLDING_TAX_RATE=Decimal("0.5"), REFUND_TRANSFER_FEE_PAID_BY="platform")
+    def test_talk2doc_sample_calculation(self):
+        """The P500 consultation from the sample payment calculation."""
+        d, t = _local(timezone.now() + timedelta(days=2))
+        appointment = Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_type="video",
+            schedule_date=d, schedule_time=t, consultation_fee=500, status=Appointment.Status.PENDING_PAYMENT,
+        )
+        resp = self.client.post(f"/api/payments/appointments/{appointment.id}/checkout", **_auth(self.patient.user))
+        payment = Payment.objects.get(id=resp.json()["payment_id"])
+        self.assertEqual(payment.total_amount, Decimal("550.00"))
+        self.assertEqual(payment.platform_fee_amount, Decimal("50.00"))
+        self.assertEqual(payment.tax_amount, Decimal("5.36"))
+        # The gateway's 1.5% is on the whole P550, absorbed by Talk2Doc.
+        self.assertEqual(payment.transfer_fee_amount, Decimal("8.25"))
+
+        self.client.post(f"/api/payments/{payment.id}/simulate", data=json.dumps({"outcome": "paid"}),
+                         content_type="application/json", **_auth(self.patient.user))
+        payment.refresh_from_db()
+
+        earning = DoctorEarning.objects.get(appointment=appointment)
+        self.assertEqual(earning.withholding_tax, Decimal("2.50"))
+        self.assertEqual(earning.net_amount, Decimal("497.50"))
+
+        data = build_invoice_data(appointment, payment)
+        self.assertEqual(data["vat_exempt_sales"], Decimal("500.00"))
+        self.assertEqual(data["vatable_sales"], Decimal("44.64"))
+        self.assertEqual(data["tax_amount"], Decimal("5.36"))
+        self.assertEqual(data["gross_amount"], Decimal("550.00"))
+        self.assertEqual(invoice_tax_lines(data), [
+            ("VAT-exempt sales", Decimal("500.00")),
+            ("VATable sales", Decimal("44.64")),
+            ("VAT (12%)", Decimal("5.36")),
+        ])
+        self.assertIn("TAX BREAKDOWN", generate_invoice_html(data))
+        self.assertTrue(generate_invoice_pdf(data).startswith(b"%PDF"))
+
+        # A full refund returns everything the patient paid.
+        self.assertEqual(refund_amount_for(payment), Decimal("550.00"))
 
     def test_fee_quote_and_config_endpoints(self):
         rate = ConsultationRate.objects.create(doctor=self.doctor, label="Checkup", rate_amount=800, duration_minutes=30)
