@@ -130,6 +130,12 @@ class Doctor(models.Model):
     # this doctor's line right now, and how many may wait at once.
     queue_open = models.BooleanField(default=False)
     queue_max = models.PositiveSmallIntegerField(default=10)
+    # Why and when the queue last closed, shown on My Queue while it's
+    # closed; cleared when it opens again. by_system: it closed on its own
+    # (the doctor went offline or logged out), not from their button.
+    queue_closed_reason = models.CharField(max_length=300, blank=True)
+    queue_closed_at = models.DateTimeField(null=True, blank=True)
+    queue_closed_by_system = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
 

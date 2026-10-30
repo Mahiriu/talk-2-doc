@@ -109,6 +109,10 @@ class DoctorQueueOut(Schema):
     busy: bool
     current_session_id: int | None
     average_minutes: int
+    # Why and when it last closed (empty while open).
+    closed_reason: str
+    closed_at: datetime | None
+    closed_by_system: bool
     entries: list[DoctorQueuePatientOut]
 
 
@@ -343,6 +347,9 @@ def _doctor_queue(doctor):
         "busy": current is not None,
         "current_session_id": current.id if current else None,
         "average_minutes": queue.average_minutes(doctor),
+        "closed_reason": "" if doctor.queue_open else doctor.queue_closed_reason,
+        "closed_at": None if doctor.queue_open else doctor.queue_closed_at,
+        "closed_by_system": not doctor.queue_open and doctor.queue_closed_by_system,
         "entries": entries,
     }
 
@@ -364,10 +371,10 @@ def update_doctor_queue(request, data: DoctorQueueUpdateIn):
         reason = _why_cant_open(doctor)
         if reason:
             raise HttpError(400, reason)
-        doctor.queue_open = True
-        doctor.save(update_fields=["queue_open", "updated_at"])
+        queue.reopen_queue(doctor)
     elif data.open is False and doctor.queue_open:
-        queue.close_queue(doctor, reason="The doctor closed the queue", changed_by=request.user)
+        queue.close_queue(doctor, reason="The doctor closed the queue",
+                          doctor_reason="You closed the queue.", changed_by=request.user)
     return _doctor_queue(doctor)
 
 

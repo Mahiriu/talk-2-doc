@@ -184,6 +184,14 @@ def after_paid(appointment):
             appointment, reason="The doctor closed the queue while you were paying",
             by=Appointment.Party.SYSTEM, patient_title="Queue closed",
         )
+        # So the doctor isn't surprised by a payment and refund they never saw.
+        notify(
+            recipient=doctor.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Payment after your queue closed",
+            body=f"{appointment.patient.user.get_full_name()} finished paying just after your queue closed, so they were refunded in full.",
+            link="/my-queue",
+        )
         return
     # In line for real: save the details from the booking form and log it.
     from .booking_holds import apply_booking_intake
@@ -282,18 +290,53 @@ def remove(appointment, doctor_user, reason):
     )
 
 
-def close_queue(doctor, *, reason, changed_by=None):
+def close_queue(doctor, *, reason, doctor_reason, changed_by=None, by_system=False):
     """Closes the queue; everyone still waiting is refunded, and unpaid
-    joins in checkout are released (they leave no record)."""
+    joins in checkout are released (they leave no record). `reason` is what
+    the patients are told; `doctor_reason` is what My Queue shows the
+    doctor. Returns how many waiting patients were refunded."""
     from .booking_holds import discard_booking_hold
 
-    Doctor.objects.filter(pk=doctor.pk).update(queue_open=False)
-    doctor.queue_open = False
+    refunded = 0
     for appt in waiting(doctor):
         cancel_entry(appt, reason=reason, by=Appointment.Party.SYSTEM, changed_by=changed_by,
                      patient_title="Queue closed")
+        refunded += 1
     for hold in _holds(doctor):
         discard_booking_hold(hold)
+
+    if refunded:
+        doctor_reason = f"{doctor_reason} {refunded} waiting patient{'' if refunded == 1 else 's'} {'was' if refunded == 1 else 'were'} refunded."
+    fields = {
+        "queue_open": False,
+        "queue_closed_reason": doctor_reason[:300],
+        "queue_closed_at": timezone.now(),
+        "queue_closed_by_system": by_system,
+    }
+    Doctor.objects.filter(pk=doctor.pk).update(**fields)
+    for name, value in fields.items():
+        setattr(doctor, name, value)
+
+    if by_system:
+        # The doctor didn't press anything: tell them, or they'd come back
+        # to a closed queue (and refunded patients) with no idea why.
+        notify(
+            recipient=doctor.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Your queue was closed",
+            body=doctor_reason,
+            link="/my-queue",
+            is_urgent=refunded > 0,
+        )
+    return refunded
+
+
+def reopen_queue(doctor):
+    doctor.queue_open = True
+    doctor.queue_closed_reason = ""
+    doctor.queue_closed_at = None
+    doctor.queue_closed_by_system = False
+    doctor.save(update_fields=["queue_open", "queue_closed_reason", "queue_closed_at", "queue_closed_by_system", "updated_at"])
 
 
 # --- calling in --------------------------------------------------------------------
@@ -393,7 +436,17 @@ def sweep_queues(doctor=None):
     for doc in doctors:
         last_seen = doc.user.last_seen_at
         if last_seen is None or now - last_seen > OFFLINE_GRACE:
-            close_queue(doc, reason="The doctor went offline, so the queue was closed")
+            minutes = int(OFFLINE_GRACE.total_seconds() // 60)
+            close_queue(
+                doc,
+                reason="The doctor went offline, so the queue was closed",
+                doctor_reason=(
+                    "Closed automatically because you logged out."
+                    if last_seen is None
+                    else f"Closed automatically because you were offline for {minutes} minutes."
+                ),
+                by_system=True,
+            )
             count += 1
 
     called = Appointment.objects.filter(
