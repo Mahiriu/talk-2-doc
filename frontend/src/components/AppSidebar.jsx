@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import Logo from "../assets/logo.png";
+import { PAGE_RESET } from "../utils/pageReset";
 
 // The side navigation for signed-in patients, doctors and admins on tablets
 // and desktops (md and up). Phones keep the top bar (Navbar / AdminHeader).
@@ -42,10 +43,11 @@ const rowClass = (active, accent) =>
   }`;
 
 // One destination. `aria-label` keeps the name for screen readers on the
-// rail, where only the icon shows.
+// rail, where only the icon shows. Clicked while active, it starts that page
+// over (utils/pageReset.js).
 export function SidebarLink({ label, Icon, to, active, badge, accent = "teal" }) {
   return (
-    <Link to={to} aria-label={label} aria-current={active ? "page" : undefined} data-tip={label} className={rowClass(active, accent)}>
+    <Link to={to} state={active ? PAGE_RESET : undefined} aria-label={label} aria-current={active ? "page" : undefined} data-tip={label} className={rowClass(active, accent)}>
       <Icon size={19} className="shrink-0" aria-hidden="true" />
       <span className="hidden truncate lg:inline">{label}</span>
       <Badge count={badge} />

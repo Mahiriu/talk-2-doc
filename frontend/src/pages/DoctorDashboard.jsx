@@ -12,7 +12,6 @@ import {
   Inbox,
   Loader2,
   Star,
-  Users,
   Wallet,
 } from "lucide-react";
 import {
@@ -136,7 +135,7 @@ function formatSlot(dateStr, timeStr) {
 
 const patientName = (a) => `${a.patient_first_name || ""} ${a.patient_last_name || ""}`.trim() || "Patient";
 
-function SectionHeader({ title, to, linkLabel = "See all", children }) {
+function SectionHeader({ title, to, children }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
       <h2 className="text-base font-semibold" style={{ color: DocDash.textDark }}>
@@ -145,7 +144,7 @@ function SectionHeader({ title, to, linkLabel = "See all", children }) {
       {children}
       {to && (
         <Link to={to} className="inline-flex shrink-0 items-center gap-0.5 text-sm font-medium text-teal-700 hover:underline">
-          {linkLabel}
+          See all
           <ChevronRight size={15} />
         </Link>
       )}
@@ -270,22 +269,27 @@ export default function DoctorDashboard() {
   // A failed background refresh keeps what is already on screen.
   const error = summaryQuery.data ? "" : summaryQuery.error?.message || "";
 
-  // Everything still ahead (the Appointments page's Upcoming + Soon tabs)
-  // and finished consultations — what "Pending Actions" is built from.
-  // The first page of each tab is plenty for a dashboard. Any of these can
-  // fail on its own (e.g. for a doctor who isn't verified yet) without
-  // taking the rest of the page down.
+  // Everything still ahead (the Appointments page's Upcoming tab) and finished
+  // consultations — what "Pending Actions" is built from. The first page of
+  // each is plenty for a dashboard, but a request for a later date can sit
+  // past Upcoming's first page, so what's waiting for an answer is asked for
+  // too. Any of these can fail on its own (e.g. for a doctor who isn't verified
+  // yet) without taking the rest of the page down.
   const queueKey = [...me, "doctor-dashboard", "queue"];
   const queueQuery = useQuery({
     queryKey: queueKey,
     queryFn: async () => {
       const empty = { items: [] };
-      const [upcoming, soon, archived] = await Promise.all([
+      const [upcoming, awaitingAnswer, archived] = await Promise.all([
         getDoctorAppointments({ tab: "upcoming" }).catch(() => empty),
-        getDoctorAppointments({ tab: "soon" }).catch(() => empty),
+        getDoctorAppointments({ status: "pending_confirmation,cancellation_requested" }).catch(() => empty),
         getDoctorAppointments({ tab: "archive" }).catch(() => empty),
       ]);
-      return { active: [...(upcoming.items ?? []), ...(soon.items ?? [])], archive: archived.items ?? [] };
+      const firstPage = upcoming.items ?? [];
+      const shown = new Set(firstPage.map((a) => a.id));
+      // That list comes latest date first; reversed, everything runs soonest first.
+      const later = (awaitingAnswer.items ?? []).filter((a) => !shown.has(a.id)).reverse();
+      return { active: [...firstPage, ...later], archive: archived.items ?? [] };
     },
     refetchInterval: AUTO_REFRESH_MS,
   });
@@ -370,7 +374,8 @@ export default function DoctorDashboard() {
               ? `Already paid. Expires in about ${hoursLeft} ${hoursLeft === 1 ? "hour" : "hours"} if you don't answer.`
               : "Already paid. Requests you don't answer expire after 24 hours.",
         });
-      } else if (a.status === "pending_confirmation") {
+      } else if (a.status === "pending_confirmation" && a.reschedule_requested_by !== "doctor") {
+        // A time the doctor proposed isn't listed: that one is the patient's to answer.
         items.push({
           key: `reschedule-${a.id}`,
           Icon: CalendarClock,
@@ -495,21 +500,14 @@ export default function DoctorDashboard() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <CalendarClock size={15} />
-              My Schedule
+              My Hours
             </Link>
             <Link
               to="/my-prescriptions"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <ClipboardList size={15} />
-              My Prescriptions
-            </Link>
-            <Link
-              to="/appointments?tab=today"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              <Users size={15} />
-              Today &amp; Queue
+              Prescriptions
             </Link>
           </div>
         </div>
@@ -544,7 +542,7 @@ export default function DoctorDashboard() {
           <StatCard
             label="Today's appointments"
             value={stats.today_appointments?.value ?? "—"}
-            sub={stats.today_appointments?.sub ?? "Scheduled today"}
+            sub={stats.today_appointments?.sub ?? "Scheduled"}
             icon={<Calendar size={18} />}
           />
           <StatCard
@@ -571,9 +569,9 @@ export default function DoctorDashboard() {
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
-          {/* Today's schedule */}
+          {/* Today's appointments */}
           <section data-guide="dashboard-today" className={`${card} lg:col-span-2`} style={cardStyle}>
-            <SectionHeader title="Today's schedule" to="/appointments" />
+            <SectionHeader title="Today's Appointments" to="/appointments" />
             <div className="divide-y divide-slate-100">
               {loading ? (
                 <EmptyNote>Loading appointments…</EmptyNote>
@@ -649,7 +647,7 @@ export default function DoctorDashboard() {
                   );
                 })
               ) : (
-                <EmptyNote>No appointments today.</EmptyNote>
+                <EmptyNote>No appointments.</EmptyNote>
               )}
             </div>
           </section>
@@ -697,7 +695,7 @@ export default function DoctorDashboard() {
             data-guide attributes on this page mark what the User Guide tour
             points at (see constants/userGuide.js). */}
         <section data-guide="dashboard-attention" className={`${card} mt-5`} style={cardStyle}>
-          <SectionHeader title="Pending Actions" to="/appointments" linkLabel="All appointments" />
+          <SectionHeader title="Pending Actions" />
           {actionError && (
             <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#fef2f2", color: DocDash.danger }}>
               {actionError}

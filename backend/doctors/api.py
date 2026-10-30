@@ -759,7 +759,7 @@ def get_my_dashboard(request):
 
     return {
         "stats": {
-            "today_appointments": {"value": str(today_qs.count()), "sub": "Scheduled today"},
+            "today_appointments": {"value": str(today_qs.count()), "sub": "Scheduled"},
             "total_patients": {"value": str(total_patients), "sub": "All time"},
             "avg_consultation": {
                 "value": f"{round(avg_minutes)} min" if avg_minutes else "—",

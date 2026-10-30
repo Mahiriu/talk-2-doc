@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, User, Settings, LogOut, Sun, Moon } from "lucide-react";
 import { getCurrentUser, logout } from "../api/authService";
 import LogoutConfirmModal from "./LogoutConfirmModal";
 import { useTheme } from "../hooks/useTheme";
 import { saveTheme } from "../utils/theme";
+import { PAGE_RESET } from "../utils/pageReset";
 
 const GREEN = "#16a34a";
 const BORDER = "#eef0f2";
@@ -43,6 +44,7 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8", placemen
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const rootRef = useRef(null);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   // Logging out lands on the public landing page rather than the login form.
   const confirmLogout = () => {
@@ -119,11 +121,13 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8", placemen
             Profile
           </Link>
           {/* The sidebar (md and up) already has its own Settings link, so
-              only the phone header's menu, which has no sidebar, offers it. */}
+              only the phone header's menu, which has no sidebar, offers it.
+              Like that link, it starts Settings over when already there. */}
           {!inSidebar && (
             <Link
               role="menuitem"
               to="/settings"
+              state={pathname === "/settings" ? PAGE_RESET : undefined}
               onClick={() => setOpen(false)}
               className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
             >

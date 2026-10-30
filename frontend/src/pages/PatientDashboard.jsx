@@ -330,18 +330,17 @@ export default function PatientDashboard() {
   const appointmentsQuery = useQuery({
     queryKey: [...me, "patient-dashboard", "appointments"],
     queryFn: async () => {
-      const [upcoming, soon, archived, cancelledPage, cancellations] = await Promise.all([
+      const [upcoming, archived, cancelledPage, cancellations] = await Promise.all([
         getPatientAppointments({ tab: "upcoming", page: 1 }),
-        getPatientAppointments({ tab: "soon", page: 1 }),
         getPatientAppointments({ tab: "archive", page: 1 }),
         getPatientAppointments({ tab: "cancelled", page: 1 }),
         getCancellationStatus().catch(() => null),
       ]);
       return {
         // Active = everything still ahead of the patient (the Appointments
-        // page's Upcoming + Soon tabs), soonest first.
-        active: [...upcoming.items, ...soon.items],
-        activeCount: upcoming.count + soon.count,
+        // page's Upcoming tab), soonest first.
+        active: upcoming.items,
+        activeCount: upcoming.count,
         archive: archived.items,
         cancelled: cancelledPage.items,
         cancellationStatus: cancellations,
@@ -493,7 +492,7 @@ export default function PatientDashboard() {
     (a) => a.refund_status === "pending" || (a.refund_status === "approved" && a.refund_disbursement_status !== "refunded")
   ).length;
   // The rest of the bookings live on Appointments; the dashboard just counts them.
-  const moreUpcoming = active.filter((a) => a.id !== next?.id).length;
+  const moreUpcoming = activeCount - (next ? 1 : 0);
 
   const handleBlockedRoom = (a) => setCallNotice(explainRoomUnavailable(a));
 

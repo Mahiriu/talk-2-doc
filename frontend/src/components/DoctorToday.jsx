@@ -91,19 +91,26 @@ export default function DoctorToday({ onReview }) {
 
   return (
     <div className="mt-5">
-      {/* Today's schedule, which is what sizes the queue. */}
+      {/* Today's hours and the slots they make, which is what sizes the queue.
+          "Slots left" is the number patients see on this doctor's card. */}
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
         {data.total_slots ? (
           <>
-            <span className="font-semibold text-slate-800">
-              {data.hours.map((h) => `${timeOf(h.start)} – ${timeOf(h.end)}`).join(", ")}
+            {/* On a phone the hours take the first line, so no dot is left hanging. */}
+            <span className="w-full sm:w-auto">
+              Today's hours:{" "}
+              <span className="font-semibold text-slate-800">
+                {data.hours.map((h) => `${timeOf(h.start)} – ${timeOf(h.end)}`).join(", ")}
+              </span>
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
             <span>
-              {data.total_slots} {data.total_slots === 1 ? "consultation" : "consultations"} at {data.session_minutes} min
+              {data.total_slots} {data.total_slots === 1 ? "slot" : "slots"}, {data.session_minutes} min each
             </span>
             <span aria-hidden="true">·</span>
-            <span>{data.open_slots} open</span>
+            <span title="Slots patients can still book or queue for today">
+              {data.open_slots ? `${data.open_slots} ${data.open_slots === 1 ? "slot" : "slots"} left` : "No slots left"}
+            </span>
             {data.waiting > 0 && (
               <>
                 <span aria-hidden="true">·</span>
@@ -124,7 +131,7 @@ export default function DoctorToday({ onReview }) {
       {/* Everyone, in the order they'd be seen. */}
       {data.timeline.length === 0 ? (
         <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-500">
-          Nobody else is due today.
+          No further appointments due today.
         </p>
       ) : (
         <ol className="mt-3 space-y-2">

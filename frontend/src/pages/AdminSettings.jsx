@@ -1003,8 +1003,8 @@ function ActivityLogPage({ user, onBack }) {
   const [draftFrom, setDraftFrom] = useState("");
   const [draftTo, setDraftTo] = useState("");
   const [draftAction, setDraftAction] = useState("All Action");
-  const [draftModule, setDraftModule] = useState("All Module");
-  const [applied, setApplied] = useState({ from: "", to: "", action: "All Action", module: "All Module", search: "" });
+  const [draftModule, setDraftModule] = useState("All Modules");
+  const [applied, setApplied] = useState({ from: "", to: "", action: "All Action", module: "All Modules", search: "" });
 
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
@@ -1027,7 +1027,7 @@ function ActivityLogPage({ user, onBack }) {
     getActivityLogs({
       page,
       action: actionValue,
-      module: applied.module !== "All Module" ? applied.module : undefined,
+      module: applied.module !== "All Modules" ? applied.module : undefined,
       search: applied.search,
       dateFrom: applied.from,
       dateTo: applied.to,
@@ -1123,7 +1123,7 @@ function ActivityLogPage({ user, onBack }) {
               className="rounded-full border bg-white px-3 py-2 text-xs outline-none"
               style={{ borderColor: Colors.cardBorder }}
             >
-              <option>All Module</option>
+              <option>All Modules</option>
               {modules.map((m) => (
                 <option key={m}>{m}</option>
               ))}
@@ -1276,14 +1276,6 @@ export default function AdminSettings() {
       <AdminHeader active="settings" />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-5 text-sm text-slate-500 transition hover:text-slate-700`}
-        >
-          ← Back
-        </button>
-
         <h1 className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-6 text-xl font-bold sm:text-2xl`} style={{ color: Colors.tealDark }}>
           Settings
         </h1>

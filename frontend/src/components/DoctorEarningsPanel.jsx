@@ -20,7 +20,7 @@ const Colors = {
 // consultation has completed — or the patient didn't show — and the review
 // window has passed, and while a refund on it is being reviewed. Only then is
 // it available for payout.
-const EARNING_STATUS_LABELS = { pending: "Available for Payout", paid: "Paid Out", hold: "On Hold", void: "Refunded" };
+const EARNING_STATUS_LABELS = { pending: "Available", paid: "Paid Out", hold: "On Hold", void: "Refunded" };
 const EARNING_STATUS_STYLES = {
   pending: { background: "#fef3c7", color: "#b45309" },
   paid: { background: Colors.greenTint, color: Colors.green },
@@ -187,9 +187,9 @@ export default function DoctorEarningsPanel() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile label="Total Earned (net of withholding tax)" value={formatMoney(summary?.total_earned, summary?.currency)} accent={Colors.green} />
+        <StatTile label="Total Earned" value={formatMoney(summary?.total_earned, summary?.currency)} accent={Colors.green} />
         <StatTile label="On Hold" value={formatMoney(summary?.on_hold, summary?.currency)} accent="#475569" />
-        <StatTile label="Available for Payout" value={formatMoney(summary?.pending_payout, summary?.currency)} accent="#b45309" />
+        <StatTile label="Available" value={formatMoney(summary?.pending_payout, summary?.currency)} accent="#b45309" />
         <StatTile label="Paid Out" value={formatMoney(summary?.paid_out, summary?.currency)} accent={Colors.blue} />
       </div>
 

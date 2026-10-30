@@ -9,6 +9,7 @@ import { getPendingRefundCount, REFUNDS_CHANGED_EVENT } from "../api/paymentHand
 import { useUserGuide } from "../hooks/useUserGuide";
 import { useTheme } from "../hooks/useTheme";
 import { saveTheme } from "../utils/theme";
+import { PAGE_RESET } from "../utils/pageReset";
 import AppSidebar, { SidebarButton } from "./AppSidebar";
 
 const Colors = {
@@ -83,7 +84,7 @@ function HeaderNav({ active, unreadCount, refundCount, onOpenGuide, dark }) {
       {NAV_ITEMS.map(({ key, label, Icon, to }) => {
         const isActive = key === active;
         return (
-          <Link key={key} to={to} aria-label={label} className="group relative flex h-9 w-9 items-center justify-center rounded-full">
+          <Link key={key} to={to} state={isActive ? PAGE_RESET : undefined} aria-label={label} className="group relative flex h-9 w-9 items-center justify-center rounded-full">
             <span
               className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
                 isActive ? "bg-white shadow-sm" : "text-slate-500 hover:bg-white/70 hover:text-blue-600"
@@ -156,6 +157,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
   return (
     <Link
       to={to}
+      state={active ? PAGE_RESET : undefined}
       onClick={onNavigate}
       className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
         active ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-slate-50"

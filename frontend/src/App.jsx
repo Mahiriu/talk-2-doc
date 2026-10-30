@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {Routes, Route, Navigate, Outlet, useLocation, useNavigate, useParams} from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { logout, getCurrentUser, isAuthenticated } from "./api/authService";
 import { usePresenceHeartbeat } from "./hooks/usePresence";
 import { useTextSize } from "./hooks/useTextSize";
@@ -191,11 +192,23 @@ function activeNavKey(pathname) {
 
 // The page itself, below whatever stays put around it. Keyed on the path, so
 // each page fades in when it is opened and a crash on one page (caught by the
-// ErrorBoundary) is cleared by going to another.
+// ErrorBoundary) is cleared by going to another. Clicking the sidebar item of
+// the page already open (utils/pageReset.js) changes the key as well: the page
+// starts over from its default state, at the top, with fresh data.
 function RoutedPage({ className = "" }) {
-    const { pathname } = useLocation();
+    const { pathname, key: locationKey, state } = useLocation();
+    const queryClient = useQueryClient();
+    const [resetKey, setResetKey] = useState(null);
+    if (state?.pageReset && locationKey !== resetKey) setResetKey(locationKey);
+
+    useEffect(() => {
+        if (!resetKey) return;
+        window.scrollTo(0, 0);
+        queryClient.invalidateQueries();
+    }, [resetKey, queryClient]);
+
     return (
-        <div key={pathname} className={`t2d-page-transition ${className}`}>
+        <div key={`${pathname}:${resetKey}`} className={`t2d-page-transition ${className}`}>
             <ErrorBoundary>
                 <Outlet />
             </ErrorBoundary>

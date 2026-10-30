@@ -148,7 +148,7 @@ export default function PatientRecords() {
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>
+        <h1 className="text-lg font-bold sm:text-xl">Medical Records</h1>
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
@@ -217,7 +217,7 @@ export default function PatientRecords() {
               <tr style={{ borderBottom: `1px solid ${Colors.cardBorder}` }}>
                 <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Ref/Name</th>
                 <th className="px-5 py-3 font-medium min-w-[200px]" style={{ color: Colors.textMute }}>Reason for Consultation</th>
-                <th className="whitespace-nowrap px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Date Appointment</th>
+                <th className="whitespace-nowrap px-5 py-3 font-medium" style={{ color: Colors.textMute }}>Appointment Date</th>
                 <th className="whitespace-nowrap px-5 py-3 font-medium text-right pr-6" style={{ color: Colors.textMute }}>Information</th>
               </tr>
             </thead>

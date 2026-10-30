@@ -73,7 +73,6 @@ const TODAY_TAB = { key: "today", label: "Today", Icon: Sun };
 
 const TABS = [
   { key: "upcoming", label: "Upcoming", Icon: Clock },
-  { key: "soon", label: "Soon", Icon: CalendarClock },
   { key: "archive", label: "Archive", Icon: Archive },
   { key: "cancelled", label: "Cancelled", Icon: XCircle },
 ];
@@ -88,24 +87,6 @@ function getAppointmentTab(a) {
   }
   if (NOT_HELD_STATUSES.includes(a.status)) {
     return "cancelled";
-  }
-  if (a.status === "in_progress" || Boolean(a.meeting_started_at) || a.doctor_in_call) {
-    return "upcoming";
-  }
-  if (a.schedule_date) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const oneWeek = new Date(today);
-    oneWeek.setDate(today.getDate() + 7);
-    oneWeek.setHours(23, 59, 59, 999);
-
-    const apptDate = new Date(`${a.schedule_date}T00:00:00`);
-    if (!Number.isNaN(apptDate.getTime())) {
-      if (apptDate > oneWeek) {
-        return "soon";
-      }
-      return "upcoming";
-    }
   }
   return "upcoming";
 }
@@ -340,7 +321,7 @@ export default function Appointments() {
   const tabs = isDoctor ? [TODAY_TAB, ...TABS] : TABS;
   const [view, setView] = useState(
     tabs.some((t) => t.key === requestedTab) ? requestedTab : isDoctor ? "today" : "upcoming"
-  ); // "today" (doctors) | "upcoming" | "soon" | "archive" | "cancelled"
+  ); // "today" (doctors) | "upcoming" | "archive" | "cancelled"
   // A link to another tab while already on this page (a notification, say).
   const [lastRequestedTab, setLastRequestedTab] = useState(requestedTab);
   if (requestedTab !== lastRequestedTab) {
@@ -692,16 +673,14 @@ export default function Appointments() {
             {view === "today"
               ? "Everyone you'll see today, in order: bookings and the queue together."
               : view === "upcoming"
-              ? (isDoctor ? "Live and scheduled consultations for this week." : "Live and scheduled appointments for this week.")
-              : view === "soon"
-              ? (isDoctor ? "Consultations booked beyond the current week." : "Appointments booked beyond the current week.")
+              ? (isDoctor ? "Live and scheduled consultations." : "Live and scheduled appointments.")
               : view === "archive"
               ? "Finished consultations — view past conversations, read-only."
               : "Cancelled, refunded and missed consultations."}
           </p>
         </div>
 
-        {!isDoctor && (view === "upcoming" || view === "soon") && cancellationStatus && (
+        {!isDoctor && view === "upcoming" && cancellationStatus && (
           <div
             className="mt-4 rounded-xl px-4 py-3 text-xs sm:text-sm"
             style={
@@ -1417,9 +1396,7 @@ export default function Appointments() {
           ) : (
             <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
               {view === "upcoming" ? (
-                "No upcoming appointments scheduled for this week."
-              ) : view === "soon" ? (
-                "No appointments booked beyond this week."
+                "No upcoming appointments."
               ) : view === "archive" ? (
                 "No completed consultations in archive."
               ) : (

@@ -168,10 +168,10 @@ export default function UseTemplateModal({ emrId, diagnosis, patient = {}, onClo
                 </span>
                 <p className="font-semibold text-slate-800">No templates yet</p>
                 <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
-                  Create them in My Prescriptions, or use &quot;Save as template&quot; on the prescriptions of a record.
+                  Create them on the Prescriptions page, or use &quot;Save as template&quot; on the prescriptions of a record.
                 </p>
                 <a href="/my-prescriptions" target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm font-semibold text-teal-700 underline">
-                  Open My Prescriptions
+                  Open Prescriptions
                 </a>
               </div>
             ) : (

@@ -20,6 +20,7 @@ import { resolveMediaUrl, signedUrlExpiry } from "../api/axios";
 import { getMe } from "../api/authService";
 import { getUnreadNotificationCount, getRecordsUnread, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import { useUserGuide } from "../hooks/useUserGuide";
+import { PAGE_RESET } from "../utils/pageReset";
 import ProfileMenu from "./ProfileMenu";
 import ExploreMenu from "./ExploreMenu";
 import AppSidebar, { SidebarButton, SidebarLink } from "./AppSidebar";
@@ -112,7 +113,7 @@ function NavIcon({ label, Icon, to, active, badge }) {
   // t2d-tip + data-tip draw the tooltip under the icon (see index.css). It
   // replaces the browser's own `title` tooltip, which would show as well.
   return to ? (
-    <Link to={to} aria-label={label} data-tip={label} className="t2d-tip inline-flex rounded-full">
+    <Link to={to} state={active ? PAGE_RESET : undefined} aria-label={label} data-tip={label} className="t2d-tip inline-flex rounded-full">
       {content}
     </Link>
   ) : (
@@ -141,7 +142,7 @@ function MobileItem({ label, Icon, to, active, onNavigate, badge }) {
     </>
   );
   return to ? (
-    <Link to={to} onClick={onNavigate} className={className}>
+    <Link to={to} state={active ? PAGE_RESET : undefined} onClick={onNavigate} className={className}>
       {content}
     </Link>
   ) : (

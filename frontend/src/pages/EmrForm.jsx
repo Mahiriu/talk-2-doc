@@ -571,7 +571,7 @@ export default function EmrForm() {
 
   const [prescriptions, setPrescriptions] = useState([]);
   const [addingPrescription, setAddingPrescription] = useState(false);
-  // Prescription templates ("My Prescriptions"): pick one to add, or save
+  // Prescription templates (the Prescriptions page): pick one to add, or save
   // this record's prescriptions as a new one.
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [templateDraft, setTemplateDraft] = useState(null);
@@ -1016,7 +1016,7 @@ export default function EmrForm() {
 
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-lg font-bold sm:text-xl">Electronic Medical Record</h1>
+            <h1 className="text-lg font-bold sm:text-xl">Medical Record</h1>
             <p className="text-sm" style={{ color: Colors.textMute }}>
               {patientName} · {formatDate(visitDateDisplay)}
             </p>
@@ -1845,7 +1845,7 @@ export default function EmrForm() {
           onClose={() => setTemplateDraft(null)}
           onSaved={(saved) => {
             setTemplateDraft(null);
-            setTemplateNote(`Saved "${saved.name}" to My Prescriptions.`);
+            setTemplateNote(`Saved "${saved.name}" to the Prescriptions page.`);
           }}
         />
       )}

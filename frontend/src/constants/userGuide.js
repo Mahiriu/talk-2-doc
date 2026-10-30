@@ -58,9 +58,9 @@ export const DOCTOR_GUIDE = [
       {
         route: "/doctor-dashboard",
         target: "dashboard-today",
-        title: "Today's schedule",
+        title: "Today's Appointments",
         body: "Your consultations for today. The next one is highlighted. A green dot means the patient is online. Press Go to Room to start.",
-        missing: "Today's schedule is near the top, below the summary cards.",
+        missing: "Today's Appointments is near the top, below the summary cards.",
       },
       {
         route: "/doctor-dashboard",
@@ -72,7 +72,7 @@ export const DOCTOR_GUIDE = [
           ["Reschedule or cancel requests", "Press Review to approve or decline."],
           ["No Medical Record yet", "Press Create Medical Record to write it."],
         ],
-        missing: "This list is below today's schedule.",
+        missing: "This list is below today's appointments.",
       },
     ],
   },
@@ -150,7 +150,7 @@ export const DOCTOR_GUIDE = [
         items: [
           ["24 hours", "A request you do not answer expires after a day."],
           ["Reschedule or cancel", "These requests show on the appointment for you to approve or decline."],
-          ["Tabs", "Upcoming is this week. Soon is later. Archive is finished. Cancelled is the rest."],
+          ["Tabs", "Upcoming is everything still ahead. Archive is finished. Cancelled is the rest."],
         ],
         missing: "No requests right now. New ones appear here with Accept and Decline buttons.",
       },
@@ -199,13 +199,13 @@ export const DOCTOR_GUIDE = [
   {
     key: "emr",
     Icon: FileText,
-    title: "Electronic Medical Records (EMR)",
+    title: "Medical Records (EMR)",
     summary: "Each patient's notes, diagnosis and history.",
     steps: [
       {
         route: "/patient-records",
         target: "emr-list",
-        title: "Electronic Medical Records (EMR)",
+        title: "Medical Records (EMR)",
         body: "Records lists every patient you have seen. Press View Details to open one.",
         items: [
           ["Create an EMR", "Right after a call, or from Appointments › Archive › Create EMR."],

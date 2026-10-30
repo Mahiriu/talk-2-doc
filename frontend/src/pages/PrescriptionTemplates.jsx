@@ -11,7 +11,7 @@ import {
   setPrescriptionTemplateFavorite,
 } from "../api/prescriptionTemplateHandler";
 
-// "My Prescriptions": the doctor's own prescription templates — reusable sets
+// "Prescriptions": the doctor's own prescription templates — reusable sets
 // of medicines for a condition, applied from the Prescriptions section of an
 // EMR ("Use template"). Private to each doctor.
 export default function PrescriptionTemplates() {
@@ -85,7 +85,7 @@ export default function PrescriptionTemplates() {
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-lg font-bold tracking-tight sm:text-xl">
-              My <span className="text-green-600">Prescriptions</span>
+              <span className="text-green-600">Prescriptions</span>
             </h1>
             <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
               Reusable sets of medicines for common conditions. Use one from the Prescriptions section of any record.

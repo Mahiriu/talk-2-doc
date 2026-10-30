@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   Mail,
   Phone,
@@ -1386,8 +1386,8 @@ function AuditLogsPage({ role, onBack }) {
   const [draftFrom, setDraftFrom] = useState("");
   const [draftTo, setDraftTo] = useState("");
   const [draftAction, setDraftAction] = useState("All Action");
-  const [draftModule, setDraftModule] = useState("All Module");
-  const [applied, setApplied] = useState({ from: "", to: "", action: "All Action", module: "All Module", search: "" });
+  const [draftModule, setDraftModule] = useState("All Modules");
+  const [applied, setApplied] = useState({ from: "", to: "", action: "All Action", module: "All Modules", search: "" });
 
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
@@ -1409,7 +1409,7 @@ function AuditLogsPage({ role, onBack }) {
     getActivityLogs({
       page,
       action: actionValue,
-      module: applied.module !== "All Module" ? applied.module : undefined,
+      module: applied.module !== "All Modules" ? applied.module : undefined,
       search: applied.search,
       dateFrom: applied.from,
       dateTo: applied.to,
@@ -1504,7 +1504,7 @@ function AuditLogsPage({ role, onBack }) {
               className="rounded-full border bg-white px-3 py-2 text-xs outline-none"
               style={{ borderColor: Colors.cardBorder }}
             >
-              <option>All Module</option>
+              <option>All Modules</option>
               {modules.map((m) => (
                 <option key={m}>{m}</option>
               ))}
@@ -1617,8 +1617,6 @@ function AuditLogsPage({ role, onBack }) {
 
 export default function Settings() {
   useRoleGuard(["patient", "doctor"]);
-  const navigate = useNavigate();
-  const location = useLocation();
   const [user, setUser] = useState(() => getCurrentUser());
   const [searchParams] = useSearchParams();
   const initialSection = searchParams.get("section") || "account";
@@ -1648,22 +1646,6 @@ export default function Settings() {
   // User Guide lived here) opens Account instead of an empty panel.
   const activeSection = sections.some((s) => s.key === section) ? section : "account";
 
-  // Back returns to the page Settings was opened from (sidebar, profile
-  // menu, a notification...). Opened directly, or straight after a Google
-  // sign-in redirect, there is no in-app page behind it, so it goes to the
-  // dashboard rather than off the site. One step per press: a double-click
-  // would otherwise go back twice.
-  const backBusy = useRef(false);
-  useEffect(() => {
-    backBusy.current = false;
-  }, [location.key]);
-  const goBack = () => {
-    if (backBusy.current) return;
-    backBusy.current = true;
-    if (location.key !== "default") navigate(-1);
-    else navigate(role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard", { replace: true });
-  };
-
   if (activeSection === "audit") {
     return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
   }
@@ -1672,14 +1654,6 @@ export default function Settings() {
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        <button
-          type="button"
-          onClick={goBack}
-          className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-5 text-sm text-slate-500 transition hover:text-slate-700`}
-        >
-          ← Back
-        </button>
-
         <h1 className={`${mobileDetailOpen ? "hidden md:block" : ""} mb-6 text-xl font-bold sm:text-2xl`} style={{ color: Colors.green }}>
           Settings
         </h1>

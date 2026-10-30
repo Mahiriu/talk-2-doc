@@ -259,7 +259,7 @@ const DOCTOR_ITEMS = [
     suggested: true,
   },
   {
-    label: "My Prescriptions",
+    label: "Prescriptions",
     hint: "Prescription templates for common conditions",
     keywords: "templates prescription medicines favorites drugs rx",
     to: "/my-prescriptions",

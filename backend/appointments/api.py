@@ -435,9 +435,6 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
     else:
         raise HttpError(403, "Only doctors and patients can access appointments")
 
-    today = timezone.localdate()
-    one_week = today + timedelta(days=7)
-
     if tab == "upcoming":
         active_statuses = [
             # A patient's own "Consult now" place in line shows with their
@@ -449,9 +446,7 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             Appointment.Status.PENDING,
             Appointment.Status.CANCELLATION_REQUESTED,
         ]
-        qs = qs.filter(status__in=active_statuses).filter(
-            Q(status=Appointment.Status.IN_PROGRESS) | Q(schedule_date__lte=one_week)
-        )
+        qs = qs.filter(status__in=active_statuses)
         return qs.order_by(
             Case(
                 When(status=Appointment.Status.IN_PROGRESS, then=Value(0)),
@@ -463,14 +458,10 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             "-updated_at",
         )
     elif tab == "soon":
-        active_statuses = [
-            Appointment.Status.CONFIRMED,
-            Appointment.Status.PENDING_CONFIRMATION,
-            Appointment.Status.PENDING,
-            Appointment.Status.CANCELLATION_REQUESTED,
-        ]
-        qs = qs.filter(status__in=active_statuses, schedule_date__gt=one_week)
-        return qs.order_by("schedule_date", "schedule_time", "-updated_at")
+        # Retired: Upcoming now holds every future booking. A page opened
+        # before that change may still ask for this tab; it must not list
+        # those bookings a second time, or fall through to the plain list below.
+        return qs.none()
     elif tab == "archive":
         qs = qs.filter(status=Appointment.Status.COMPLETED)
         return qs.order_by("-updated_at", "-schedule_date", "-schedule_time")

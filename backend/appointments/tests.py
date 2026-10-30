@@ -694,8 +694,8 @@ class AppointmentTabsTests(TestCase):
             schedule_date=today + timedelta(days=1),
             schedule_time=time(10, 0),
         )
-        # 3. Soon: scheduled in 10 days (> 7 days)
-        self.appt_soon = self._create_appt(
+        # 3. Upcoming as well: scheduled in 10 days, however far ahead it is
+        self.appt_later = self._create_appt(
             status=Appointment.Status.CONFIRMED,
             schedule_date=today + timedelta(days=10),
             schedule_time=time(9, 0),
@@ -745,11 +745,11 @@ class AppointmentTabsTests(TestCase):
         ids = [item["id"] for item in items]
         self.assertIn(self.appt_upcoming.id, ids)
         self.assertIn(self.appt_live.id, ids)
-        self.assertNotIn(self.appt_soon.id, ids)
+        self.assertIn(self.appt_later.id, ids)
         self.assertNotIn(self.appt_completed.id, ids)
         self.assertNotIn(self.appt_cancelled.id, ids)
-        # Live / in_progress meeting must be at the very top
-        self.assertEqual(items[0]["id"], self.appt_live.id)
+        # Live / in_progress meeting must be at the very top, then soonest first
+        self.assertEqual(ids, [self.appt_live.id, self.appt_upcoming.id, self.appt_later.id])
 
         # Patient view
         resp_pat = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.patient_user))
@@ -757,18 +757,41 @@ class AppointmentTabsTests(TestCase):
         pat_ids = [item["id"] for item in resp_pat.json()["items"]]
         self.assertIn(self.appt_upcoming.id, pat_ids)
         self.assertIn(self.appt_live.id, pat_ids)
-        self.assertNotIn(self.appt_soon.id, pat_ids)
+        self.assertIn(self.appt_later.id, pat_ids)
 
-    def test_soon_tab_filtering(self):
-        resp = self.client.get("/api/appointments/?tab=soon", **_auth_header(self.doctor_user))
-        self.assertEqual(resp.status_code, 200)
-        items = resp.json()["items"]
-        ids = [item["id"] for item in items]
-        self.assertIn(self.appt_soon.id, ids)
-        self.assertNotIn(self.appt_upcoming.id, ids)
-        self.assertNotIn(self.appt_live.id, ids)
-        self.assertNotIn(self.appt_completed.id, ids)
-        self.assertNotIn(self.appt_cancelled.id, ids)
+    def test_upcoming_holds_every_active_status_however_far_ahead(self):
+        from datetime import time, timedelta
+        far = self.today + timedelta(days=60)
+        request = self._create_appt(Appointment.Status.PENDING_CONFIRMATION, far, time(9, 0))
+        cancelling = self._create_appt(Appointment.Status.CANCELLATION_REQUESTED, far, time(10, 0))
+
+        resp = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.doctor_user))
+        ids = [item["id"] for item in resp.json()["items"]]
+        self.assertIn(request.id, ids)
+        self.assertIn(cancelling.id, ids)
+
+    def test_what_awaits_an_answer_can_be_asked_for_past_upcomings_first_page(self):
+        # The doctor dashboard builds Pending Actions from both of these lists.
+        from datetime import time, timedelta
+        for hour in range(8, 18):
+            self._create_appt(Appointment.Status.CONFIRMED, self.today + timedelta(days=4), time(hour, 0))
+        request = self._create_appt(Appointment.Status.PENDING_CONFIRMATION, self.today + timedelta(days=60), time(9, 0))
+
+        upcoming = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.doctor_user)).json()
+        self.assertEqual(upcoming["count"], 14)
+        self.assertNotIn(request.id, [item["id"] for item in upcoming["items"]])
+
+        awaiting = self.client.get(
+            "/api/appointments/?status=pending_confirmation,cancellation_requested", **_auth_header(self.doctor_user)
+        ).json()
+        self.assertEqual([item["id"] for item in awaiting["items"]], [request.id])
+
+    def test_retired_soon_tab_lists_nothing(self):
+        # A page opened before the tab was retired must not see bookings twice.
+        for user in (self.doctor_user, self.patient_user):
+            resp = self.client.get("/api/appointments/?tab=soon", **_auth_header(user))
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json(), {"items": [], "count": 0})
 
     def test_archive_tab_filtering(self):
         resp = self.client.get("/api/appointments/?tab=archive", **_auth_header(self.doctor_user))
@@ -777,7 +800,7 @@ class AppointmentTabsTests(TestCase):
         ids = [item["id"] for item in items]
         self.assertIn(self.appt_completed.id, ids)
         self.assertNotIn(self.appt_upcoming.id, ids)
-        self.assertNotIn(self.appt_soon.id, ids)
+        self.assertNotIn(self.appt_later.id, ids)
         self.assertNotIn(self.appt_cancelled.id, ids)
 
     def test_cancelled_tab_filtering(self):
@@ -787,7 +810,7 @@ class AppointmentTabsTests(TestCase):
         ids = [item["id"] for item in items]
         self.assertIn(self.appt_cancelled.id, ids)
         self.assertNotIn(self.appt_upcoming.id, ids)
-        self.assertNotIn(self.appt_soon.id, ids)
+        self.assertNotIn(self.appt_later.id, ids)
         self.assertNotIn(self.appt_completed.id, ids)
 
     def test_concluding_meeting_transfers_from_upcoming_to_archive(self):
