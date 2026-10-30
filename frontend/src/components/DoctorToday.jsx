@@ -1,21 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, Clock, DoorOpen, Loader2, PhoneCall, UserMinus } from "lucide-react";
+import { DoorOpen, Loader2, PhoneCall, UserMinus } from "lucide-react";
 
 import { useSequentialPoll } from "../hooks/useQueue";
-import { callNextPatient, getDoctorQueue, removeFromQueue, updateDoctorQueue } from "../api/queueHandler";
+import { callNextPatient, getDoctorQueue, removeFromQueue } from "../api/queueHandler";
 
 const POLL_MS = 5000;
-
-// "at 3:42 PM" today, "on Oct 29 at 3:42 PM" before that.
-function closedWhen(iso) {
-  if (!iso) return "";
-  const at = new Date(iso);
-  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  return at.toDateString() === new Date().toDateString()
-    ? `at ${time}`
-    : `on ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })} at ${time}`;
-}
 
 function waited(minutes) {
   if (minutes < 1) return "just now";
@@ -44,15 +34,14 @@ const ACTION_PRIMARY = `${ACTION} bg-teal-600 text-white hover:bg-teal-700`;
 const ACTION_QUIET = `${ACTION} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`;
 
 // Appointments > Today: everyone the doctor will see today in the order they'd
-// be seen — the live session, then bookings and walk-ins together — with one
-// action per patient, and the walk-in queue's controls above.
+// be seen — the live session, then bookings and the queue together — with one
+// action per patient. The queue runs itself: its size is the schedule's slots.
 export default function DoctorToday({ onReview }) {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState("");
-  const [confirmClose, setConfirmClose] = useState(false);
   const [removing, setRemoving] = useState(null);
   const [removeReason, setRemoveReason] = useState("");
 
@@ -87,12 +76,6 @@ export default function DoctorToday({ onReview }) {
     );
   }
 
-  const setOpen = (open) =>
-    act("toggle", async () => {
-      setData(await updateDoctorQueue({ open }));
-      setConfirmClose(false);
-    });
-  const setMax = (queueMax) => act("max", async () => setData(await updateDoctorQueue({ queue_max: queueMax })));
   const callIn = () =>
     act("call", async () => {
       const { appointment_id } = await callNextPatient();
@@ -105,110 +88,50 @@ export default function DoctorToday({ onReview }) {
       setRemoveReason("");
     });
 
-  const waiting = data.entries.length;
-
   return (
     <div className="mt-5">
-      {/* The walk-in queue's controls. */}
-      <section className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span className="font-semibold text-slate-800">Walk-in queue</span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                data.open ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${data.open ? "t2d-live-dot bg-green-500" : "bg-slate-400"}`} aria-hidden="true" />
-              {data.open ? "Open" : "Closed"}
+      {/* Today's schedule, which is what sizes the queue. */}
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+        {data.total_slots ? (
+          <>
+            <span className="font-semibold text-slate-800">
+              {data.hours.map((h) => `${timeOf(h.start)} – ${timeOf(h.end)}`).join(", ")}
             </span>
-            {data.open && <span className="text-xs text-slate-500">{waiting} waiting</span>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-slate-500">
-              Up to
-              <select
-                value={data.queue_max}
-                onChange={(e) => setMax(Number(e.target.value))}
-                disabled={!!busy}
-                aria-label="Most patients who can wait"
-                className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs font-semibold text-slate-700"
-              >
-                {Array.from({ length: data.queue_max_limit }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>{n}</option>
-                ))}
-              </select>
-              waiting
-            </label>
-            {data.open ? (
-              <button type="button" onClick={() => (waiting ? setConfirmClose(true) : setOpen(false))} disabled={!!busy} className={ACTION_QUIET}>
-                Close queue
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setOpen(true)}
-                disabled={!!busy || !!data.can_open_reason}
-                title={data.can_open_reason || undefined}
-                className={ACTION_PRIMARY}
-              >
-                {busy === "toggle" && <Loader2 size={13} className="animate-spin" />} Open queue
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Why it's closed: amber when it closed on its own (offline, logged
-            out), so a doctor coming back understands what happened. */}
-        {!data.open && data.closed_reason && (
-          <p
-            role="status"
-            className={`mt-3 flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${
-              data.closed_by_system ? "bg-amber-50 text-amber-800" : "bg-slate-50 text-slate-600"
-            }`}
-          >
-            {data.closed_by_system ? (
-              <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
-            ) : (
-              <Clock size={14} className="mt-px shrink-0 text-slate-400" aria-hidden="true" />
-            )}
-            <span className="min-w-0">
-              <span className="font-semibold">Closed {closedWhen(data.closed_at)}.</span> {data.closed_reason}
+            <span aria-hidden="true">·</span>
+            <span>
+              {data.total_slots} {data.total_slots === 1 ? "consultation" : "consultations"} at {data.session_minutes} min
             </span>
-          </p>
+            <span aria-hidden="true">·</span>
+            <span>{data.open_slots} open</span>
+            {data.waiting > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{data.waiting} waiting</span>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <span>No consultation hours today.</span>
+            <Link to="/doctor-schedule" className="font-semibold text-teal-700 hover:underline">Set your schedule</Link>
+          </>
         )}
-        {!data.open && data.can_open_reason && (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{data.can_open_reason}</p>
-        )}
-        {confirmClose && (
-          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs">
-            <p className="font-medium text-red-700">
-              Close the queue? The {waiting} patient{waiting === 1 ? "" : "s"} waiting will be removed and refunded in full.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" onClick={() => setConfirmClose(false)} className={ACTION_QUIET}>Keep it open</button>
-              <button type="button" onClick={() => setOpen(false)} disabled={!!busy} className={`${ACTION} bg-red-600 text-white`}>
-                {busy === "toggle" && <Loader2 size={13} className="animate-spin" />} Close and refund
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+      </p>
 
       {actionError && <p className="mt-3 text-sm text-red-600">{actionError}</p>}
 
       {/* Everyone, in the order they'd be seen. */}
       {data.timeline.length === 0 ? (
         <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-500">
-          {data.open ? "Nobody else is due today." : "No more bookings today. Open your queue to see walk-ins."}
+          Nobody else is due today.
         </p>
       ) : (
         <ol className="mt-3 space-y-2">
           {data.timeline.map((row) => {
             const live = row.status === "in_progress";
-            const walkIn = row.kind === "on_demand";
+            const inQueue = row.kind === "on_demand";
             const details = [row.patient_age != null ? `${row.patient_age} yrs` : null, row.patient_gender || null].filter(Boolean).join(" · ");
-            const note = walkIn && !live ? `Waiting ${waited(row.waited_minutes ?? 0)}` : row.status === "pending_confirmation" ? "Needs your confirmation" : row.status === "cancellation_requested" ? "Cancellation requested" : "";
+            const note = inQueue && !live ? `Waiting ${waited(row.waited_minutes ?? 0)}` : row.status === "pending_confirmation" ? "Needs your confirmation" : row.status === "cancellation_requested" ? "Cancellation requested" : "";
             return (
               <li
                 key={row.id}
@@ -221,8 +144,8 @@ export default function DoctorToday({ onReview }) {
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="truncate text-sm font-semibold text-slate-800">{row.patient_name}</span>
-                      <span className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${walkIn ? "bg-teal-50 text-teal-700" : "bg-slate-100 text-slate-600"}`}>
-                        {walkIn ? "Walk-in" : "Booked"}
+                      <span className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${inQueue ? "bg-teal-50 text-teal-700" : "bg-slate-100 text-slate-600"}`}>
+                        {inQueue ? "In queue" : "Booked"}
                       </span>
                       {details && <span className="text-xs text-slate-500">{details}</span>}
                     </p>
@@ -236,7 +159,7 @@ export default function DoctorToday({ onReview }) {
                       <Link to={`/room/${row.id}`} className={live || row.late ? ACTION_PRIMARY : ACTION_QUIET}>
                         <DoorOpen size={13} aria-hidden="true" /> Go to Room
                       </Link>
-                    ) : walkIn ? (
+                    ) : inQueue ? (
                       <>
                         {row.is_next && (
                           <button type="button" onClick={callIn} disabled={!!busy || !!data.can_call_reason} className={ACTION_PRIMARY}>

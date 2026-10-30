@@ -1,18 +1,21 @@
-"""The "Consult now" queue.
+"""The automatic queue ("As soon as possible").
 
-A doctor who is online can open a queue. A patient joins by paying (the same
-unpaid hold + checkout as a booking, so backing out leaves no record); once
-paid, the appointment is QUEUED and its place in line is when payment
-cleared — first paid, first served. The doctor calls the next patient in,
-which starts the session straight away (status in_progress), and from then
-on it is an ordinary appointment: room, call, chat, AI Scribe, records,
-invoice, earnings and reviews all work as they do for a booking.
+There is nothing for a doctor to open, close or cap: their schedule decides.
+Today's slots are the queue's size: 10:00-12:00 at 30 minutes is 4 consultations,
+less any already booked or gone by. While the doctor is online during their hours
+and a slot is left, a patient can pay to take their place in line (the same
+unpaid hold + checkout as a booking, so backing out leaves no record). First paid,
+first served, and each person in line takes the next open slot, which then can't
+be booked. The doctor calls them in, which starts the session (status
+in_progress), and from then on it is an ordinary appointment: room, call, chat, AI
+Scribe, records, invoice, earnings and reviews all work as they do for a booking.
 
 Rules, enforced here and by `sweep_queues` (run lazily like the other
 sweeps — there is no scheduler):
   * a called patient who doesn't join within CALL_JOIN_TIMEOUT is skipped;
-  * a wait longer than MAX_WAIT expires;
-  * a doctor offline for OFFLINE_GRACE (or who closes the queue) closes it;
+  * someone still waiting when the doctor's hours are over is refunded;
+  * so is everyone waiting if the doctor is offline for OFFLINE_GRACE, or hidden,
+    suspended or scheduled for deletion;
   * a patient can only be in one queue at a time.
 Each of those, leaving before being called, and the doctor removing someone
 refund the patient in full automatically.
@@ -36,10 +39,12 @@ from . import scheduling
 
 logger = logging.getLogger(__name__)
 
-MAX_WAIT = timedelta(minutes=60)
 CALL_JOIN_TIMEOUT = timedelta(minutes=5)
 OFFLINE_GRACE = timedelta(minutes=5)
-QUEUE_MAX_LIMIT = 20  # the most a doctor can let wait at once
+# Patients can join from this long before the doctor's next slot.
+JOIN_BEFORE_SLOT = timedelta(minutes=10)
+# Someone still in line this long after the doctor's last slot is refunded.
+END_OF_DAY_GRACE = timedelta(minutes=30)
 # A patient with a booking starting within this long can't join a queue: they
 # could be called in just as it starts.
 PATIENT_BOOKING_BUFFER = timedelta(minutes=30)
@@ -68,37 +73,42 @@ def _holds(doctor):
     return Appointment.objects.filter(doctor=doctor, kind=ON_DEMAND, status=S.PENDING_PAYMENT)
 
 
-def average_minutes(doctor):
-    """How long this doctor's queue visits actually take (their last 10),
-    falling back to the length of the consultation they charge for."""
-    recent = (
-        Appointment.objects.filter(
-            doctor=doctor, kind=ON_DEMAND, status=S.COMPLETED,
-            meeting_started_at__isnull=False, meeting_ended_at__isnull=False,
-        )
-        .order_by("-meeting_ended_at")[:10]
-        .values_list("meeting_started_at", "meeting_ended_at")
-    )
-    spans = [(end - start).total_seconds() / 60 for start, end in recent if end > start]
-    if spans:
-        return max(5, round(sum(spans) / len(spans)))
-    rate = queue_rate(doctor)
-    return rate.duration_minutes if rate else 15
+def spots_left(doctor, except_patient_user=None):
+    """Open slots today less the people already taking them: those in line and
+    those at checkout (except this patient's own earlier attempt)."""
+    holds = _holds(doctor)
+    if except_patient_user is not None:
+        holds = holds.exclude(patient__user=except_patient_user)
+    return len(scheduling.open_slots(doctor)) - waiting(doctor).count() - holds.count()
 
 
 def estimate_minutes(doctor, ahead):
-    """Rough wait for someone with `ahead` people before them, working around
-    the doctor's current consultation and their bookings."""
+    """Rough wait for someone with `ahead` people before them: the time of the
+    open slot they'd take."""
     now = scheduling.local_now()
-    starts = scheduling.plan_visits(doctor, ahead + 1, average_minutes(doctor), now)
+    starts = scheduling.plan_visits(doctor, ahead + 1, now)
     return max(0, round((starts[-1] - now).total_seconds() / 60))
+
+
+def reserved_spans(doctor):
+    """The open slots the people in line will take: they can't be booked."""
+    count = waiting(doctor).count() + _holds(doctor).count()
+    return scheduling.open_slots(doctor)[:count]
+
+
+def time_is_reserved(doctor, schedule_date, schedule_time, end_date, end_time):
+    new_start = datetime.combine(schedule_date, schedule_time)
+    new_end = datetime.combine(end_date, end_time)
+    return any(new_start < end and start < new_end for start, end in reserved_spans(doctor))
 
 
 def position_of(appointment):
     """1 = next to be called. None when not waiting."""
     if appointment.status != S.QUEUED:
         return None
-    return waiting(appointment.doctor).filter(queued_at__lt=appointment.queued_at).count() + 1
+    # Paid in the same instant: whoever joined first is ahead.
+    line = list(waiting(appointment.doctor).values_list("id", flat=True))
+    return line.index(appointment.id) + 1
 
 
 def doctor_online(doctor):
@@ -111,23 +121,32 @@ def _deletion_scheduled(doctor):
     ).exists()
 
 
-def not_accepting_reason(doctor):
-    """Why patients can't join this doctor's queue right now, else None."""
+def unavailable_reason(doctor):
+    """Why this doctor can't see patients through the queue at all, else None."""
     if (
-        not doctor.queue_open
-        or not doctor_online(doctor)
+        not doctor_online(doctor)
         or not doctor.verification_status
         or not doctor.is_listed
         or doctor.user.is_suspended
         or queue_rate(doctor) is None
         or _deletion_scheduled(doctor)
     ):
-        return "This doctor isn't taking walk-in consultations right now."
-    # Everyone would be charged and then refunded if bookings leave no gap
-    # to see them in before their wait runs out.
-    ahead = waiting(doctor).count() + _holds(doctor).count()
-    if estimate_minutes(doctor, ahead) > MAX_WAIT.total_seconds() / 60:
-        return "This doctor is fully booked for the next while, so their queue can't take more patients right now."
+        return "This doctor isn't available for same-day consultations right now."
+    return None
+
+
+def not_accepting_reason(doctor, except_patient_user=None):
+    """Why patients can't join this doctor's queue right now, else None."""
+    reason = unavailable_reason(doctor)
+    if reason:
+        return reason
+    now = scheduling.local_now()
+    slots = scheduling.open_slots(doctor, now)
+    if not slots or spots_left(doctor, except_patient_user) <= 0:
+        return "All of this doctor's consultation slots for today are taken."
+    if slots[0][0] - now > JOIN_BEFORE_SLOT:
+        start = slots[0][0].strftime("%I:%M %p").lstrip("0")
+        return f"This doctor's next consultation hours start at {start}."
     return None
 
 
@@ -156,11 +175,9 @@ def _patient_busy_reason(patient_user):
 
 def why_not_joinable(doctor, patient_user):
     """None if this patient may join this doctor's queue now, else the reason."""
-    reason = not_accepting_reason(doctor)
+    reason = not_accepting_reason(doctor, patient_user)
     if reason:
         return reason
-    if waiting(doctor).count() + _holds(doctor).exclude(patient__user=patient_user).count() >= doctor.queue_max:
-        return "This doctor's queue is full right now. Please try again in a little while."
     mine = Appointment.objects.filter(patient__user=patient_user, kind=ON_DEMAND)
     if mine.filter(status=S.QUEUED).exists():
         return "You're already waiting in a queue. Leave it first to join another one."
@@ -168,6 +185,11 @@ def why_not_joinable(doctor, patient_user):
 
 
 # --- joining ---------------------------------------------------------------------
+
+def _session_minutes(doctor, now):
+    slots = scheduling.today_slots(doctor, now.replace(tzinfo=None))
+    return int((slots[0][1] - slots[0][0]).total_seconds() // 60) if slots else None
+
 
 def create_hold(doctor, patient, concern, intake=None):
     """The unpaid hold for joining (checkout comes next). Locks the doctor so
@@ -192,7 +214,8 @@ def create_hold(doctor, patient, concern, intake=None):
             # Placeholder until the doctor calls them in (call_next sets it).
             schedule_date=now.date(),
             schedule_time=now.time().replace(microsecond=0),
-            duration_minutes=rate.duration_minutes,
+            # One of the doctor's sessions, as a booking would be.
+            duration_minutes=_session_minutes(doctor, now) or rate.duration_minutes,
             consultation_fee=rate.rate_amount,
             currency=rate.currency,
             status=S.PENDING_PAYMENT,
@@ -214,23 +237,23 @@ def enqueue_paid(appointment):
 
 
 def after_paid(appointment):
-    """Called after payment commits: the doctor may have closed the queue
+    """Called after payment commits: the doctor may have become unavailable
     while the patient was paying — then it's refunded at once."""
     appointment.refresh_from_db()
     doctor = appointment.doctor
     if appointment.status != S.QUEUED:
         return
-    if not doctor.queue_open:
+    if unavailable_reason(doctor):
         cancel_entry(
-            appointment, reason="The doctor closed the queue while you were paying",
+            appointment, reason="The doctor became unavailable while you were paying",
             by=Appointment.Party.SYSTEM, patient_title="Queue closed",
         )
         # So the doctor isn't surprised by a payment and refund they never saw.
         notify(
             recipient=doctor.user,
             notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-            title="Payment after your queue closed",
-            body=f"{appointment.patient.user.get_full_name()} finished paying just after your queue closed, so they were refunded in full.",
+            title="Payment while you were unavailable",
+            body=f"{appointment.patient.user.get_full_name()} finished paying to see you while you were unavailable, so they were refunded in full.",
             link=QUEUE_LINK,
         )
         return
@@ -331,53 +354,29 @@ def remove(appointment, doctor_user, reason):
     )
 
 
-def close_queue(doctor, *, reason, doctor_reason, changed_by=None, by_system=False):
-    """Closes the queue; everyone still waiting is refunded, and unpaid
-    joins in checkout are released (they leave no record). `reason` is what
-    the patients are told; `doctor_reason` is what My Queue shows the
-    doctor. Returns how many waiting patients were refunded."""
+def clear_queue(doctor, *, reason, doctor_reason):
+    """The doctor can't see patients: everyone waiting is refunded and told,
+    unpaid joins in checkout are released (they leave no record), and the doctor
+    is told, or they'd come back to refunded patients with no idea why."""
     from .booking_holds import discard_booking_hold
 
     refunded = 0
     for appt in waiting(doctor):
-        cancel_entry(appt, reason=reason, by=Appointment.Party.SYSTEM, changed_by=changed_by,
-                     patient_title="Queue closed")
+        cancel_entry(appt, reason=reason, by=Appointment.Party.SYSTEM, patient_title="Removed from the queue")
         refunded += 1
     for hold in _holds(doctor):
         discard_booking_hold(hold)
-
     if refunded:
-        doctor_reason = f"{doctor_reason} {refunded} waiting patient{'' if refunded == 1 else 's'} {'was' if refunded == 1 else 'were'} refunded."
-    fields = {
-        "queue_open": False,
-        "queue_closed_reason": doctor_reason[:300],
-        "queue_closed_at": timezone.now(),
-        "queue_closed_by_system": by_system,
-    }
-    Doctor.objects.filter(pk=doctor.pk).update(**fields)
-    for name, value in fields.items():
-        setattr(doctor, name, value)
-
-    if by_system:
-        # The doctor didn't press anything: tell them, or they'd come back
-        # to a closed queue (and refunded patients) with no idea why.
+        people = f"{refunded} waiting patient{'' if refunded == 1 else 's'} {'was' if refunded == 1 else 'were'}"
         notify(
             recipient=doctor.user,
             notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
-            title="Your queue was closed",
-            body=doctor_reason,
+            title="Patients were refunded",
+            body=f"{doctor_reason} {people} refunded.",
             link=QUEUE_LINK,
-            is_urgent=refunded > 0,
+            is_urgent=True,
         )
     return refunded
-
-
-def reopen_queue(doctor):
-    doctor.queue_open = True
-    doctor.queue_closed_reason = ""
-    doctor.queue_closed_at = None
-    doctor.queue_closed_by_system = False
-    doctor.save(update_fields=["queue_open", "queue_closed_reason", "queue_closed_at", "queue_closed_by_system", "updated_at"])
 
 
 # --- calling in --------------------------------------------------------------------
@@ -402,7 +401,14 @@ def why_cant_call(doctor):
         return "A booked patient is waiting for you — bookings come first."
     now = timezone.localtime()
     start_time = now.time().replace(microsecond=0)
-    end_date, end_time = scheduling.schedule_end(now.date(), start_time, nxt.duration_minutes)
+    # Called during an open slot, the visit has that slot: it may run a little
+    # into the next one, like any consultation.
+    naive = now.replace(tzinfo=None)
+    current = next((end for start, end in scheduling.open_slots(doctor, naive) if start <= naive), None)
+    if current:
+        end_date, end_time = current.date(), current.time()
+    else:
+        end_date, end_time = scheduling.schedule_end(now.date(), start_time, nxt.duration_minutes)
     if scheduling.has_conflict(doctor, now.date(), start_time, end_date, end_time, include_holds=False):
         return "You have a booked appointment coming up — bookings come first."
     if scheduling.has_conflict(doctor, now.date(), start_time, end_date, end_time):
@@ -482,35 +488,37 @@ def sweep_queues(doctor=None):
     endpoints and the general sweep."""
     now = timezone.now()
     count = 0
-    doctors = Doctor.objects.filter(queue_open=True).select_related("user")
+    # Only doctors with someone waiting or at checkout have anything to do.
+    with_queue = Appointment.objects.filter(kind=ON_DEMAND, status__in=[S.QUEUED, S.PENDING_PAYMENT]).values("doctor_id")
+    doctors = Doctor.objects.filter(id__in=with_queue).select_related("user")
     if doctor is not None:
         doctors = doctors.filter(pk=doctor.pk)
     for doc in doctors:
         last_seen = doc.user.last_seen_at
         minutes = int(OFFLINE_GRACE.total_seconds() // 60)
         doctor_reason = None
-        patient_reason = "The doctor is no longer available, so the queue was closed"
+        patient_reason = "The doctor is no longer available"
         if doc.user.is_suspended:
-            doctor_reason = "Closed automatically because your account is suspended."
+            doctor_reason = "Your account is suspended."
         elif not doc.is_listed:
-            doctor_reason = "Closed automatically because your profile is hidden from the public list."
+            doctor_reason = "Your profile is hidden from the public list."
         elif _deletion_scheduled(doc):
-            doctor_reason = "Closed automatically because your account is scheduled for deletion."
+            doctor_reason = "Your account is scheduled for deletion."
         elif last_seen is None:
-            doctor_reason = "Closed automatically because you logged out."
-            patient_reason = "The doctor went offline, so the queue was closed"
+            doctor_reason = "You logged out."
+            patient_reason = "The doctor went offline"
         elif now - last_seen > OFFLINE_GRACE:
-            doctor_reason = f"Closed automatically because you were offline for {minutes} minutes."
-            patient_reason = "The doctor went offline, so the queue was closed"
+            doctor_reason = f"You were offline for {minutes} minutes."
+            patient_reason = "The doctor went offline"
         if doctor_reason:
-            close_queue(doc, reason=patient_reason, doctor_reason=doctor_reason, by_system=True)
+            clear_queue(doc, reason=patient_reason, doctor_reason=doctor_reason)
             count += 1
 
     called = Appointment.objects.filter(
         kind=ON_DEMAND, status=S.IN_PROGRESS, called_at__lt=now - CALL_JOIN_TIMEOUT,
         patient_joined_at__isnull=True, patient_in_call=False,
     )
-    expired = Appointment.objects.filter(kind=ON_DEMAND, status=S.QUEUED, queued_at__lt=now - MAX_WAIT)
+    expired = Appointment.objects.filter(kind=ON_DEMAND, status=S.QUEUED)
     if doctor is not None:
         called = called.filter(doctor=doctor)
         expired = expired.filter(doctor=doctor)
@@ -526,8 +534,12 @@ def sweep_queues(doctor=None):
             link=QUEUE_LINK,
         )
         count += 1
-    for appt in expired:
-        cancel_entry(appt, reason="Your wait went past an hour, so your place expired",
-                     by=Appointment.Party.SYSTEM, patient_title="Queue wait expired")
-        count += 1
+    local = scheduling.local_now()
+    for appt in expired.select_related("doctor"):
+        slots = scheduling.today_slots(appt.doctor, local)
+        joined_earlier_day = timezone.localtime(appt.queued_at).date() != local.date()
+        if joined_earlier_day or not slots or local > slots[-1][1] + END_OF_DAY_GRACE:
+            cancel_entry(appt, reason="The doctor's hours ended before they could see you",
+                         by=Appointment.Party.SYSTEM, patient_title="Queue wait expired")
+            count += 1
     return count

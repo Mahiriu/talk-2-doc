@@ -1,7 +1,7 @@
 import api from "./axios";
 import { extractError } from "./extractError";
 
-// "Consult now" queue (backend: appointments/queue_api.py).
+// The automatic queue, sized by the doctor's schedule (backend: appointments/queue_api.py).
 
 const call = async (request) => {
   try {
@@ -12,8 +12,8 @@ const call = async (request) => {
   }
 };
 
-// GET which of these doctors take walk-ins right now:
-// [{ doctor_id, waiting, estimated_wait_minutes }]. Public.
+// GET which of these doctors can see someone today, with slots left:
+// [{ doctor_id, waiting, spots_left, estimated_wait_minutes }]. Public.
 export const getOpenQueues = (doctorIds) =>
   doctorIds.length ? call(() => api.get("/queue/open", { params: { ids: doctorIds.join(",") } })) : Promise.resolve([]);
 
@@ -37,9 +37,6 @@ export const leaveQueue = (appointmentId) => call(() => api.post(`/queue/entries
 
 // GET the doctor's own queue.
 export const getDoctorQueue = () => call(() => api.get("/queue/doctor"));
-
-// PATCH open/close the queue ({ open }) or change its length ({ queue_max }).
-export const updateDoctorQueue = (changes) => call(() => api.patch("/queue/doctor", changes));
 
 // POST call the first patient in; resolves { appointment_id } (their room).
 export const callNextPatient = () => call(() => api.post("/queue/doctor/call-next"));

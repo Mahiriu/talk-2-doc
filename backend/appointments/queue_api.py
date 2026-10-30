@@ -1,13 +1,12 @@
 """HTTP side of the "Consult now" queue (rules live in queue.py).
 
-Public:   GET  /queue/open?ids=          which listed doctors take walk-ins now
+Public:   GET  /queue/open?ids=          which listed doctors can see someone today
           GET  /queue/doctors/{id}        one doctor's queue, for the join page
 Patient:  POST /queue/doctors/{id}/join   unpaid hold -> checkout (payments)
           GET  /queue/mine                their current place, if any
           GET  /queue/entries/{id}        one queue visit's status
           POST /queue/entries/{id}/leave  leave before being called (refunded)
 Doctor:   GET  /queue/doctor              their queue
-          PATCH /queue/doctor             open / close, max length
           POST /queue/doctor/call-next    call the first patient in
           POST /queue/doctor/entries/{id}/remove
 """
@@ -36,6 +35,7 @@ S = Appointment.Status
 class OpenQueueOut(Schema):
     doctor_id: int
     waiting: int
+    spots_left: int
     estimated_wait_minutes: int
 
 
@@ -47,13 +47,12 @@ class DoctorQueueInfoOut(Schema):
     # Why not, when accepting is false: said to a patient part-way through booking.
     not_accepting_reason: str
     waiting: int
-    queue_max: int
+    spots_left: int
     estimated_wait_minutes: int
     consultation_rate_id: int | None
     fee: int | None
     currency: str
     duration_minutes: int | None
-    max_wait_minutes: int
     call_join_minutes: int
 
 
@@ -86,7 +85,6 @@ class QueueEntryOut(Schema):
     refund_note: str
     fee: int | None
     currency: str
-    max_wait_minutes: int
     call_join_minutes: int
 
 
@@ -103,14 +101,14 @@ class DoctorQueuePatientOut(Schema):
 
 class TimelineRowOut(Schema):
     id: int
-    # "scheduled" (a booking) or "on_demand" (a walk-in).
+    # "scheduled" (a booking) or "on_demand" (from the queue).
     kind: str
     status: str
     patient_name: str
     patient_age: int | None
     patient_gender: str
     concern: str
-    # When they're due: the booked time, or an estimate for a walk-in.
+    # When they're due: the booked time, or an estimate for the queue.
     when: datetime
     estimated: bool
     late: bool
@@ -119,29 +117,28 @@ class TimelineRowOut(Schema):
     is_next: bool
 
 
+class HoursOut(Schema):
+    start: datetime
+    end: datetime
+
+
 class DoctorQueueOut(Schema):
-    open: bool
-    queue_max: int
-    queue_max_limit: int
+    # Today's schedule, which is what sizes the queue.
+    hours: list[HoursOut]
+    session_minutes: int | None
+    total_slots: int
+    open_slots: int
+    waiting: int
+    # Whether patients can join right now, and why not.
     accepting: bool
-    can_open_reason: str
+    not_accepting_reason: str
     can_call_reason: str
     busy: bool
     current_session_id: int | None
-    average_minutes: int
-    # Why and when it last closed (empty while open).
-    closed_reason: str
-    closed_at: datetime | None
-    closed_by_system: bool
     entries: list[DoctorQueuePatientOut]
     # Today's patients in the order they'd be seen: the live session, then
-    # bookings and walk-ins together.
+    # bookings and people in the queue together.
     timeline: list[TimelineRowOut]
-
-
-class DoctorQueueUpdateIn(Schema):
-    open: bool | None = None
-    queue_max: int | None = None
 
 
 class RemoveIn(Schema):
@@ -193,7 +190,6 @@ def _entry(appointment):
         "refund_note": patient_refund_note(getattr(appointment, "refund_request", None)),
         "fee": appointment.consultation_fee,
         "currency": appointment.currency,
-        "max_wait_minutes": _minutes(queue.MAX_WAIT),
         "call_join_minutes": _minutes(queue.CALL_JOIN_TIMEOUT),
     }
 
@@ -216,20 +212,6 @@ def _doctor(request):
     return doctor
 
 
-def _why_cant_open(doctor):
-    if not doctor.verification_status:
-        return "Your account needs to be verified first."
-    if not doctor.is_listed:
-        return "Your profile is hidden from the public list, so patients can't reach your queue."
-    if queue._deletion_scheduled(doctor):
-        return "Your account is scheduled for deletion, so you can't open a queue."
-    if not doctor.payout_details.filter(is_enabled=True).exists():
-        return "Set up a payout method first, so patients can pay you."
-    if queue.queue_rate(doctor) is None:
-        return "Add a consultation fee first — queue visits are charged at your lowest fee."
-    return ""
-
-
 def _my_entry(request, id):
     appointment = Appointment.objects.select_related("doctor__user").filter(
         id=id, patient__user=request.user, kind=Appointment.Kind.ON_DEMAND,
@@ -248,11 +230,16 @@ def open_queues(request, ids: str = ""):
         return []
     queue.sweep_queues()
     out = []
-    for doctor in Doctor.objects.filter(id__in=doctor_ids, queue_open=True).select_related("user"):
+    for doctor in Doctor.objects.filter(id__in=doctor_ids).select_related("user"):
         if not queue.is_accepting(doctor):
             continue
         count = queue.waiting(doctor).count()
-        out.append({"doctor_id": doctor.id, "waiting": count, "estimated_wait_minutes": queue.estimate_minutes(doctor, count)})
+        out.append({
+            "doctor_id": doctor.id,
+            "waiting": count,
+            "spots_left": queue.spots_left(doctor),
+            "estimated_wait_minutes": queue.estimate_minutes(doctor, count),
+        })
     return out
 
 
@@ -273,13 +260,12 @@ def doctor_queue_info(request, doctor_id: int):
         "accepting": queue.is_accepting(doctor),
         "not_accepting_reason": queue.not_accepting_reason(doctor) or "",
         "waiting": count,
-        "queue_max": doctor.queue_max,
+        "spots_left": queue.spots_left(doctor),
         "estimated_wait_minutes": queue.estimate_minutes(doctor, count),
         "consultation_rate_id": rate.id if rate else None,
         "fee": rate.rate_amount if rate else None,
         "currency": rate.currency if rate else "PHP",
         "duration_minutes": rate.duration_minutes if rate else None,
-        "max_wait_minutes": _minutes(queue.MAX_WAIT),
         "call_join_minutes": _minutes(queue.CALL_JOIN_TIMEOUT),
     }
 
@@ -379,7 +365,7 @@ def _timeline(doctor):
         rows.append(row(appt, aware(start), late=start <= now))
 
     lined_up = list(queue.waiting(doctor).select_related("patient__user"))
-    starts = scheduling.plan_visits(doctor, len(lined_up), queue.average_minutes(doctor), now)
+    starts = scheduling.plan_visits(doctor, len(lined_up), now)
     nxt = queue.next_patient(doctor)
     for i, (appt, start) in enumerate(zip(lined_up, starts), start=1):
         rows.append(row(
@@ -387,7 +373,7 @@ def _timeline(doctor):
             waited_minutes=_minutes(timezone.now() - appt.queued_at),
             is_next=bool(nxt and nxt.id == appt.id),
         ))
-    # A booking and a walk-in due together: the booking comes first.
+    # A booking and someone in the queue due together: the booking comes first.
     rows.sort(key=lambda r: (r["when"], r["estimated"]))
 
     live = scheduling.live_session(doctor)
@@ -414,19 +400,27 @@ def _doctor_queue(doctor):
             "queued_at": appt.queued_at,
             "waited_minutes": _minutes(now - appt.queued_at),
         })
+    aware = lambda naive: timezone.make_aware(naive, timezone.get_current_timezone())
+    slots = scheduling.today_slots(doctor)
+    # Touching slots merge into one stretch of hours: 10:00-12:00, not four rows.
+    hours = []
+    for start, end in slots:
+        if hours and hours[-1][1] == start:
+            hours[-1][1] = end
+        else:
+            hours.append([start, end])
     return {
-        "open": doctor.queue_open,
-        "queue_max": doctor.queue_max,
-        "queue_max_limit": queue.QUEUE_MAX_LIMIT,
+        "hours": [{"start": aware(start), "end": aware(end)} for start, end in hours],
+        "session_minutes": int((slots[0][1] - slots[0][0]).total_seconds() // 60) if slots else None,
+        "total_slots": len(slots),
+        # What patients see as slots left: people in line have taken theirs.
+        "open_slots": max(0, queue.spots_left(doctor)),
+        "waiting": len(entries),
         "accepting": queue.is_accepting(doctor),
-        "can_open_reason": _why_cant_open(doctor),
+        "not_accepting_reason": queue.not_accepting_reason(doctor) or "",
         "can_call_reason": queue.why_cant_call(doctor) or "",
         "busy": current is not None,
         "current_session_id": current.id if current else None,
-        "average_minutes": queue.average_minutes(doctor),
-        "closed_reason": "" if doctor.queue_open else doctor.queue_closed_reason,
-        "closed_at": None if doctor.queue_open else doctor.queue_closed_at,
-        "closed_by_system": not doctor.queue_open and doctor.queue_closed_by_system,
         "entries": entries,
         "timeline": _timeline(doctor),
     }
@@ -435,25 +429,6 @@ def _doctor_queue(doctor):
 @router.get("/doctor", response=DoctorQueueOut)
 def get_doctor_queue(request):
     return _doctor_queue(_doctor(request))
-
-
-@router.patch("/doctor", response=DoctorQueueOut)
-def update_doctor_queue(request, data: DoctorQueueUpdateIn):
-    doctor = _doctor(request)
-    if data.queue_max is not None:
-        if not 1 <= data.queue_max <= queue.QUEUE_MAX_LIMIT:
-            raise HttpError(400, f"The queue can hold between 1 and {queue.QUEUE_MAX_LIMIT} patients.")
-        doctor.queue_max = data.queue_max
-        doctor.save(update_fields=["queue_max", "updated_at"])
-    if data.open is True and not doctor.queue_open:
-        reason = _why_cant_open(doctor)
-        if reason:
-            raise HttpError(400, reason)
-        queue.reopen_queue(doctor)
-    elif data.open is False and doctor.queue_open:
-        queue.close_queue(doctor, reason="The doctor closed the queue",
-                          doctor_reason="You closed the queue.", changed_by=request.user)
-    return _doctor_queue(doctor)
 
 
 @router.post("/doctor/call-next", response=CalledOut)

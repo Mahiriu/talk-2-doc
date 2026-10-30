@@ -431,7 +431,7 @@ function DoctorCards({ doctors, onBook, walkIn }) {
         </div>
         <div className="flex flex-col items-start gap-2 md:items-end">
           {walkIn && !isDoctorUser() && (
-            <AvailableNowBadge waiting={walkIn.waiting} estimatedWaitMinutes={walkIn.estimated_wait_minutes} />
+            <AvailableNowBadge spotsLeft={walkIn.spots_left} estimatedWaitMinutes={walkIn.estimated_wait_minutes} />
           )}
           <CardButtons doctors={doctors} onBook={onBook} />
         </div>
@@ -765,7 +765,7 @@ export function DoctorDirectory({ allowGuest = true, pageSize = null, showFooter
   const safePage = Math.min(page, totalPages);
   const pageStart = pageSize ? (safePage - 1) * pageSize : 0;
   const pagedDocs = pageSize ? visibleDocs.slice(pageStart, pageStart + pageSize) : visibleDocs;
-  // Which of the doctors shown take walk-ins right now ("Consult now").
+  // Which of the doctors shown can see someone today ("Available now").
   const openQueues = useOpenQueues(pagedDocs.map((d) => d.id));
 
   const handlePageChange = (next) => {

@@ -68,7 +68,7 @@ const Colors = {
   danger: "#dc2626",
 };
 
-// Doctors also get Today: bookings and walk-ins together (DoctorToday).
+// Doctors also get Today: bookings and the queue together (DoctorToday).
 const TODAY_TAB = { key: "today", label: "Today", Icon: Sun };
 
 const TABS = [
@@ -690,7 +690,7 @@ export default function Appointments() {
           <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
           <p className="text-sm" style={{ color: Colors.textMute }}>
             {view === "today"
-              ? "Everyone you'll see today, in order: bookings and walk-ins together."
+              ? "Everyone you'll see today, in order: bookings and the queue together."
               : view === "upcoming"
               ? (isDoctor ? "Live and scheduled consultations for this week." : "Live and scheduled appointments for this week.")
               : view === "soon"

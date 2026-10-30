@@ -192,7 +192,7 @@ export default function DoctorInfo() {
     sessionStorage.getItem("last_viewed_doctor_id");
 
   const isDoctor = getCurrentUser()?.role === "doctor";
-  // Online with their queue open: an "Available now" badge; Book Now then
+  // Online with slots left today: an "Available now" badge; Book Now then
   // offers their queue ("As soon as possible") as well as a time.
   const walkIn = useOpenQueues(doctorId ? [Number(doctorId)] : []).get(Number(doctorId));
 
@@ -438,7 +438,7 @@ export default function DoctorInfo() {
 
               {!isDoctor && walkIn && (
                 <div className="mb-3 flex justify-end">
-                  <AvailableNowBadge waiting={walkIn.waiting} estimatedWaitMinutes={walkIn.estimated_wait_minutes} />
+                  <AvailableNowBadge spotsLeft={walkIn.spots_left} estimatedWaitMinutes={walkIn.estimated_wait_minutes} />
                 </div>
               )}
               {!isDoctor && (

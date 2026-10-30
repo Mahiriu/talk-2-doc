@@ -9,6 +9,7 @@ from accounts.models import AccountDeletionRequest, Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
 from .booking_holds import build_intake, discard_booking_hold, release_my_holds, validate_intake_dob
+from .queue import reserved_spans, time_is_reserved
 from .scheduling import has_conflict as _has_conflict, live_session, occupied_minutes, schedule_end as _compute_schedule_end
 from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule_requested, log_rescheduled, slot_label
 from payments.models import Payment, RefundRequest
@@ -138,6 +139,10 @@ def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_tim
     return covers_until_midnight and covers_from_midnight
 
 
+# Told to a patient choosing a time someone in the doctor's queue will take.
+SLOT_RESERVED_MESSAGE = (
+    "This time is being kept for a patient already waiting to see this doctor. Please pick a later time."
+)
 # Told to a patient choosing a time someone else is paying for right now.
 SLOT_ON_HOLD_MESSAGE = (
     "Another patient is paying for this time right now. It frees up within a few minutes "
@@ -236,6 +241,8 @@ def create_appointment(request, data: AppointmentCreateSchema):
     release_my_holds(request.user, doctor)
     if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time, include_holds=False):
         raise HttpError(409, "This time slot is already booked")
+    if time_is_reserved(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
+        raise HttpError(409, SLOT_RESERVED_MESSAGE)
     if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
         still_mine = Appointment.objects.filter(
             doctor=doctor, patient__user=request.user, status=Appointment.Status.PENDING_PAYMENT
@@ -323,7 +330,12 @@ def list_booked_slots(request, doctor: int, date: date):
         reschedule_date=date,
         status__in=active_statuses,
     )
+    # Times kept for people in the doctor's queue read as on hold too.
+    reserved = reserved_spans(doctor_obj) if date == timezone.localdate() else []
     slots = [
+        {"schedule_time": start.time(), "duration_minutes": int((end - start).total_seconds() // 60), "held": True}
+        for start, end in reserved
+    ] + [
         {
             "schedule_time": a.schedule_time,
             # A live session may be running over: its time isn't offered yet.
@@ -679,6 +691,8 @@ def _check_new_slot(appointment, new_date, new_time):
         raise HttpError(400, "Doctor is not available at the selected date/time")
     if _has_conflict(doctor, new_date, new_time, end_date, end_time, exclude_appointment_id=appointment.id, include_holds=False):
         raise HttpError(409, "This time slot is already booked")
+    if time_is_reserved(doctor, new_date, new_time, end_date, end_time):
+        raise HttpError(409, SLOT_RESERVED_MESSAGE)
     if _has_conflict(doctor, new_date, new_time, end_date, end_time, exclude_appointment_id=appointment.id):
         raise HttpError(409, SLOT_ON_HOLD_MESSAGE)
     return end_date, end_time

@@ -3,7 +3,8 @@
 Booked appointments and "Consult now" walk-ins are the same Appointment rows
 sharing one doctor's time, so every rule that depends on that time reads it
 from here: booking and rescheduling, the slots patients see, Start Meeting,
-calling the next walk-in, the wait estimate, and the doctor no-show rule.
+calling the next patient in, the queue's size and wait, and the doctor no-show
+rule.
 
 Times are naive local datetimes, matching schedule_date/schedule_time.
 """
@@ -16,8 +17,8 @@ from .models import Appointment
 
 S = Appointment.Status
 
-# Everything that takes up the doctor's time. A waiting walk-in doesn't: it
-# has no time until the doctor calls it in.
+# Everything that takes up the doctor's time. Someone waiting in the queue
+# doesn't: they have no time until the doctor calls them in.
 OCCUPYING_STATUSES = [
     S.PENDING_PAYMENT,
     S.PENDING,
@@ -120,40 +121,54 @@ def overdue_booking(doctor, now=None):
     return None
 
 
-def _commitments(doctor, now):
-    """The doctor's booked time from now on, as sorted (start, end). A booking
-    already due but not started is still owed, so it counts from now."""
-    spans = []
-    for appt in _occupying(doctor).exclude(status=S.IN_PROGRESS):
-        start = datetime.combine(appt.schedule_date, appt.schedule_time)
-        end = start + timedelta(minutes=appt.duration_minutes)
-        if start < now:
-            if appt.status != S.CONFIRMED:
-                continue
-            start, end = now, now + timedelta(minutes=appt.duration_minutes)
-        spans.append((start, end))
-    return sorted(spans)
-
-
-def plan_visits(doctor, count, minutes, now=None):
-    """When `count` walk-ins of about `minutes` each could be seen, working
-    around the live session and every booking: bookings come first, so a
-    visit only goes into a gap it fits."""
+def today_slots(doctor, now=None):
+    """Today's sessions from the doctor's schedule, as sorted (start, end): the
+    same slots the booking calendar offers. 10:00-12:00 at 30 minutes is 4."""
     now = now or local_now()
-    live = live_session(doctor)
-    cursor = session_end(live, now, allow_for_overrun=False) if live else now
-    commitments = _commitments(doctor, now)
-    length = timedelta(minutes=minutes)
-    starts = []
-    for _ in range(count):
-        for start, end in commitments:
-            if cursor + length <= start:
-                break  # fits before this booking
-            if end > cursor:
-                cursor = end
-        starts.append(cursor)
-        cursor += length
-    return starts
+    windows = doctor.availability_slots.filter(day_of_week=now.strftime("%A").lower(), is_active=True)
+    slots = {}
+    for window in windows:
+        length = timedelta(minutes=window.session_length_minutes or 30)
+        cursor = datetime.combine(now.date(), window.start_time)
+        end = datetime.combine(now.date(), window.end_time)
+        while cursor + length <= end:
+            slots[cursor] = cursor + length
+            cursor += length
+    return sorted(slots.items())
+
+
+def open_slots(doctor, now=None):
+    """Today's slots nobody has yet: not over, and not taken by a booking, an
+    unpaid hold or a session. A slot already under way still counts while less
+    than half of it has gone. Patients in the queue aren't removed here: they
+    take these slots, first in line first."""
+    now = now or local_now()
+    taken = []
+    for appt in _occupying(doctor):
+        start = datetime.combine(appt.schedule_date, appt.schedule_time)
+        taken.append((start, session_end(appt, now)))
+        if appt.is_reschedule and appt.reschedule_date and appt.reschedule_time:
+            moved = datetime.combine(appt.reschedule_date, appt.reschedule_time)
+            taken.append((moved, moved + timedelta(minutes=appt.duration_minutes)))
+
+    def is_open(start, end):
+        half = (end - start) / 2
+        if now >= start + half:
+            return False
+        # A consultation running a few minutes into the next slot doesn't use it up.
+        return not any(min(end, t_end) - max(start, t_start) >= half for t_start, t_end in taken)
+
+    return [(start, end) for start, end in today_slots(doctor, now) if is_open(start, end)]
+
+
+def plan_visits(doctor, count, now=None):
+    """When the next `count` patients in the queue would be seen: each takes the
+    next open slot. Past the last slot, they'd be at the end of the day."""
+    now = now or local_now()
+    slots = open_slots(doctor, now)
+    starts = [max(start, now) for start, _ in slots[:count]]
+    last = slots[-1][1] if slots else now
+    return starts + [last] * (count - len(starts))
 
 
 def no_show_deadline(appointment, now=None):

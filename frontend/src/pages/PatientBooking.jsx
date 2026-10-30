@@ -236,9 +236,9 @@ function useFilePreview(file) {
 }
 
 // Step 1's "When?": join the doctor's queue now, or pick a date and time.
-// Shown only while the doctor takes walk-ins (or the patient is already in a
-// queue somewhere, so they can find their place).
-function WhenChoice({ doctorName, queueInfo, myQueueEntry, queueFull, canQueue, isNow, onChange, onContinue, disabled }) {
+// Shown only while the doctor can see someone today (or the patient is already
+// in a queue somewhere, so they can find their place).
+function WhenChoice({ doctorName, queueInfo, myQueueEntry, canQueue, isNow, onChange, onContinue, disabled }) {
   const option = (active) =>
     `flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition ${
       active ? "border-teal-500 bg-teal-50 ring-1 ring-teal-500" : "border-slate-200 bg-white hover:bg-slate-50"
@@ -269,8 +269,6 @@ function WhenChoice({ doctorName, queueInfo, myQueueEntry, queueFull, canQueue, 
             <span className="mt-0.5 block text-xs text-slate-500">
               {myQueueEntry
                 ? "You're already in a queue."
-                : queueFull
-                ? "The queue is full right now."
                 : `Join ${doctorName}'s queue · ${queueInfo.waiting} waiting · ${formatWait(queueInfo.estimated_wait_minutes)}`}
             </span>
           </span>
@@ -426,9 +424,8 @@ export default function PatientBooking() {
       active = false;
     };
   }, [doctorId]);
-  const queueFull = Boolean(queueInfo && queueInfo.waiting >= queueInfo.queue_max);
   // "As soon as possible" can be chosen right now.
-  const canQueue = Boolean(queueInfo?.accepting) && !myQueueEntry && !queueFull;
+  const canQueue = Boolean(queueInfo?.accepting) && !myQueueEntry;
   const isNow = mode === "now" && canQueue;
 
   // While "As soon as possible" is chosen and nothing is being paid yet, keep
@@ -438,13 +435,11 @@ export default function PatientBooking() {
     async () => {
       const info = await getDoctorQueueInfo(doctorId);
       setQueueInfo(info);
-      const full = info.waiting >= info.queue_max;
-      if (!info.accepting || full) {
+      if (!info.accepting) {
         setMode("scheduled");
         setStep(1);
         setPickNotice(
-          `${!info.accepting ? info.not_accepting_reason || `${info.doctor_name} just closed their queue.` : "The queue just filled up."} ` +
-            "Pick a date and time instead — your details are kept."
+          `${info.not_accepting_reason} Pick a date and time instead — your details are kept.`
         );
       }
     },
@@ -821,8 +816,8 @@ export default function PatientBooking() {
         setBookError("");
         setPickNotice(`${err.message} You can pick a date and time instead — your details are kept.`);
         setStep(1);
-      } else if (!appt && /paying for this time/i.test(err.message)) {
-        // Someone else got to checkout first; the time may still free up.
+      } else if (!appt && /paying for this time|kept for a patient/i.test(err.message)) {
+        // Someone else is taking this time: the patient picks another.
         setBookError("");
         setSelectedSlot(null);
         setPickNotice(err.message);
@@ -956,7 +951,6 @@ export default function PatientBooking() {
                     doctorName={doctor.name}
                     queueInfo={queueInfo}
                     myQueueEntry={myQueueEntry}
-                    queueFull={queueFull}
                     canQueue={canQueue}
                     isNow={isNow}
                     onChange={(next) => {
@@ -1117,7 +1111,7 @@ export default function PatientBooking() {
                                 {slot.label}
                               </span>
                               {isHeld ? (
-                                <span className="text-amber-700" title="Another patient is paying for this time. It frees up within a few minutes if they don't finish.">
+                                <span className="text-amber-700" title="Another patient is taking this time. It may free up if they don't go ahead.">
                                   On hold
                                 </span>
                               ) : (
@@ -1547,7 +1541,7 @@ export default function PatientBooking() {
                 <h2 className="text-lg font-bold mb-1">Booking Fees</h2>
                 <p className="mb-4 text-sm font-medium text-teal-700">
                   {isNow
-                    ? `Walk-in consultation · estimated wait ${formatWait(queueInfo.estimated_wait_minutes)}`
+                    ? `Next available consultation · estimated wait ${formatWait(queueInfo.estimated_wait_minutes)}`
                     : selectedSlot && scheduleDate
                     ? `${formatLongDate(scheduleDate)} · ${selectedSlot.label}`
                     : ""}
@@ -1588,8 +1582,8 @@ export default function PatientBooking() {
                     {queueInfo.call_join_minutes} minutes or you&apos;re skipped and refunded in full.
                   </li>
                   <li>
-                    Leave the queue any time before you&apos;re called for a full refund. A wait past{" "}
-                    {queueInfo.max_wait_minutes} minutes, or the doctor closing the queue, is refunded in full too.
+                    Leave the queue any time before you&apos;re called for a full refund. You&apos;re also refunded in
+                    full if the doctor can&apos;t see you today.
                   </li>
                 </ul>
                 ) : (

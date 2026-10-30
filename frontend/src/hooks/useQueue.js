@@ -47,8 +47,8 @@ export function useSequentialPoll(load, ms, enabled = true, resetKey = "") {
 
 const OPEN_QUEUES_POLL_MS = 30000;
 
-// Which of these doctors take walk-ins right now, as a Map of doctor id ->
-// { waiting, estimated_wait_minutes }. Re-checked every 30 seconds.
+// Which of these doctors can see someone today, as a Map of doctor id ->
+// { waiting, spots_left, estimated_wait_minutes }. Re-checked every 30 seconds.
 export function useOpenQueues(doctorIds) {
   const key = [...new Set(doctorIds)].sort((a, b) => a - b).join(",");
   const [queues, setQueues] = useState(() => new Map());
