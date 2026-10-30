@@ -594,19 +594,28 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         ]
 
     date_issued_str = _format_date(invoice_data["date_issued"])
+    # White on a dark pill, like the web and email versions.
+    badge = Table(
+        [[Paragraph("<b>PROOF OF PAYMENT</b>", ParagraphStyle(
+            "Badge", fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.white,
+        ))]],
+        colWidths=[92],
+        hAlign="RIGHT",
+    )
+    badge.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
     right_header = [
-        Paragraph(
-            "<font color='white'><b>PROOF OF PAYMENT</b></font>",
-            ParagraphStyle(
-                "Badge",
-                fontName="Helvetica-Bold",
-                fontSize=8,
-                leading=10,
-                textColor=colors.white,
-                alignment=2,
-            ),
-        ),
-        Spacer(1, 4),
+        badge,
+        Spacer(1, 6),
         Paragraph(
             f"<b>Reference No:</b> {invoice_data['invoice_no']}",
             ParagraphStyle(
