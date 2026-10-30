@@ -39,7 +39,7 @@ from .refunds import (
     sync_refund,
 )
 from .services import apply_fee_snapshot, issue_receipt_number, payment_total, record_earning, record_transaction
-from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email
+from .invoice_service import build_invoice_data, generate_invoice_pdf, send_invoice_email, send_payout_email
 from core.encryption import encrypt_value, decrypt_value
 from core.models import ActivityLog
 from core.services import log_activity
@@ -895,6 +895,7 @@ def create_payout(request, data: PayoutCreateSchema):
         body=f"Your payout of {total} {payout.currency} has been sent{method_str} for {len(earnings)} consultation(s).",
         link="/appointments",
     )
+    send_payout_email(payout, earnings)
     return payout
 
 

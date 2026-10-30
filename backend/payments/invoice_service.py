@@ -17,7 +17,10 @@ from reportlab.platypus import (
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 
 from appointments.models import Appointment
-from .models import Payment
+from core.encryption import decrypt_value
+from .models import DoctorPayoutDetail, Payment
+from .policy import MODE_LIVE, payments_mode
+from .refunds import money_label
 
 logger = logging.getLogger(__name__)
 
@@ -897,4 +900,192 @@ def send_invoice_email(appointment: Appointment, payment: Payment = None) -> boo
             "Failed to generate/send invoice email for appointment %s",
             getattr(appointment, "id", "unknown"),
         )
+        return False
+
+
+def generate_payout_html(data: dict) -> str:
+    """The payout email, in the same layout as the proof of payment email."""
+    frontend_url = getattr(settings, "FRONTEND_URL", "https://www.talk2doc.online").rstrip("/")
+    logo_img_url = f"{frontend_url}/logo.png"
+    test_banner_html = (
+        """<div style="margin-bottom: 16px; padding: 8px 12px; background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 12px; font-weight: 700; color: #92400e; text-align: center;">TEST MODE &mdash; no real money was sent.</div>"""
+        if data["is_test"] else ""
+    )
+    amount_rows_html = "".join(
+        f"""<tr>
+                        <td style="padding: 4px 0;">{html.escape(label)}:</td>
+                        <td align="right" style="padding: 4px 0;">{html.escape(value)}</td>
+                      </tr>"""
+        for label, value in data["amount_rows"]
+    )
+    transfer_rows_html = "".join(
+        f"""<tr>
+                          <td>{html.escape(label)}:</td>
+                          <td align="right"><strong>{html.escape(value)}</strong></td>
+                        </tr>"""
+        for label, value in data["transfer_rows"]
+    )
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Payout Confirmation - Talk2Doc</title>
+</head>
+<body style="margin: 0; padding: 24px 12px; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111827;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 680px; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+          <tr>
+            <td style="background-color: #2bb673; height: 6px; line-height: 6px; font-size: 6px;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding: 32px;">
+
+              {test_banner_html}
+
+              <!-- Header -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom: 1px solid #e5e7eb; padding-bottom: 24px; margin-bottom: 24px;">
+                <tr>
+                  <td valign="top" style="vertical-align: top;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td style="width: 44px; height: 44px; vertical-align: middle; text-align: center;">
+                          <img src="{logo_img_url}" alt="Talk2Doc Logo" width="40" height="40" style="width: 40px; height: 40px; max-width: 40px; max-height: 40px; object-fit: contain; border-radius: 8px; display: block;" />
+                        </td>
+                        <td style="padding-left: 12px; vertical-align: middle;">
+                          <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #111827; letter-spacing: -0.5px;">Talk2Doc</h1>
+                          <p style="margin: 2px 0 0 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 1px;">TELEHEALTH PLATFORM</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td valign="top" align="right" style="vertical-align: top; text-align: right;">
+                    <div style="margin-bottom: 8px;"><span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; letter-spacing: 0.5px;">PAYOUT CONFIRMATION</span></div>
+                    <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Payout No:</strong> {data['payout_no']}</p>
+                    <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Date Sent:</strong> {data['date_sent']}</p>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Paid To -->
+              <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAID TO</p>
+              <h3 style="margin: 0 0 24px 0; font-size: 15px; font-weight: 700; color: #111827;">Dr. {html.escape(data['doctor_name'])}</h3>
+
+              <!-- Transfer Details & Totals -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 28px;">
+                <tr>
+                  <td width="48%" valign="top" style="vertical-align: top;">
+                    <div style="background-color: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px;">
+                      <p style="margin: 0 0 10px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.5px;">TRANSFER DETAILS</p>
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563;">
+                        {transfer_rows_html}
+                      </table>
+                    </div>
+                  </td>
+                  <td width="4%" style="width: 4%;">&nbsp;</td>
+                  <td width="48%" valign="top" style="vertical-align: top;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 12px; line-height: 18px; color: #4b5563;">
+                      {amount_rows_html}
+                    </table>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #111827; border-bottom: 2px solid #111827; margin-top: 10px; padding: 8px 0;">
+                      <tr>
+                        <td style="font-size: 13px; font-weight: 700; color: #111827; letter-spacing: 0.3px;">NET AMOUNT SENT:</td>
+                        <td align="right" style="font-size: 18px; font-weight: 800; color: #2bb673;">{html.escape(data['amount'])}</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Notice -->
+              <div style="border-top: 1px solid #e5e7eb; padding-top: 20px;">
+                <p style="margin: 0 0 2px 0; font-size: 11px; font-weight: 700; color: #111827;">Notice to Doctor:</p>
+                <p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated payout confirmation from Talk2Doc Telehealth Platform. It is not a BIR Form 2307.</p>
+                <p style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for caring for patients on Talk2Doc.</p>
+              </div>
+
+              <div style="text-align: center; margin-top: 32px; padding: 14px 20px; background-color: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1;">
+                <p style="margin: 0; font-size: 12px; color: #475569; font-weight: 500;">
+                  See your earnings on your <a href="{frontend_url}/appointments" style="color: #2bb673; font-weight: 700;">Talk2Doc dashboard</a>.
+                </p>
+              </div>
+
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def send_payout_email(payout, earnings) -> bool:
+    """Tells the doctor their payout was sent: the amount, how it breaks down,
+    and where it went. A failure is logged, not raised, because the payout has
+    already been recorded by then."""
+    try:
+        user = payout.doctor.user
+        if not user.email:
+            logger.warning("Cannot send payout email: doctor has no email address for payout %s", payout.id)
+            return False
+
+        currency = payout.currency
+        gross = sum((e.gross_amount for e in earnings), Decimal("0.00"))
+        fees = sum((e.platform_fee + e.transfer_fee for e in earnings), Decimal("0.00"))
+        withholding = sum((e.withholding_tax for e in earnings), Decimal("0.00"))
+
+        amount_rows = [("Consultations", str(len(earnings))), ("Gross fees", money_label(gross, currency))]
+        if fees:
+            amount_rows.append(("Fees deducted", money_label(fees, currency)))
+        amount_rows.append(("Withholding tax", money_label(withholding, currency)))
+
+        transfer_rows = []
+        if payout.method:
+            method = dict(DoctorPayoutDetail.Method.choices).get(payout.method, payout.method)
+            account = decrypt_value(payout.account_number)
+            transfer_rows.append(("Sent to", f"{method} ending in {account[-4:]}" if account else method))
+        if payout.reference:
+            transfer_rows.append(("Reference", payout.reference))
+        date_sent = _format_date(timezone.localtime(payout.paid_at))
+
+        name = user.get_full_name() or "Doctor"
+        amount = money_label(payout.amount, currency)
+        is_test = payments_mode() != MODE_LIVE
+        details = "\n".join(
+            f"{label}: {value}"
+            for label, value in amount_rows + [("Net amount sent", amount)] + transfer_rows + [("Date sent", date_sent)]
+        )
+        text_message = (
+            f"Hi Dr. {name},\n\n"
+            f"Your payout of {amount} has been sent.\n\n{details}\n\n"
+            f"See your earnings on Talk2Doc: {settings.FRONTEND_URL}/appointments\n\n"
+            f"\u2014 Talk2Doc Team"
+        )
+        html_message = generate_payout_html({
+            "is_test": is_test,
+            "payout_no": f"PO-{payout.id:05d}",
+            "date_sent": date_sent,
+            "doctor_name": name,
+            "amount": amount,
+            "amount_rows": amount_rows,
+            "transfer_rows": transfer_rows,
+        })
+
+        email = EmailMultiAlternatives(
+            subject=f"{'[TEST] ' if is_test else ''}Payout of {amount} sent - Talk2Doc",
+            body=text_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[user.email],
+        )
+        email.attach_alternative(html_message, "text/html")
+        email.send(fail_silently=False)
+        logger.info("Successfully sent payout email for payout %s", payout.id)
+        return True
+
+    except Exception:
+        logger.exception("Failed to send payout email for payout %s", getattr(payout, "id", "unknown"))
         return False

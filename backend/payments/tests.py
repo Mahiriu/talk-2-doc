@@ -7,6 +7,7 @@ import json
 from unittest.mock import patch
 import requests
 
+from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
@@ -893,6 +894,87 @@ class DoctorPayoutDetailsStaffTests(TestCase):
         gcash = next(d for d in data if d["method"] == "gcash")
         self.assertTrue(gcash["is_enabled"])
         self.assertEqual(gcash["account_number"], "09123456789")
+
+
+class PaymentEmailTests(PaymentTestBase):
+    def _pay(self, **kwargs):
+        d, t = _local(timezone.now() + timedelta(days=2))
+        appointment = Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_type="video",
+            schedule_date=d, schedule_time=t, consultation_fee=500,
+            status=Appointment.Status.PENDING_PAYMENT, **kwargs,
+        )
+        resp = self.client.post(f"/api/payments/appointments/{appointment.id}/checkout", **_auth(self.patient.user))
+        payment = Payment.objects.get(id=resp.json()["payment_id"])
+        resp = self.client.post(f"/api/payments/{payment.id}/simulate", data=json.dumps({"outcome": "paid"}),
+                                content_type="application/json", **_auth(self.patient.user))
+        self.assertEqual(resp.status_code, 200)
+        return payment
+
+    def _assert_proof_of_payment_sent(self):
+        message = next(m for m in mail.outbox if "Proof of Payment" in m.subject)
+        self.assertEqual(message.to, [self.patient.user.email])
+        filename, content, mimetype = message.attachments[0]
+        self.assertTrue(filename.endswith(".pdf"))
+        self.assertEqual(mimetype, "application/pdf")
+        self.assertTrue(content.startswith(b"%PDF"))
+
+    def test_paying_for_a_booking_emails_the_proof_of_payment_once(self):
+        payment = self._pay()
+        self._assert_proof_of_payment_sent()
+        _mark_paid(payment)  # e.g. the webhook arriving after the redirect
+        self.assertEqual(len([m for m in mail.outbox if "Proof of Payment" in m.subject]), 1)
+
+    def test_paying_for_a_consult_now_visit_emails_the_proof_of_payment(self):
+        self._pay(kind=Appointment.Kind.ON_DEMAND)
+        self._assert_proof_of_payment_sent()
+
+    def _released_earning(self):
+        appointment = self.make_appointment(status=Appointment.Status.IN_PROGRESS,
+                                            start=timezone.now() - timedelta(minutes=10), fee=500)
+        appointment.patient_joined_at = timezone.now()
+        appointment.save()
+        finish_session(appointment)
+        return appointment
+
+    def _payout(self, **body):
+        return self.client.post("/api/payments/payouts", data=json.dumps({"doctor_id": self.doctor.id, **body}),
+                                content_type="application/json", **_auth(self.staff))
+
+    @override_settings(WITHHOLDING_TAX_RATE=Decimal("0.5"), EARNING_RELEASE_DELAY_HOURS=0)
+    def test_payout_emails_the_doctor_the_breakdown(self):
+        from core.encryption import encrypt_value
+        self.doctor.payout_details.update(account_number=encrypt_value("09171234567"))
+        self._released_earning()
+        mail.outbox.clear()
+
+        resp = self._payout(reference="GC-123")
+        self.assertEqual(resp.status_code, 200)
+
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, [self.doctor.user.email])
+        self.assertIn("\u20b1497.50", message.subject)
+        self.assertTrue(message.subject.startswith("[TEST] "))
+        html_body = message.alternatives[0][0]
+        self.assertIn("PAYOUT CONFIRMATION", html_body)
+        self.assertIn("logo.png", html_body)
+        self.assertIn("TEST MODE", html_body)
+        for body in (message.body, message.alternatives[0][0]):
+            self.assertIn("\u20b1500.00", body)
+            self.assertIn("\u20b12.50", body)
+            self.assertIn("\u20b1497.50", body)
+            self.assertIn("GC-123", body)
+            self.assertIn("ending in 4567", body)
+            self.assertNotIn("09171234567", body)
+
+    @override_settings(EARNING_RELEASE_DELAY_HOURS=0)
+    def test_payout_still_goes_through_when_the_email_fails(self):
+        self._released_earning()
+        with patch("payments.invoice_service.EmailMultiAlternatives.send", side_effect=OSError("mail server down")):
+            resp = self._payout()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(DoctorEarning.objects.get(doctor=self.doctor).status, DoctorEarning.Status.PAID)
 
 
 class TransactionFeeLogsTests(PaymentTestBase):
