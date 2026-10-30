@@ -1550,10 +1550,12 @@ export default function PatientBooking() {
 
                 <div className="rounded-lg border" style={{ borderColor: Colors.panelBorder }}>
                   {(feeLines.length ? feeLines : [{ key: "consultation", label: "Consultation Fee", amount: bookingFee }]).map(
-                    (line) => (
+                    (line, index, lines) => (
                       <div
                         key={line.key}
-                        className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm border-b"
+                        className={`flex items-center justify-between gap-3 ${
+                          line.sub ? "pl-8 pr-4 pb-2.5 text-xs text-slate-500" : "px-4 py-2.5 text-sm"
+                        } ${lines[index + 1]?.sub ? "" : "border-b"}`}
                         style={{ borderColor: Colors.panelBorder }}
                       >
                         <div className="min-w-0">

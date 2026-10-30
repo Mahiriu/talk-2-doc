@@ -6,7 +6,6 @@
 
 const PAID_BY_NOTE = {
   doctor: "deducted from the doctor's fee",
-  platform: "absorbed by Talk2Doc",
 };
 
 const TAX_BASE_LABELS = {
@@ -18,8 +17,10 @@ const TAX_BASE_LABELS = {
 
 const num = (value) => Number(value ?? 0);
 
+const hasRate = (rate) => rate !== null && rate !== undefined && rate !== "";
+
 export function rateLabel(rate) {
-  if (rate === null || rate === undefined || rate === "") return "rate not set";
+  if (!hasRate(rate)) return "rate not set";
   return `${Number(rate)}%`;
 }
 
@@ -28,10 +29,12 @@ export function buildFeeLines(data) {
   const consultation = num(data.consultation_fee ?? data.consultation_amount);
   const lines = [{ key: "consultation", label: "Consultation Fee", amount: consultation }];
 
-  for (const [key, name] of [["platform_fee", "Platform Fee"], ["transfer_fee", "Transfer Fee"]]) {
+  for (const [key, name] of [["transfer_fee", "Transfer Fee"], ["platform_fee", "Platform Fee"]]) {
     const paidBy = data[`${key}_paid_by`];
     let amount = num(data[`${key}_amount`]);
-    let label = `${name} (${rateLabel(data[`${key}_rate`])})`;
+    // The platform covering a fee costs the patient nothing, so it's free to them.
+    const isFree = paidBy === "platform" && hasRate(data[`${key}_rate`]);
+    let label = isFree ? `${name} (Free)` : `${name} (${rateLabel(data[`${key}_rate`])})`;
     if (paidBy !== "patient") {
       // Shown for transparency, but not part of what the patient pays.
       if (amount && PAID_BY_NOTE[paidBy]) label += `, ${PAID_BY_NOTE[paidBy]}`;
@@ -41,9 +44,14 @@ export function buildFeeLines(data) {
   }
 
   const base = data.tax_base || "none";
+  if (data.tax_pricing === "inclusive" && base !== "none" && hasRate(data.tax_rate)) {
+    // Already inside the fee above, so it's set in under it (`sub`) rather
+    // than reading as another charge.
+    lines.push({ key: "tax", label: `Includes VAT (${rateLabel(data.tax_rate)})`, amount: num(data.tax_amount), sub: true });
+    return lines;
+  }
   let taxLabel = `Tax (${rateLabel(data.tax_rate)} of ₱${num(data.tax_base_amount).toFixed(2)}`;
   taxLabel += base !== "none" ? `, ${TAX_BASE_LABELS[base] ?? base})` : ")";
-  if (data.tax_pricing === "inclusive") taxLabel += ", included";
   lines.push({ key: "tax", label: taxLabel, amount: num(data.tax_amount) });
   return lines;
 }

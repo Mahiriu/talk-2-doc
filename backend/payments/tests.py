@@ -291,6 +291,13 @@ class FeeTests(PaymentTestBase):
         self.assertEqual(data["vatable_sales"], Decimal("44.64"))
         self.assertEqual(data["tax_amount"], Decimal("5.36"))
         self.assertEqual(data["gross_amount"], Decimal("550.00"))
+        self.assertEqual(invoice_fee_lines(data), [
+            ("Consultation Fee", Decimal("500.00")),
+            ("Transfer Fee (Free)", Decimal("0.00")),
+            ("Platform Fee (10%)", Decimal("50.00")),
+            ("\u00a0\u00a0\u00a0Includes VAT (12%)", Decimal("5.36")),
+            ("Discount", Decimal("0.00")),
+        ])
         self.assertEqual(invoice_tax_lines(data), [
             ("VAT-exempt sales", Decimal("500.00")),
             ("VATable sales", Decimal("44.64")),
@@ -959,7 +966,7 @@ class PaymentEmailTests(PaymentTestBase):
         html_body = message.alternatives[0][0]
         self.assertIn("PAYOUT CONFIRMATION", html_body)
         self.assertIn("logo.png", html_body)
-        self.assertIn("TEST MODE", html_body)
+        self.assertIn("Test payout. No real money was sent.", html_body)
         for body in (message.body, message.alternatives[0][0]):
             self.assertIn("\u20b1500.00", body)
             self.assertIn("\u20b12.50", body)

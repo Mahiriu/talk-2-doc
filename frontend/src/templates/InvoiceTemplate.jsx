@@ -14,9 +14,7 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
   return (
     <div ref={ref} className="bg-white text-sm" style={{ color: Colors.ink }}>
       {invoice.is_test && (
-        <div className="mb-4 rounded-md border border-amber-400 bg-amber-100 px-3 py-2 text-center text-xs font-bold text-amber-900">
-          TEST MODE — no real money was charged. This is not an official receipt.
-        </div>
+        <p className="mb-4 text-xs" style={{ color: Colors.mute }}>Test payment. No real money was charged.</p>
       )}
       {/* PAID / REFUNDED WATERMARK */}
       <div
@@ -82,7 +80,7 @@ const InvoiceTemplate = forwardRef(({ invoice }, ref) => {
         <div className="flex-1">
           <div className="space-y-3 text-xs mb-4">
             {buildFeeLines(invoice).map((line) => (
-              <div key={line.key} className="flex justify-between gap-3">
+              <div key={line.key} className={`flex justify-between gap-3 ${line.sub ? "pl-3" : ""}`}>
                 <span style={{ color: Colors.mute }}>{line.label}:</span>
                 <span className="font-mono shrink-0">{formatPesoAmount(line.amount)}</span>
               </div>

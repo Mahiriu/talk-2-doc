@@ -41,7 +41,6 @@ def get_logo_path() -> str | None:
 
 _PAID_BY_NOTE = {
     "doctor": "deducted from the doctor's fee",
-    "platform": "absorbed by Talk2Doc",
 }
 
 _TAX_BASE_LABELS = {
@@ -66,12 +65,14 @@ def invoice_fee_lines(invoice_data: dict) -> list:
     lines = [("Consultation Fee", Decimal(d["consultation_fee"]))]
 
     for name, rate_key, amount_key, paid_by_key in (
-        ("Platform Fee", "platform_fee_rate", "platform_fee_amount", "platform_fee_paid_by"),
         ("Transfer Fee", "transfer_fee_rate", "transfer_fee_amount", "transfer_fee_paid_by"),
+        ("Platform Fee", "platform_fee_rate", "platform_fee_amount", "platform_fee_paid_by"),
     ):
         amount = Decimal(d[amount_key])
         paid_by = d[paid_by_key]
-        label = f"{name} ({_rate_label(d[rate_key])})"
+        # The platform covering a fee costs the patient nothing, so it's free to them.
+        is_free = paid_by == "platform" and d[rate_key] is not None
+        label = f"{name} (Free)" if is_free else f"{name} ({_rate_label(d[rate_key])})"
         if paid_by != "patient":
             # Shown for transparency, but not part of what the patient paid.
             note = _PAID_BY_NOTE.get(paid_by, "")
@@ -80,10 +81,13 @@ def invoice_fee_lines(invoice_data: dict) -> list:
             amount = Decimal("0.00")
         lines.append((label, amount))
 
-    tax_label = f"Tax ({_rate_label(d['tax_rate'])} of {Decimal(d['tax_base_amount']):,.2f}"
-    tax_label += f", {d['tax_base_label'].lower()})" if d["tax_base"] != "none" else ")"
-    if d["tax_pricing"] == "inclusive":
-        tax_label += ", included"
+    if d["tax_pricing"] == "inclusive" and d["tax_base"] != "none" and d["tax_rate"] is not None:
+        # Already inside the fee above, so it's set in under it rather than
+        # reading as another charge.
+        tax_label = f"\u00a0\u00a0\u00a0Includes VAT ({_rate_label(d['tax_rate'])})"
+    else:
+        tax_label = f"Tax ({_rate_label(d['tax_rate'])} of {Decimal(d['tax_base_amount']):,.2f}"
+        tax_label += f", {d['tax_base_label'].lower()})" if d["tax_base"] != "none" else ")"
     lines.append((tax_label, Decimal(d["tax_amount"])))
     lines.append(("Discount", Decimal(d["discount"])))
     return lines
@@ -281,7 +285,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
         for label, amount in invoice_tax_lines(invoice_data)
     )
     test_banner_html = (
-        """<div style="margin-bottom: 16px; padding: 8px 12px; background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 12px; font-weight: 700; color: #92400e; text-align: center;">TEST MODE &mdash; no real money was charged. This is not an official receipt.</div>"""
+        """<p style="margin: 0 0 16px 0; font-size: 11px; color: #6b7280;">Test payment. No real money was charged.</p>"""
         if invoice_data.get("is_test") else ""
     )
     refund_html = ""
@@ -521,10 +525,9 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
     if invoice_data.get("is_test"):
         story.append(
             Paragraph(
-                "<b>TEST MODE: no real money was charged. This is not an official receipt.</b>",
-                ParagraphStyle("TestBanner", fontName="Helvetica-Bold", fontSize=9, alignment=1,
-                               textColor=colors.HexColor("#92400e"), backColor=colors.HexColor("#fef3c7"),
-                               borderPadding=5, spaceAfter=10),
+                "Test payment. No real money was charged.",
+                ParagraphStyle("TestNote", fontName="Helvetica", fontSize=8,
+                               textColor=colors.HexColor("#6b7280"), spaceAfter=8),
             )
         )
 
@@ -908,7 +911,7 @@ def generate_payout_html(data: dict) -> str:
     frontend_url = getattr(settings, "FRONTEND_URL", "https://www.talk2doc.online").rstrip("/")
     logo_img_url = f"{frontend_url}/logo.png"
     test_banner_html = (
-        """<div style="margin-bottom: 16px; padding: 8px 12px; background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 12px; font-weight: 700; color: #92400e; text-align: center;">TEST MODE &mdash; no real money was sent.</div>"""
+        """<p style="margin: 0 0 16px 0; font-size: 11px; color: #6b7280;">Test payout. No real money was sent.</p>"""
         if data["is_test"] else ""
     )
     amount_rows_html = "".join(
