@@ -275,3 +275,32 @@ class ConsultNowQueueTests(TestCase):
             status=S.COMPLETED, meeting_started_at=start, meeting_ended_at=start + timedelta(minutes=12),
         )
         self.assertEqual(queue.average_minutes(self.doctor), 12)
+
+    def test_booking_form_details_are_saved_only_once_in_line(self):
+        from medical_records.models import PatientHealthHistory
+        self._open()
+        user = self.patients[0]
+        body = {"consultation_type": "Cough for a week", "date_of_birth": "1990-01-02", "gender": "Female",
+                "health_history": {"allergies": "Aspirin", "nkda": False}}
+        appt_id = self.client.post(f"/api/queue/doctors/{self.doctor.id}/join", data=json.dumps(body),
+                                   content_type="application/json", **_auth(user)).json()["appointment_id"]
+        user.refresh_from_db()
+        self.assertEqual((str(user.date_of_birth), user.gender), ("1990-01-01", ""))
+        self.assertFalse(PatientHealthHistory.objects.exists())
+        self._pay(user, appt_id)
+        user.refresh_from_db()
+        self.assertEqual((str(user.date_of_birth), user.gender), ("1990-01-02", "Female"))
+        self.assertEqual(PatientHealthHistory.objects.get(patient=user.patient_profile, doctor=self.doctor).allergies, "Aspirin")
+
+    def test_details_are_not_saved_when_the_queue_closed_while_paying(self):
+        from medical_records.models import PatientHealthHistory
+        self._open()
+        user = self.patients[0]
+        body = {"consultation_type": "Cough", "gender": "Female", "health_history": {"allergies": "Aspirin"}}
+        appt_id = self.client.post(f"/api/queue/doctors/{self.doctor.id}/join", data=json.dumps(body),
+                                   content_type="application/json", **_auth(user)).json()["appointment_id"]
+        Doctor.objects.filter(pk=self.doctor.pk).update(queue_open=False)
+        self._pay(user, appt_id)
+        user.refresh_from_db()
+        self.assertEqual(user.gender, "")
+        self.assertFalse(PatientHealthHistory.objects.exists())

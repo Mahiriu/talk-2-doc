@@ -128,7 +128,7 @@ def why_not_joinable(doctor, patient_user):
 
 # --- joining ---------------------------------------------------------------------
 
-def create_hold(doctor, patient, concern):
+def create_hold(doctor, patient, concern, intake=None):
     """The unpaid hold for joining (checkout comes next). Locks the doctor so
     two patients paying at once can't push the queue past its cap."""
     with transaction.atomic():
@@ -155,6 +155,8 @@ def create_hold(doctor, patient, concern):
             consultation_fee=rate.rate_amount,
             currency=rate.currency,
             status=S.PENDING_PAYMENT,
+            # Booking-form details, saved to the patient's records once paid.
+            booking_intake=intake or {},
         )
 
 
@@ -183,6 +185,12 @@ def after_paid(appointment):
             by=Appointment.Party.SYSTEM, patient_title="Queue closed",
         )
         return
+    # In line for real: save the details from the booking form and log it.
+    from .booking_holds import apply_booking_intake
+    try:
+        apply_booking_intake(appointment)
+    except Exception:
+        logger.exception("Couldn't apply booking details for appointment %s", appointment.id)
     patient = appointment.patient.user
     position = position_of(appointment)
     notify(

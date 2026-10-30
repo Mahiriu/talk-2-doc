@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { pad2 } from "../hooks/useQueue";
+import { formatWait, pad2 } from "../hooks/useQueue";
 
 // Building blocks shared by the "Consult now" pages (ConsultNow,
 // QueueStatus, DoctorQueue), so the three read as one system: the same
@@ -59,5 +59,19 @@ export function QueueSteps({ current }) {
         );
       })}
     </ol>
+  );
+}
+
+// On a doctor's card and info page while their queue is open: Book Now then
+// offers "As soon as possible" (their queue) as well as picking a time.
+export function AvailableNowBadge({ waiting, estimatedWaitMinutes }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700"
+      title={`Book Now to join the queue — about ${formatWait(estimatedWaitMinutes)}`}
+    >
+      <span className="t2d-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" aria-hidden="true" />
+      Available now · {waiting} waiting
+    </span>
   );
 }

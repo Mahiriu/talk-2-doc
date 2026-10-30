@@ -27,7 +27,10 @@ import { getAvailableSlots } from "../api/patientAppointmentHandler";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useDoctorFilterOptions } from "../hooks/useDoctorFilterOptions";
 import { savePendingBooking } from "../utils/pendingBooking";
-import { formatWait, useOpenQueues } from "../hooks/useQueue";
+import { useOpenQueues } from "../hooks/useQueue";
+import { AvailableNowBadge } from "../components/QueueUI";
+
+const isDoctorUser = () => getCurrentUser()?.role === "doctor";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
@@ -363,7 +366,7 @@ function GuestSignUpButton({ doctor, pick = null, className }) {
   );
 }
 
-function CardButtons({ doctors, onBook, walkIn }) {
+function CardButtons({ doctors, onBook }) {
   const navigate = useNavigate();
   const isDoctor = getCurrentUser()?.role === "doctor";
 
@@ -381,19 +384,6 @@ function CardButtons({ doctors, onBook, walkIn }) {
           doctor={doctors}
           className="rounded-md border bg-white px-5 py-2 text-sm font-medium transition-colors hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
         />
-      )}
-      {!isDoctor && walkIn && (
-        // The doctor is online with their queue open: skip the calendar.
-        <button
-          type="button"
-          onClick={() => navigate(`/consult-now/${doctors.id}`)}
-          title={`${walkIn.waiting} waiting · ${formatWait(walkIn.estimated_wait_minutes)}`}
-          className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
-        >
-                    <span className="t2d-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-white" aria-hidden="true" />
-          Consult now
-          <span className="rounded-full bg-white/20 px-1.5 text-xs">{walkIn.waiting} waiting</span>
-        </button>
       )}
       {!isDoctor && (
         <button
@@ -438,7 +428,12 @@ function DoctorCards({ doctors, onBook, walkIn }) {
             ))}
           </div>
         </div>
-        <CardButtons doctors={doctors} onBook={onBook} walkIn={walkIn} />
+        <div className="flex flex-col items-start gap-2 md:items-end">
+          {walkIn && !isDoctorUser() && (
+            <AvailableNowBadge waiting={walkIn.waiting} estimatedWaitMinutes={walkIn.estimated_wait_minutes} />
+          )}
+          <CardButtons doctors={doctors} onBook={onBook} />
+        </div>
       </div>
       {openDay && <DayTimesModal doctor={doctors} slot={openDay} onClose={() => setOpenDay(null)} onBook={book} />}
     </div>

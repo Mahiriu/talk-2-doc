@@ -12,6 +12,8 @@ import {
   Banknote,
   User,
   AlertTriangle,
+  Clock,
+  Zap,
 } from "lucide-react";
 
 import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
@@ -25,6 +27,8 @@ import { bookAppointment, discardBookingHold, getAvailableSlots, getCancellation
 import { startCheckout, getDoctorPaymentMethods, getFeeQuote } from "../api/paymentHandler";
 import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
 import TestModeBanner from "../components/TestModeBanner";
+import { getDoctorQueueInfo, getMyQueueEntry, joinQueue } from "../api/queueHandler";
+import { formatWait } from "../hooks/useQueue";
 import { getPatientHealthHistory } from "../api/emrHandler";
 import StatusModal from "../components/StatusModal";
 import DatePicker from "../components/DatePicker";
@@ -228,6 +232,78 @@ function useFilePreview(file) {
   return preview;
 }
 
+// Step 1's "When?": join the doctor's queue now, or pick a date and time.
+// Shown only while the doctor takes walk-ins (or the patient is already in a
+// queue somewhere, so they can find their place).
+function WhenChoice({ doctorName, queueInfo, myQueueEntry, queueFull, canQueue, isNow, onChange, onContinue, disabled }) {
+  const option = (active) =>
+    `flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+      active ? "border-teal-500 bg-teal-50 ring-1 ring-teal-500" : "border-slate-200 bg-white hover:bg-slate-50"
+    }`;
+  return (
+    <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
+      <p className="mb-3 flex items-center gap-2 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-slate-500">
+        <span className="h-3 w-0.5 rounded-full bg-teal-500" aria-hidden="true" />
+        When? <RequiredMark />
+      </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="When would you like to consult?">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={isNow}
+          disabled={!canQueue}
+          onClick={() => onChange("now")}
+          className={`${option(isNow)} disabled:cursor-not-allowed disabled:opacity-60`}
+        >
+          <Zap size={18} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+              As soon as possible
+              {queueInfo?.accepting && (
+                <span className="t2d-live-dot h-1.5 w-1.5 rounded-full bg-teal-500" aria-hidden="true" />
+              )}
+            </span>
+            <span className="mt-0.5 block text-xs text-slate-500">
+              {myQueueEntry
+                ? "You're already in a queue."
+                : queueFull
+                ? "The queue is full right now."
+                : `Join ${doctorName}'s queue · ${queueInfo.waiting} waiting · ${formatWait(queueInfo.estimated_wait_minutes)}`}
+            </span>
+          </span>
+        </button>
+        <button type="button" role="radio" aria-checked={!isNow} onClick={() => onChange("scheduled")} className={option(!isNow)}>
+          <Calendar size={18} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-slate-800">Pick a date and time</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Book a slot that suits you.</span>
+          </span>
+        </button>
+      </div>
+      {myQueueEntry && (
+        <Link to={`/queue/${myQueueEntry.id}`} className="mt-3 inline-block text-xs font-semibold text-teal-700 underline">
+          See your place in line
+        </Link>
+      )}
+      {isNow && (
+        <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-1.5 text-xs text-slate-500">
+            <Clock size={13} aria-hidden="true" /> You pay to take your place; the doctor calls you in.
+          </p>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onContinue}
+            className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
+          >
+            Continue
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Marks a field the booking can't go ahead without.
 function RequiredMark() {
   return (
@@ -321,6 +397,33 @@ export default function PatientBooking() {
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+
+  // When: "now" joins the doctor's "Consult now" queue (appointments/queue.py),
+  // "scheduled" books a date and time. A time picked on the doctor list, or
+  // a link to the old Consult now page, decides it up front; otherwise
+  // "As soon as possible" is preselected while the doctor's queue is open.
+  const [mode, setMode] = useState(passedPick ? "scheduled" : location.state?.mode === "now" ? "now" : null);
+  const [queueInfo, setQueueInfo] = useState(null);
+  const [myQueueEntry, setMyQueueEntry] = useState(null);
+  useEffect(() => {
+    if (!doctorId) return undefined;
+    let active = true;
+    Promise.all([getDoctorQueueInfo(doctorId).catch(() => null), getMyQueueEntry().catch(() => null)]).then(
+      ([info, mine]) => {
+        if (!active) return;
+        setQueueInfo(info);
+        setMyQueueEntry(mine);
+        setMode((m) => m ?? (info?.accepting && !mine ? "now" : "scheduled"));
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [doctorId]);
+  const queueFull = Boolean(queueInfo && queueInfo.waiting >= queueInfo.queue_max);
+  // "As soon as possible" can be chosen right now.
+  const canQueue = Boolean(queueInfo?.accepting) && !myQueueEntry && !queueFull;
+  const isNow = mode === "now" && canQueue;
 
   // How many of the patient's 3 monthly cancellations (across every doctor)
   // are left — surfaced as an upfront warning if they've already run out, so
@@ -605,7 +708,7 @@ export default function PatientBooking() {
       setBookError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
       return;
     }
-    if (!selectedSlot || !cheapestRate || !doctorId) {
+    if ((!isNow && !selectedSlot) || !cheapestRate || !doctorId) {
       setBookError(
         !cheapestRate
           ? "This doctor hasn't set a consultation fee yet, so booking isn't available right now."
@@ -620,7 +723,18 @@ export default function PatientBooking() {
       // Reuse the appointment from a previous attempt (e.g. the patient
       // went back or failed checkout) instead of
       // creating a duplicate booking every time this runs.
-      if (!appt) {
+      if (!appt && isNow) {
+        // "As soon as possible": a place in the doctor's queue. The same
+        // details travel with it and are saved once it's paid.
+        const { appointment_id } = await joinQueue(doctorId, {
+          consultation_type: concern.trim().slice(0, CONCERN_MAX),
+          date_of_birth: dob || null,
+          gender: sex || null,
+          health_history: healthHistoryPayload(),
+        });
+        appt = { id: appointment_id };
+        setConfirmedAppointment(appt);
+      } else if (!appt) {
         appt = await bookAppointment({
           doctor_id: doctorId,
           consultation_rate_id: cheapestRate.id,
@@ -637,7 +751,15 @@ export default function PatientBooking() {
       window.location.href = checkout_url;
     } catch (err) {
       setBookError(err.message);
-      if (!appt && /booked|conflict|available/i.test(err.message)) {
+      if (!appt && isNow) {
+        // The queue closed or filled up meanwhile: offer a time instead,
+        // keeping everything already typed in.
+        setQueueInfo((info) => (info ? { ...info, accepting: false } : info));
+        setMode("scheduled");
+        setBookError("");
+        setPickNotice(`${err.message} You can pick a date and time instead — your details are kept.`);
+        setStep(1);
+      } else if (!appt && /booked|conflict|available/i.test(err.message)) {
         setTakenSlots((prev) => new Set(prev).add(slotKey(scheduleDate, selectedSlot.start)));
         setSelectedSlot(null);
         setStep(1);
@@ -760,6 +882,23 @@ export default function PatientBooking() {
               <DoctorCard doctor={doctor} />
 
               <div className="lg:col-span-2 flex flex-col gap-5">
+                {(queueInfo?.accepting || myQueueEntry) && (
+                  <WhenChoice
+                    doctorName={doctor.name}
+                    queueInfo={queueInfo}
+                    myQueueEntry={myQueueEntry}
+                    queueFull={queueFull}
+                    canQueue={canQueue}
+                    isNow={isNow}
+                    onChange={(next) => {
+                      setMode(next);
+                      setPickNotice("");
+                    }}
+                    onContinue={() => setStep(2)}
+                    disabled={hasActiveDeletion}
+                  />
+                )}
+
                 {/* Book for as low as */}
                 <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                   <div className="flex items-center gap-2 mb-4">
@@ -788,6 +927,7 @@ export default function PatientBooking() {
                   )}
                 </div>
 
+                {!isNow && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {/* Calendar */}
                   <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-5">
@@ -931,6 +1071,7 @@ export default function PatientBooking() {
                     </button>
                   </div>
                 </div>
+                )}
               </div>
             </div>
           )}
@@ -952,7 +1093,11 @@ export default function PatientBooking() {
                 </button>
 
                 <h2 className="text-lg font-bold">Patient Concern</h2>
-                {selectedSlot && scheduleDate && (
+                {isNow ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-teal-700">
+                    <Zap size={14} aria-hidden="true" /> Joining the queue · estimated wait {formatWait(queueInfo.estimated_wait_minutes)}
+                  </p>
+                ) : selectedSlot && scheduleDate && (
                   <p className="mt-1 text-sm font-medium" style={{ color: Colors.greenDeep }}>
                     {formatLongDate(scheduleDate)} · {selectedSlot.label}
                   </p>
@@ -1323,7 +1468,14 @@ export default function PatientBooking() {
                   Back
                 </button>
 
-                <h2 className="text-lg font-bold mb-4">Booking Fees</h2>
+                <h2 className="text-lg font-bold mb-1">Booking Fees</h2>
+                <p className="mb-4 text-sm font-medium text-teal-700">
+                  {isNow
+                    ? `Walk-in consultation · estimated wait ${formatWait(queueInfo.estimated_wait_minutes)}`
+                    : selectedSlot && scheduleDate
+                    ? `${formatLongDate(scheduleDate)} · ${selectedSlot.label}`
+                    : ""}
+                </p>
                 <TestModeBanner className="mb-4" />
 
                 <div className="rounded-lg border" style={{ borderColor: Colors.panelBorder }}>
@@ -1352,6 +1504,19 @@ export default function PatientBooking() {
                   </div>
                 </div>
 
+                {isNow ? (
+                <ul className="mt-4 list-disc space-y-1 pl-4 text-xs" style={{ color: Colors.muted }}>
+                  <li>Paying takes your place in line — first paid, first served.</li>
+                  <li>
+                    When it&apos;s your turn we alert you, and send a notification and an email. Join within{" "}
+                    {queueInfo.call_join_minutes} minutes or you&apos;re skipped and refunded in full.
+                  </li>
+                  <li>
+                    Leave the queue any time before you&apos;re called for a full refund. A wait past{" "}
+                    {queueInfo.max_wait_minutes} minutes, or the doctor closing the queue, is refunded in full too.
+                  </li>
+                </ul>
+                ) : (
                 <ul className="mt-4 list-disc space-y-1 pl-4 text-xs" style={{ color: Colors.muted }}>
                   <li>
                     Full automatic refund if you cancel within {cancellationWindowHours} hours of booking, or if the
@@ -1370,6 +1535,7 @@ export default function PatientBooking() {
                     session isn&apos;t partially refunded.
                   </li>
                 </ul>
+                )}
 
                 <div className="mt-8 flex flex-col items-center gap-3">
                   <button

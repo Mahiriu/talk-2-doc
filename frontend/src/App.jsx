@@ -30,6 +30,14 @@ function LandingRoute() {
     return <Navigate to={user.role === "doctor" ? "/doctor-dashboard" : "/patient-dashboard"} replace />;
 }
 
+// The old "Consult now" page's address (links in older notifications, a
+// bookmark): joining a queue now happens in the booking wizard, with
+// "As soon as possible" chosen.
+function ConsultNowRedirect() {
+    const { doctorId } = useParams();
+    return <Navigate to="/patient-booking" replace state={{ doctor: { id: Number(doctorId) }, mode: "now" }} />;
+}
+
 // The doctor directory has two homes: guests get the public page, a
 // logged-in patient gets their own paginated version at /find-doctors.
 // Anyone logged in who lands on the public address (an old link, the footer,
@@ -66,7 +74,6 @@ import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
 import PrescriptionTemplates from "./pages/PrescriptionTemplates";
 import DoctorQueue from "./pages/DoctorQueue";
-import ConsultNow from "./pages/ConsultNow";
 import QueueStatus from "./pages/QueueStatus";
 import PatientOverview from "./pages/PatientOverview";
 import PatientDoctors from "./pages/PatientDoctors";
@@ -241,7 +248,7 @@ function App  () {
                 <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
                 <Route path="/my-prescriptions" element={<PrescriptionTemplates/>}/>
                 <Route path="/my-queue" element={<DoctorQueue/>}/>
-                <Route path="/consult-now/:doctorId" element={<ConsultNow/>}/>
+                <Route path="/consult-now/:doctorId" element={<ConsultNowRedirect/>}/>
                 <Route path="/queue/:appointmentId" element={<QueueStatus/>}/>
                 <Route path="/patient-dashboard" element={<PatientDashboard/>}/>
                 <Route path="/patient-profile" element={<PatientProfile/>}/>
