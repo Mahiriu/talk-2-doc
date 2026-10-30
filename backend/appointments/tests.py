@@ -1378,3 +1378,20 @@ class BookingHoldTests(TestCase):
         self.assertEqual(resp.json(), {"discarded": True})
         expire.assert_called_once_with("cs_3")
         self._no_records()
+
+
+class PatientPhoneMaskingTests(TestCase):
+    """The room and chat get the patient's phone only as a hint."""
+
+    setUp = AppointmentConfirmationWorkflowTests.setUp
+    _make_appointment = AppointmentConfirmationWorkflowTests._make_appointment
+
+    def test_the_doctor_never_receives_the_full_number(self):
+        self.patient_user.phone = "09876543210"
+        self.patient_user.save()
+        appt = self._make_appointment(status=Appointment.Status.CONFIRMED)
+        data = self.client.get(f"/api/appointments/{appt.id}", **_auth_header(self.doctor_user)).json()
+        self.assertEqual(data["patient_phone"], "09•••••3210")
+        self.assertNotIn("09876543210", json.dumps(data))
+        listed = self.client.get("/api/appointments/", **_auth_header(self.doctor_user)).json()
+        self.assertNotIn("09876543210", json.dumps(listed))

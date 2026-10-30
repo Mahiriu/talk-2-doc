@@ -41,6 +41,18 @@ def _room_expires_at(obj):
     return obj.schedule_date + timedelta(days=ROOM_POST_CONSULT_BUFFER_DAYS)
 
 
+def mask_phone(phone):
+    """Keeps the first two and last four digits of a phone number and hides
+    the rest: "09876543210" -> "09•••••3210". Short or empty values are
+    hidden completely."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if not digits:
+        return ""
+    if len(digits) < 7:
+        return "•" * len(digits)
+    return f"{digits[:2]}{'•' * (len(digits) - 6)}{digits[-4:]}"
+
+
 def _is_room_available(obj):
     if not obj.is_paid:
         return False
@@ -293,7 +305,10 @@ class AppointmentOutSchema(Schema):
 
     @staticmethod
     def resolve_patient_phone(obj):
-        return obj.patient.user.phone
+        # Masked: the room and chat show it only as a hint ("09•••••3210").
+        # Consultations happen in the app, so the full number is never
+        # needed there, and it never leaves the server this way.
+        return mask_phone(obj.patient.user.phone)
 
     @staticmethod
     def resolve_doctor_name(obj):

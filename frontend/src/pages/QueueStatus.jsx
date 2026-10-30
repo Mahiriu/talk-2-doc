@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BellRing, CheckCircle2, Clock, Loader2, Users, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { formatWait, pad2, useSequentialPoll } from "../hooks/useQueue";
+import { formatWait, useSequentialPoll } from "../hooks/useQueue";
 import { getQueueEntry, leaveQueue } from "../api/queueHandler";
 import { startCheckout } from "../api/paymentHandler";
-import { Eyebrow, QueueSteps, Readout } from "../components/QueueUI";
 
 const POLL_MS = 5000;
 const ENDED = ["cancelled", "canceled_refunded"];
@@ -55,7 +54,7 @@ function CountdownRing({ seconds, total }) {
   const left = Math.max(0, Math.min(1, total ? seconds / total : 0));
   const urgent = seconds <= 60;
   return (
-    <div className="relative mx-auto my-4 h-24 w-24">
+    <div className="relative mx-auto my-6 h-28 w-28">
       <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90" aria-hidden="true">
         <circle cx="40" cy="40" r={r} fill="none" strokeWidth="6" className="stroke-slate-200" />
         <circle
@@ -81,9 +80,8 @@ function CountdownRing({ seconds, total }) {
   );
 }
 
-// A card whose colored stripe down the left edge names its state at a glance.
-const card = (stripe, extra = "") =>
-  `t2d-rise relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7 before:absolute before:inset-y-0 before:left-0 before:w-1 ${stripe} ${extra}`;
+// One plain card per state.
+const CARD = "t2d-rise rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm";
 
 const PRIMARY = "inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50";
 
@@ -175,24 +173,19 @@ export default function QueueStatus() {
   const ahead = entry.position ? entry.position - 1 : 0;
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-bl from-slate-100 via-teal-50 to-teal-100">
-      <main className="mx-auto w-full max-w-lg px-4 py-8 sm:px-6">
-        <header className="t2d-rise mb-5">
-          <Eyebrow>Consult now</Eyebrow>
-          <h1 className="mt-1 truncate text-xl font-bold text-slate-900 sm:text-2xl">{entry.doctor_name}</h1>
-          {!ended && (
-            <div className="mt-4">
-              <QueueSteps current={step} />
-            </div>
-          )}
+    <div className="min-h-screen w-full bg-slate-50">
+      <main className="mx-auto w-full max-w-md px-4 py-10 sm:px-6">
+        <header className="t2d-rise mb-6 text-center">
+          <p className="text-xs font-medium text-slate-500">Consult now</p>
+          <h1 className="mt-0.5 truncate text-lg font-semibold text-slate-900">{entry.doctor_name}</h1>
+          {!ended && <StepDots current={step} />}
         </header>
 
         {entry.status === "pending_payment" && (
-          <section className={card("before:bg-amber-400")}>
-            <Eyebrow>Payment</Eyebrow>
-            <h2 className="mt-2 text-lg font-bold text-slate-900">Finish paying to take your place</h2>
-            <p className="mt-1 text-sm text-slate-500">Your place in line is held for a few minutes while you pay.</p>
-            <button type="button" onClick={finishPayment} disabled={busy} className={`mt-5 ${PRIMARY}`}>
+          <section className={CARD}>
+            <h2 className="text-lg font-semibold text-slate-900">Finish paying to take your place</h2>
+            <p className="mt-1 text-sm text-slate-500">Your place is held for a few minutes while you pay.</p>
+            <button type="button" onClick={finishPayment} disabled={busy} className={`mt-6 ${PRIMARY}`}>
               {busy && <Loader2 size={14} className="animate-spin" />} Finish payment
             </button>
           </section>
@@ -200,58 +193,25 @@ export default function QueueStatus() {
 
         {entry.status === "queued" && (
           <>
-            <section className={card("before:bg-teal-500")} style={{ "--t2d-rise-i": 1 }}>
-              <div className="flex items-end justify-between gap-4">
-                <div className="min-w-0">
-                  <Eyebrow>Your place in line</Eyebrow>
-                  <p className="mt-2 text-sm text-slate-500">
-                    {ahead === 0 ? "You're next." : `${ahead} ${ahead === 1 ? "person" : "people"} ahead of you.`}
-                  </p>
-                </div>
-                <p className="shrink-0 text-right leading-none" aria-live="polite">
-                  <span className="sr-only">You're number {entry.position} in line</span>
-                  <span aria-hidden="true" className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">No.</span>
-                  <span
-                    aria-hidden="true"
-                    key={entry.position}
-                    className="t2d-number-settle ml-1 text-7xl font-bold tabular-nums tracking-tight text-teal-600"
-                  >
-                    {pad2(entry.position)}
-                  </span>
-                </p>
-              </div>
-              <div className="mt-5 grid grid-cols-2 gap-2">
-                <Readout label="Estimated wait" Icon={Clock} value={formatWait(entry.estimated_wait_minutes)} animateKey={entry.estimated_wait_minutes} />
-                <Readout label="In line" Icon={Users} value={entry.waiting} animateKey={entry.waiting} />
-              </div>
+            <section className={CARD}>
+              <p className="text-sm text-slate-500">You&apos;re number</p>
+              <p key={entry.position} className="t2d-number-settle text-7xl font-bold tabular-nums text-teal-600" aria-live="polite">
+                {entry.position}
+              </p>
+              <p className="text-sm text-slate-500">{ahead === 0 ? "You're next" : "in line"}</p>
+              <p className="mt-5 text-sm font-medium text-slate-700">
+                {entry.estimated_wait_minutes ? `${formatWait(entry.estimated_wait_minutes)} · ` : ""}
+                {entry.waiting} waiting
+              </p>
+              <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500">
+                Keep this page open — we&apos;ll alert you when it&apos;s your turn.
+              </p>
             </section>
 
-            <section className="t2d-rise mt-3 rounded-2xl border border-slate-200 bg-white p-5" style={{ "--t2d-rise-i": 2 }}>
-              <Eyebrow>While you wait</Eyebrow>
-              <ol className="mt-3 space-y-2.5 text-sm text-slate-600">
-                {[
-                  "Keep Talk2Doc open — this page alerts you when it's your turn.",
-                  `You'll then have ${entry.call_join_minutes} minutes to join. A notification and an email follow too.`,
-                  "Leave any time before you're called for a full refund.",
-                ].map((line, i) => (
-                  <li key={line} className="flex gap-3">
-                    <span className="shrink-0 font-semibold tabular-nums text-teal-600">{pad2(i + 1)}</span>
-                    <span>{line}</span>
-                  </li>
-                ))}
-              </ol>
-              <div className="mt-4 border-t border-slate-100 pt-3">
-                <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-slate-400">Your concern</p>
-                <p className="mt-1 line-clamp-3 text-sm text-slate-700 [overflow-wrap:anywhere]" title={entry.consultation_type}>
-                  {entry.consultation_type}
-                </p>
-              </div>
-            </section>
-
-            <div className="t2d-rise mt-4 text-center" style={{ "--t2d-rise-i": 3 }}>
+            <div className="mt-4 text-center">
               {confirmLeave ? (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm">
-                  <p className="font-medium text-red-700">Leave the queue? You'll lose your place and be refunded in full.</p>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+                  <p className="text-slate-700">Leave the queue? You&apos;ll be refunded in full.</p>
                   <div className="mt-3 flex justify-center gap-2">
                     <button type="button" onClick={() => setConfirmLeave(false)} className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600">
                       Stay in line
@@ -262,7 +222,7 @@ export default function QueueStatus() {
                   </div>
                 </div>
               ) : (
-                <button type="button" onClick={() => setConfirmLeave(true)} className="text-xs font-semibold text-red-600 hover:underline">
+                <button type="button" onClick={() => setConfirmLeave(true)} className="text-xs font-medium text-slate-500 hover:text-red-600">
                   Leave queue
                 </button>
               )}
@@ -271,59 +231,65 @@ export default function QueueStatus() {
         )}
 
         {called && (
-          <section className={card("before:bg-teal-500", "text-center ring-2 ring-teal-400")}>
-            <div className="flex justify-center">
-              <p className="t2d-callout-band rounded-sm bg-teal-600 px-5 py-2 shadow-md">
-                <span className="text-2xl font-extrabold uppercase tracking-[0.06em] text-white sm:text-3xl">It's your turn!</span>
-              </p>
-            </div>
-            <p className="mt-4 text-sm text-slate-600">{entry.doctor_name} is ready for you.</p>
+          <section className={`${CARD} border-teal-200`}>
+            <h2 className="text-xl font-semibold text-slate-900">It&apos;s your turn</h2>
+            <p className="mt-1 text-sm text-slate-500">{entry.doctor_name} is ready for you.</p>
             <CountdownRing seconds={secondsLeft ?? 0} total={(entry.call_join_minutes || 5) * 60} />
-            <p className="text-sm text-slate-500">Join before the timer runs out to keep your place.</p>
-            <button type="button" onClick={() => navigate(`/room/${entry.id}`)} className={`mt-5 ${PRIMARY} py-3.5 text-base`}>
-              <BellRing size={18} aria-hidden="true" /> Join now
+            <button type="button" onClick={() => navigate(`/room/${entry.id}`)} className={PRIMARY}>
+              Join now
             </button>
+            <p className="mt-3 text-xs text-slate-500">Join before the timer ends to keep your place.</p>
           </section>
         )}
 
         {entry.status === "in_progress" && !called && (
-          <section className={card("before:bg-blue-500", "text-center")}>
-            <CheckCircle2 size={40} className="mx-auto mb-3 text-teal-600" />
-            <h2 className="text-lg font-bold text-slate-900">Your consultation is in progress</h2>
-            <Link to={`/room/${entry.id}`} className={`mt-5 ${PRIMARY}`}>Back to the room</Link>
+          <section className={CARD}>
+            <CheckCircle2 size={32} className="mx-auto mb-3 text-teal-600" aria-hidden="true" />
+            <h2 className="text-lg font-semibold text-slate-900">Your consultation is in progress</h2>
+            <Link to={`/room/${entry.id}`} className={`mt-6 ${PRIMARY}`}>Back to the room</Link>
           </section>
         )}
 
         {FINISHED.includes(entry.status) && (
-          <section className={card("before:bg-green-500", "text-center")}>
-            <CheckCircle2 size={40} className="mx-auto mb-3 text-green-600" />
-            <h2 className="text-lg font-bold text-slate-900">Consultation finished</h2>
-            <Link to="/appointments?tab=archive" className={`mt-5 ${PRIMARY}`}>View in My Appointments</Link>
+          <section className={CARD}>
+            <CheckCircle2 size={32} className="mx-auto mb-3 text-green-600" aria-hidden="true" />
+            <h2 className="text-lg font-semibold text-slate-900">Consultation finished</h2>
+            <Link to="/appointments?tab=archive" className={`mt-6 ${PRIMARY}`}>View in My Appointments</Link>
           </section>
         )}
 
         {ended && (
-          <section className={card("before:bg-red-400")}>
-            <Eyebrow>Queue</Eyebrow>
-            <h2 className="mt-2 flex items-center gap-2 text-lg font-bold text-slate-900">
-              <XCircle size={20} className="shrink-0 text-red-500" aria-hidden="true" /> You're no longer in line
-            </h2>
-            {entry.cancellation_reason && <p className="mt-2 text-sm text-slate-600 [overflow-wrap:anywhere]">{entry.cancellation_reason}.</p>}
-            {entry.refund_note && <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{entry.refund_note}</p>}
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-              <Link to="/find-doctors" className={`${PRIMARY} sm:flex-1`}>Find a doctor</Link>
-              <Link
-                to="/appointments?tab=cancelled"
-                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:flex-1"
-              >
-                My Appointments
-              </Link>
-            </div>
+          <section className={CARD}>
+            <XCircle size={32} className="mx-auto mb-3 text-red-500" aria-hidden="true" />
+            <h2 className="text-lg font-semibold text-slate-900">You&apos;re no longer in line</h2>
+            {entry.cancellation_reason && <p className="mt-1 text-sm text-slate-500 [overflow-wrap:anywhere]">{entry.cancellation_reason}.</p>}
+            {entry.refund_note && <p className="mt-1 text-sm text-slate-500">{entry.refund_note}</p>}
+            <Link to="/find-doctors" className={`mt-6 ${PRIMARY}`}>Find a doctor</Link>
+            <Link to="/appointments?tab=cancelled" className="mt-3 inline-block text-xs font-medium text-slate-500 hover:text-slate-700">
+              My Appointments
+            </Link>
           </section>
         )}
 
         {error && <p className="mt-3 text-center text-sm text-red-600">{error}</p>}
       </main>
+    </div>
+  );
+}
+
+// Four small dots for Join → Wait → Your turn → Consult: where the patient
+// is, without a row of labels.
+const STEPS = ["Join", "Wait", "Your turn", "Consult"];
+
+function StepDots({ current }) {
+  return (
+    <div className="mt-3 flex justify-center gap-1.5" role="img" aria-label={`Step ${current + 1} of 4: ${STEPS[current]}`}>
+      {STEPS.map((label, i) => (
+        <span
+          key={label}
+          className={`h-1.5 rounded-full transition-all ${i === current ? "w-6 bg-teal-500" : i < current ? "w-1.5 bg-teal-300" : "w-1.5 bg-slate-200"}`}
+        />
+      ))}
     </div>
   );
 }
