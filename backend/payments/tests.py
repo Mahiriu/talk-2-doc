@@ -23,7 +23,7 @@ from .invoice_service import (
 )
 from .models import DoctorEarning, DoctorPayoutDetail, Payment, PaymentTransaction, RefundRequest
 from .paymongo import get_payment_id_from_checkout_session
-from .refunds import approve_refund, open_refund, refund_amount_for, reject_refund, sync_refund
+from .refunds import _mark_failed, approve_refund, open_refund, refund_amount_for, reject_refund, sync_refund
 from .services import record_earning, release_due_earnings
 
 Code = RefundRequest.ReasonCode
@@ -367,6 +367,25 @@ class FeeTests(PaymentTestBase):
         self.assertEqual(payment.mode, "test")
         self.assertEqual(payment.total_amount, Decimal("550.00"))
 
+    def test_recalculate_fees_adjusts_payouts_by_the_change_only(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from .models import Payout
+
+        appointment = self.make_appointment(fee=500)
+        earning = self.earning(appointment)
+        # An older payout that records more than its linked earnings.
+        payout = Payout.objects.create(doctor=self.doctor, amount=Decimal("1000.00"), currency="PHP")
+        earning.payout = payout
+        earning.save(update_fields=["payout"])
+
+        with override_settings(WITHHOLDING_TAX_RATE=Decimal("0.5")):
+            call_command("recalculate_fees", "--apply", stdout=StringIO())
+            call_command("recalculate_fees", "--apply", stdout=StringIO())  # rerunning changes nothing
+
+        payout.refresh_from_db()
+        self.assertEqual(payout.amount, Decimal("997.50"))
+
     def test_fee_quote_and_config_endpoints(self):
         rate = ConsultationRate.objects.create(doctor=self.doctor, label="Checkup", rate_amount=800, duration_minutes=30)
         resp = self.client.get(f"/api/payments/fee-quote?consultation_rate_id={rate.id}", **_auth(self.patient.user))
@@ -576,6 +595,40 @@ class RefundReviewEndpointTests(PaymentTestBase):
     def test_needs_action_filter(self):
         resp = self.client.get("/api/payments/refunds?status=needs_action", **_auth(self.staff))
         self.assertEqual(resp.json()["count"], 1)
+
+    def _badge_count(self):
+        return self.client.get("/api/payments/refunds/pending-count", **_auth(self.staff)).json()["count"]
+
+    def test_mark_read_clears_badge_but_refund_still_needs_action(self):
+        self.assertEqual(self._badge_count(), 1)
+        resp = self.client.post(f"/api/payments/refunds/{self.refund.id}/mark-read", **_auth(self.staff))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["is_unread"])
+        self.assertEqual(resp.json()["status"], "pending")
+        self.assertEqual(self._badge_count(), 0)
+        listed = self.client.get("/api/payments/refunds?status=needs_action", **_auth(self.staff))
+        self.assertEqual(listed.json()["count"], 1)
+
+    def test_mark_all_read(self):
+        other = self.make_appointment(status=Appointment.Status.CANCELLED)
+        open_refund(other, reason="Emergency", reason_code=Code.PATIENT_EMERGENCY, cancelled_by="patient")
+        self.assertEqual(self._badge_count(), 2)
+        resp = self.client.post("/api/payments/refunds/mark-all-read", **_auth(self.staff))
+        self.assertEqual(resp.json()["updated"], 2)
+        self.assertEqual(self._badge_count(), 0)
+
+    def test_failed_transfer_is_unread_again(self):
+        self.client.post(f"/api/payments/refunds/{self.refund.id}/mark-read", **_auth(self.staff))
+        self.refund.status = RefundRequest.Status.APPROVED
+        self.refund.save(update_fields=["status"])
+        _mark_failed(self.refund, "Insufficient wallet balance")
+        self.assertEqual(self._badge_count(), 1)
+
+    def test_mark_read_is_staff_only(self):
+        url = f"/api/payments/refunds/{self.refund.id}/mark-read"
+        self.assertEqual(self.client.post(url, **_auth(self.patient.user)).status_code, 403)
+        self.assertEqual(self.client.post("/api/payments/refunds/mark-all-read", **_auth(self.patient.user)).status_code, 403)
+        self.assertEqual(self._badge_count(), 1)
 
 
 class DoctorRefundsViewTests(PaymentTestBase):

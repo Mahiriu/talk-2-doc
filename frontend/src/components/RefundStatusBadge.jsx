@@ -1,12 +1,12 @@
 const Colors = {
   greenTint: "#dcfce7",
-  green: "#16a34a",
+  green: "#15803d",
   amberBg: "#fef9c3",
   amberText: "#a16207",
   blueTint: "#dbeafe",
-  blue: "#2563eb",
+  blue: "#1d4ed8",
   dangerBg: "#fee2e2",
-  danger: "#dc2626",
+  danger: "#b91c1c",
 };
 
 // `status` is the review decision (pending/approved/rejected); `disbursement`
@@ -42,7 +42,7 @@ export default function RefundStatusBadge({ status, disbursement, staff = false 
   const { label, bg, color } = refundStatusMeta(status, disbursement, staff);
   return (
     <span
-      className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
+      className="inline-flex items-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold"
       style={{ background: bg, color }}
     >
       {label}

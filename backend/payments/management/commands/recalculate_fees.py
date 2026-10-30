@@ -41,7 +41,9 @@ class Command(BaseCommand):
             .select_related("appointment")
             .order_by("id")
         )
-        touched_payouts = set()
+        # Payout id -> change in the net it paid. Adjusted by the change only:
+        # older payouts can hold more than the earnings linked to them.
+        payout_changes = {}
 
         with transaction.atomic():
             if relabel_live_as_test:
@@ -64,6 +66,7 @@ class Command(BaseCommand):
 
                 earning = DoctorEarning.objects.filter(appointment=appointment).first()
                 if earning is not None:
+                    old_net = Decimal(earning.net_amount)
                     platform_cut = breakdown["platform_fee_amount"] if breakdown["platform_fee_paid_by"] == "doctor" else Decimal("0.00")
                     transfer_cut = breakdown["transfer_fee_amount"] if breakdown["transfer_fee_paid_by"] == "doctor" else Decimal("0.00")
                     earning.gross_amount = breakdown["consultation_amount"]
@@ -74,7 +77,8 @@ class Command(BaseCommand):
                     earning.save(update_fields=["gross_amount", "platform_fee", "transfer_fee", "withholding_tax", "net_amount"])
                     line += f" | doctor net {earning.net_amount:,.2f}"
                     if earning.payout_id:
-                        touched_payouts.add(earning.payout_id)
+                        change = earning.net_amount - old_net
+                        payout_changes[earning.payout_id] = payout_changes.get(earning.payout_id, Decimal("0.00")) + change
 
                 for refund in payment.refund_requests.all():
                     refund.amount = refund_amount_for(payment)
@@ -83,11 +87,10 @@ class Command(BaseCommand):
 
                 self.stdout.write(line)
 
-            # A payout is the sum of the net earnings it paid.
-            for payout in Payout.objects.filter(id__in=touched_payouts):
-                total = sum((e.net_amount for e in payout.earnings.all()), Decimal("0.00"))
-                self.stdout.write(f"Payout #{payout.id}: {payout.amount:,.2f} -> {total:,.2f}")
-                payout.amount = total.quantize(CENT)
+            for payout in Payout.objects.filter(id__in=[pid for pid, change in payout_changes.items() if change]):
+                new_amount = (payout.amount + payout_changes[payout.id]).quantize(CENT)
+                self.stdout.write(f"Payout #{payout.id}: {payout.amount:,.2f} -> {new_amount:,.2f}")
+                payout.amount = new_amount
                 payout.save(update_fields=["amount"])
 
             count = payments.count()

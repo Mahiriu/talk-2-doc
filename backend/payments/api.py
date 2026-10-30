@@ -72,8 +72,10 @@ GET	    /doctors/{id}/earnings                 staff       One doctor's individu
 POST	/payouts	                            staff	    Record a payout to a doctor
 GET	    /payouts	                            staff	    Payout history
 GET	    /refunds	                            staff	    List refund requests (?status=, ?disbursement_status=)
-GET	    /refunds/pending-count                  staff	    Count of refunds needing staff action
+GET	    /refunds/pending-count                  staff	    Count of unread refunds needing staff action
+POST    /refunds/mark-all-read                  staff       Mark every refund needing staff action as read
 GET	    /refunds/{id}	                        staff	    View one refund request
+POST    /refunds/{id}/mark-read                 staff       Mark one refund as read
 PATCH	/refunds/{id}/review	                staff	    Approve/reject a refund request
 POST    /refunds/{id}/retry                     staff       Try sending a failed refund through PayMongo again
 POST    /refunds/{id}/sync                      staff       Check an in-flight refund with PayMongo now
@@ -937,9 +939,19 @@ def list_refund_requests(request, status: str = None, disbursement_status: str =
 def refund_pending_count(request):
     # For the staff-header badge (mirrors notifications/api.py's unread_count):
     # refunds still awaiting a decision, plus approved ones whose money
-    # couldn't go out automatically and need a manual transfer.
+    # couldn't go out automatically and need a manual transfer. Ones marked
+    # read drop off the badge but stay under the needs_action filter.
     _require_role(request, "staff")
-    return {"count": RefundRequest.objects.filter(_needs_staff_action()).count()}
+    return {"count": RefundRequest.objects.filter(_needs_staff_action(), staff_read_at__isnull=True).count()}
+
+
+@router.post("/refunds/mark-all-read")
+def mark_all_refunds_read(request):
+    _require_role(request, "staff")
+    updated = RefundRequest.objects.filter(_needs_staff_action(), staff_read_at__isnull=True).update(
+        staff_read_at=timezone.now()
+    )
+    return {"updated": updated}
 
 
 @router.get("/refunds/{id}", response=RefundRequestOutSchema)
@@ -947,6 +959,16 @@ def get_refund_request(request, id: int):
     _require_role(request, "staff")
     sync_refund(_staff_refund(id))
     return _staff_refund(id)
+
+
+@router.post("/refunds/{id}/mark-read", response=RefundRequestOutSchema)
+def mark_refund_read(request, id: int):
+    _require_role(request, "staff")
+    refund_request = _staff_refund(id)
+    if refund_request.staff_read_at is None:
+        refund_request.staff_read_at = timezone.now()
+        refund_request.save(update_fields=["staff_read_at"])
+    return refund_request
 
 
 @router.patch("/refunds/{id}/review", response=RefundRequestOutSchema)

@@ -250,6 +250,15 @@ class RefundRequestOutSchema(Schema):
     fee_percent: Optional[float] = None
     transfer_fee: Decimal = Decimal("0.00")
     net_refund_amount: Decimal = Decimal("0.00")
+    # Counted on the staff header badge until someone marks it read.
+    is_unread: bool = False
+
+    @staticmethod
+    def resolve_is_unread(obj):
+        needs_action = obj.status == obj.Status.PENDING or (
+            obj.status == obj.Status.APPROVED and obj.disbursement_status == obj.DisbursementStatus.FAILED
+        )
+        return needs_action and obj.staff_read_at is None
 
     @staticmethod
     def resolve_patient_name(obj):

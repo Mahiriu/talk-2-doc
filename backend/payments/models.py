@@ -242,6 +242,9 @@ class RefundRequest(models.Model):
     processed_at = models.DateTimeField(null=True, blank=True)
     # Refund document number, assigned once the money has actually gone back.
     refund_number = models.CharField(max_length=30, blank=True)
+    # When staff marked it read; only clears the header badge, the refund still
+    # needs action. Shared by all staff, and reset if a transfer later fails.
+    staff_read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-requested_at"]

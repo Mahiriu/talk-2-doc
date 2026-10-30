@@ -212,14 +212,37 @@ export const getRefundRequestDetail = async (refundId) => {
   }
 };
 
-// GET just the count of not-yet-reviewed refund requests, for the staff
-// header's refund badge.
+// GET just the count of unread refund requests needing staff action, for the
+// staff header's refund badge.
 export const getPendingRefundCount = async () => {
   try {
     const { data } = await api.get("/payments/refunds/pending-count");
     return data.count ?? 0;
   } catch (error) {
     throw new Error(extractError(error));
+  }
+};
+
+// POST mark one refund request as read. Only clears it from the badge: the
+// refund still needs action.
+export const markRefundRead = async (refundId) => {
+  try {
+    const { data } = await api.post(`/payments/refunds/${refundId}/mark-read`);
+    announceRefundsChanged();
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+// POST mark every refund request needing action as read.
+export const markAllRefundsRead = async () => {
+  try {
+    const { data } = await api.post("/payments/refunds/mark-all-read");
+    announceRefundsChanged();
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
   }
 };
 

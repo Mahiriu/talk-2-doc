@@ -408,7 +408,9 @@ def _handle_gateway_failure(refund_request, message):
 def _mark_failed(refund_request, message):
     refund_request.disbursement_status = Disb.FAILED
     refund_request.failure_reason = message
-    refund_request.save(update_fields=["disbursement_status", "failure_reason"])
+    # New problem, so it counts as unread again even if it was marked read.
+    refund_request.staff_read_at = None
+    refund_request.save(update_fields=["disbursement_status", "failure_reason", "staff_read_at"])
     for staff_user in User.objects.filter(role=User.Role.STAFF):
         notify(
             recipient=staff_user,

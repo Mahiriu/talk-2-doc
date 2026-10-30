@@ -4,7 +4,7 @@ import { SlidersHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { useClickOutside } from "../hooks/useClickOutside";
-import { getRefundRequests } from "../api/paymentHandler";
+import { getRefundRequests, getPendingRefundCount, markAllRefundsRead } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 
@@ -78,6 +78,8 @@ export default function AdminRefunds() {
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
 
   // Picks up newly filed refund requests without a manual reload.
   const refreshTick = useAutoRefresh();
@@ -107,11 +109,27 @@ export default function AdminRefunds() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    getPendingRefundCount()
+      .then((n) => active && setUnreadCount(n))
+      .catch(() => {});
 
     return () => {
       active = false;
     };
   }, [page, status, refreshTick]);
+
+  const handleMarkAllRead = async () => {
+    setMarkingAllRead(true);
+    try {
+      await markAllRefundsRead();
+      setUnreadCount(0);
+      setRows((prev) => prev.map((row) => ({ ...row, is_unread: false })));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const rangeStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
@@ -130,59 +148,73 @@ export default function AdminRefunds() {
             </p>
           </div>
 
-          <div ref={filtersRef} data-guide="admin-refund-filters" className="relative self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
-              className="flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition hover:bg-blue-50"
-              style={{ borderColor: Colors.blue, color: Colors.blue, background: Colors.blueTint }}
-            >
-              <SlidersHorizontal size={15} />
-              {STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Status"}
-            </button>
-            {filtersOpen && (
-              <div
-                className="absolute right-0 top-full z-20 mt-2 w-48 rounded-xl bg-white p-2 shadow-lg"
-                style={{ border: `1px solid ${Colors.cardBorder}` }}
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                disabled={markingAllRead}
+                className="shrink-0 rounded-lg border px-4 py-2 text-sm font-medium transition hover:bg-slate-50 disabled:opacity-60"
+                style={{ borderColor: Colors.cardBorder, color: Colors.blue }}
               >
-                {STATUS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setStatus(opt.value);
-                      setPage(1);
-                      setFiltersOpen(false);
-                    }}
-                    className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition hover:bg-slate-50"
-                    style={{ color: status === opt.value ? Colors.blue : Colors.textDark }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+                {markingAllRead ? "Marking…" : "Mark all as read"}
+              </button>
             )}
+            <div ref={filtersRef} data-guide="admin-refund-filters" className="relative">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                className="flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition hover:bg-blue-50"
+                style={{ borderColor: Colors.blue, color: Colors.blue, background: Colors.blueTint }}
+              >
+                <SlidersHorizontal size={15} />
+                {STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All Status"}
+              </button>
+              {filtersOpen && (
+                <div
+                  className="absolute right-0 top-full z-20 mt-2 w-48 rounded-xl bg-white p-2 shadow-lg"
+                  style={{ border: `1px solid ${Colors.cardBorder}` }}
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setStatus(opt.value);
+                        setPage(1);
+                        setFiltersOpen(false);
+                      }}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition hover:bg-slate-50"
+                      style={{ color: status === opt.value ? Colors.blue : Colors.textDark }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         <div data-guide="admin-refund-list" className="overflow-x-auto rounded-2xl bg-white shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
-          <table className="w-full min-w-[1180px] text-left text-sm">
+          <table className="w-full text-left text-sm">
             <thead>
               <tr style={{ background: Colors.page, borderBottom: `1px solid ${Colors.cardBorder}` }}>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Doctor</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Cancelled By</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Reason</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Requested On</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Amount</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Platform Fee</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Transfer Fee</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Status</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Sent Via</th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Action</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Patient</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Doctor</th>
+                <th className="px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Cancelled By</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Reason</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Requested On</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Amount</th>
+                <th className="px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Platform Fee</th>
+                <th className="px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Transfer Fee</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Status</th>
+                <th className="whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider" style={{ color: Colors.textMute }}>Sent Via</th>
+                {/* Pinned so View stays reachable when the table has to scroll sideways. */}
+                <th className="sticky right-0 whitespace-nowrap px-3 py-3.5 font-semibold text-xs uppercase tracking-wider shadow-[-1px_0_0_#eef0f2]" style={{ color: Colors.textMute, background: Colors.page }}>Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+            <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
                   <td colSpan={11} className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>Loading…</td>
@@ -194,38 +226,41 @@ export default function AdminRefunds() {
               ) : rows.length ? (
                 rows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-slate-50/50">
-                    <td className="px-4 py-4 font-semibold text-slate-800 max-w-[220px]">
-                      <span className="truncate block" title={row.patient_name}>
-                        {row.patient_name}
+                    <td className="px-3 py-4 font-semibold text-slate-800">
+                      <span className="flex max-w-[150px] items-center gap-1.5">
+                        {row.is_unread && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: Colors.blue }} title="Unread" />}
+                        <span className="truncate" title={row.patient_name}>
+                          {row.patient_name}
+                        </span>
                       </span>
                     </td>
-                    <td className="px-4 py-4 text-slate-600 max-w-[180px]">
-                      <span className="truncate block" title={`Dr. ${row.doctor_name}`}>
+                    <td className="px-3 py-4 text-slate-600">
+                      <span className="block max-w-[150px] truncate" title={`Dr. ${row.doctor_name}`}>
                         Dr. {row.doctor_name}
                       </span>
                     </td>
-                    <td className="px-4 py-4 text-slate-600">
+                    <td className="px-3 py-4 text-slate-600">
                       {CANCELLED_BY_LABELS[row.cancelled_by] ?? "—"}
                     </td>
-                    <td className="px-4 py-4 text-xs text-slate-600 max-w-[200px]">
+                    <td className="px-3 py-4 text-xs text-slate-600 max-w-[200px]">
                       <span className="line-clamp-2" title={row.reason_label}>{row.reason_label || "—"}</span>
                       {row.is_automatic && <span className="mt-0.5 block text-[0.6875rem] text-slate-400">Automatic</span>}
                     </td>
-                    <td className="px-4 py-4 text-xs text-slate-500"><DateTimeCell iso={row.requested_at} /></td>
-                    <td className="px-4 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
+                    <td className="px-3 py-4 text-xs text-slate-500"><DateTimeCell iso={row.requested_at} /></td>
+                    <td className="px-3 py-4 font-semibold text-slate-800">{formatFee(row.amount, row.currency)}</td>
                     {/* platform_fee isn't reported by the API yet (no rate set), so it shows a dash. */}
-                    <td className="px-4 py-4 text-slate-600">{formatFee(row.platform_fee, row.currency)}</td>
-                    <td className="px-4 py-4 text-slate-600">{formatFee(row.transfer_fee, row.currency)}</td>
-                    <td className="px-4 py-4"><RefundStatusBadge status={row.status} disbursement={row.disbursement_status} staff /></td>
-                    <td className="px-4 py-4 text-xs text-slate-600 max-w-[180px]">
+                    <td className="px-3 py-4 text-slate-600">{formatFee(row.platform_fee, row.currency)}</td>
+                    <td className="px-3 py-4 text-slate-600">{formatFee(row.transfer_fee, row.currency)}</td>
+                    <td className="px-3 py-4"><RefundStatusBadge status={row.status} disbursement={row.disbursement_status} staff /></td>
+                    <td className="px-3 py-4 text-xs text-slate-600">
                       <span className="block">{row.method_label || "—"}</span>
                       {(row.manual_reference || row.gateway_refund_id) && (
-                        <span className="block truncate font-mono text-[0.6875rem] text-slate-400" title={row.manual_reference || row.gateway_refund_id}>
+                        <span className="block max-w-[64px] truncate font-mono text-[0.6875rem] text-slate-400" title={row.manual_reference || row.gateway_refund_id}>
                           {row.manual_reference || row.gateway_refund_id}
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-4">
+                    <td className="sticky right-0 bg-white px-3 py-4 shadow-[-1px_0_0_#eef0f2]">
                       <Link
                         to={`/admin-refunds/${row.id}`}
                         className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-50"

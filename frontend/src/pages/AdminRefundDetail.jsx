@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Check, X, User, Stethoscope, Calendar, Banknote, Ban, Landmark, CreditCard, MessageSquareText, Send, RefreshCw, ExternalLink } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getRefundRequestDetail, reviewRefundRequest, retryRefund, syncRefund, markRefundSent } from "../api/paymentHandler";
+import { getRefundRequestDetail, reviewRefundRequest, retryRefund, syncRefund, markRefundSent, markRefundRead } from "../api/paymentHandler";
 import AdminHeader from "../components/AdminHeader";
 import StatusModal from "../components/StatusModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
@@ -106,6 +106,18 @@ export default function AdminRefundDetail() {
   const [manualReference, setManualReference] = useState("");
   const [manualNotes, setManualNotes] = useState("");
   const [modal, setModal] = useState({ open: false });
+  const [markingRead, setMarkingRead] = useState(false);
+
+  const handleMarkRead = async () => {
+    setMarkingRead(true);
+    try {
+      setRefund(await markRefundRead(id));
+    } catch (err) {
+      setModal({ open: true, status: "error", title: "Could not mark as read", message: err.message });
+    } finally {
+      setMarkingRead(false);
+    }
+  };
 
   const load = () => {
     setLoading(true);
@@ -195,10 +207,25 @@ export default function AdminRefundDetail() {
           ← Back to list
         </button>
 
-        <h1 className="mb-1 text-xl font-bold sm:text-2xl">Refund Request</h1>
-        <p className="mb-5 text-sm" style={{ color: Colors.textMute }}>
-          Review the reason before approving or declining this refund.
-        </p>
+        <div className="mb-5 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="mb-1 text-xl font-bold sm:text-2xl">Refund Request</h1>
+            <p className="text-sm" style={{ color: Colors.textMute }}>
+              Review the reason before approving or declining this refund.
+            </p>
+          </div>
+          {r.is_unread && (
+            <button
+              type="button"
+              onClick={handleMarkRead}
+              disabled={markingRead}
+              className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-slate-50 disabled:opacity-60"
+              style={{ borderColor: Colors.cardBorder, color: Colors.blue }}
+            >
+              {markingRead ? "Marking…" : "Mark as read"}
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <div className="space-y-5 lg:col-span-2">
