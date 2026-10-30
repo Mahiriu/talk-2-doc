@@ -26,6 +26,12 @@ def doctor_no_show_grace():
     return timedelta(minutes=setting("DOCTOR_NO_SHOW_GRACE_MINUTES", 15))
 
 
+def doctor_late_limit():
+    """The longest a booked patient waits past their time for a doctor held up
+    by another consultation. After this it's a doctor no-show regardless."""
+    return timedelta(minutes=setting("DOCTOR_LATE_LIMIT_MINUTES", 45))
+
+
 def patient_no_show_grace():
     return timedelta(minutes=setting("PATIENT_NO_SHOW_GRACE_MINUTES", 15))
 

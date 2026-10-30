@@ -92,8 +92,8 @@ def appointment_end(appointment):
 
 def doctor_no_show_at(appointment):
     """When an unstarted confirmed session counts as a doctor no-show."""
-    from payments.policy import doctor_no_show_grace
-    return appointment_start(appointment) + doctor_no_show_grace()
+    from .scheduling import no_show_deadline
+    return no_show_deadline(appointment)
 
 
 def patient_no_show_available_at(appointment):
@@ -173,11 +173,14 @@ def expire_stale_pending_confirmation(doctor=None):
 
 def mark_doctor_no_shows(doctor=None):
     """A confirmed session the doctor still hasn't started once the grace
-    period after its start time is over: the doctor didn't attend, so the
-    patient is refunded in full automatically. Also covers neither side
-    showing up — the doctor's absence takes priority."""
+    period is over: the doctor didn't attend, so the patient is refunded in
+    full automatically. Also covers neither side showing up — the doctor's
+    absence takes priority. A doctor still in another consultation isn't
+    absent: the patient is told they're running late, and the grace period
+    starts when that consultation ends, up to a hard limit."""
     from payments.models import RefundRequest
     from payments.refunds import open_refund, patient_refund_note
+    from .scheduling import live_session
 
     now = timezone.now()
     candidates = Appointment.objects.filter(
@@ -191,6 +194,8 @@ def mark_doctor_no_shows(doctor=None):
     count = 0
     for appt in candidates:
         if now < doctor_no_show_at(appt):
+            if now >= appointment_start(appt) and live_session(appt.doctor, exclude_appointment_id=appt.id):
+                _notify_running_late(appt)
             continue
         reason = "The doctor did not start the session within the grace period"
         appt.status = Appointment.Status.DOCTOR_NO_SHOW
@@ -227,6 +232,29 @@ def mark_doctor_no_shows(doctor=None):
         )
         count += 1
     return count
+
+
+def _notify_running_late(appointment):
+    """Tells a booked patient, once, that their doctor is still with someone."""
+    from payments.policy import doctor_late_limit
+
+    title = "Your doctor is running late"
+    link = f"/room/{appointment.id}"
+    patient = appointment.patient.user
+    if Notification.objects.filter(recipient=patient, title=title, link=link).exists():
+        return
+    limit = timezone.localtime(appointment_start(appointment) + doctor_late_limit())
+    notify(
+        recipient=patient,
+        notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
+        title=title,
+        body=(
+            f"Dr. {appointment.doctor.user.get_full_name()} is finishing another consultation and will start yours "
+            f"next. If it hasn't started by {limit.strftime('%I:%M %p').lstrip('0')}, you'll be refunded in full."
+        ),
+        link=link,
+        is_urgent=True,
+    )
 
 
 def expire_unanswered_reschedules(doctor=None):

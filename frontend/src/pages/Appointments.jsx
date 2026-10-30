@@ -16,9 +16,11 @@ import {
   Star,
   ExternalLink,
   AlertCircle,
+  Sun,
   Users,
 } from "lucide-react";
 import { getMeetingWindow } from "../utils/meetingWindow";
+import DoctorToday from "../components/DoctorToday";
 import {
   getDoctorAppointments,
   getDoctorById,
@@ -65,6 +67,9 @@ const Colors = {
   amberText: "#a16207",
   danger: "#dc2626",
 };
+
+// Doctors also get Today: bookings and walk-ins together (DoctorToday).
+const TODAY_TAB = { key: "today", label: "Today", Icon: Sun };
 
 const TABS = [
   { key: "upcoming", label: "Upcoming", Icon: Clock },
@@ -332,9 +337,16 @@ export default function Appointments() {
   // their search bar link straight to "rate a doctor" or "create an EMR".
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
+  const tabs = isDoctor ? [TODAY_TAB, ...TABS] : TABS;
   const [view, setView] = useState(
-    TABS.some((t) => t.key === requestedTab) ? requestedTab : "upcoming"
-  ); // "upcoming" | "soon" | "archive" | "cancelled"
+    tabs.some((t) => t.key === requestedTab) ? requestedTab : isDoctor ? "today" : "upcoming"
+  ); // "today" (doctors) | "upcoming" | "soon" | "archive" | "cancelled"
+  // A link to another tab while already on this page (a notification, say).
+  const [lastRequestedTab, setLastRequestedTab] = useState(requestedTab);
+  if (requestedTab !== lastRequestedTab) {
+    setLastRequestedTab(requestedTab);
+    if (tabs.some((t) => t.key === requestedTab)) setView(requestedTab);
+  }
   const [page, setPage] = useState(1);
 
   // The list comes from the shared cache (api/queryClient.js), one entry per
@@ -354,6 +366,7 @@ export default function Appointments() {
       const items = data.items ?? (Array.isArray(data) ? data : []);
       return { items, count: data.count ?? items.length };
     },
+    enabled: view !== "today", // Today loads its own timeline
     refetchInterval: AUTO_REFRESH_MS,
   });
   const appointments = listQuery.data?.items ?? NONE;
@@ -676,7 +689,9 @@ export default function Appointments() {
         <div>
           <h1 className="text-lg font-bold sm:text-xl">Appointments</h1>
           <p className="text-sm" style={{ color: Colors.textMute }}>
-            {view === "upcoming"
+            {view === "today"
+              ? "Everyone you'll see today, in order: bookings and walk-ins together."
+              : view === "upcoming"
               ? (isDoctor ? "Live and scheduled consultations for this week." : "Live and scheduled appointments for this week.")
               : view === "soon"
               ? (isDoctor ? "Consultations booked beyond the current week." : "Appointments booked beyond the current week.")
@@ -709,8 +724,8 @@ export default function Appointments() {
 
         {/* data-guide attributes mark what the User Guide tour points at
             (see constants/userGuide.js). */}
-        <div data-guide="appointment-tabs" className="mt-4 inline-flex w-full max-w-md rounded-full p-1 sm:w-auto overflow-x-auto" style={{ background: "#eef2f4" }}>
-          {TABS.map(({ key, label, Icon }) => (
+        <div data-guide="appointment-tabs" className="t2d-hide-scrollbar mt-4 inline-flex w-full max-w-full rounded-full p-1 sm:w-auto overflow-x-auto" style={{ background: "#eef2f4" }}>
+          {tabs.map(({ key, label, Icon }) => (
             <button
               key={key}
               type="button"
@@ -737,6 +752,9 @@ export default function Appointments() {
           </div>
         )}
 
+        {view === "today" && <DoctorToday onReview={() => setView("upcoming")} />}
+
+        {view !== "today" && (
         <div className="mt-5 flex flex-col gap-3">
           {loading ? (
             <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading appointments…</p>
@@ -1410,8 +1428,9 @@ export default function Appointments() {
             </div>
           )}
         </div>
+        )}
 
-        {count > pageSize && (
+        {view !== "today" && count > pageSize && (
           <div className="mt-5 flex items-center justify-between text-sm" style={{ color: Colors.textMute }}>
             <button
               type="button"

@@ -73,7 +73,6 @@ import DoctorDashboard from "./pages/DoctorDashboard";
 import DoctorProfile from "./pages/DoctorProfile";
 import DoctorSchedule from "./pages/DoctorSchedule";
 import PrescriptionTemplates from "./pages/PrescriptionTemplates";
-import DoctorQueue from "./pages/DoctorQueue";
 import QueueStatus from "./pages/QueueStatus";
 import PatientOverview from "./pages/PatientOverview";
 import PatientDoctors from "./pages/PatientDoctors";
@@ -181,7 +180,6 @@ function useCrossTabSession() {
 function activeNavKey(pathname) {
     if (["/doctor-dashboard", "/patient-dashboard", "/patient-booking"].includes(pathname) || pathname.startsWith("/payment/")) return "dashboard";
     if (pathname === "/appointments" || pathname.startsWith("/queue/")) return "appointments";
-    if (pathname === "/my-queue") return "queue";
     if (pathname.startsWith("/consult-now/")) return "dashboard";
     if (pathname === "/notifications") return "alerts";
     if (pathname === "/settings") return "settings";
@@ -247,7 +245,8 @@ function App  () {
                 <Route path="/doctor-profile" element={<DoctorProfile/>}/>
                 <Route path="/doctor-schedule" element={<DoctorSchedule/>}/>
                 <Route path="/my-prescriptions" element={<PrescriptionTemplates/>}/>
-                <Route path="/my-queue" element={<DoctorQueue/>}/>
+                {/* The queue moved to Appointments > Today; older notifications link here. */}
+                <Route path="/my-queue" element={<Navigate to="/appointments?tab=today" replace />}/>
                 <Route path="/consult-now/:doctorId" element={<ConsultNowRedirect/>}/>
                 <Route path="/queue/:appointmentId" element={<QueueStatus/>}/>
                 <Route path="/patient-dashboard" element={<PatientDashboard/>}/>

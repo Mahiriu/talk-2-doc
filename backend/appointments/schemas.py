@@ -19,8 +19,12 @@ ROOM_POST_CONSULT_BUFFER_DAYS = 3
 
 
 def _is_within_meet_window(obj):
+    from payments.policy import doctor_late_limit
+
     start = datetime.combine(obj.schedule_date, obj.schedule_time)
-    end = start + timedelta(minutes=obj.duration_minutes)
+    # A doctor held up by another consultation can still start late (the
+    # no-show rule in scheduling.py decides when it's too late).
+    end = start + max(timedelta(minutes=obj.duration_minutes), doctor_late_limit())
     early = start - timedelta(minutes=MEET_EARLY_JOIN_MINUTES)
     now = timezone.localtime(timezone.now()).replace(tzinfo=None)
     return early <= now <= end

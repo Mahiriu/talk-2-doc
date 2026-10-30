@@ -9,6 +9,7 @@ from accounts.models import AccountDeletionRequest, Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
 from .booking_holds import build_intake, discard_booking_hold, release_my_holds, validate_intake_dob
+from .scheduling import has_conflict as _has_conflict, live_session, occupied_minutes, schedule_end as _compute_schedule_end
 from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule_requested, log_rescheduled, slot_label
 from payments.models import Payment, RefundRequest
 from payments.policy import earning_release_delay
@@ -113,13 +114,6 @@ def _has_paid(appointment):
         status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING]
     ).exists()
 
-def _compute_schedule_end(schedule_date, schedule_time, duration_minutes):
-    """Returns (end_date, end_time), allowing the appointment to roll into the next day."""
-    start_dt = datetime.combine(schedule_date, schedule_time)
-    end_dt = start_dt + timedelta(minutes=duration_minutes)
-    return end_dt.date(), end_dt.time()
-
-
 def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_time):
     if end_date == schedule_date:
         day_name = schedule_date.strftime("%A").lower()
@@ -150,49 +144,6 @@ SLOT_ON_HOLD_MESSAGE = (
     "if they don't finish, or you can pick another time."
 )
 
-
-def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, exclude_appointment_id=None, include_holds=True):
-    """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative.
-    include_holds=False counts only real bookings, not unpaid holds."""
-    expire_stale_pending_payment(doctor)
-    expire_stale_pending_confirmation(doctor)
-
-    new_start = datetime.combine(schedule_date, schedule_time)
-    new_end = datetime.combine(end_date, end_time)
-
-    # An existing appointment up to a day before/after could still spill into this window.
-    nearby_dates = [schedule_date - timedelta(days=1), schedule_date, schedule_date + timedelta(days=1)]
-    candidates = Appointment.objects.filter(
-        doctor=doctor,
-        status__in=[
-            Appointment.Status.PENDING_PAYMENT,
-            Appointment.Status.PENDING,
-            Appointment.Status.PENDING_CONFIRMATION,
-            Appointment.Status.CONFIRMED,
-            Appointment.Status.CANCELLATION_REQUESTED,
-            Appointment.Status.IN_PROGRESS,
-        ],
-    ).exclude(
-        # A "Consult now" join still in checkout has no time slot yet.
-        kind=Appointment.Kind.ON_DEMAND, status=Appointment.Status.PENDING_PAYMENT,
-    )
-    if exclude_appointment_id:
-        candidates = candidates.exclude(id=exclude_appointment_id)
-    if not include_holds:
-        candidates = candidates.exclude(status=Appointment.Status.PENDING_PAYMENT)
-
-    for appt in candidates:
-        if appt.schedule_date in nearby_dates:
-            existing_start = datetime.combine(appt.schedule_date, appt.schedule_time)
-            existing_end = existing_start + timedelta(minutes=appt.duration_minutes)
-            if new_start < existing_end and existing_start < new_end:
-                return True
-        if appt.is_reschedule and appt.reschedule_date in nearby_dates and appt.reschedule_time:
-            resched_start = datetime.combine(appt.reschedule_date, appt.reschedule_time)
-            resched_end = resched_start + timedelta(minutes=appt.duration_minutes)
-            if new_start < resched_end and resched_start < new_end:
-                return True
-    return False
 
 def _check_patient_may_book(user, date_of_birth=None):
     """Who may book (or join a doctor's queue): no account deletion pending,
@@ -375,7 +326,8 @@ def list_booked_slots(request, doctor: int, date: date):
     slots = [
         {
             "schedule_time": a.schedule_time,
-            "duration_minutes": a.duration_minutes,
+            # A live session may be running over: its time isn't offered yet.
+            "duration_minutes": occupied_minutes(a),
             # Unpaid: someone else is at checkout. Not a booking yet.
             "held": a.status == Appointment.Status.PENDING_PAYMENT,
         }
@@ -449,8 +401,8 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             | Q(payments__status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED])
             | Q(status=Appointment.Status.CANCELED_REFUNDED)
         ).exclude(
-            # Patients waiting in the doctor's queue live on /my-queue until
-            # they're called in.
+            # Patients waiting in the doctor's queue show on the Today tab
+            # (GET /queue/doctor) until they're called in.
             status=Appointment.Status.QUEUED
         ).distinct()
         if patient_id:
@@ -1259,6 +1211,11 @@ def start_meet(request, id: int):
 
     if not _is_meet_available(appointment):
         raise HttpError(400, "It's not yet time for this appointment")
+
+    current = live_session(appointment.doctor, exclude_appointment_id=appointment.id)
+    if current:
+        name = f"{current.patient.user.first_name} {current.patient.user.last_name}".strip()
+        raise HttpError(409, f"Finish your current consultation with {name} first.")
 
     old_status = appointment.status
     now = timezone.now()

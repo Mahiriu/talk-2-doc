@@ -20,7 +20,7 @@ from ninja.errors import HttpError
 from accounts.models import Doctor
 from core.auth import JWTAuth
 
-from . import queue
+from . import queue, scheduling
 from medical_records.schemas import PatientHealthHistoryInSchema
 
 from .api import CONCERN_MAX_LENGTH, _check_doctor_bookable, _check_patient_may_book
@@ -44,6 +44,8 @@ class DoctorQueueInfoOut(Schema):
     doctor_name: str
     profile_picture: str | None
     accepting: bool
+    # Why not, when accepting is false: said to a patient part-way through booking.
+    not_accepting_reason: str
     waiting: int
     queue_max: int
     estimated_wait_minutes: int
@@ -99,6 +101,24 @@ class DoctorQueuePatientOut(Schema):
     waited_minutes: int
 
 
+class TimelineRowOut(Schema):
+    id: int
+    # "scheduled" (a booking) or "on_demand" (a walk-in).
+    kind: str
+    status: str
+    patient_name: str
+    patient_age: int | None
+    patient_gender: str
+    concern: str
+    # When they're due: the booked time, or an estimate for a walk-in.
+    when: datetime
+    estimated: bool
+    late: bool
+    position: int | None
+    waited_minutes: int | None
+    is_next: bool
+
+
 class DoctorQueueOut(Schema):
     open: bool
     queue_max: int
@@ -114,6 +134,9 @@ class DoctorQueueOut(Schema):
     closed_at: datetime | None
     closed_by_system: bool
     entries: list[DoctorQueuePatientOut]
+    # Today's patients in the order they'd be seen: the live session, then
+    # bookings and walk-ins together.
+    timeline: list[TimelineRowOut]
 
 
 class DoctorQueueUpdateIn(Schema):
@@ -196,6 +219,10 @@ def _doctor(request):
 def _why_cant_open(doctor):
     if not doctor.verification_status:
         return "Your account needs to be verified first."
+    if not doctor.is_listed:
+        return "Your profile is hidden from the public list, so patients can't reach your queue."
+    if queue._deletion_scheduled(doctor):
+        return "Your account is scheduled for deletion, so you can't open a queue."
     if not doctor.payout_details.filter(is_enabled=True).exists():
         return "Set up a payout method first, so patients can pay you."
     if queue.queue_rate(doctor) is None:
@@ -244,6 +271,7 @@ def doctor_queue_info(request, doctor_id: int):
         "doctor_name": _doctor_name(doctor),
         "profile_picture": picture.url if picture else None,
         "accepting": queue.is_accepting(doctor),
+        "not_accepting_reason": queue.not_accepting_reason(doctor) or "",
         "waiting": count,
         "queue_max": doctor.queue_max,
         "estimated_wait_minutes": queue.estimate_minutes(doctor, count),
@@ -319,6 +347,55 @@ def leave_queue(request, id: int):
 
 # --- doctor ---------------------------------------------------------------------
 
+def _timeline(doctor):
+    now = scheduling.local_now()
+    aware = lambda naive: timezone.make_aware(naive, timezone.get_current_timezone())
+
+    def row(appt, when, **extra):
+        user = appt.patient.user
+        return {
+            "id": appt.id,
+            "kind": appt.kind,
+            "status": appt.status,
+            "patient_name": f"{user.first_name} {user.last_name}".strip(),
+            "patient_age": _age(user.date_of_birth),
+            "patient_gender": user.gender or "",
+            "concern": appt.consultation_type,
+            "when": when,
+            "estimated": False,
+            "late": False,
+            "position": None,
+            "waited_minutes": None,
+            "is_next": False,
+            **extra,
+        }
+
+    rows = []
+    booked = Appointment.objects.filter(
+        doctor=doctor, status__in=scheduling.UPCOMING_BOOKED_STATUSES, schedule_date=now.date(),
+    ).select_related("patient__user")
+    for appt in booked:
+        start = datetime.combine(appt.schedule_date, appt.schedule_time)
+        rows.append(row(appt, aware(start), late=start <= now))
+
+    lined_up = list(queue.waiting(doctor).select_related("patient__user"))
+    starts = scheduling.plan_visits(doctor, len(lined_up), queue.average_minutes(doctor), now)
+    nxt = queue.next_patient(doctor)
+    for i, (appt, start) in enumerate(zip(lined_up, starts), start=1):
+        rows.append(row(
+            appt, aware(start), estimated=True, position=i,
+            waited_minutes=_minutes(timezone.now() - appt.queued_at),
+            is_next=bool(nxt and nxt.id == appt.id),
+        ))
+    # A booking and a walk-in due together: the booking comes first.
+    rows.sort(key=lambda r: (r["when"], r["estimated"]))
+
+    live = scheduling.live_session(doctor)
+    if live:
+        rows.insert(0, row(live, live.meeting_started_at or aware(now)))
+    return rows
+
+
 def _doctor_queue(doctor):
     queue.sweep_queues(doctor)
     doctor.refresh_from_db()
@@ -351,6 +428,7 @@ def _doctor_queue(doctor):
         "closed_at": None if doctor.queue_open else doctor.queue_closed_at,
         "closed_by_system": not doctor.queue_open and doctor.queue_closed_by_system,
         "entries": entries,
+        "timeline": _timeline(doctor),
     }
 
 

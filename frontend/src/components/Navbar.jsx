@@ -13,7 +13,6 @@ import {
   Settings,
   FlaskConical,
   Send,
-  Users,
 } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { useAuthSession } from "../hooks/useAuthSession";
@@ -55,8 +54,6 @@ const DOCTOR_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
   { key: "appointments", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
-  // "Consult now" walk-ins (DoctorQueue).
-  { key: "queue", label: "My Queue", Icon: Users, to: "/my-queue" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
 

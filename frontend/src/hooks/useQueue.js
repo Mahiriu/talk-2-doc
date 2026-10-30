@@ -85,6 +85,3 @@ export function formatWait(minutes) {
   const m = minutes % 60;
   return m ? `about ${h} h ${m} min` : `about ${h} h`;
 }
-
-// "01", "02" … for numbered lists and places in line.
-export const pad2 = (n) => String(n).padStart(2, "0");

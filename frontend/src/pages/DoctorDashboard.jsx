@@ -505,11 +505,11 @@ export default function DoctorDashboard() {
               My Prescriptions
             </Link>
             <Link
-              to="/my-queue"
+              to="/appointments?tab=today"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <Users size={15} />
-              My Queue
+              Today &amp; Queue
             </Link>
           </div>
         </div>

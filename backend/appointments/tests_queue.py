@@ -351,3 +351,259 @@ class ConsultNowQueueTests(TestCase):
                          content_type="application/json", **_auth(self.patients[0]))
         note = Notification.objects.get(recipient=self.doc_user, title="Payment after your queue closed")
         self.assertIn("Pat0 Lee", note.body)
+
+
+@override_settings(PAYMENTS_MODE="simulation", QUEUE_EMAIL_INLINE=True,
+                   EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class OneScheduleTests(TestCase):
+    """Bookings and walk-ins share one doctor's time (appointments/scheduling.py):
+    every rule that depends on that time agrees with the others."""
+
+    setUp = ConsultNowQueueTests.setUp
+    _open = ConsultNowQueueTests._open
+    _join = ConsultNowQueueTests._join
+    _pay = ConsultNowQueueTests._pay
+    _queued = ConsultNowQueueTests._queued
+    _call_next = ConsultNowQueueTests._call_next
+
+    def _booked(self, user, start, status=S.CONFIRMED, doctor=None):
+        from payments.models import Payment
+        local = timezone.localtime(start)
+        appt = Appointment.objects.create(
+            doctor=doctor or self.doctor, patient=user.patient_profile, consultation_type="Booked visit",
+            schedule_date=local.date(), schedule_time=local.time().replace(microsecond=0), duration_minutes=30,
+            status=status, is_paid=True, consultation_fee=400, paid_at=timezone.now(),
+        )
+        Payment.objects.create(appointment=appt, amount=40000, currency="PHP", status=Payment.Status.PAID,
+                               mode="simulation", provider="simulation")
+        return appt
+
+    def _other_doctor(self):
+        user = User.objects.create_user(
+            username="qdoc2", email="qdoc2@test.com", password="x", first_name="Ben", last_name="Tan",
+            role=User.Role.DOCTOR, last_seen_at=timezone.now(),
+        )
+        return Doctor.objects.create(user=user, verification_status=True)
+
+    def _walk_in_live(self, user=None, joined=True):
+        self._open()
+        appt = self._queued(user or self.patients[0])
+        self.assertEqual(self._call_next().status_code, 200)
+        if joined:
+            Appointment.objects.filter(id=appt.id).update(patient_joined_at=timezone.now(), patient_in_call=True, doctor_in_call=True)
+        return Appointment.objects.get(id=appt.id)
+
+    # -- one live session per doctor ----------------------------------------------------
+    def test_a_doctor_cannot_start_a_booking_during_a_live_session(self):
+        self._walk_in_live()
+        booked = self._booked(self.patients[1], timezone.now() + timedelta(minutes=2))
+        resp = self.client.patch(f"/api/appointments/{booked.id}/start-meet", **_auth(self.doc_user))
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("Finish your current consultation with Pat0 Lee", resp.json()["detail"])
+        self.assertEqual(Appointment.objects.filter(doctor=self.doctor, status=S.IN_PROGRESS).count(), 1)
+
+    def test_a_booking_can_start_once_the_session_is_over(self):
+        walk = self._walk_in_live()
+        booked = self._booked(self.patients[1], timezone.now() + timedelta(minutes=2))
+        self.client.patch(f"/api/appointments/{walk.id}/end-meet", **_auth(self.doc_user))
+        resp = self.client.patch(f"/api/appointments/{booked.id}/start-meet", **_auth(self.doc_user))
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    # -- a fair no-show rule -----------------------------------------------------------
+    def test_a_doctor_in_a_session_is_not_a_no_show_and_the_patient_is_told(self):
+        from appointments.services import mark_doctor_no_shows
+        self._walk_in_live()
+        booked = self._booked(self.patients[1], timezone.now() - timedelta(minutes=20))
+        mark_doctor_no_shows(self.doctor)
+        mark_doctor_no_shows(self.doctor)
+        booked.refresh_from_db()
+        self.assertEqual(booked.status, S.CONFIRMED)
+        self.assertEqual(Notification.objects.filter(recipient=self.patients[1], title="Your doctor is running late").count(), 1)
+
+    def test_the_grace_period_starts_when_the_session_ends(self):
+        from appointments.services import mark_doctor_no_shows
+        walk = self._walk_in_live()
+        booked = self._booked(self.patients[1], timezone.now() - timedelta(minutes=20))
+        self.client.patch(f"/api/appointments/{walk.id}/end-meet", **_auth(self.doc_user))
+        mark_doctor_no_shows(self.doctor)
+        booked.refresh_from_db()
+        self.assertEqual(booked.status, S.CONFIRMED)  # just finished: still within the grace
+        Appointment.objects.filter(id=walk.id).update(meeting_ended_at=timezone.now() - timedelta(minutes=16))
+        mark_doctor_no_shows(self.doctor)
+        booked.refresh_from_db()
+        self.assertEqual(booked.status, S.DOCTOR_NO_SHOW)
+        self.assertTrue(RefundRequest.objects.filter(appointment=booked).exists())
+
+    def test_a_late_doctor_can_still_start_within_the_limit(self):
+        from appointments.services import mark_doctor_no_shows
+        walk = self._walk_in_live()
+        booked = self._booked(self.patients[1], timezone.now() - timedelta(minutes=35))
+        mark_doctor_no_shows(self.doctor)
+        self.client.patch(f"/api/appointments/{walk.id}/end-meet", **_auth(self.doc_user))
+        resp = self.client.patch(f"/api/appointments/{booked.id}/start-meet", **_auth(self.doc_user))
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    def test_the_hard_limit_ends_the_wait_even_during_a_session(self):
+        from appointments.services import mark_doctor_no_shows
+        self._walk_in_live()
+        booked = self._booked(self.patients[1], timezone.now() - timedelta(minutes=46))
+        mark_doctor_no_shows(self.doctor)
+        booked.refresh_from_db()
+        self.assertEqual(booked.status, S.DOCTOR_NO_SHOW)
+
+    def test_a_doctor_with_nothing_else_on_is_still_a_no_show_after_the_grace(self):
+        from appointments.services import mark_doctor_no_shows
+        booked = self._booked(self.patients[1], timezone.now() - timedelta(minutes=16))
+        mark_doctor_no_shows(self.doctor)
+        booked.refresh_from_db()
+        self.assertEqual(booked.status, S.DOCTOR_NO_SHOW)
+
+    # -- honest queue availability ------------------------------------------------------
+    def test_a_fully_booked_doctor_takes_no_walk_ins(self):
+        self._open()
+        for i in range(4):
+            self._booked(self.patients[2], timezone.now() + timedelta(minutes=5 + 30 * i))
+        info = self.client.get(f"/api/queue/doctors/{self.doctor.id}").json()
+        self.assertFalse(info["accepting"])
+        self.assertIn("fully booked", info["not_accepting_reason"])
+        self.assertEqual(self.client.get(f"/api/queue/open?ids={self.doctor.id}").json(), [])
+        resp = self._join(self.patients[0])
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("fully booked", resp.json()["detail"])
+
+    def test_the_wait_estimate_counts_upcoming_bookings(self):
+        self._open()
+        self._booked(self.patients[2], timezone.now() + timedelta(minutes=5))
+        info = self.client.get(f"/api/queue/doctors/{self.doctor.id}").json()
+        self.assertTrue(info["accepting"])
+        self.assertGreaterEqual(info["estimated_wait_minutes"], 34)  # after the 30-minute booking in 5 minutes
+
+    def test_a_walk_in_fits_a_gap_before_a_later_booking(self):
+        self._open()
+        self._booked(self.patients[2], timezone.now() + timedelta(minutes=40))
+        info = self.client.get(f"/api/queue/doctors/{self.doctor.id}").json()
+        self.assertEqual(info["estimated_wait_minutes"], 0)
+
+    # -- checking the patient too ------------------------------------------------------
+    def test_a_patient_in_a_consultation_cannot_join_a_queue(self):
+        self._open()
+        self._booked(self.patients[0], timezone.now() - timedelta(minutes=1), status=S.IN_PROGRESS, doctor=self._other_doctor())
+        resp = self._join(self.patients[0])
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("in a consultation", resp.json()["detail"])
+
+    def test_a_patient_with_a_booking_soon_cannot_join_a_queue(self):
+        self._open()
+        self._booked(self.patients[0], timezone.now() + timedelta(minutes=10), doctor=self._other_doctor())
+        resp = self._join(self.patients[0])
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("booked consultation at", resp.json()["detail"])
+
+    def test_a_booking_later_on_does_not_stop_a_patient_joining(self):
+        self._open()
+        self._booked(self.patients[0], timezone.now() + timedelta(hours=3), doctor=self._other_doctor())
+        self.assertEqual(self._join(self.patients[0]).status_code, 200)
+
+    def test_call_next_passes_over_a_patient_who_is_with_another_doctor(self):
+        self._open()
+        first = self._queued(self.patients[0])
+        second = self._queued(self.patients[1])
+        self._booked(self.patients[0], timezone.now() - timedelta(minutes=1), status=S.IN_PROGRESS, doctor=self._other_doctor())
+        self.assertEqual(self._call_next().json()["appointment_id"], second.id)
+        first.refresh_from_db()
+        self.assertEqual(first.status, S.QUEUED)
+
+    # -- a live session counts as busy -------------------------------------------------
+    def test_a_time_during_a_session_running_over_is_not_offered(self):
+        walk = self._walk_in_live()
+        past = timezone.localtime() - timedelta(minutes=25)
+        Appointment.objects.filter(id=walk.id).update(
+            schedule_date=past.date(), schedule_time=past.time(), meeting_started_at=timezone.now() - timedelta(minutes=25),
+        )
+        now = timezone.localtime()
+        soon = (now + timedelta(minutes=2)).time().replace(microsecond=0)
+        resp = self.client.post("/api/appointments/", data=json.dumps({
+            "doctor_id": self.doctor.id, "consultation_rate_id": self.rate.id, "consultation_type": "x",
+            "schedule_date": str(now.date()), "schedule_time": soon.isoformat(),
+        }), content_type="application/json", **_auth(self.patients[1]))
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json()["detail"], "This time slot is already booked")
+        [slot] = self.client.get(f"/api/appointments/slots/?doctor={self.doctor.id}&date={now.date()}",
+                                 **_auth(self.patients[1])).json()
+        self.assertGreater(slot["duration_minutes"], 30)
+
+    # -- clearer reasons for the doctor ---------------------------------------------------
+    def test_an_unpaid_hold_is_named_as_such(self):
+        self._open()
+        self._queued(self.patients[0])
+        soon = timezone.localtime() + timedelta(minutes=10)
+        Appointment.objects.create(
+            doctor=self.doctor, patient=self.patients[1].patient_profile, consultation_type="hold",
+            schedule_date=soon.date(), schedule_time=soon.time().replace(microsecond=0),
+            duration_minutes=30, status=S.PENDING_PAYMENT,
+        )
+        resp = self._call_next()
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("paying for a time", resp.json()["detail"])
+
+    def test_a_booked_patient_already_due_comes_first(self):
+        self._open()
+        self._queued(self.patients[0])
+        self._booked(self.patients[1], timezone.now() - timedelta(minutes=5))
+        resp = self._call_next()
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("bookings come first", resp.json()["detail"])
+
+    # -- closing when the doctor can't be reached -------------------------------------------
+    def _closes_with(self, change, text):
+        self._open()
+        appt = self._queued(self.patients[0])
+        change()
+        queue.sweep_queues()
+        self.doctor.refresh_from_db()
+        self.assertFalse(self.doctor.queue_open)
+        self.assertIn(text, self.doctor.queue_closed_reason)
+        appt.refresh_from_db()
+        self.assertIn(appt.status, ENDED)
+        self.assertTrue(RefundRequest.objects.filter(appointment=appt).exists())
+
+    def test_hiding_a_doctor_closes_their_queue(self):
+        self._closes_with(lambda: Doctor.objects.filter(pk=self.doctor.pk).update(is_listed=False), "hidden")
+
+    def test_suspending_a_doctor_closes_their_queue(self):
+        self._closes_with(lambda: User.objects.filter(pk=self.doc_user.pk).update(is_suspended=True), "suspended")
+
+    def test_scheduling_deletion_closes_their_queue(self):
+        from accounts.models import AccountDeletionRequest
+        self._closes_with(
+            lambda: AccountDeletionRequest.objects.create(
+                user=self.doc_user, status=AccountDeletionRequest.Status.PENDING, reason="x",
+                scheduled_deletion_date=timezone.localdate() + timedelta(days=30),
+            ),
+            "scheduled for deletion",
+        )
+
+    # -- one view of the doctor's day --------------------------------------------------------
+    def test_the_timeline_merges_bookings_and_walk_ins_in_order(self):
+        self._open()
+        waiting = self._queued(self.patients[0])
+        later = self._booked(self.patients[1], timezone.now() + timedelta(hours=2))
+        pending = self._booked(self.patients[2], timezone.now() + timedelta(hours=3), status=S.PENDING_CONFIRMATION)
+        rows = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual([r["id"] for r in rows], [waiting.id, later.id, pending.id])
+        self.assertEqual([r["kind"] for r in rows], ["on_demand", "scheduled", "scheduled"])
+        self.assertTrue(rows[0]["is_next"] and rows[0]["estimated"])
+        self.assertEqual(rows[1]["status"], "confirmed")
+        self.assertEqual(rows[2]["status"], "pending_confirmation")
+
+    def test_the_timeline_puts_the_live_session_first(self):
+        walk = self._walk_in_live()
+        self._booked(self.patients[1], timezone.now() + timedelta(hours=1))
+        rows = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual((rows[0]["id"], rows[0]["status"]), (walk.id, "in_progress"))
+
+    def test_the_timeline_flags_a_booking_that_is_due(self):
+        booked = self._booked(self.patients[1], timezone.now() - timedelta(minutes=3))
+        [row] = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual(row["id"], booked.id)
+        self.assertTrue(row["late"])

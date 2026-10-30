@@ -443,7 +443,7 @@ export default function PatientBooking() {
         setMode("scheduled");
         setStep(1);
         setPickNotice(
-          `${!info.accepting ? `${info.doctor_name} just closed their queue.` : "The queue just filled up."} ` +
+          `${!info.accepting ? info.not_accepting_reason || `${info.doctor_name} just closed their queue.` : "The queue just filled up."} ` +
             "Pick a date and time instead — your details are kept."
         );
       }

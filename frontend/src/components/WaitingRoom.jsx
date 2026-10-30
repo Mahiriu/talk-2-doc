@@ -16,6 +16,9 @@ import { MEET_EARLY_JOIN_MINUTES, getMeetingWindow } from "../utils/meetingWindo
 import { getScribeTranscript, startScribeProcessing } from "../api/telehealthHandler";
 import { clearScribeUploads, settleScribeUploads } from "../utils/scribeUploads";
 
+// The doctor's list of today's patients (Appointments > Today).
+const DOCTOR_TODAY = "/appointments?tab=today";
+
 // How often the AI Scribe note draft is checked on while the server works on it.
 const SCRIBE_POLL_MS = 4000;
 
@@ -408,7 +411,7 @@ export default function WaitingRoom({
         <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>This room is not available.</p>
         <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>{roomUnavailableReason}</p>
         <Link to={backTo} className="mt-4 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
-          {backTo === "/my-queue" ? "Back to My Queue" : "Back to Appointments"}
+          {backTo === DOCTOR_TODAY ? "Back to Today" : "Back to Appointments"}
         </Link>
       </div>
     );
@@ -445,7 +448,7 @@ export default function WaitingRoom({
     }
     if (status === "in_progress") return null;
 
-    const { early, end } = getMeetingWindow(scheduleDate, scheduleTime, durationMinutes);
+    const { early, startBy } = getMeetingWindow(scheduleDate, scheduleTime, durationMinutes);
     const now = new Date();
 
     if (now < early) {
@@ -454,7 +457,7 @@ export default function WaitingRoom({
         message: `You can join up to ${MEET_EARLY_JOIN_MINUTES} minutes before the scheduled time (${formatTime(scheduleTime)}).`,
       };
     }
-    if (now > end) {
+    if (now > startBy) {
       return {
         title: "This session's time has passed",
         message: "The scheduled window for this consultation has ended.",
@@ -718,14 +721,14 @@ export default function WaitingRoom({
                     <p className="text-xs" style={{ color: Colors.textMute }}>
                       {status === "completed" ? "This session is complete." : "This appointment was cancelled."}
                     </p>
-                    {/* A walk-in from the doctor's queue: straight back to call the next one. */}
-                    {backTo === "/my-queue" && (
+                    {/* Straight back to today's list, to see the next patient. */}
+                    {backTo === DOCTOR_TODAY && (
                       <Link
-                        to="/my-queue"
+                        to={DOCTOR_TODAY}
                         className="flex w-full items-center justify-center rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                         style={{ background: Colors.teal }}
                       >
-                        Back to My Queue
+                        Back to Today
                       </Link>
                     )}
                     {status === "completed" && (

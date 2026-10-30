@@ -280,7 +280,7 @@ export default function Room() {
       <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 lg:flex lg:h-dvh lg:max-w-none lg:flex-col lg:py-5">
         <WaitingRoom
           key={appointmentId}
-          backTo={amDoctor && appointment.kind === "on_demand" ? "/my-queue" : "/appointments"}
+          backTo={amDoctor ? "/appointments?tab=today" : "/appointments"}
           roomAvailable={appointment.room_available}
           roomUnavailableReason={roomUnavailableReason}
           otherName={otherName}
