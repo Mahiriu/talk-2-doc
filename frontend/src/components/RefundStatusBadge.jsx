@@ -23,7 +23,7 @@ function refundStatusMeta(status, disbursement, staff) {
       return { label: "Ready to Claim", bg: Colors.blueTint, color: Colors.blue };
     case "failed":
       return staff
-        ? { label: "Needs Manual Transfer", bg: Colors.dangerBg, color: Colors.danger }
+        ? { label: "Needs\nManual Transfer", bg: Colors.dangerBg, color: Colors.danger }
         : { label: "Processing", bg: Colors.amberBg, color: Colors.amberText };
     case "processing":
     case "not_started":
@@ -42,7 +42,7 @@ export default function RefundStatusBadge({ status, disbursement, staff = false 
   const { label, bg, color } = refundStatusMeta(status, disbursement, staff);
   return (
     <span
-      className="inline-flex items-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold"
+      className="inline-flex items-center whitespace-pre rounded-md px-2.5 py-1 text-center text-xs font-semibold"
       style={{ background: bg, color }}
     >
       {label}
