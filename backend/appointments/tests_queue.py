@@ -304,3 +304,50 @@ class ConsultNowQueueTests(TestCase):
         user.refresh_from_db()
         self.assertEqual(user.gender, "")
         self.assertFalse(PatientHealthHistory.objects.exists())
+
+    def test_doctor_is_told_why_the_queue_closed_on_its_own(self):
+        self._open()
+        self._queued(self.patients[0])
+        User.objects.filter(pk=self.doc_user.pk).update(last_seen_at=timezone.now() - timedelta(minutes=6))
+        queue.sweep_queues()
+        note = Notification.objects.get(recipient=self.doc_user, title="Your queue was closed")
+        self.assertIn("offline for 5 minutes", note.body)
+        self.assertIn("1 waiting patient was refunded", note.body)
+        self.assertTrue(note.is_urgent)
+        User.objects.filter(pk=self.doc_user.pk).update(last_seen_at=timezone.now())
+        data = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()
+        self.assertFalse(data["open"])
+        self.assertTrue(data["closed_by_system"])
+        self.assertIn("offline for 5 minutes", data["closed_reason"])
+        self.assertIsNotNone(data["closed_at"])
+        # Opening again clears it.
+        data = self._open().json()
+        self.assertEqual((data["closed_reason"], data["closed_at"], data["closed_by_system"]), ("", None, False))
+
+    def test_logging_out_closes_the_queue_with_its_own_reason(self):
+        self._open()
+        User.objects.filter(pk=self.doc_user.pk).update(last_seen_at=None)
+        queue.sweep_queues()
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.doctor.queue_closed_reason, "Closed automatically because you logged out.")
+        self.assertFalse(Notification.objects.get(recipient=self.doc_user, title="Your queue was closed").is_urgent)
+
+    def test_closing_it_yourself_is_shown_but_not_notified(self):
+        self._open()
+        self._queued(self.patients[0])
+        data = self.client.patch("/api/queue/doctor", data=json.dumps({"open": False}),
+                                 content_type="application/json", **_auth(self.doc_user)).json()
+        self.assertEqual(data["closed_reason"], "You closed the queue. 1 waiting patient was refunded.")
+        self.assertFalse(data["closed_by_system"])
+        self.assertFalse(Notification.objects.filter(recipient=self.doc_user, title="Your queue was closed").exists())
+
+    def test_doctor_is_told_about_a_payment_after_the_queue_closed(self):
+        self._open()
+        appt_id = self._join(self.patients[0]).json()["appointment_id"]
+        payment_id = self.client.post(f"/api/payments/appointments/{appt_id}/checkout",
+                                      **_auth(self.patients[0])).json()["payment_id"]
+        Doctor.objects.filter(pk=self.doctor.pk).update(queue_open=False)
+        self.client.post(f"/api/payments/{payment_id}/simulate", data=json.dumps({"outcome": "paid"}),
+                         content_type="application/json", **_auth(self.patients[0]))
+        note = Notification.objects.get(recipient=self.doc_user, title="Payment after your queue closed")
+        self.assertIn("Pat0 Lee", note.body)

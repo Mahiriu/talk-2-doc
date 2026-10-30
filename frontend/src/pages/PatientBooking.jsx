@@ -28,7 +28,7 @@ import { startCheckout, getDoctorPaymentMethods, getFeeQuote } from "../api/paym
 import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
 import TestModeBanner from "../components/TestModeBanner";
 import { getDoctorQueueInfo, getMyQueueEntry, joinQueue } from "../api/queueHandler";
-import { formatWait } from "../hooks/useQueue";
+import { formatWait, useSequentialPoll } from "../hooks/useQueue";
 import { getPatientHealthHistory } from "../api/emrHandler";
 import StatusModal from "../components/StatusModal";
 import DatePicker from "../components/DatePicker";
@@ -88,6 +88,9 @@ function YesNoPills({ value, onChange }) {
 // Longest "Describe your concern" (matches CONCERN_MAX_LENGTH in
 // backend/appointments/api.py).
 const CONCERN_MAX = 500;
+// How often the wizard re-checks the doctor's queue while "As soon as
+// possible" is chosen.
+const QUEUE_RECHECK_MS = 30000;
 
 const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = [
@@ -398,6 +401,7 @@ export default function PatientBooking() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
+
   // When: "now" joins the doctor's "Consult now" queue (appointments/queue.py),
   // "scheduled" books a date and time. A time picked on the doctor list, or
   // a link to the old Consult now page, decides it up front; otherwise
@@ -424,6 +428,28 @@ export default function PatientBooking() {
   // "As soon as possible" can be chosen right now.
   const canQueue = Boolean(queueInfo?.accepting) && !myQueueEntry && !queueFull;
   const isNow = mode === "now" && canQueue;
+
+  // While "As soon as possible" is chosen and nothing is being paid yet, keep
+  // checking the queue is still open, so the patient learns it closed (or
+  // filled up) straight away instead of only when they try to pay.
+  useSequentialPoll(
+    async () => {
+      const info = await getDoctorQueueInfo(doctorId);
+      setQueueInfo(info);
+      const full = info.waiting >= info.queue_max;
+      if (!info.accepting || full) {
+        setMode("scheduled");
+        setStep(1);
+        setPickNotice(
+          `${!info.accepting ? `${info.doctor_name} just closed their queue.` : "The queue just filled up."} ` +
+            "Pick a date and time instead — your details are kept."
+        );
+      }
+    },
+    QUEUE_RECHECK_MS,
+    isNow && !booking && !confirmedAppointment
+  );
+
 
   // How many of the patient's 3 monthly cancellations (across every doctor)
   // are left — surfaced as an upfront warning if they've already run out, so

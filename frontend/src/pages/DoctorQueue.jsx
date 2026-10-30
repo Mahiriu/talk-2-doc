@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Clock, Loader2, PhoneCall, UserMinus, Users, Video } from "lucide-react";
+import { AlertTriangle, Clock, Loader2, PhoneCall, UserMinus, Users, Video } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { pad2, useSequentialPoll } from "../hooks/useQueue";
@@ -8,6 +8,16 @@ import { Eyebrow, Readout } from "../components/QueueUI";
 import { callNextPatient, getDoctorQueue, removeFromQueue, updateDoctorQueue } from "../api/queueHandler";
 
 const POLL_MS = 5000;
+
+// "at 3:42 PM" today, "on Oct 29 at 3:42 PM" before that.
+function closedWhen(iso) {
+  if (!iso) return "";
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return at.toDateString() === new Date().toDateString()
+    ? `at ${time}`
+    : `on ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })} at ${time}`;
+}
 
 function waited(minutes) {
   if (minutes < 1) return "just now";
@@ -129,6 +139,26 @@ export default function DoctorQueue() {
             )}
           </div>
         </div>
+
+        {/* Why it's closed: amber when it closed on its own (offline, logged
+            out), so a doctor coming back understands what happened. */}
+        {!queue.open && queue.closed_reason && (
+          <div
+            role="status"
+            className={`mt-4 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${
+              queue.closed_by_system ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            {queue.closed_by_system ? (
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Clock size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
+            )}
+            <p className="min-w-0">
+              <span className="font-semibold">Closed {closedWhen(queue.closed_at)}.</span> {queue.closed_reason}
+            </p>
+          </div>
+        )}
 
         {!queue.open && queue.can_open_reason && (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{queue.can_open_reason}</p>
