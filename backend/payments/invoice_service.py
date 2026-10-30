@@ -341,21 +341,10 @@ def generate_invoice_html(invoice_data: dict) -> str:
                     </table>
                   </td>
                   <td valign="top" align="right" style="vertical-align: top; text-align: right;">
-                    <span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; border-radius: 4px; letter-spacing: 0.5px;">PROOF OF PAYMENT</span>
-                    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right" style="font-size: 12px; line-height: 18px; color: #374151; margin-top: 10px;">
-                      <tr>
-                        <td align="right" style="color: #6b7280; padding-right: 6px;">Reference No:</td>
-                        <td align="left"><strong>{invoice_data['invoice_no']}</strong></td>
-                      </tr>
-                      <tr>
-                        <td align="right" style="color: #6b7280; padding-right: 6px;">Date Issued:</td>
-                        <td align="left"><strong>{date_issued_str}</strong></td>
-                      </tr>
-                      <tr>
-                        <td align="right" style="color: #6b7280; padding-right: 6px;">Time:</td>
-                        <td align="left"><strong>{invoice_data['time_issued']}</strong></td>
-                      </tr>
-                    </table>
+                    <div style="margin-bottom: 8px;"><span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; letter-spacing: 0.5px;">PROOF OF PAYMENT</span></div>
+                    <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Reference No:</strong> {invoice_data['invoice_no']}</p>
+                    <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Date Issued:</strong> {date_issued_str}</p>
+                    <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Time:</strong> {invoice_data['time_issued']}</p>
                   </td>
                 </tr>
               </table>
@@ -371,8 +360,8 @@ def generate_invoice_html(invoice_data: dict) -> str:
                     <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAYMENT FOR</p>
                     <p style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: #111827;">Online consultation with {invoice_data['doctor_name']}</p>
                     <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">{invoice_data['doctor_specialization']}</p>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">Appointment: <strong style="color: #2bb673;">{invoice_data['appointment_ref']}</strong></p>
-                    <p style="margin: 0; font-size: 12px; color: #6b7280;">Schedule: <strong>{consult_date_str}, {invoice_data['time_slot']}</strong></p>
+                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #111827;"><strong>Appointment:</strong> <strong style="color: #2bb673;">{invoice_data['appointment_ref']}</strong></p>
+                    <p style="margin: 0; font-size: 12px; color: #111827;"><strong>Schedule:</strong> {consult_date_str}, {invoice_data['time_slot']}</p>
                   </td>
                 </tr>
               </table>
@@ -382,32 +371,11 @@ def generate_invoice_html(invoice_data: dict) -> str:
                 <tr>
                   <td width="48%" valign="top" style="vertical-align: top;">
                     <div style="background-color: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px;">
-                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 10px;">
-                        <tr>
-                          <td style="font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.5px;">PAYMENT<br>BREAKDOWN</td>
-                          <td align="right">
-                            <span style="display: inline-block; background-color: #dcfce7; color: #15803d; font-size: 9px; font-weight: 800; padding: 3px 6px; border-radius: 4px;">PAID VIA<br>{provider_badge}</span>
-                          </td>
-                        </tr>
-                      </table>
-                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563;">
-                        <tr>
-                          <td>Payment Method:</td>
-                          <td align="right"><strong>{invoice_data['payment_method']}</strong></td>
-                        </tr>
-                        <tr>
-                          <td>Provider:</td>
-                          <td align="right"><strong>{invoice_data['payment_provider']}</strong></td>
-                        </tr>
-                        <tr>
-                          <td>Transaction Ref:</td>
-                          <td align="right"><span style="font-family: monospace; font-size: 10px;">{invoice_data['transaction_ref']}</span></td>
-                        </tr>
-                        <tr>
-                          <td>Paid Timestamp:</td>
-                          <td align="right"><strong>{paid_time_str}</strong></td>
-                        </tr>
-                      </table>
+                      <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: 700; color: #111827;">PAYMENT BREAKDOWN &nbsp;&nbsp;<span style="color: #2bb673;">[PAID VIA {provider_badge}]</span></p>
+                      <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Payment Method:</strong> {invoice_data['payment_method']}</p>
+                      <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Payment Provider:</strong> {invoice_data['payment_provider']}</p>
+                      <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Transaction Ref:</strong> {invoice_data['transaction_ref']}</p>
+                      <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Paid Timestamp:</strong> {paid_time_str}</p>
                     </div>
                   </td>
                   <td width="4%" style="width: 4%;">&nbsp;</td>
@@ -436,7 +404,7 @@ def generate_invoice_html(invoice_data: dict) -> str:
               <!-- Notice -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #e5e7eb; padding-top: 20px;">
                 <tr>
-                  <td valign="bottom" style="vertical-align: bottom;">                  <td width="65%" valign="bottom" style="vertical-align: bottom;">
+                  <td valign="top" style="vertical-align: top;">
                     <p style="margin: 0 0 2px 0; font-size: 11px; font-weight: 700; color: #111827;">Notice to Patient:</p>
                     <p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated proof of payment from Talk2Doc Telehealth Platform. It is not a BIR-registered official receipt or invoice.</p>
                     <p style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for trusting Talk2Doc for your telehealth care.</p>
@@ -599,7 +567,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         [[Paragraph("<b>PROOF OF PAYMENT</b>", ParagraphStyle(
             "Badge", fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.white,
         ))]],
-        colWidths=[92],
+        colWidths=[104],
         hAlign="RIGHT",
     )
     badge.setStyle(
@@ -656,6 +624,7 @@ def generate_invoice_pdf(invoice_data: dict) -> bytes:
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (1, 0), (1, 0), "RIGHT"),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
         )

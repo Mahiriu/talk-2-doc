@@ -300,6 +300,13 @@ FORFEITED_FEE_GOES_TO = os.getenv("FORFEITED_FEE_GOES_TO", "platform")
 # Who bears PayMongo's transfer fee on a full refund: "platform" refunds the
 # patient in full, "patient" refunds the total minus the transfer fee.
 REFUND_TRANSFER_FEE_PAID_BY = os.getenv("REFUND_TRANSFER_FEE_PAID_BY", "platform")
+# The test suite starts from no fees, whatever backend/.env sets; tests that
+# need rates set them with override_settings.
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    PLATFORM_FEE_RATE = TRANSFER_FEE_RATE = TAX_RATE = WITHHOLDING_TAX_RATE = None
+    PLATFORM_FEE_PAID_BY, TRANSFER_FEE_PAID_BY = "doctor", "platform"
+    TAX_BASE, TAX_PRICING = "none", "exclusive"
+    FORFEITED_FEE_GOES_TO = REFUND_TRANSFER_FEE_PAID_BY = "platform"
 
 # PAYMENT/REFUND TIMING — shorten these in a test environment to exercise the
 # rules without waiting in real time.
