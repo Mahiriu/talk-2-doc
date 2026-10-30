@@ -1,9 +1,10 @@
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from payments.models import DoctorEarning, Payment, Payout
+from payments.policy import MODE_LIVE, payments_mode
 from payments.refunds import refund_amount_for
 from payments.services import apply_fee_snapshot, payment_total
 
@@ -21,8 +22,17 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--apply", action="store_true", help="Save the changes (default: preview only).")
+        parser.add_argument(
+            "--relabel-live-as-test", action="store_true",
+            help="First mark payments labelled live as test payments. Payments made before the mode "
+                 "was tracked were all labelled live; only allowed when this server uses a PayMongo "
+                 "test key, so no real-money payment exists here.",
+        )
 
-    def handle(self, *args, apply=False, **options):
+    def handle(self, *args, apply=False, relabel_live_as_test=False, **options):
+        if relabel_live_as_test and payments_mode() == MODE_LIVE:
+            raise CommandError("This server takes real payments (live mode); refusing to relabel live payments.")
+
         payments = (
             Payment.objects.filter(
                 status__in=[Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED],
@@ -34,6 +44,10 @@ class Command(BaseCommand):
         touched_payouts = set()
 
         with transaction.atomic():
+            if relabel_live_as_test:
+                relabelled = Payment.objects.filter(mode="live").update(mode="test")
+                self.stdout.write(f"Relabelled {relabelled} payment(s) from live to test.")
+
             for payment in payments:
                 appointment = payment.appointment
                 consultation = Decimal(

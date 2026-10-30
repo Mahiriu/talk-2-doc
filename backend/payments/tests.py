@@ -356,6 +356,17 @@ class FeeTests(PaymentTestBase):
         # Live payments keep what was actually charged.
         self.assertEqual(live.payments.get().total_amount, Decimal("500.00"))
 
+        # Payments mislabelled live can be included, but never on a live server.
+        from django.core.management.base import CommandError
+        with override_settings(PAYMENTS_MODE="live"):
+            with self.assertRaises(CommandError):
+                call_command("recalculate_fees", "--relabel-live-as-test", "--apply", stdout=StringIO())
+        with override_settings(PLATFORM_FEE_RATE=Decimal("10"), PLATFORM_FEE_PAID_BY="patient"):
+            call_command("recalculate_fees", "--relabel-live-as-test", "--apply", stdout=StringIO())
+        payment = live.payments.get()
+        self.assertEqual(payment.mode, "test")
+        self.assertEqual(payment.total_amount, Decimal("550.00"))
+
     def test_fee_quote_and_config_endpoints(self):
         rate = ConsultationRate.objects.create(doctor=self.doctor, label="Checkup", rate_amount=800, duration_minutes=30)
         resp = self.client.get(f"/api/payments/fee-quote?consultation_rate_id={rate.id}", **_auth(self.patient.user))
