@@ -19,11 +19,11 @@ import {
 import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { buildSlotsForDay, overlapsBooked } from "../utils/scheduleSlots";
+import { buildSlotsForDay, overlapsBooked, overlapsHeld } from "../utils/scheduleSlots";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { getDoctorById, getDoctorAvailability, getDoctorRates } from "../api/doctorAppointmentHandler";
-import { bookAppointment, discardBookingHold, getAvailableSlots, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { bookAppointment, discardBookingHold, getAvailableSlots, getCancellationStatus, releaseMyBookingHolds } from "../api/patientAppointmentHandler";
 import { startCheckout, getDoctorPaymentMethods, getFeeQuote } from "../api/paymentHandler";
 import { buildFeeLines, formatPesoAmount } from "../utils/feeLines";
 import TestModeBanner from "../components/TestModeBanner";
@@ -365,6 +365,8 @@ export default function PatientBooking() {
   const [bookedSlots, setBookedSlots] = useState([]);
   // The date bookedSlots was last fetched for (null until the first answer).
   const [bookedFor, setBookedFor] = useState(null);
+  // Bumped to fetch the date's slots again.
+  const [slotsRefresh, setSlotsRefresh] = useState(0);
 
   // Step 2: concern is sent to the backend as consultation_type (the doctor's
   // "reason for visit" data); attachment is still UI-only for now.
@@ -643,9 +645,46 @@ export default function PatientBooking() {
   const nowTimeStr = `${pad(today.getHours())}:${pad(today.getMinutes())}:${pad(today.getSeconds())}`;
   const isPastSlot = (slot) => scheduleDate === todayDateStr && slot.start <= nowTimeStr;
 
-  // Proactively marks slots already taken for this doctor on this date, so
-  // they show as "Already booked" before the patient ever tries to book one
-  // (the 409-catch path below still adds to this set as a fallback).
+  // Being on this page means any checkout the patient started was left unpaid
+  // (the browser's Back button tells the server nothing), so release it now
+  // instead of leaving the slot on hold for other patients.
+  useEffect(() => {
+    if (!doctorId || !isAuthenticated()) return;
+    releaseMyBookingHolds(doctorId).catch(() => {});
+  }, [doctorId]);
+
+  // The browser's Back button can also restore this page exactly as it was
+  // left, without loading it again: start the payment step afresh then too.
+  useEffect(() => {
+    const onPageShow = (e) => {
+      if (!e.persisted || !doctorId) return;
+      setConfirmedAppointment(null);
+      setBooking(false);
+      setBookError("");
+      releaseMyBookingHolds(doctorId)
+        .catch(() => {})
+        .finally(() => setSlotsRefresh((n) => n + 1));
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [doctorId]);
+
+  // Leaving this page inside the app with a hold made (a failed checkout, then
+  // the sidebar or the browser's Back) releases it too. Going to the payment
+  // page is a full page load, which doesn't run this.
+  const heldAppointmentId = useRef(null);
+  useEffect(() => {
+    heldAppointmentId.current = confirmedAppointment?.id ?? null;
+  }, [confirmedAppointment]);
+  useEffect(
+    () => () => {
+      if (heldAppointmentId.current) discardBookingHold(heldAppointmentId.current).catch(() => {});
+    },
+    []
+  );
+
+  // This doctor's bookings and holds on this date, so taken times show before
+  // the patient ever tries to book one.
   useEffect(() => {
     if (!doctorId || !scheduleDate) {
       setBookedSlots([]);
@@ -657,17 +696,12 @@ export default function PatientBooking() {
         if (!active) return;
         setBookedSlots(booked ?? []);
         setBookedFor(scheduleDate);
-        setTakenSlots((prev) => {
-          const next = new Set(prev);
-          (booked ?? []).forEach((b) => next.add(slotKey(scheduleDate, b.schedule_time)));
-          return next;
-        });
       })
       .catch(() => active && setBookedFor(scheduleDate));
     return () => {
       active = false;
     };
-  }, [doctorId, scheduleDate]);
+  }, [doctorId, scheduleDate, slotsRefresh]);
 
   // Checks whether a candidate slot overlaps with ANY booked appointment or has
   // been explicitly recorded in takenSlots (e.g. from a 409 conflict fallback).
@@ -676,6 +710,8 @@ export default function PatientBooking() {
     if (takenSlots.has(slotKey(scheduleDate, slot.start))) return true;
     return overlapsBooked(slot, bookedSlots);
   };
+  // Another patient is paying for it: not booked, but not free either.
+  const isSlotHeld = (slot) => Boolean(slot) && overlapsHeld(slot, bookedSlots);
 
   // A time picked on the doctor list is checked once, as soon as the doctor's
   // schedule and that date's bookings have loaded; if it's no longer bookable
@@ -687,7 +723,7 @@ export default function PatientBooking() {
     const stillOffered =
       selectedSlot && slotsForSelectedDay.some((s) => s.start === selectedSlot.start && s.end === selectedSlot.end);
     const pickedDay = new Date(`${scheduleDate}T00:00:00`);
-    if (!stillOffered || pickedDay < todayAtMidnight || isSlotTaken(selectedSlot) || isPastSlot(selectedSlot)) {
+    if (!stillOffered || pickedDay < todayAtMidnight || isSlotTaken(selectedSlot) || isSlotHeld(selectedSlot) || isPastSlot(selectedSlot)) {
       setSelectedSlot(null);
       setStep(1);
       setPickNotice("The time you picked is no longer available. Please choose another one.");
@@ -784,6 +820,13 @@ export default function PatientBooking() {
         setMode("scheduled");
         setBookError("");
         setPickNotice(`${err.message} You can pick a date and time instead — your details are kept.`);
+        setStep(1);
+      } else if (!appt && /paying for this time/i.test(err.message)) {
+        // Someone else got to checkout first; the time may still free up.
+        setBookError("");
+        setSelectedSlot(null);
+        setPickNotice(err.message);
+        setSlotsRefresh((n) => n + 1);
         setStep(1);
       } else if (!appt && /booked|conflict|available/i.test(err.message)) {
         setTakenSlots((prev) => new Set(prev).add(slotKey(scheduleDate, selectedSlot.start)));
@@ -1048,8 +1091,9 @@ export default function PatientBooking() {
                       ) : (
                         slotsForSelectedDay.map((slot) => {
                           const isTaken = isSlotTaken(slot);
-                          const isPast = !isTaken && isPastSlot(slot);
-                          const isDisabled = isTaken || isPast;
+                          const isHeld = !isTaken && isSlotHeld(slot);
+                          const isPast = !isTaken && !isHeld && isPastSlot(slot);
+                          const isDisabled = isTaken || isHeld || isPast;
                           const isChecked = selectedSlot?.start === slot.start;
                           return (
                             <label
@@ -1072,9 +1116,15 @@ export default function PatientBooking() {
                                 />
                                 {slot.label}
                               </span>
-                              <span style={{ color: isDisabled ? Colors.red : Colors.green }}>
-                                {isTaken ? "Already booked" : isPast ? "Schedule Time Passed" : "Available"}
-                              </span>
+                              {isHeld ? (
+                                <span className="text-amber-700" title="Another patient is paying for this time. It frees up within a few minutes if they don't finish.">
+                                  On hold
+                                </span>
+                              ) : (
+                                <span style={{ color: isDisabled ? Colors.red : Colors.green }}>
+                                  {isTaken ? "Already booked" : isPast ? "Schedule Time Passed" : "Available"}
+                                </span>
+                              )}
                             </label>
                           );
                         })

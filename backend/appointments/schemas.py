@@ -69,6 +69,9 @@ def _is_room_available(obj):
 class BookedSlotOutSchema(Schema):
     schedule_time: time
     duration_minutes: int
+    # True: not booked yet, another patient is paying for it right now (it
+    # frees up if they don't finish). False: a real booking.
+    held: bool = False
 
 
 class AppointmentCreateSchema(Schema):

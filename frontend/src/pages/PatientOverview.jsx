@@ -35,7 +35,7 @@ import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
 import { PH_REGIONS, locationMatchesRegion } from "../utils/phRegions";
 import { SPECIALIZATIONS, specialtyMatchesSpecialization } from "../utils/specializations";
-import { buildSlotsForDay, formatClock, upcomingDatesFor, toDateKey, overlapsBooked, hasStarted } from "../utils/scheduleSlots";
+import { buildSlotsForDay, formatClock, upcomingDatesFor, toDateKey, overlapsBooked, overlapsHeld, hasStarted } from "../utils/scheduleSlots";
 import Footer from "../components/Footer";
 import BackButton from "../components/BackButton";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
@@ -184,7 +184,8 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
 
   const booked = bookedFor.date === dateKey ? bookedFor.rows : [];
   const loadingBooked = checksBooked && bookedFor.date !== dateKey;
-  const statusOf = (t) => (overlapsBooked(t, booked) ? "booked" : hasStarted(t, dateKey) ? "past" : "open");
+  const statusOf = (t) =>
+    overlapsBooked(t, booked) ? "booked" : overlapsHeld(t, booked) ? "held" : hasStarted(t, dateKey) ? "past" : "open";
   // A choice that turns out to be taken once the date's bookings load no
   // longer counts as picked.
   const picked = choice && statusOf(choice) === "open" ? choice : null;
@@ -287,8 +288,8 @@ function DayTimesModal({ doctor, slot, onClose, onBook }) {
                       />
                       {t.label}
                     </span>
-                    <span className={disabled ? "text-red-500" : "text-green-600"}>
-                      {status === "booked" ? "Already booked" : status === "past" ? "Time passed" : "Available"}
+                    <span className={status === "held" ? "text-amber-700" : disabled ? "text-red-500" : "text-green-600"}>
+                      {status === "booked" ? "Already booked" : status === "held" ? "On hold" : status === "past" ? "Time passed" : "Available"}
                     </span>
                   </label>
                 );

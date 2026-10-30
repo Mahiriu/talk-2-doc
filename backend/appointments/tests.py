@@ -1396,3 +1396,110 @@ class PatientPhoneMaskingTests(TestCase):
         self.assertNotIn("09876543210", json.dumps(data))
         listed = self.client.get("/api/appointments/", **_auth_header(self.doctor_user)).json()
         self.assertNotIn("09876543210", json.dumps(listed))
+
+
+@override_settings(PAYMENTS_MODE="simulation")
+class SlotHoldTests(TestCase):
+    """A slot only reads as booked once its booking is paid. Leaving checkout
+    (by any back button) never blocks the patient who left, and another
+    patient sees "on hold" rather than "booked" while someone else pays."""
+
+    setUp = AppointmentConfirmationWorkflowTests.setUp
+
+    def _other_patient(self):
+        from datetime import date
+        user = User.objects.create_user(
+            username="pat_other", email="pat_other@test.com", password="pass1234",
+            first_name="Bea", last_name="Lim", role=User.Role.PATIENT, date_of_birth=date(1990, 1, 1),
+        )
+        Patient.objects.create(user=user)
+        return user
+
+    def _book(self, user):
+        from datetime import time
+        return self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id,
+                "consultation_rate_id": self.rate.id,
+                "consultation_type": "Headache",
+                "schedule_date": str(_next_weekday(0)),
+                "schedule_time": time(10, 0).isoformat(),
+            }),
+            content_type="application/json",
+            **_auth_header(user),
+        )
+
+    def _slots(self, user):
+        return self.client.get(
+            f"/api/appointments/slots/?doctor={self.doctor.id}&date={_next_weekday(0)}", **_auth_header(user)
+        ).json()
+
+    def _pay(self, user, appt_id):
+        payment_id = self.client.post(f"/api/payments/appointments/{appt_id}/checkout", **_auth_header(user)).json()["payment_id"]
+        self.client.post(f"/api/payments/{payment_id}/simulate", data=json.dumps({"outcome": "paid"}),
+                         content_type="application/json", **_auth_header(user))
+
+    def test_my_own_unpaid_hold_never_shows_as_taken_to_me(self):
+        self.assertEqual(self._book(self.patient_user).status_code, 200)
+        self.assertEqual(self._slots(self.patient_user), [])
+
+    def test_another_patient_sees_on_hold_not_booked(self):
+        other = self._other_patient()
+        self._book(self.patient_user)
+        [slot] = self._slots(other)
+        self.assertTrue(slot["held"])
+
+    def test_coming_back_and_booking_the_same_slot_again_just_works(self):
+        first = self._book(self.patient_user)
+        second = self._book(self.patient_user)
+        self.assertEqual(second.status_code, 200, second.content)
+        self.assertFalse(Appointment.objects.filter(id=first.json()["id"]).exists())
+        self.assertEqual(Appointment.objects.filter(patient=self.patient).count(), 1)
+
+    def test_another_patient_is_told_it_is_on_hold(self):
+        other = self._other_patient()
+        self._book(self.patient_user)
+        resp = self._book(other)
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("paying for this time", resp.json()["detail"])
+
+    def test_a_paid_booking_reads_as_booked_for_everyone(self):
+        other = self._other_patient()
+        self._pay(self.patient_user, self._book(self.patient_user).json()["id"])
+        for user in (self.patient_user, other):
+            [slot] = self._slots(user)
+            self.assertFalse(slot["held"])
+        resp = self._book(other)
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json()["detail"], "This time slot is already booked")
+
+    def test_returning_to_the_booking_page_releases_my_holds_with_that_doctor(self):
+        other = self._other_patient()
+        mine = self._book(self.patient_user).json()["id"]
+        resp = self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(self.patient_user))
+        self.assertEqual(resp.json(), {"released": 1})
+        self.assertFalse(Appointment.objects.filter(id=mine).exists())
+        self.assertEqual(self._slots(other), [])  # free for everyone straight away
+
+    def test_releasing_never_touches_paid_bookings_or_other_patients(self):
+        other = self._other_patient()
+        theirs = self._book(other).json()["id"]
+        resp = self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(self.patient_user))
+        self.assertEqual(resp.json(), {"released": 0})
+        self.assertTrue(Appointment.objects.filter(id=theirs).exists())
+        self._pay(other, theirs)
+        self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(other))
+        self.assertTrue(Appointment.objects.get(id=theirs).is_paid)
+
+    @override_settings(PAYMENTS_MODE="test")
+    @patch("payments.paymongo.retrieve_checkout_session", side_effect=requests.ConnectionError())
+    @patch("payments.api.create_checkout_session")
+    def test_a_checkout_that_cannot_be_closed_yet_is_explained(self, create_session, _retrieve):
+        create_session.return_value = {"id": "cs_9", "attributes": {"checkout_url": "https://pay.example/cs_9"}}
+        appt_id = self._book(self.patient_user).json()["id"]
+        self.client.post(f"/api/payments/appointments/{appt_id}/checkout", **_auth_header(self.patient_user))
+        self.assertEqual(self._slots(self.patient_user), [])
+        resp = self._book(self.patient_user)
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("still closing", resp.json()["detail"])

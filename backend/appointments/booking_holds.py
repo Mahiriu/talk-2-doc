@@ -121,6 +121,19 @@ def _close_checkout(payment):
     return "closed"
 
 
+def release_my_holds(user, doctor=None):
+    """Deletes this patient's unpaid holds (with one doctor, or all of them):
+    they came back from checkout without paying, by whatever route. Returns
+    how many were released; one that was paid after all, or whose checkout
+    can't be closed yet, stays."""
+    holds = Appointment.objects.filter(
+        patient__user=user, status=Appointment.Status.PENDING_PAYMENT, is_paid=False
+    )
+    if doctor is not None:
+        holds = holds.filter(doctor=doctor)
+    return sum(1 for hold in holds if discard_booking_hold(hold))
+
+
 def discard_booking_hold(appointment):
     """Deletes an unpaid booking hold and its unfinished payment attempts.
     Returns True when it was deleted; False when it was kept — because it

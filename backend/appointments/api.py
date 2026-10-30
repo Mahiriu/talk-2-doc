@@ -8,7 +8,7 @@ from django.utils import timezone
 from accounts.models import AccountDeletionRequest, Doctor, User
 from notifications.models import Notification
 from notifications.services import notify
-from .booking_holds import build_intake, discard_booking_hold, validate_intake_dob
+from .booking_holds import build_intake, discard_booking_hold, release_my_holds, validate_intake_dob
 from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule_requested, log_rescheduled, slot_label
 from payments.models import Payment, RefundRequest
 from payments.policy import earning_release_delay
@@ -144,8 +144,16 @@ def _is_doctor_available(doctor, schedule_date, schedule_time, end_date, end_tim
     return covers_until_midnight and covers_from_midnight
 
 
-def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, exclude_appointment_id=None):
-    """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative."""
+# Told to a patient choosing a time someone else is paying for right now.
+SLOT_ON_HOLD_MESSAGE = (
+    "Another patient is paying for this time right now. It frees up within a few minutes "
+    "if they don't finish, or you can pick another time."
+)
+
+
+def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, exclude_appointment_id=None, include_holds=True):
+    """Checks real overlap using full datetimes, so midnight rollover can't cause a false negative.
+    include_holds=False counts only real bookings, not unpaid holds."""
     expire_stale_pending_payment(doctor)
     expire_stale_pending_confirmation(doctor)
 
@@ -170,6 +178,8 @@ def _has_conflict(doctor, schedule_date, schedule_time, end_date, end_time, excl
     )
     if exclude_appointment_id:
         candidates = candidates.exclude(id=exclude_appointment_id)
+    if not include_holds:
+        candidates = candidates.exclude(status=Appointment.Status.PENDING_PAYMENT)
 
     for appt in candidates:
         if appt.schedule_date in nearby_dates:
@@ -270,8 +280,21 @@ def create_appointment(request, data: AppointmentCreateSchema):
     if not _is_doctor_available(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
         raise HttpError(400, "Doctor is not available at the selected date/time")
 
-    if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
+    # Coming back to a slot this patient left at checkout (any back button)
+    # must not count against them: their earlier attempt goes first.
+    release_my_holds(request.user, doctor)
+    if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time, include_holds=False):
         raise HttpError(409, "This time slot is already booked")
+    if _has_conflict(doctor, data.schedule_date, data.schedule_time, end_date, end_time):
+        still_mine = Appointment.objects.filter(
+            doctor=doctor, patient__user=request.user, status=Appointment.Status.PENDING_PAYMENT
+        ).exists()
+        raise HttpError(
+            409,
+            "Your earlier payment attempt is still closing. Please try again in a minute."
+            if still_mine
+            else SLOT_ON_HOLD_MESSAGE,
+        )
 
     appointment = Appointment.objects.create(
         doctor=doctor,
@@ -305,6 +328,17 @@ def discard_my_booking_hold(request, id: int):
     return {"discarded": discard_booking_hold(appointment)}
 
 
+@router.delete("/booking-holds")
+def release_my_booking_holds(request, doctor: int = None):
+    """The booking page calls this whenever it opens: if the patient is back
+    here, they left any checkout unpaid (the browser's Back button tells the
+    server nothing), so that hold is released straight away."""
+    if request.user.role != "patient":
+        return {"released": 0}
+    doctor_obj = Doctor.objects.filter(id=doctor).first() if doctor else None
+    return {"released": release_my_holds(request.user, doctor_obj)}
+
+
 @router.get("/slots/", response=list[BookedSlotOutSchema])
 def list_booked_slots(request, doctor: int, date: date):
     doctor_obj = Doctor.objects.filter(id=doctor).first()
@@ -326,7 +360,12 @@ def list_booked_slots(request, doctor: int, date: date):
         doctor=doctor_obj,
         schedule_date=date,
         status__in=active_statuses,
-    ).exclude(kind=Appointment.Kind.ON_DEMAND, status=Appointment.Status.PENDING_PAYMENT)
+    ).exclude(
+        kind=Appointment.Kind.ON_DEMAND, status=Appointment.Status.PENDING_PAYMENT
+    ).exclude(
+        # The patient's own unpaid attempt never blocks them.
+        patient__user=request.user, status=Appointment.Status.PENDING_PAYMENT
+    )
     rescheduled = Appointment.objects.filter(
         doctor=doctor_obj,
         is_reschedule=True,
@@ -334,7 +373,12 @@ def list_booked_slots(request, doctor: int, date: date):
         status__in=active_statuses,
     )
     slots = [
-        {"schedule_time": a.schedule_time, "duration_minutes": a.duration_minutes}
+        {
+            "schedule_time": a.schedule_time,
+            "duration_minutes": a.duration_minutes,
+            # Unpaid: someone else is at checkout. Not a booking yet.
+            "held": a.status == Appointment.Status.PENDING_PAYMENT,
+        }
         for a in regular
     ]
     for a in rescheduled:
@@ -681,8 +725,10 @@ def _check_new_slot(appointment, new_date, new_time):
         raise HttpError(400, "Pick a time in the future")
     if not _is_doctor_available(doctor, new_date, new_time, end_date, end_time):
         raise HttpError(400, "Doctor is not available at the selected date/time")
-    if _has_conflict(doctor, new_date, new_time, end_date, end_time, exclude_appointment_id=appointment.id):
+    if _has_conflict(doctor, new_date, new_time, end_date, end_time, exclude_appointment_id=appointment.id, include_holds=False):
         raise HttpError(409, "This time slot is already booked")
+    if _has_conflict(doctor, new_date, new_time, end_date, end_time, exclude_appointment_id=appointment.id):
+        raise HttpError(409, SLOT_ON_HOLD_MESSAGE)
     return end_date, end_time
 
 

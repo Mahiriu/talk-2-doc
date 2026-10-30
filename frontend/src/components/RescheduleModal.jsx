@@ -78,6 +78,8 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess, as
 
   const [weeklyAvailability, setWeeklyAvailability] = useState([]);
   const [takenSlots, setTakenSlots] = useState(() => new Set());
+  // Times another patient is paying for right now (not booked yet).
+  const [heldSlots, setHeldSlots] = useState(() => new Set());
   const [loadingDoctor, setLoadingDoctor] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -159,13 +161,15 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess, as
       .then((booked) => {
         if (!active) return;
         const set = new Set();
+        const held = new Set();
         (booked || []).forEach((b) => {
           if (b.schedule_time) {
             const parts = b.schedule_time.split(":");
-            set.add(`${pad(parts[0])}:${pad(parts[1])}:00`);
+            (b.held ? held : set).add(`${pad(parts[0])}:${pad(parts[1])}:00`);
           }
         });
         setTakenSlots(set);
+        setHeldSlots(held);
       })
       .catch(() => {})
       .finally(() => {
@@ -384,16 +388,18 @@ function RescheduleModalDialog({ appointment, doctorName, onClose, onSuccess, as
                   ) : (
                     slotsForSelectedDay.map((slot) => {
                       const isTaken = takenSlots.has(slot.start);
-                      const isPast = !isTaken && isPastSlot(slot);
+                      const isHeld = !isTaken && heldSlots.has(slot.start);
+                      const isPast = !isTaken && !isHeld && isPastSlot(slot);
                       const isCurrentSlot =
                         scheduleDate === appointment.schedule_date &&
                         slot.start.slice(0, 5) === appointment.schedule_time.slice(0, 5);
-                      const isDisabled = isTaken || isPast || isCurrentSlot;
+                      const isDisabled = isTaken || isHeld || isPast || isCurrentSlot;
                       const isChecked = selectedSlot?.start === slot.start;
 
                       let statusText = "Available";
                       if (isCurrentSlot) statusText = "Current slot";
                       else if (isTaken) statusText = "Already booked";
+                      else if (isHeld) statusText = "On hold";
                       else if (isPast) statusText = "Schedule Time Passed";
 
                       return (

@@ -59,13 +59,24 @@ export function upcomingDatesFor(dayKey, count = 4) {
 
 // Whether a session overlaps any appointment from GET /appointments/slots/
 // ([{ schedule_time, duration_minutes }]).
-export function overlapsBooked(slot, booked) {
+function overlapsAny(slot, rows) {
   const sStart = minutesOf(slot.start);
   const sEnd = minutesOf(slot.end);
-  return (booked || []).some((b) => {
+  return rows.some((b) => {
     const bStart = minutesOf(b.schedule_time);
     return sStart < bStart + (Number(b.duration_minutes) || 30) && bStart < sEnd;
   });
+}
+
+// A completed booking covers this slot. (`held` rows aren't bookings: another
+// patient is at checkout, and the slot frees up if they don't finish.)
+export function overlapsBooked(slot, booked) {
+  return overlapsAny(slot, (booked || []).filter((b) => !b.held));
+}
+
+// Another patient is paying for this slot right now.
+export function overlapsHeld(slot, booked) {
+  return overlapsAny(slot, (booked || []).filter((b) => b.held));
 }
 
 // A session on `dateKey` that has already started.

@@ -24,6 +24,17 @@ export const getPatientAppointments = async ({ status, tab, search, page } = {})
   }
 };
 
+// DELETE this patient's unpaid holds with a doctor. The booking page calls it
+// when it opens: being back there means they left any checkout unpaid.
+export const releaseMyBookingHolds = async (doctorId) => {
+  try {
+    const { data } = await api.delete("/appointments/booking-holds", { params: { doctor: doctorId } });
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error));
+  }
+};
+
 // GET available slots for a doctor on a given date (for the booking flow)
 export const getAvailableSlots = async (doctorId, date) => {
   try {
