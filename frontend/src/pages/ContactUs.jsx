@@ -151,7 +151,7 @@ function ContactForm() {
 
                 <p className="text-center text-xs text-gray-400">
                     By submitting this form you agree to our{" "}
-                    <a href="#" className="font-medium text-teal-600 underline">
+                    <a href="/privacy-policy" target="_blank" className="font-medium text-teal-600 underline">
                         privacy policy.
                     </a>
                 </p>
