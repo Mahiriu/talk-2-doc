@@ -10,7 +10,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from .booking_holds import build_intake, discard_booking_hold, release_my_holds, validate_intake_dob
 from .queue import reserved_spans, time_is_reserved
-from .scheduling import has_conflict as _has_conflict, live_session, occupied_minutes, schedule_end as _compute_schedule_end
+from .scheduling import UPCOMING_BOOKED_STATUSES, has_conflict as _has_conflict, live_session, occupied_minutes, schedule_end as _compute_schedule_end
 from .activity import log_cancelled, log_reschedule_not_accepted, log_reschedule_requested, log_rescheduled, slot_label
 from payments.models import Payment, RefundRequest
 from payments.policy import earning_release_delay
@@ -398,7 +398,7 @@ def _hide_settled_cancellations(qs):
 
 @router.get("/", response=list[AppointmentOutSchema])
 @paginate(PageNumberPagination, page_size=10)
-def list_appointments(request, patient_id: int = None, search: str = None, status: str = None, tab: str = None):
+def list_appointments(request, patient_id: int = None, search: str = None, status: str = None, tab: str = None, exclude_today: bool = False):
     run_all_sweeps()
     # Status filters accept a single value or a comma-separated list (e.g.
     # "pending,confirmed") so the frontend can group statuses into buckets.
@@ -447,6 +447,14 @@ def list_appointments(request, patient_id: int = None, search: str = None, statu
             Appointment.Status.CANCELLATION_REQUESTED,
         ]
         qs = qs.filter(status__in=active_statuses)
+        if exclude_today and request.user.role == "doctor":
+            # Exactly what the doctor's Today tab shows (_timeline in
+            # queue_api.py), so nothing ends up on neither list.
+            on_today_tab = Q(schedule_date=timezone.localdate(), status__in=UPCOMING_BOOKED_STATUSES)
+            live = live_session(request.user.doctor_profile)
+            if live:
+                on_today_tab |= Q(id=live.id)
+            qs = qs.exclude(on_today_tab)
         return qs.order_by(
             Case(
                 When(status=Appointment.Status.IN_PROGRESS, then=Value(0)),

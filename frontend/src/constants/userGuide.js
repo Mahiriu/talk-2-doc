@@ -150,7 +150,7 @@ export const DOCTOR_GUIDE = [
         items: [
           ["24 hours", "A request you do not answer expires after a day."],
           ["Reschedule or cancel", "These requests show on the appointment for you to approve or decline."],
-          ["Tabs", "Upcoming is everything still ahead. Archive is finished. Cancelled is the rest."],
+          ["Tabs", "Today is everyone you'll see today. Upcoming is later dates. Archive is finished. Cancelled is the rest."],
         ],
         missing: "No requests right now. New ones appear here with Accept and Decline buttons.",
       },

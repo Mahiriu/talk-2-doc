@@ -269,7 +269,7 @@ export default function DoctorDashboard() {
   // A failed background refresh keeps what is already on screen.
   const error = summaryQuery.data ? "" : summaryQuery.error?.message || "";
 
-  // Everything still ahead (the Appointments page's Upcoming tab) and finished
+  // Everything still ahead (the Appointments page's Today and Upcoming) and finished
   // consultations — what "Pending Actions" is built from. The first page of
   // each is plenty for a dashboard, but a request for a later date can sit
   // past Upcoming's first page, so what's waiting for an answer is asked for

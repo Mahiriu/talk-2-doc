@@ -3,8 +3,10 @@ from datetime import date, time, timedelta
 
 from unittest.mock import patch
 
+from django.db import connection
 from django.db.models.signals import pre_save
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
 
@@ -400,6 +402,41 @@ class OneScheduleTests(TestCase):
         self._booked(self.patients[2], timezone.now() + timedelta(hours=2))
         rows = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
         self.assertEqual([r["patient_profile_picture"] for r in rows], ["https://example.test/photo.jpg", None])
+
+    def test_the_timeline_carries_each_booking_for_its_card(self):
+        booked = self._booked(self.patients[1], timezone.now() + timedelta(hours=1))
+        [row] = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual(row["appointment"]["id"], booked.id)
+        self.assertEqual(row["appointment"]["status"], "confirmed")
+        self.assertEqual(row["consultation_fee"], booked.consultation_fee)
+
+    def test_someone_still_in_the_queue_keeps_their_details_private(self):
+        self.patients[0].phone = "09876543210"
+        self.patients[0].save()
+        self._queued(self.patients[0])
+        [row] = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual(row["status"], "queued")
+        self.assertIsNone(row["appointment"])
+        body = json.dumps(row)
+        self.assertNotIn(self.patients[0].email, body)
+        self.assertNotIn("3210", body)
+
+    def test_called_in_the_doctor_gets_the_whole_booking(self):
+        walk = self._walk_in_live()
+        rows = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual(rows[0]["appointment"]["id"], walk.id)
+
+    def test_the_timeline_query_count_does_not_grow_with_rows(self):
+        def count_queries():
+            with CaptureQueriesContext(connection) as ctx:
+                self.client.get("/api/queue/doctor", **_auth(self.doc_user))
+            return len(ctx)
+
+        self._booked(self.patients[0], timezone.now() + timedelta(hours=1))
+        one_row = count_queries()
+        self._booked(self.patients[1], timezone.now() + timedelta(hours=2))
+        self._booked(self.patients[2], timezone.now() + timedelta(hours=3))
+        self.assertLessEqual(count_queries() - one_row, 2)
 
     def test_the_timeline_puts_the_live_session_first(self):
         walk = self._walk_in_live()

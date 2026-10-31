@@ -786,6 +786,39 @@ class AppointmentTabsTests(TestCase):
         ).json()
         self.assertEqual([item["id"] for item in awaiting["items"]], [request.id])
 
+    def test_doctor_can_leave_todays_appointments_out_of_upcoming(self):
+        from datetime import time, timedelta
+        today_booking = self._create_appt(Appointment.Status.CONFIRMED, self.today, time(9, 0))
+        today_request = self._create_appt(Appointment.Status.PENDING_CONFIRMATION, self.today, time(10, 0))
+        tomorrow = self._create_appt(Appointment.Status.CONFIRMED, self.today + timedelta(days=1), time(9, 0))
+        url = "/api/appointments/?tab=upcoming"
+
+        full = [i["id"] for i in self.client.get(url, **_auth_header(self.doctor_user)).json()["items"]]
+        self.assertIn(today_booking.id, full)
+
+        ids = [i["id"] for i in self.client.get(f"{url}&exclude_today=true", **_auth_header(self.doctor_user)).json()["items"]]
+        self.assertNotIn(today_booking.id, ids)
+        self.assertNotIn(today_request.id, ids)
+        self.assertIn(tomorrow.id, ids)
+        # The session on the Today tab isn't listed twice, whatever its date.
+        self.assertNotIn(self.appt_live.id, ids)
+
+        # Patients have no Today tab, so their list never loses today's visits.
+        pat = [i["id"] for i in self.client.get(f"{url}&exclude_today=true", **_auth_header(self.patient_user)).json()["items"]]
+        self.assertIn(today_booking.id, pat)
+
+    def test_every_appointment_is_on_upcoming_or_today_never_neither(self):
+        from datetime import time, timedelta
+        for days in (-1, 0, 1):
+            self._create_appt(Appointment.Status.CANCELLATION_REQUESTED, self.today + timedelta(days=days), time(9, 0))
+        upcoming = self.client.get(
+            "/api/appointments/?tab=upcoming&exclude_today=true", **_auth_header(self.doctor_user)
+        ).json()["items"]
+        today = self.client.get("/api/queue/doctor", **_auth_header(self.doctor_user)).json()["timeline"]
+        shown = [i["id"] for i in upcoming] + [r["id"] for r in today]
+        everyone = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.doctor_user)).json()["items"]
+        self.assertCountEqual(shown, [i["id"] for i in everyone])
+
     def test_retired_soon_tab_lists_nothing(self):
         # A page opened before the tab was retired must not see bookings twice.
         for user in (self.doctor_user, self.patient_user):

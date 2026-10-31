@@ -110,6 +110,8 @@ class TimelineRowOut(Schema):
     patient_gender: str
     patient_profile_picture: str | None
     concern: str
+    consultation_fee: int | None
+    currency: str
     # When they're due: the booked time, or an estimate for the queue.
     when: datetime
     estimated: bool
@@ -117,6 +119,9 @@ class TimelineRowOut(Schema):
     position: int | None
     waited_minutes: int | None
     is_next: bool
+    # The whole booking, for its card on the Today tab. Someone still waiting in
+    # the queue has none: the doctor gets the rest once they're called in.
+    appointment: AppointmentOutSchema | None
 
 
 class HoursOut(Schema):
@@ -350,19 +355,24 @@ def _timeline(doctor):
             "patient_gender": user.gender or "",
             "patient_profile_picture": AppointmentOutSchema.resolve_patient_profile_picture(appt),
             "concern": appt.consultation_type,
+            "consultation_fee": appt.consultation_fee,
+            "currency": appt.currency,
             "when": when,
             "estimated": False,
             "late": False,
             "position": None,
             "waited_minutes": None,
             "is_next": False,
+            "appointment": None if appt.status == S.QUEUED else appt,
             **extra,
         }
 
     rows = []
+    # Everything AppointmentOutSchema reads, so this list is polled without a
+    # query per row.
     booked = Appointment.objects.filter(
         doctor=doctor, status__in=scheduling.UPCOMING_BOOKED_STATUSES, schedule_date=now.date(),
-    ).select_related("patient__user")
+    ).select_related("doctor__user", "patient__user", "refund_request", "scribe_transcript", "emr", "review")
     for appt in booked:
         start = datetime.combine(appt.schedule_date, appt.schedule_time)
         rows.append(row(appt, aware(start), late=start <= now))

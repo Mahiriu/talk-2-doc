@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Calendar,
   Clock,
@@ -18,9 +18,13 @@ import {
   AlertCircle,
   Sun,
   Users,
+  Loader2,
+  PhoneCall,
+  UserMinus,
 } from "lucide-react";
 import { getMeetingWindow } from "../utils/meetingWindow";
-import DoctorToday from "../components/DoctorToday";
+import { RowTime, RowWaited, TodayHours } from "../components/DoctorToday";
+import { callNextPatient, getDoctorQueue, removeFromQueue } from "../api/queueHandler";
 import {
   getDoctorAppointments,
   getDoctorById,
@@ -43,7 +47,7 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AUTO_REFRESH_MS, userKey } from "../api/queryClient";
 import { useAppointmentPresence } from "../hooks/usePresence";
-import { resolveMediaUrl } from "../api/axios";
+import { resolveMediaUrl, stableMediaUrl } from "../api/axios";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import RateAppointmentModal from "../components/RateAppointmentModal";
@@ -68,8 +72,28 @@ const Colors = {
   danger: "#dc2626",
 };
 
-// Doctors also get Today: bookings and the queue together (DoctorToday).
+// Doctors also get Today: bookings and the queue together, each on the same card
+// as the other tabs plus the time they're due (components/DoctorToday.jsx).
 const TODAY_TAB = { key: "today", label: "Today", Icon: Sun };
+// The queue moves faster than the other lists.
+const TODAY_REFRESH_MS = 5000;
+
+// A row of Today as the appointment its card is drawn from. Someone still waiting
+// in the queue comes with only this much (_timeline in queue_api.py).
+function todayAppointment(row) {
+  return (
+    row.appointment ?? {
+      id: row.id,
+      status: row.status,
+      patient_first_name: row.patient_name,
+      patient_last_name: "",
+      patient_age: row.patient_age,
+      patient_profile_picture: row.patient_profile_picture,
+      consultation_fee: row.consultation_fee,
+      currency: row.currency,
+    }
+  );
+}
 
 const TABS = [
   { key: "upcoming", label: "Upcoming", Icon: Clock },
@@ -317,6 +341,7 @@ export default function Appointments() {
   // ?tab=archive (etc.) opens the page on that tab — the dashboards and
   // their search bar link straight to "rate a doctor" or "create an EMR".
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const requestedTab = searchParams.get("tab");
   const tabs = isDoctor ? [TODAY_TAB, ...TABS] : TABS;
   const [view, setView] = useState(
@@ -329,6 +354,7 @@ export default function Appointments() {
     if (tabs.some((t) => t.key === requestedTab)) setView(requestedTab);
   }
   const [page, setPage] = useState(1);
+  const isToday = view === "today";
 
   // The list comes from the shared cache (api/queryClient.js), one entry per
   // tab and page: going back to a tab — or to this page — shows its rows at
@@ -342,19 +368,34 @@ export default function Appointments() {
     queryKey: listKey,
     queryFn: async () => {
       const data = isDoctor
-        ? await getDoctorAppointments({ tab: view, page })
+        ? await getDoctorAppointments({ tab: view, page, excludeToday: view === "upcoming" }) // those are on Today
         : await getPatientAppointments({ tab: view, page });
       const items = data.items ?? (Array.isArray(data) ? data : []);
       return { items, count: data.count ?? items.length };
     },
-    enabled: view !== "today", // Today loads its own timeline
+    enabled: !isToday, // Today loads its own timeline
     refetchInterval: AUTO_REFRESH_MS,
   });
-  const appointments = listQuery.data?.items ?? NONE;
+  // Everyone the doctor will see today, in the order they'd be seen.
+  const todayKey = [...me, "appointments", "doctor", "today"];
+  const todayQuery = useQuery({
+    queryKey: todayKey,
+    queryFn: getDoctorQueue,
+    enabled: isToday,
+    refetchInterval: TODAY_REFRESH_MS,
+  });
+  const today = todayQuery.data ?? null;
+  const todayRows = today?.timeline ?? NONE;
+  const listedRows = listQuery.data?.items ?? NONE;
+  const appointments = useMemo(
+    () => (isToday ? todayRows.map(todayAppointment) : listedRows),
+    [isToday, todayRows, listedRows]
+  );
   const count = listQuery.data?.count ?? 0;
-  const loading = listQuery.isPending;
+  const shownQuery = isToday ? todayQuery : listQuery;
+  const loading = shownQuery.isPending;
   // A failed background refresh keeps what is already on screen.
-  const error = listQuery.data ? "" : listQuery.error?.message || "";
+  const error = shownQuery.data ? "" : shownQuery.error?.message || "";
 
   // Patients see each appointment's doctor by name and photo. Each doctor is
   // looked up once and cached, so paging and switching tabs don't fetch the
@@ -418,6 +459,14 @@ export default function Appointments() {
   const [reviewReason, setReviewReason] = useState("");
   const [reviewSaving, setReviewSaving] = useState(false);
   const [reviewError, setReviewError] = useState("");
+
+  // Doctor, Today tab: calling in the next patient, and taking someone out of
+  // the queue (which needs a reason and refunds them).
+  const [callingIn, setCallingIn] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
+  const [removeReason, setRemoveReason] = useState("");
+  const [removeSaving, setRemoveSaving] = useState(false);
+  const [queueError, setQueueError] = useState("");
 
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
@@ -506,7 +555,22 @@ export default function Appointments() {
   // completed moves to Archive, cancelled moves to Cancelled).
   const handleStatusChange = (updated) => {
     const targetTab = getAppointmentTab(updated);
-    if (targetTab !== view) {
+    if (isToday) {
+      // Still active, its card changes in place; otherwise it leaves the day's list.
+      queryClient.setQueryData(todayKey, (old) =>
+        old
+          ? {
+              ...old,
+              timeline:
+                targetTab === "upcoming"
+                  ? old.timeline.map((r) =>
+                      r.id === updated.id ? { ...r, status: updated.status, appointment: { ...r.appointment, ...updated } } : r
+                    )
+                  : old.timeline.filter((r) => r.id !== updated.id),
+            }
+          : old
+      );
+    } else if (targetTab !== view) {
       updateRows((old) => ({
         items: old.items.filter((a) => a.id !== updated.id),
         count: Math.max(0, old.count - 1),
@@ -634,6 +698,38 @@ export default function Appointments() {
     }
   };
 
+  const handleCallIn = async () => {
+    setCallingIn(true);
+    setQueueError("");
+    try {
+      const { appointment_id } = await callNextPatient();
+      // Calling in already started the session, so go straight into the call.
+      navigate(`/room/${appointment_id}`, { state: { autoJoin: true } });
+    } catch (err) {
+      setQueueError(err.message);
+      todayQuery.refetch();
+    } finally {
+      setCallingIn(false);
+    }
+  };
+
+  const handleRemoveFromQueue = async (e, appointmentId) => {
+    e.preventDefault();
+    setRemoveSaving(true);
+    setQueueError("");
+    try {
+      queryClient.setQueryData(todayKey, await removeFromQueue(appointmentId, removeReason.trim()));
+      setRemovingId(null);
+      setRemoveReason("");
+      refreshMyData();
+    } catch (err) {
+      setQueueError(err.message);
+      todayQuery.refetch();
+    } finally {
+      setRemoveSaving(false);
+    }
+  };
+
   const submitCancel = async (e, appointment) => {
     e.preventDefault();
     setCancelSaving(true);
@@ -663,6 +759,11 @@ export default function Appointments() {
     }
   };
 
+  // The card that stands out on Today: the live session (always first), otherwise
+  // the first patient the doctor can start with, a confirmed booking or whoever
+  // "Call in" would call.
+  const nextId = todayRows.find((r) => r.status === "in_progress" || r.status === "confirmed" || r.is_next)?.id;
+
   return (
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
 
@@ -673,7 +774,7 @@ export default function Appointments() {
             {view === "today"
               ? "Everyone you'll see today, in order: bookings and the queue together."
               : view === "upcoming"
-              ? (isDoctor ? "Live and scheduled consultations." : "Live and scheduled appointments.")
+              ? (isDoctor ? "Consultations booked after today." : "Live and scheduled appointments.")
               : view === "archive"
               ? "Finished consultations — view past conversations, read-only."
               : "Cancelled, refunded and missed consultations."}
@@ -731,14 +832,17 @@ export default function Appointments() {
           </div>
         )}
 
-        {view === "today" && <DoctorToday onReview={() => setView("upcoming")} />}
+        {isToday && today && <TodayHours data={today} />}
+        {queueError && <p className="mt-3 text-sm text-red-600">{queueError}</p>}
 
-        {view !== "today" && (
-        <div className="mt-5 flex flex-col gap-3">
+        <div className={`${isToday ? "mt-3" : "mt-5"} flex flex-col gap-3`}>
           {loading ? (
             <p className="py-10 text-center text-sm" style={{ color: Colors.textMute }}>Loading appointments…</p>
           ) : appointments.length ? (
             appointments.map((a) => {
+              const todayRow = isToday ? todayRows.find((r) => r.id === a.id) : null;
+              const todayDetails = todayRow ? [todayRow.patient_gender, todayRow.concern].filter(Boolean).join(" · ") : "";
+              const todayTone = !todayRow || a.id !== nextId ? null : a.status === "in_progress" ? "border border-blue-200 bg-blue-50/70" : "border border-teal-200 bg-teal-50/70";
               const doctor = !isDoctor ? doctorsById[a.doctor_id] : null;
               const displayName = isDoctor
                 ? `${a.patient_first_name} ${a.patient_last_name}`.trim()
@@ -748,7 +852,7 @@ export default function Appointments() {
               const displaySuffix = isDoctor && a.patient_age != null ? `, ${a.patient_age}` : "";
               const avatarSrc = isDoctor
                 ? a.patient_profile_picture
-                  ? resolveMediaUrl(a.patient_profile_picture)
+                  ? stableMediaUrl(a.patient_profile_picture)
                   : null
                 : doctor?.profile_picture
                 ? resolveMediaUrl(doctor.profile_picture)
@@ -773,9 +877,14 @@ export default function Appointments() {
               return (
                 <div
                   key={a.id}
-                  className="flex flex-col gap-2.5 rounded-2xl bg-white p-3.5 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:px-4 sm:py-3"
-                  style={{ border: `1px solid ${Colors.cardBorder}` }}
+                  className={`flex flex-col gap-2.5 rounded-2xl p-3.5 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:px-4 sm:py-3 ${todayTone ?? "bg-white"}`}
+                  style={todayTone ? undefined : { border: `1px solid ${Colors.cardBorder}` }}
                 >
+                  {todayRow && (
+                    <div className="w-24 shrink-0 text-sm tabular-nums">
+                      <RowTime row={todayRow} />
+                    </div>
+                  )}
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar name={displayName} src={avatarSrc} online={otherOnline} />
                     <div className="min-w-0">
@@ -791,15 +900,24 @@ export default function Appointments() {
                           {doctor.specialization}
                         </p>
                       )}
+                      {todayDetails && (
+                        <p className="line-clamp-1 text-xs [overflow-wrap:anywhere]" style={{ color: Colors.textMute }} title={todayDetails}>
+                          {todayDetails}
+                        </p>
+                      )}
                       <div className="mt-1 flex flex-wrap items-center gap-3">
-                        <span className="flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
-                          <Calendar size={14} />
-                          {formatShortDate(a.schedule_date)}
-                        </span>
-                        <span className="flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
-                          <Clock size={14} />
-                          {formatTime(a.schedule_time)}
-                        </span>
+                        {!todayRow && (
+                          <>
+                            <span className="flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
+                              <Calendar size={14} />
+                              {formatShortDate(a.schedule_date)}
+                            </span>
+                            <span className="flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
+                              <Clock size={14} />
+                              {formatTime(a.schedule_time)}
+                            </span>
+                          </>
+                        )}
                         <span
                           className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
                           style={{ background: Colors.greenTint, color: Colors.green }}
@@ -807,7 +925,11 @@ export default function Appointments() {
                           <Banknote size={13} />
                           {formatFee(a.consultation_fee, a.currency)}
                         </span>
+                        {todayRow && a.status === "queued" && <RowWaited row={todayRow} />}
                       </div>
+                      {todayRow?.is_next && today.can_call_reason && (
+                        <p className="mt-1 text-xs text-amber-700">{today.can_call_reason}</p>
+                      )}
                     </div>
                   </div>
 
@@ -862,7 +984,34 @@ export default function Appointments() {
                           className="flex flex-wrap items-center gap-2 border-t pt-2.5 sm:justify-end sm:border-t-0 sm:pt-0"
                           style={{ borderColor: Colors.cardBorder }}
                         >
-                          {a.status === "queued" ? (
+                          {a.status === "queued" && isDoctor ? (
+                            // Someone in this doctor's queue: only whoever is next can be called in.
+                            <>
+                              {todayRow?.is_next && (
+                                <button
+                                  type="button"
+                                  onClick={handleCallIn}
+                                  disabled={callingIn || Boolean(today.can_call_reason)}
+                                  className={`${ACTION_BUTTON} ${ACTION_TONES.primary} disabled:cursor-not-allowed disabled:opacity-50`}
+                                >
+                                  {callingIn ? <Loader2 size={14} className="animate-spin" /> : <PhoneCall size={14} />}
+                                  Call in
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemovingId(removingId === a.id ? null : a.id);
+                                  setRemoveReason("");
+                                }}
+                                aria-label={`Remove ${displayName} from the queue`}
+                                className={`${ACTION_BUTTON} ${ACTION_TONES.danger}`}
+                              >
+                                <UserMinus size={14} />
+                                {removingId === a.id ? "Never Mind" : "Remove"}
+                              </button>
+                            </>
+                          ) : a.status === "queued" ? (
                             // A "Consult now" visit waiting to be called in.
                             <Link to={`/queue/${a.id}`} className={`${ACTION_BUTTON} ${ACTION_TONES.primary}`}>
                               <Users size={14} />
@@ -1337,6 +1486,47 @@ export default function Appointments() {
                     </form>
                   )}
 
+                  {removingId === a.id && (
+                    <form
+                      onSubmit={(e) => handleRemoveFromQueue(e, a.id)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm sm:basis-full"
+                    >
+                      <label htmlFor={`remove-reason-${a.id}`} className="block text-xs font-medium text-slate-700">
+                        Reason the patient will see{" "}
+                        <span className="text-red-500" title="Required">
+                          *<span className="sr-only"> (required)</span>
+                        </span>
+                      </label>
+                      <input
+                        id={`remove-reason-${a.id}`}
+                        aria-required="true"
+                        value={removeReason}
+                        onChange={(e) => setRemoveReason(e.target.value.slice(0, 300))}
+                        required
+                        autoFocus
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        placeholder="e.g. Needs an in-person visit"
+                      />
+                      <p className="mt-1 text-[0.6875rem] text-slate-500">The patient is refunded in full automatically.</p>
+                      <div className="mt-3.5 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRemovingId(null)}
+                          className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={removeSaving || !removeReason.trim()}
+                          className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
+                        >
+                          {removeSaving ? "Removing…" : "Remove & Refund"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
                   {isCancelling && (
                     <form
                       onSubmit={(e) => submitCancel(e, a)}
@@ -1395,7 +1585,9 @@ export default function Appointments() {
             })
           ) : (
             <div className="py-12 text-center text-sm" style={{ color: Colors.textMute }}>
-              {view === "upcoming" ? (
+              {isToday ? (
+                "No further appointments due today."
+              ) : view === "upcoming" ? (
                 "No upcoming appointments."
               ) : view === "archive" ? (
                 "No completed consultations in archive."
@@ -1405,9 +1597,8 @@ export default function Appointments() {
             </div>
           )}
         </div>
-        )}
 
-        {view !== "today" && count > pageSize && (
+        {!isToday && count > pageSize && (
           <div className="mt-5 flex items-center justify-between text-sm" style={{ color: Colors.textMute }}>
             <button
               type="button"

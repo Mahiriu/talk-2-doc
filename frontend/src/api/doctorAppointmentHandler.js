@@ -97,13 +97,14 @@ export const getDoctorReviews = async (doctorId, { page = 1, rating } = {}) => {
 // GET a paginated, filterable list of the logged-in doctor's appointments
 // (search by patient name, filter by tab/status). Returns the raw ninja-pagination
 // shape: { items: [...], count: <number> }.
-export const getDoctorAppointments = async ({ search, status, tab, page = 1 } = {}) => {
+export const getDoctorAppointments = async ({ search, status, tab, page = 1, excludeToday } = {}) => {
   try {
     const { data } = await api.get("/appointments/", {
       params: {
         search: search || undefined,
         status: status || undefined,
         tab: tab || undefined,
+        exclude_today: excludeToday || undefined,
         page,
       },
     });
