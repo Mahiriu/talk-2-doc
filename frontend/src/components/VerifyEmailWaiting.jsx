@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2, MailCheck } from "lucide-react";
 
-import { resendVerification, extractError } from "../api/authService";
+import { cancelRegistration, resendVerification, extractError } from "../api/authService";
 import { useEmailVerificationWatcher } from "../hooks/useEmailVerificationWatcher";
 
 const RESEND_COOLDOWN_S = 30;
@@ -10,9 +10,15 @@ const RESEND_COOLDOWN_S = 30;
 // The "check your email" window shown after registering. Closes on its own
 // (onVerified) as soon as the account is verified — on this device or any
 // other — and lets the user check right away, get a new link, or see that
-// the link expired, instead of spinning until they reload the page.
-export default function VerifyEmailWaiting({ email, sentAt, accent = "#14b8a6", onVerified, onResent }) {
-  const { expired, sessionLost, checkNow } = useEmailVerificationWatcher({ active: true, sentAt, onVerified });
+// the link expired, instead of spinning until they reload the page. If the
+// details were wrong, it can also undo the registration (onCancelled) so they
+// can be corrected and submitted again.
+export default function VerifyEmailWaiting({ email, sentAt, accent = "#14b8a6", onVerified, onResent, onCancelled }) {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  // No checks while the account is being deleted: one landing just after it's
+  // gone would read as "account deleted" and send the page to log in.
+  const { expired, sessionLost, checkNow } = useEmailVerificationWatcher({ active: !cancelling, sentAt, onVerified });
   const [checking, setChecking] = useState(false);
   const [notYet, setNotYet] = useState(false);
   const [resending, setResending] = useState(false);
@@ -48,6 +54,53 @@ export default function VerifyEmailWaiting({ email, sentAt, accent = "#14b8a6", 
       setResending(false);
     }
   };
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    setNote("");
+    try {
+      await cancelRegistration();
+      onCancelled?.();
+    } catch (err) {
+      setCancelling(false);
+      setConfirmingCancel(false);
+      // Most likely verified a moment ago; the next check closes the window.
+      setNote(extractError(err));
+    }
+  };
+
+  if (confirmingCancel) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="t2d-verify-cancel-title" className="w-full max-w-xs rounded-2xl bg-white p-6 text-center shadow-xl sm:max-w-sm sm:p-8">
+          <h2 id="t2d-verify-cancel-title" className="text-base font-bold text-gray-900 sm:text-lg">Go back and edit?</h2>
+          <p className="mt-1.5 text-sm text-gray-500">
+            We&apos;ll cancel this registration for <span className="font-medium text-gray-700">{email}</span> and take
+            you back to the form to fix your details and register again. Any link we already sent will stop working.
+          </p>
+          <div className="mt-5 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={cancelling}
+              className="rounded-lg px-6 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-60"
+              style={{ backgroundColor: accent }}
+            >
+              {cancelling ? "Cancelling…" : "Yes, go back and edit"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingCancel(false)}
+              disabled={cancelling}
+              className="rounded-lg border border-gray-200 px-6 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-50"
+            >
+              Keep waiting
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4">
@@ -111,6 +164,15 @@ export default function VerifyEmailWaiting({ email, sentAt, accent = "#14b8a6", 
           >
             {resending ? "Sending…" : cooldown > 0 ? `Resend email (${cooldown}s)` : "Resend email"}
           </button>
+          {!sessionLost && (
+            <button
+              type="button"
+              onClick={() => setConfirmingCancel(true)}
+              className="mt-1 text-sm font-medium text-gray-500 underline transition hover:text-gray-700"
+            >
+              Wrong details? Go back and edit
+            </button>
+          )}
         </div>
       </div>
     </div>

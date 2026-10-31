@@ -323,6 +323,14 @@ export async function resendVerification(email) {
   return res.data;
 }
 
+// Backs out of a registration that isn't verified yet (e.g. a mistyped email):
+// the account is deleted on the server, so its session ends here too.
+export async function cancelRegistration() {
+  const res = await api.post("/accounts/register/cancel");
+  clearTokens();
+  return res.data;
+}
+
 // Register a patient. Note the patient form uses DoB (capital) for the date.
 export async function registerPatient(form, frontFile, backFile) {
   const body = new FormData();

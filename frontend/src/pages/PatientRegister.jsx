@@ -320,6 +320,15 @@ export default function PatientRegister() {
         });
     };
 
+    // The account is gone, so the next submit has to create it again. Back on
+    // the first step, which also re-prompts for guardian ID photos lost to a reload.
+    const handleRegistrationCancelled = () => {
+        clearPendingVerification();
+        setPendingVerification(null);
+        setRegistered(false);
+        go(1, "prev");
+    };
+
     // Unlike email/password registration, a Google sign-up already comes with
     // a verified identity, so the patient lands straight on their dashboard
     // instead of being sent back to log in.
@@ -625,6 +634,7 @@ export default function PatientRegister() {
           accent={accent}
           onVerified={handleVerified}
           onResent={() => setPendingVerification(savePendingVerification(pendingVerification.email))}
+          onCancelled={handleRegistrationCancelled}
         />
       )}
 

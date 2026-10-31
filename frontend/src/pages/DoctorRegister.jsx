@@ -816,6 +816,14 @@ export default function DoctorRegister() {
     setStatusModal({ status: "success", title: "Account Verified!", message: "You can now log in." });
   };
 
+  // The account is gone, so the next submit creates it again. Back on the first
+  // step: moving forward from there re-prompts for license photos lost to a reload.
+  const handleRegistrationCancelled = () => {
+    clearPendingVerification();
+    setPendingVerification(null);
+    goTo(1);
+  };
+
   // The component handles validation + UI state. The network call and field
   // mapping live in registerDoctor() inside the service.
   const handleRegister = async () => {
@@ -906,6 +914,7 @@ export default function DoctorRegister() {
           accent={TEAL}
           onVerified={handleVerified}
           onResent={() => setPendingVerification(savePendingVerification(pendingVerification.email))}
+          onCancelled={handleRegistrationCancelled}
         />
       )}
     </div>

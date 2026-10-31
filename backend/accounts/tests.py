@@ -1,14 +1,19 @@
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
-from accounts.models import User
+from accounts.models import Doctor, User
+from appointments.models import Appointment
 from core.models import ActivityLog
+from notifications.models import Notification
 import json
+import os
+import shutil
+import tempfile
 from unittest.mock import MagicMock, patch
 
 import requests
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from doctors.testing import license_photo
 
@@ -1071,6 +1076,136 @@ class SignInFixesTests(TestCase):
         token.set_exp(lifetime=-timedelta(seconds=1))
         resp = self._post("/api/token/refresh", {"refresh": str(token)})
         self.assertEqual(resp.status_code, 401)
+
+
+class CancelRegistrationTests(TestCase):
+    def setUp(self):
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(
+            MEDIA_ROOT=media,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        )
+        override.enable()
+        self.addCleanup(override.disable)
+        self.media = media
+
+    def _register_patient(self, email="typo@example.com"):
+        resp = self.client.post(
+            "/api/accounts/register/patient",
+            data={
+                "email": email,
+                "password": "Password123!",
+                "first_name": "Jane",
+                "last_name": "Doe",
+                "date_of_birth": "1990-01-01",
+                "phone": "09123456789",
+            },
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()
+
+    def _register_doctor(self, email="typo.doc@example.com"):
+        resp = self.client.post(
+            "/api/accounts/register/doctor",
+            data={
+                "email": email,
+                "password": "Password123!",
+                "first_name": "John",
+                "last_name": "Doe",
+                "date_of_birth": "1980-01-01",
+                "phone": "09123456789",
+                "practice_location": "NCR",
+                "license_number": "1234567",
+                "registration_number": "1234567",
+                "registration_date": "2020-01-01",
+                "expiry_date": "2027-01-01",
+                "license_front": license_photo("front.jpg"),
+                "license_back": license_photo("back.jpg"),
+            },
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()
+
+    def _cancel(self, access):
+        return self.client.post("/api/accounts/register/cancel", HTTP_AUTHORIZATION=f"Bearer {access}")
+
+    def _stored_files(self):
+        return [name for _, _, names in os.walk(self.media) for name in names]
+
+    def test_patient_can_cancel_and_register_again_with_the_same_email(self):
+        session = self._register_patient()
+        self.assertEqual(self._cancel(session["access"]).status_code, 200)
+        self.assertFalse(User.objects.filter(email="typo@example.com").exists())
+        self._register_patient()
+
+    def test_doctor_cancel_removes_files_and_staff_notification_and_frees_the_license(self):
+        staff = User.objects.create_user(username="st", email="st@test.com", password="x", role=User.Role.STAFF)
+        session = self._register_doctor()
+        self.assertEqual(len(self._stored_files()), 2)
+        self.assertEqual(Notification.objects.filter(recipient=staff).count(), 1)
+
+        self.assertEqual(self._cancel(session["access"]).status_code, 200)
+
+        self.assertEqual(self._stored_files(), [])
+        self.assertEqual(Notification.objects.filter(recipient=staff).count(), 0)
+        self._register_doctor(email="fixed.doc@example.com")
+
+    def test_the_link_already_emailed_stops_working(self):
+        from accounts.api import _generate_verification_token
+
+        session = self._register_patient()
+        token = _generate_verification_token(User.objects.get(email="typo@example.com"))
+        self._cancel(session["access"])
+        resp = self.client.post(
+            "/api/accounts/verify-email",
+            data=json.dumps({"token": token}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_the_session_stops_working(self):
+        session = self._register_patient()
+        self._cancel(session["access"])
+        resp = self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {session['access']}")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_verified_account_is_kept(self):
+        session = self._register_patient()
+        User.objects.filter(email="typo@example.com").update(is_verified=True)
+        self.assertEqual(self._cancel(session["access"]).status_code, 409)
+        self.assertTrue(User.objects.filter(email="typo@example.com").exists())
+
+    def test_suspended_account_is_kept(self):
+        session = self._register_patient()
+        User.objects.filter(email="typo@example.com").update(is_suspended=True)
+        self.assertEqual(self._cancel(session["access"]).status_code, 401)
+        self.assertTrue(User.objects.filter(email="typo@example.com").exists())
+
+    def test_staff_account_is_kept(self):
+        staff = User.objects.create_user(username="st", email="st@test.com", password="x", role=User.Role.STAFF)
+        self.assertEqual(self._cancel(RefreshToken.for_user(staff).access_token).status_code, 409)
+        self.assertTrue(User.objects.filter(pk=staff.pk).exists())
+
+    def test_account_with_an_appointment_is_kept(self):
+        session = self._register_patient()
+        patient_user = User.objects.get(email="typo@example.com")
+        doctor_user = User.objects.create_user(username="dr", email="dr@test.com", password="x", role=User.Role.DOCTOR)
+        Appointment.objects.create(
+            doctor=Doctor.objects.create(user=doctor_user),
+            patient=patient_user.patient_profile,
+            consultation_type="general",
+            schedule_date=timezone.now().date(),
+            schedule_time=timezone.now().time(),
+        )
+        self.assertEqual(self._cancel(session["access"]).status_code, 409)
+        self.assertTrue(User.objects.filter(pk=patient_user.pk).exists())
+
+    def test_needs_a_login(self):
+        self.assertEqual(self.client.post("/api/accounts/register/cancel").status_code, 401)
 
 
 class LogoutAuditTests(TestCase):

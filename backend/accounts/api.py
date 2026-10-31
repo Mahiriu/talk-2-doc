@@ -828,6 +828,60 @@ def resend_verification(request, data: ResendVerificationSchema):
     return {"detail": "Verification email sent. Please check your inbox."}
 
 
+def _registration_uploads(user):
+    """The stored files of an account that's about to be deleted, as (storage,
+    name) pairs. Deleting a row leaves its files behind, and these are IDs."""
+    files = [user.profile_picture]
+    patient = getattr(user, "patient_profile", None)
+    if patient:
+        files += [patient.id_front, patient.id_back]
+        consent = getattr(patient, "parental_consent", None)
+        if consent:
+            files += [consent.id_image_front, consent.id_image_back]
+    doctor = getattr(user, "doctor_profile", None)
+    if doctor:
+        for license in doctor.licenses.all():
+            files += [license.license_image, license.license_image_back]
+        files += [document.file for document in doctor.verification_documents.all()]
+    return [(file.storage, file.name) for file in files if file]
+
+
+# Backs out of a registration whose email was never verified (a mistyped
+# address can't be fixed any other way: login needs a verified account, and
+# the address stays taken), so the person can correct it and register again.
+# Not for a verified account, which goes through account deletion instead.
+@router.post("/register/cancel", auth=JWTAuth())
+def cancel_registration(request):
+    with transaction.atomic():
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        has_appointments = Appointment.objects.filter(Q(patient__user=user) | Q(doctor__user=user)).exists()
+        if (
+            user.is_verified
+            or user.role not in (User.Role.PATIENT, User.Role.DOCTOR)
+            or has_appointments
+        ):
+            raise HttpError(409, "This registration can no longer be cancelled.")
+
+        uploads = _registration_uploads(user)
+        doctor = getattr(user, "doctor_profile", None)
+        if doctor:
+            # Staff were told about this doctor; the link would now lead nowhere.
+            Notification.objects.filter(
+                notification_type=Notification.NotificationType.VERIFICATION_SUBMITTED,
+                link=f"/admin-verifications/{doctor.id}",
+            ).delete()
+        user_id = user.id
+        user.delete()
+
+    for storage, name in uploads:
+        try:
+            storage.delete(name)
+        except Exception:
+            logger.exception("Failed to delete upload of cancelled registration %s", user_id)
+    logger.info("Registration %s cancelled before email verification", user_id)
+    return {"detail": "Registration cancelled."}
+
+
 # staff/admin dashboard — every figure here is a real query; anything the
 # app has no real data for (deletion history, infra monitoring, per-channel
 # consultation breakdown) is either genuinely empty/honest or left out
