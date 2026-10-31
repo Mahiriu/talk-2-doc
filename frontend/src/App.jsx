@@ -185,6 +185,7 @@ function activeNavKey(pathname) {
     if (pathname === "/appointments" || pathname.startsWith("/appointments/") || pathname.startsWith("/queue/")) return "appointments";
     if (pathname.startsWith("/consult-now/")) return "dashboard";
     if (pathname === "/notifications") return "alerts";
+    if (pathname === "/my-prescriptions") return "prescriptions";
     if (pathname === "/settings") return "settings";
     if (pathname === "/patient-records" || pathname.startsWith("/emr/")) return "records";
     if (["/doctor-profile", "/doctor-schedule", "/patient-profile"].includes(pathname)) return "profile";

@@ -1,3 +1,6 @@
+import os
+import uuid
+
 from django.db import models
 from accounts.models import Doctor, Patient, User
 from appointments.models import Appointment
@@ -143,6 +146,31 @@ class Prescription(VoidableItem):
 
     def __str__(self):
         return f"{self.medication_name} ({self.dosage}) - EMR# {self.emr_id}"
+
+
+def prescription_file_path(instance, filename):
+    """Stored under a random name (the original is kept in file_name), so a
+    file's address can't be guessed from what it was called."""
+    ext = os.path.splitext(filename)[1].lower()[:10]
+    return f"prescription_files/{instance.emr_id}/{uuid.uuid4().hex}{ext}"
+
+
+class PrescriptionFile(VoidableItem):
+    """A prescription the doctor uploaded as a picture or a document (a photo
+    of a handwritten slip, say), alongside any typed ones."""
+
+    emr = models.ForeignKey(Emr, on_delete=models.CASCADE, related_name="prescription_files")
+    file = models.FileField(upload_to=prescription_file_path)
+    file_name = models.CharField(max_length=255)
+    file_type = models.CharField(max_length=100)
+    file_size = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(VoidableItem.Meta):
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.file_name} - EMR# {self.emr_id}"
 
 
 class LabRequest(VoidableItem):

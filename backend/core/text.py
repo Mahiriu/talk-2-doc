@@ -16,6 +16,18 @@ def _title_case_word(word):
     return _LETTERS.sub(lambda match: match.group().capitalize(), lowered)
 
 
+def mask_phone(phone):
+    """Keeps the first two and last four digits of a phone number and hides
+    the rest: "09876543210" -> "09•••••3210". Short or empty values are
+    hidden completely."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if not digits:
+        return ""
+    if len(digits) < 7:
+        return "•" * len(digits)
+    return f"{digits[:2]}{'•' * (len(digits) - 6)}{digits[-4:]}"
+
+
 def title_case_name(value):
     """A person's name in title case: "mike c." and "MIKE C." become "Mike C."."""
     if not value:

@@ -28,7 +28,8 @@ import { useRoleGuard } from "../hooks/useRoleGuard";
 import { resolveMediaUrl } from "../api/axios";
 import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
-import { listMyEmr, listPrescriptions, listMyLabRequests, listMyReferrals } from "../api/emrHandler";
+import { listMyEmr, listPrescriptions, listPrescriptionFiles, listMyLabRequests, listMyReferrals } from "../api/emrHandler";
+import PrescriptionFileRow from "../components/PrescriptionFileRow";
 import { getRecordsUnread, markRecordsRead, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import {
   getMyPatientProfile,
@@ -203,7 +204,7 @@ function ListPanel({ title, search, onSearch, isEmpty, children }) {
           />
         </div>
       </div>
-      <div className={isEmpty ? "" : "divide-y"} style={{ borderColor: Colors.cardBorder }}>
+      <div className={isEmpty ? "" : "divide-y divide-slate-100"}>
         {children}
       </div>
       {isEmpty && <div className="h-14 border-t" style={{ borderColor: Colors.cardBorder }} />}
@@ -306,6 +307,12 @@ function DoctorRow({ doctor, info }) {
 // doctor prescribed at that visit together, with one PDF for all of them.
 function PrescriptionVisitCard({ visit, onDownload, downloading = false, highlighted = false }) {
   const count = visit.medicines.length;
+  // The PDF is written from the typed medicines; an uploaded file is its own copy.
+  const canDownload = onDownload && count > 0;
+  const summary = [
+    count > 0 && `${count} ${count === 1 ? "medicine" : "medicines"}`,
+    visit.files.length > 0 && `${visit.files.length} uploaded ${visit.files.length === 1 ? "file" : "files"}`,
+  ].filter(Boolean).join(" · ");
   const downloadButton = (full) => (
     <button
       type="button"
@@ -330,16 +337,17 @@ function PrescriptionVisitCard({ visit, onDownload, downloading = false, highlig
           </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-              {count} {count === 1 ? "medicine" : "medicines"}
+              {summary}
             </p>
             <p className="text-xs" style={{ color: Colors.textMute }}>
               Consultation on {visit.dateLabel}
             </p>
           </div>
         </div>
-        {onDownload && downloadButton(false)}
+        {canDownload && downloadButton(false)}
       </div>
 
+      {count > 0 && (
       <ol className="divide-y overflow-hidden rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
         {visit.medicines.map((rx, i) => (
           <li key={rx.id} className="flex gap-3 px-3.5 py-2.5" style={{ borderColor: Colors.cardBorder }}>
@@ -358,13 +366,24 @@ function PrescriptionVisitCard({ visit, onDownload, downloading = false, highlig
           </li>
         ))}
       </ol>
+      )}
+
+      {visit.files.length > 0 && (
+        <ul className="divide-y overflow-hidden rounded-xl border" style={{ borderColor: Colors.cardBorder }}>
+          {visit.files.map((file) => (
+            <li key={file.id} className="px-3.5 py-2.5" style={{ borderColor: Colors.cardBorder }}>
+              <PrescriptionFileRow file={file} />
+            </li>
+          ))}
+        </ul>
+      )}
 
       {visit.doctorName && (
         <p className="text-xs font-medium" style={{ color: Colors.blue }}>
           From: {visit.doctorName}
         </p>
       )}
-      {onDownload && (
+      {canDownload && (
         <div className="border-t pt-2.5 sm:hidden" style={{ borderColor: Colors.cardBorder }}>
           {downloadButton(true)}
         </div>
@@ -940,6 +959,7 @@ export default function PatientProfile() {
   const [loadingEmr, setLoadingEmr] = useState(true);
 
   const [prescriptions, setPrescriptions] = useState([]);
+  const [prescriptionFiles, setPrescriptionFiles] = useState([]);
   const [loadingPrescriptions, setLoadingPrescriptions] = useState(true);
   const [labRequests, setLabRequests] = useState([]);
   const [loadingLabs, setLoadingLabs] = useState(true);
@@ -1041,12 +1061,16 @@ export default function PatientProfile() {
   useEffect(() => {
     if (!emrList.length) return;
     let active = true;
-    Promise.all(emrList.map((e) => listPrescriptions(e.id).catch(() => [])))
-      .then((lists) => {
+    Promise.all([
+      Promise.all(emrList.map((e) => listPrescriptions(e.id).catch(() => []))),
+      Promise.all(emrList.map((e) => listPrescriptionFiles(e.id).catch(() => []))),
+    ])
+      .then(([lists, fileLists]) => {
         if (!active) return;
         const flat = lists.flat();
         flat.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
         setPrescriptions(flat);
+        setPrescriptionFiles(fileLists.flat());
       })
       .finally(() => {
         if (active) setLoadingPrescriptions(false);
@@ -1160,30 +1184,34 @@ export default function PatientProfile() {
   // the doctor added them.
   const prescriptionVisits = useMemo(() => {
     const byEmr = new Map();
-    prescriptions.forEach((p) => {
-      if (!byEmr.has(p.emr_id)) byEmr.set(p.emr_id, []);
-      byEmr.get(p.emr_id).push(p);
-    });
+    const visitOf = (emrId) => {
+      if (!byEmr.has(emrId)) byEmr.set(emrId, { list: [], files: [] });
+      return byEmr.get(emrId);
+    };
+    prescriptions.forEach((p) => visitOf(p.emr_id).list.push(p));
+    prescriptionFiles.forEach((f) => visitOf(f.emr_id).files.push(f));
     return [...byEmr.entries()]
-      .map(([emrId, list]) => {
+      .map(([emrId, { list, files }]) => {
         const emr = emrList.find((e) => e.id === emrId) || {};
         const medicines = [...list].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-        const when = emr.visit_date ? new Date(`${emr.visit_date}T00:00:00`) : new Date(medicines[0].created_at);
+        const first = medicines[0] || files[0];
+        const when = emr.visit_date ? new Date(`${emr.visit_date}T00:00:00`) : new Date(first.created_at);
         return {
           emrId,
           emr,
           medicines,
-          doctorName: medicines[0].doctor_name || emr.doctor_name || "",
+          files,
+          doctorName: first.doctor_name || emr.doctor_name || "",
           when,
           dateLabel: when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
         };
       })
       .sort((a, b) => b.when - a.when);
-  }, [prescriptions, emrList]);
+  }, [prescriptions, prescriptionFiles, emrList]);
   const filteredVisits = prescriptionVisits.filter(
     (v) =>
       !q ||
-      [v.doctorName, v.emr.diagnosis, ...v.medicines.map((p) => `${p.medication_name} ${p.dosage} ${p.instructions}`)]
+      [v.doctorName, v.emr.diagnosis, ...v.medicines.map((p) => `${p.medication_name} ${p.dosage} ${p.instructions}`), ...v.files.map((f) => f.file_name)]
         .join(" ")
         .toLowerCase()
         .includes(q)

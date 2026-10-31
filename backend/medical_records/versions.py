@@ -44,7 +44,12 @@ FIELD_LABELS = {
     "social_history": "Social history",
 }
 
-ITEM_LABELS = {"prescriptions": "Prescription", "lab_requests": "Lab request", "referrals": "Referral"}
+ITEM_LABELS = {
+    "prescriptions": "Prescription",
+    "prescription_files": "Uploaded prescription",
+    "lab_requests": "Lab request",
+    "referrals": "Referral",
+}
 
 # Health-history fields an EMR shares with PatientHealthHistory.
 HISTORY_FIELDS = [
@@ -63,6 +68,10 @@ def _item_entries(emr):
          "voided": bool(p.voided_at)}
         for p in emr.prescriptions.order_by("id")
     ]
+    files = [
+        {"id": f.id, "label": f.file_name, "voided": bool(f.voided_at)}
+        for f in emr.prescription_files.order_by("id")
+    ]
     labs = [
         {"id": lr.id, "label": f"{lr.reference}: " + ", ".join(test_labels(lr.tests) + ([lr.other_tests] if lr.other_tests else [])),
          "voided": bool(lr.voided_at)}
@@ -72,7 +81,7 @@ def _item_entries(emr):
         {"id": r.id, "label": f"{r.reference}: {r.receiving_facility}", "voided": bool(r.voided_at)}
         for r in emr.referrals.order_by("id")
     ]
-    return {"prescriptions": rx, "lab_requests": labs, "referrals": refs}
+    return {"prescriptions": rx, "prescription_files": files, "lab_requests": labs, "referrals": refs}
 
 
 def snapshot(emr):

@@ -18,6 +18,9 @@ import {
   voidRecordItem,
   listHealthHistoryChanges,
   listPrescriptions,
+  listPrescriptionFiles,
+  uploadPrescriptionFile,
+  deletePrescriptionFile,
   addPrescription,
   deletePrescription,
   getPatientHealthHistory,
@@ -30,6 +33,7 @@ import {
 } from "../api/emrHandler";
 import { resolveMediaUrl } from "../api/axios";
 import DatePicker from "../components/DatePicker";
+import PrescriptionFileRow from "../components/PrescriptionFileRow";
 import LabRequestModal from "../components/LabRequestModal";
 import ReferralModal from "../components/ReferralModal";
 import { hasAiScribeContent } from "../utils/aiScribe";
@@ -570,6 +574,10 @@ export default function EmrForm() {
   const [historyChanges, setHistoryChanges] = useState([]);
 
   const [prescriptions, setPrescriptions] = useState([]);
+  const [prescriptionFiles, setPrescriptionFiles] = useState([]);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const fileInputRef = useRef(null);
   const [addingPrescription, setAddingPrescription] = useState(false);
   // Prescription templates (the Prescriptions page): pick one to add, or save
   // this record's prescriptions as a new one.
@@ -617,15 +625,17 @@ export default function EmrForm() {
     setLoadError("");
     try {
       if (standalone) {
-        const [data, rx, healthHistory, labs, refs] = await Promise.all([
+        const [data, rx, files, healthHistory, labs, refs] = await Promise.all([
           getEmr(emrId),
           listPrescriptions(emrId).catch(() => []),
+          listPrescriptionFiles(emrId).catch(() => []),
           getPatientHealthHistory({ patientId: emrId ? undefined : undefined }).catch(() => null),
           listLabRequests(emrId).catch(() => []),
           listReferrals(emrId).catch(() => []),
         ]);
         setEmr(data);
         setPrescriptions(rx);
+        setPrescriptionFiles(files);
         setLabRequests(labs);
         setReferrals(refs);
         const loadedForm = formToEmr(data);
@@ -646,14 +656,16 @@ export default function EmrForm() {
       }).catch(() => null);
 
       if (appt.has_emr && appt.emr_id) {
-        const [data, rx, labs, refs] = await Promise.all([
+        const [data, rx, files, labs, refs] = await Promise.all([
           getEmr(appt.emr_id),
           listPrescriptions(appt.emr_id).catch(() => []),
+          listPrescriptionFiles(appt.emr_id).catch(() => []),
           listLabRequests(appt.emr_id).catch(() => []),
           listReferrals(appt.emr_id).catch(() => []),
         ]);
         setEmr(data);
         setPrescriptions(rx);
+        setPrescriptionFiles(files);
         setLabRequests(labs);
         setReferrals(refs);
         const loadedForm = formToEmr(data);
@@ -850,6 +862,7 @@ export default function EmrForm() {
 
   const VOID_SETTERS = {
     prescriptions: (fn) => setPrescriptions(fn),
+    "prescription-files": (fn) => setPrescriptionFiles(fn),
     "lab-requests": (fn) => setLabRequests(fn),
     referrals: (fn) => setReferrals(fn),
   };
@@ -938,6 +951,40 @@ export default function EmrForm() {
     }
   };
 
+  // One at a time, so a file the server refuses says which one it was and the
+  // ones before it are kept.
+  const handleUploadFiles = async (e) => {
+    const chosen = [...e.target.files];
+    e.target.value = ""; // choosing the same file again still fires this
+    if (!chosen.length || !emr) return;
+    setUploadingFile(true);
+    setFileError("");
+    try {
+      for (const file of chosen) {
+        try {
+          const created = await uploadPrescriptionFile(emr.id, file);
+          setPrescriptionFiles((list) => [created, ...list]);
+        } catch (err) {
+          setFileError(`${file.name}: ${err.message}`);
+          break;
+        }
+      }
+      refreshRecordMeta();
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const handleDeletePrescriptionFile = async (id) => {
+    setFileError("");
+    try {
+      await deletePrescriptionFile(id);
+      setPrescriptionFiles((list) => list.filter((f) => f.id !== id));
+    } catch (err) {
+      setFileError(err.message);
+    }
+  };
+
   const handleDeletePrescription = async (id) => {
     try {
       await deletePrescription(id);
@@ -997,7 +1044,10 @@ export default function EmrForm() {
   // at sign time, since prescriptions can't be added until the draft exists.
   const missingForSign = [];
   if (!form.diagnosis.trim()) missingForSign.push("a diagnosis");
-  if (!prescriptions.some((rx) => !rx.voided_at)) missingForSign.push("at least one prescription");
+  // Typed or uploaded: a photo of a handwritten slip is a prescription too.
+  if (!prescriptions.some((rx) => !rx.voided_at) && !prescriptionFiles.some((f) => !f.voided_at)) {
+    missingForSign.push("at least one prescription");
+  }
   const canSign = !!emr && missingForSign.length === 0;
 
   return (
@@ -1250,10 +1300,28 @@ export default function EmrForm() {
                       </li>
                     ))}
                   </ul>
-                ) : (
+                ) : !prescriptionFiles.length ? (
                   <p className="mb-3 text-xs" style={{ color: Colors.textMute }}>
-                    No prescriptions added yet. At least one is required before signing.
+                    No prescriptions added yet. Type one or upload a picture or file. At least one is required before signing.
                   </p>
+                ) : null}
+
+                {prescriptionFiles.length > 0 && (
+                  <ul className="mb-3 space-y-2">
+                    {prescriptionFiles.map((f) => (
+                      <li key={f.id} className="rounded-xl p-3" style={{ background: Colors.page, border: `1px solid ${Colors.cardBorder}` }}>
+                        <PrescriptionFileRow file={f}>
+                          <ItemAction
+                            item={f}
+                            signed={isSigned}
+                            label="uploaded prescription"
+                            onRemove={() => handleDeletePrescriptionFile(f.id)}
+                            onVoid={() => setVoidTarget({ kind: "prescription-files", id: f.id, noun: "prescription file", label: f.file_name })}
+                          />
+                        </PrescriptionFileRow>
+                      </li>
+                    ))}
+                  </ul>
                 )}
 
                 {addingPrescription ? (
@@ -1338,6 +1406,25 @@ export default function EmrForm() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingFile}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-60"
+                      style={{ color: Colors.green }}
+                    >
+                      {uploadingFile ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                      {uploadingFile ? "Uploading…" : "Upload Picture or File"}
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.pdf,.doc,.docx"
+                      onChange={handleUploadFiles}
+                      className="hidden"
+                      aria-label="Upload a prescription picture or file"
+                    />
+                    <button
+                      type="button"
                       onClick={() => {
                         setTemplateNote("");
                         setTemplatePickerOpen(true);
@@ -1359,6 +1446,9 @@ export default function EmrForm() {
                       </button>
                     )}
                   </div>
+                )}
+                {fileError && (
+                  <p className="mt-2 text-xs" role="alert" style={{ color: Colors.danger }}>{fileError}</p>
                 )}
                 {templateNote && (
                   <p className="mt-2 text-xs font-medium" role="status" style={{ color: Colors.green }}>

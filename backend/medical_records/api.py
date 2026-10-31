@@ -14,9 +14,10 @@ from core.models import ActivityLog
 from core.services import log_activity
 from core.text import title_case_name
 from .models import (
-    Emr, EmrRevision, Prescription, PatientHealthHistory, PatientHealthHistoryChange, LabRequest, Referral,
+    Emr, EmrRevision, Prescription, PrescriptionFile, PatientHealthHistory, PatientHealthHistoryChange, LabRequest, Referral,
     PrescriptionTemplate, PrescriptionTemplateItem,
 )
+from .prescription_files import checked_file_type
 from .prescription_options import TemplateError, as_prescription, clean_items, clean_template, clean_text
 from .lab_tests import LAB_TESTS
 from .review_of_systems import clean_ros_checklist
@@ -25,7 +26,7 @@ from .schemas import (
     EmrCreateSchema, EmrUpdateSchema, EmrOutSchema, EmrAmendmentSchema, EmrRevisionOutSchema,
     VoidItemSchema, HealthHistoryChangeOutSchema,
     PrescriptionTemplateInSchema, PrescriptionTemplateOutSchema, TemplateFavoriteSchema, ApplyTemplateSchema,
-    PrescriptionCreateSchema, PrescriptionOutSchema,
+    PrescriptionCreateSchema, PrescriptionOutSchema, PrescriptionFileOutSchema,
     LabRequestCreateSchema, LabRequestOutSchema,
     ReferralCreateSchema, ReferralOutSchema,
     PatientListOutSchema, PatientDetailOutSchema,
@@ -523,6 +524,7 @@ def export_emr(request, id: int):
         "doctor_specialization": (doctor.specialization or "").split(",")[0].strip(),
         "doctor_facility": emr.facility or doctor.hospital_name or "Talk2Doc teleconsultation",
         "prescriptions": emr.prescriptions.select_related("emr__doctor__user").order_by("created_at", "id"),
+        "prescription_files": emr.prescription_files.select_related("emr__doctor__user").order_by("created_at", "id"),
         "lab_requests": emr.lab_requests.select_related(*_LAB_REQUEST_RELATED).order_by("created_at", "id"),
         "referrals": emr.referrals.select_related(*_REFERRAL_RELATED).order_by("created_at", "id"),
         "revisions": emr.revisions.filter(kind__in=[EmrRevision.Kind.AMENDED, EmrRevision.Kind.VOIDED]),
@@ -698,6 +700,64 @@ def delete_prescription(request, id: int):
     prescription.delete()
     _version_for_item_change(request, emr, f"Removed prescription {label}")
     return {"success": True}
+
+
+# Prescriptions uploaded as a picture or a document
+@router.post("/emr/{emr_id}/prescription-files", response=PrescriptionFileOutSchema)
+def upload_prescription_file(request, emr_id: int, file: UploadedFile = File(...)):
+    doctor = _require_doctor(request)
+    emr = Emr.objects.filter(id=emr_id, doctor=doctor).select_related("doctor__user", "patient__user").first()
+    if emr is None:
+        raise HttpError(404, "EMR not found")
+
+    file_type = checked_file_type(file)
+    name = (file.name or "prescription").strip()[-255:]
+    uploaded = PrescriptionFile(emr=emr, file_name=name, file_type=file_type, file_size=file.size)
+    uploaded.file.save(name, file, save=False)
+    uploaded.save()
+
+    doctor_label = f"Dr. {request.user.first_name} {request.user.last_name}".strip()
+    notify(
+        recipient=emr.patient.user,
+        notification_type=Notification.NotificationType.MEDICAL_RECORD_UPDATED,
+        title="New prescription added",
+        body=f"{doctor_label} uploaded a prescription for you.",
+        link=f"/patient-profile?tab=prescription&visit={emr.id}",
+    )
+    log_activity(
+        request.user,
+        ActivityLog.Action.UPLOADED_PRESCRIPTION_RESULT,
+        f"Uploaded prescription file {name}"[:255],
+    )
+    _version_for_item_change(request, emr, f"Uploaded prescription: {name}")
+    return uploaded
+
+
+@router.get("/emr/{emr_id}/prescription-files", response=list[PrescriptionFileOutSchema])
+def list_prescription_files(request, emr_id: int):
+    emr = _get_accessible_emr(request, emr_id)
+    return _hide_voided_from_patients(request, emr.prescription_files.select_related("emr__doctor__user"))
+
+
+@router.delete("/prescription-files/{id}")
+def delete_prescription_file(request, id: int):
+    doctor = _require_doctor(request)
+    uploaded = PrescriptionFile.objects.select_related("emr").filter(id=id, emr__doctor=doctor).first()
+    if uploaded is None:
+        raise HttpError(404, "File not found")
+    emr = uploaded.emr
+    if emr.signed_at:
+        raise HttpError(409, "This record is signed. Void the file instead.")
+    label = uploaded.file_name
+    uploaded.file.delete(save=False)
+    uploaded.delete()
+    _version_for_item_change(request, emr, f"Removed uploaded prescription {label}")
+    return {"success": True}
+
+
+@router.post("/prescription-files/{id}/void", response=PrescriptionFileOutSchema)
+def void_prescription_file(request, id: int, data: VoidItemSchema):
+    return _void_item(request, PrescriptionFile, id, data, "prescription file", ("emr__doctor__user",))
 
 
 @router.post("/prescriptions/{id}/void", response=PrescriptionOutSchema)

@@ -139,6 +139,12 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
 // Rendered instantly from the cached user (no fetch, no loading delay); a
 // network call only happens if/when the user actually saves.
 // --------------------------------------------------------------------------
+// "09876543210" -> "09•••••3210", the same as core.text.mask_phone on the server.
+function maskPhone(phone) {
+  if (phone.length < 7) return "•".repeat(phone.length);
+  return `${phone.slice(0, 2)}${"•".repeat(phone.length - 6)}${phone.slice(-4)}`;
+}
+
 function AccountPanel({ user, role, onSaved, onOpenPassword }) {
   const initial = useMemo(
     () => ({
@@ -152,6 +158,9 @@ function AccountPanel({ user, role, onSaved, onOpenPassword }) {
   );
   const [form, setForm] = useState(initial);
   const [verifyMsg, setVerifyMsg] = useState("");
+  // A doctor's number stays hidden on screen until they click in to change it.
+  const [phoneFocused, setPhoneFocused] = useState(false);
+  const maskingPhone = role === "doctor" && !phoneFocused && Boolean(form.phone);
   const [linkMsg, setLinkMsg] = useState("");
   const [linking, setLinking] = useState(false);
   const [modal, setModal] = useState({ open: false });
@@ -353,7 +362,7 @@ function AccountPanel({ user, role, onSaved, onOpenPassword }) {
         <SettingsRow label="Phone number">
           <div className="relative">
             <Phone size={15} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2" style={{ color: Colors.textMute }} />
-            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={form.phone} inputMode="numeric" onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 11) }))} placeholder="Add a phone number" />
+            <input type="tel" maxLength={11} className={`${pillInput} pl-9`} style={{ borderColor: Colors.cardBorder }} value={maskingPhone ? maskPhone(form.phone) : form.phone} inputMode="numeric" onFocus={() => setPhoneFocused(true)} onBlur={() => setPhoneFocused(false)} onChange={(e) => { if (!maskingPhone) setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 11) })); }} placeholder="Add a phone number" />
           </div>
           {form.phone && (
             <p className="mt-1 text-xs font-medium" style={{ color: Colors.green }}>

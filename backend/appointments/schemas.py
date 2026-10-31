@@ -1,4 +1,4 @@
-from core.text import title_case_name
+from core.text import mask_phone, title_case_name
 from ninja import Field, Schema
 from datetime import date, time, datetime, timedelta
 from decimal import Decimal
@@ -44,18 +44,6 @@ def _is_meet_available(obj):
 
 def _room_expires_at(obj):
     return obj.schedule_date + timedelta(days=ROOM_POST_CONSULT_BUFFER_DAYS)
-
-
-def mask_phone(phone):
-    """Keeps the first two and last four digits of a phone number and hides
-    the rest: "09876543210" -> "09•••••3210". Short or empty values are
-    hidden completely."""
-    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
-    if not digits:
-        return ""
-    if len(digits) < 7:
-        return "•" * len(digits)
-    return f"{digits[:2]}{'•' * (len(digits) - 6)}{digits[-4:]}"
 
 
 def _is_room_available(obj):

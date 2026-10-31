@@ -52,6 +52,35 @@ export const getEmr = async (emrId) => {
 };
 
 // PATCH an EMR (diagnosis / notes / etc. are all optional/partial).
+// A prescription uploaded as a picture or a document (doctor only to add or remove).
+export const listPrescriptionFiles = async (emrId) => {
+  try {
+    const { data } = await api.get(`/medical-records/emr/${emrId}/prescription-files`);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+export const uploadPrescriptionFile = async (emrId, file) => {
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const { data } = await api.post(`/medical-records/emr/${emrId}/prescription-files`, body);
+    return data;
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
+export const deletePrescriptionFile = async (id) => {
+  try {
+    await api.delete(`/medical-records/prescription-files/${id}`);
+  } catch (error) {
+    throw new Error(extractError(error), { cause: error });
+  }
+};
+
 // GET everything the PDF copy of a signed record shows, read fresh (doctor only).
 export const getEmrExport = async (emrId) => {
   try {

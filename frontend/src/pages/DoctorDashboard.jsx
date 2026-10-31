@@ -4,7 +4,6 @@ import {
   AlertCircle,
   Calendar,
   CalendarClock,
-  ClipboardList,
   ChevronRight,
   ClipboardCheck,
   DoorOpen,
@@ -501,13 +500,6 @@ export default function DoctorDashboard() {
             >
               <CalendarClock size={15} />
               My Hours
-            </Link>
-            <Link
-              to="/my-prescriptions"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              <ClipboardList size={15} />
-              Prescriptions
             </Link>
           </div>
         </div>

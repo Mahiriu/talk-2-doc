@@ -1,3 +1,15 @@
+import io
+import shutil
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django.utils import timezone
+from PIL import Image
+
+from medical_records.models import EmrRevision
+from medical_records.versions import record_revision
+from notifications.models import Notification
 import json
 from datetime import date, time
 from django.test import TestCase
@@ -402,7 +414,7 @@ class ReferralTests(TestCase):
         self.assertNotIn("vital_signs", data)
         self.assertNotIn("findings", data)
         self.assertEqual(data["doctor_facility"], "Mexico Community Hospital")
-        self.assertEqual(data["doctor_contact"], "09171234567")
+        self.assertEqual(data["doctor_contact"], "09•••••4567")
         self.assertEqual(data["patient_address"], "San Fernando, Pampanga")
         note = Notification.objects.filter(recipient=self.patient_user).latest("id")
         self.assertEqual(note.title, "Emergency referral")
@@ -957,3 +969,125 @@ class NameFormattingTests(TestCase):
     def test_search_still_finds_them(self):
         rows = self.client.get("/api/medical-records/patients?search=mike", **_auth_header(self.doctor_user)).json()["items"]
         self.assertEqual(len(rows), 1)
+
+
+class PrescriptionFileTests(TestCase):
+    def setUp(self):
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(
+            MEDIA_ROOT=media,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        )
+        override.enable()
+        self.addCleanup(override.disable)
+        self.doctor_user = User.objects.create_user(username="fd", email="fd@test.com", password="x", first_name="Ana", last_name="Cruz", role=User.Role.DOCTOR, phone="09171234567")
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        self.patient_user = User.objects.create_user(username="fp", email="fp@test.com", password="x", first_name="Mike", last_name="C.", role=User.Role.PATIENT)
+        self.patient = Patient.objects.create(user=self.patient_user)
+        self.emr = Emr.objects.create(doctor=self.doctor, patient=self.patient, visit_date=date(2026, 10, 1), diagnosis="Flu")
+
+    def _picture(self, name="slip.jpg"):
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), "white").save(buf, "JPEG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type="image/jpeg")
+
+    def _pdf(self, name="slip.pdf", body=b"%PDF-1.4 test"):
+        return SimpleUploadedFile(name, body, content_type="application/pdf")
+
+    def _upload(self, upload, user=None, emr=None):
+        return self.client.post(
+            f"/api/medical-records/emr/{(emr or self.emr).id}/prescription-files", {"file": upload},
+            **_auth_header(user or self.doctor_user),
+        )
+
+    def _files(self, user=None):
+        return self.client.get(f"/api/medical-records/emr/{self.emr.id}/prescription-files", **_auth_header(user or self.patient_user)).json()
+
+    def test_doctor_uploads_a_picture_and_a_document_and_the_patient_sees_them(self):
+        picture = self._upload(self._picture())
+        self.assertEqual(picture.status_code, 200, picture.content)
+        self.assertTrue(picture.json()["is_image"])
+        document = self._upload(self._pdf())
+        self.assertEqual(document.status_code, 200, document.content)
+        self.assertFalse(document.json()["is_image"])
+        self.assertEqual(document.json()["file_type"], "application/pdf")
+        rows = self._files()
+        self.assertEqual({r["file_name"] for r in rows}, {"slip.jpg", "slip.pdf"})
+        self.assertNotIn("slip", rows[0]["url"])  # stored under a random name
+        n = Notification.objects.filter(recipient=self.patient_user).latest("id")
+        self.assertEqual(n.link, f"/patient-profile?tab=prescription&visit={self.emr.id}")
+
+    def test_refuses_anything_else(self):
+        for upload, message in [
+            (SimpleUploadedFile("x.exe", b"MZ"), "Upload a picture"),
+            (SimpleUploadedFile("page.html", b"<script>"), "Upload a picture"),
+            (SimpleUploadedFile("drawing.svg", b"<svg/>"), "Upload a picture"),
+            (SimpleUploadedFile("fake.jpg", b"not a picture"), "couldn't be opened"),
+            (SimpleUploadedFile("fake.pdf", b"not a pdf"), "couldn't be opened"),
+            (SimpleUploadedFile("big.pdf", b"%PDF-" + b"0" * (15 * 1024 * 1024)), "up to 15 MB"),
+        ]:
+            resp = self._upload(upload)
+            self.assertEqual(resp.status_code, 400, upload.name)
+            self.assertIn(message, resp.json()["detail"], upload.name)
+        self.assertEqual(self._files(), [])
+
+    def test_only_the_records_doctor_can_upload(self):
+        self.assertEqual(self._upload(self._picture(), user=self.patient_user).status_code, 403)
+        other_user = User.objects.create_user(username="fd2", email="fd2@test.com", password="x", role=User.Role.DOCTOR)
+        Doctor.objects.create(user=other_user, verification_status=True)
+        self.assertEqual(self._upload(self._picture(), user=other_user).status_code, 404)
+
+    def test_another_patient_cannot_list_them(self):
+        self._upload(self._picture())
+        other = User.objects.create_user(username="fp2", email="fp2@test.com", password="x", role=User.Role.PATIENT)
+        Patient.objects.create(user=other)
+        resp = self.client.get(f"/api/medical-records/emr/{self.emr.id}/prescription-files", **_auth_header(other))
+        self.assertEqual(resp.status_code, 404)
+
+    def test_on_a_draft_it_can_be_removed_and_on_a_signed_record_only_voided(self):
+        file_id = self._upload(self._picture()).json()["id"]
+        url = f"/api/medical-records/prescription-files/{file_id}"
+        self.assertEqual(self.client.post(f"{url}/void", data=json.dumps({"reason": "x"}), content_type="application/json", **_auth_header(self.doctor_user)).status_code, 400)
+        self.assertEqual(self.client.delete(url, **_auth_header(self.doctor_user)).status_code, 200)
+        self.assertEqual(self._files(), [])
+
+        file_id = self._upload(self._picture()).json()["id"]
+        url = f"/api/medical-records/prescription-files/{file_id}"
+        Emr.objects.filter(id=self.emr.id).update(signed_at=timezone.now())
+        self.assertEqual(self.client.delete(url, **_auth_header(self.doctor_user)).status_code, 409)
+        voided = self.client.post(f"{url}/void", data=json.dumps({"reason": "Wrong patient"}), content_type="application/json", **_auth_header(self.doctor_user))
+        self.assertEqual(voided.status_code, 200, voided.content)
+        self.assertEqual(self._files(), [])  # hidden from the patient...
+        self.assertEqual(self._files(user=self.doctor_user)[0]["void_reason"], "Wrong patient")  # ...kept for the doctor
+
+    def test_uploading_to_a_signed_record_is_an_amendment_in_the_version_history(self):
+        Emr.objects.filter(id=self.emr.id).update(signed_at=timezone.now())
+        self.assertEqual(self._upload(self._picture()).status_code, 200)
+        emr = Emr.objects.get(id=self.emr.id)
+        self.assertIsNotNone(emr.amended_at)
+        history = self.client.get(f"/api/medical-records/emr/{emr.id}/revisions", **_auth_header(self.doctor_user)).json()
+        self.assertEqual(history[0]["reason"], "Uploaded prescription: slip.jpg")
+
+    def test_older_versions_without_files_still_compare(self):
+        record_revision(self.emr, EmrRevision.Kind.EDITED, self.doctor_user)
+        EmrRevision.objects.filter(emr=self.emr).update(snapshot={"items": {"prescriptions": []}})
+        self._upload(self._picture())
+        history = self.client.get(f"/api/medical-records/emr/{self.emr.id}/revisions", **_auth_header(self.doctor_user)).json()
+        self.assertEqual(history[0]["changes"][-1]["label"], "Uploaded prescription added")
+
+    def test_the_export_includes_them(self):
+        self._upload(self._pdf())
+        Emr.objects.filter(id=self.emr.id).update(signed_at=timezone.now())
+        data = self.client.get(f"/api/medical-records/emr/{self.emr.id}/export", **_auth_header(self.doctor_user)).json()
+        self.assertEqual([f["file_name"] for f in data["prescription_files"]], ["slip.pdf"])
+
+    def test_the_doctors_number_is_masked_on_a_referral(self):
+        ref = self.emr.referrals.create(receiving_facility="St. Luke's")
+        data = self.client.get(f"/api/medical-records/emr/{self.emr.id}/referrals", **_auth_header(self.patient_user)).json()
+        self.assertEqual(data[0]["id"], ref.id)
+        self.assertEqual(data[0]["doctor_contact"], "09\u2022\u2022\u2022\u2022\u20224567")
+        self.assertNotIn("09171234567", json.dumps(data))

@@ -299,12 +299,18 @@ export async function downloadMedicalRecordPdf(data) {
   field("Notes", emr.notes);
 
   section("Prescriptions");
-  if (!data.prescriptions.length) emptyNote("No medicines recorded for this visit.");
+  if (!data.prescriptions.length && !data.prescription_files.length) emptyNote("No medicines recorded for this visit.");
   data.prescriptions.forEach((rx, i) => {
     entry(i + 1, joinParts([rx.medication_name, rx.dosage], " "), [
       { label: "Take: ", text: joinParts([rx.frequency, rx.duration && `for ${rx.duration}`], " ") },
       { label: "Instructions: ", text: rx.instructions },
     ], { voidedReason: rx.voided_at ? rx.void_reason || "" : null });
+  });
+
+  data.prescription_files.forEach((file, i) => {
+    entry(data.prescriptions.length + i + 1, file.file_name, [
+      { label: "", text: `Uploaded prescription (${file.is_image ? "picture" : "document"}), added ${formatDate(file.created_at)}. The original is on the record in Talk2Doc.` },
+    ], { voidedReason: file.voided_at ? file.void_reason || "" : null });
   });
 
   if (data.lab_requests.length) {

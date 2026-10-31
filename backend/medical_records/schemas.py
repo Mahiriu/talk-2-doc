@@ -1,6 +1,6 @@
 from ninja import Schema
 from datetime import date, datetime
-from core.text import title_case_name
+from core.text import mask_phone, title_case_name
 
 
 def _age_from_dob(dob):
@@ -276,6 +276,32 @@ class PrescriptionOutSchema(Schema):
         return f"Dr. {obj.emr.doctor.user.first_name} {obj.emr.doctor.user.last_name}".strip()
 
 
+class PrescriptionFileOutSchema(Schema):
+    id: int
+    emr_id: int
+    doctor_name: str
+    file_name: str
+    file_type: str
+    file_size: int
+    is_image: bool
+    url: str
+    voided_at: datetime | None
+    void_reason: str
+    created_at: datetime
+
+    @staticmethod
+    def resolve_doctor_name(obj):
+        return title_case_name(f"Dr. {obj.emr.doctor.user.first_name} {obj.emr.doctor.user.last_name}")
+
+    @staticmethod
+    def resolve_is_image(obj):
+        return obj.file_type.startswith("image/")
+
+    @staticmethod
+    def resolve_url(obj):
+        return obj.file.url
+
+
 # Lab requests
 class LabRequestCreateSchema(Schema):
     tests: list[str] = []
@@ -438,7 +464,9 @@ class ReferralOutSchema(Schema):
 
     @staticmethod
     def resolve_doctor_contact(obj):
-        return obj.emr.doctor.user.phone or obj.emr.doctor.user.email
+        # Masked, like the patient's number in the room: consultations happen in
+        # the app, so the doctor's personal number never leaves the server.
+        return mask_phone(obj.emr.doctor.user.phone) or obj.emr.doctor.user.email
 
     @staticmethod
     def resolve_doctor_license_number(obj):
@@ -513,6 +541,7 @@ class EmrExportOutSchema(Schema):
     doctor_specialization: str
     doctor_facility: str
     prescriptions: list[PrescriptionOutSchema]
+    prescription_files: list[PrescriptionFileOutSchema]
     lab_requests: list[LabRequestOutSchema]
     referrals: list[ReferralOutSchema]
     revisions: list[EmrRevisionOutSchema]

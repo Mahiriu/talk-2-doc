@@ -55,6 +55,7 @@ function LogoDisplay() {
 const DOCTOR_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/doctor-dashboard" },
   { key: "records", label: "Records", Icon: FileText, to: "/patient-records" },
+  { key: "prescriptions", label: "My Prescriptions", Icon: Pill, to: "/my-prescriptions" },
   { key: "appointments", label: "Appointments", Icon: PatientHistoryIcon, to: "/appointments" },
   { key: "alerts", label: "Notifications", Icon: Bell, to: "/notifications" },
 ];
