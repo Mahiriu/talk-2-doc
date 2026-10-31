@@ -28,6 +28,7 @@ from .schemas import (
     DeletionRequestReviewSchema, DeletionRequestOutSchema, OnlineDoctorsOutSchema,
 )
 from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, EmailChangeRequest, ParentalConsent, AccountDeletionRequest, online_cutoff
+from .deletion import account_uploads, delete_stored_files
 from ninja.errors import HttpError
 from core.auth import JWTAuth
 from ninja_jwt.tokens import RefreshToken
@@ -828,24 +829,6 @@ def resend_verification(request, data: ResendVerificationSchema):
     return {"detail": "Verification email sent. Please check your inbox."}
 
 
-def _registration_uploads(user):
-    """The stored files of an account that's about to be deleted, as (storage,
-    name) pairs. Deleting a row leaves its files behind, and these are IDs."""
-    files = [user.profile_picture]
-    patient = getattr(user, "patient_profile", None)
-    if patient:
-        files += [patient.id_front, patient.id_back]
-        consent = getattr(patient, "parental_consent", None)
-        if consent:
-            files += [consent.id_image_front, consent.id_image_back]
-    doctor = getattr(user, "doctor_profile", None)
-    if doctor:
-        for license in doctor.licenses.all():
-            files += [license.license_image, license.license_image_back]
-        files += [document.file for document in doctor.verification_documents.all()]
-    return [(file.storage, file.name) for file in files if file]
-
-
 # Backs out of a registration whose email was never verified (a mistyped
 # address can't be fixed any other way: login needs a verified account, and
 # the address stays taken), so the person can correct it and register again.
@@ -862,7 +845,7 @@ def cancel_registration(request):
         ):
             raise HttpError(409, "This registration can no longer be cancelled.")
 
-        uploads = _registration_uploads(user)
+        uploads = account_uploads(user)
         doctor = getattr(user, "doctor_profile", None)
         if doctor:
             # Staff were told about this doctor; the link would now lead nowhere.
@@ -873,11 +856,7 @@ def cancel_registration(request):
         user_id = user.id
         user.delete()
 
-    for storage, name in uploads:
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.exception("Failed to delete upload of cancelled registration %s", user_id)
+    delete_stored_files(uploads, user_id)
     logger.info("Registration %s cancelled before email verification", user_id)
     return {"detail": "Registration cancelled."}
 

@@ -1,16 +1,25 @@
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
-from accounts.models import Doctor, User
+from accounts.deletion import delete_due_accounts
+from accounts.models import AccountDeletionLog, AccountDeletionRequest, Doctor, Patient, User
 from appointments.models import Appointment
+from appointments.services import run_all_sweeps
+from chats.models import ChatMessage, ChatParticipant, ChatThread
 from core.models import ActivityLog
+from medical_records.models import Emr
 from notifications.models import Notification
+from payments.fees import compute_fee_breakdown
+from payments.models import DoctorEarning, Payment, PaymentTransaction, RefundRequest
 import json
 import os
 import shutil
 import tempfile
+from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import requests
+from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -1206,6 +1215,214 @@ class CancelRegistrationTests(TestCase):
 
     def test_needs_a_login(self):
         self.assertEqual(self.client.post("/api/accounts/register/cancel").status_code, 401)
+
+
+class AccountDeletionTests(TestCase):
+    def setUp(self):
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(
+            MEDIA_ROOT=media,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        )
+        override.enable()
+        self.addCleanup(override.disable)
+        self.media = media
+
+        self.staff = User.objects.create_user(username="st", email="st@test.com", password="x", role=User.Role.STAFF)
+        self.patient_user = User.objects.create_user(
+            username="ana@test.com", email="ana@test.com", password="x", first_name="Ana", last_name="Reyes",
+            role=User.Role.PATIENT, is_verified=True, phone="09171234567",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user, id_front=SimpleUploadedFile("id.jpg", b"id-photo", content_type="image/jpeg"),
+        )
+        self.doctor_user = User.objects.create_user(
+            username="ben@test.com", email="ben@test.com", password="x", first_name="Ben", last_name="Cruz",
+            role=User.Role.DOCTOR, is_verified=True,
+        )
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True, bio="About me")
+
+    def _request(self, user, days_ago=1, status=AccountDeletionRequest.Status.PENDING):
+        return AccountDeletionRequest.objects.create(
+            user=user, reason="Leaving", status=status,
+            scheduled_deletion_date=timezone.now() - timedelta(days=days_ago),
+        )
+
+    def _appointment(self, status=Appointment.Status.COMPLETED):
+        return Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_type="Chest pain", status=status,
+            schedule_date=timezone.now().date(), schedule_time=timezone.now().time(),
+        )
+
+    def _stored_files(self):
+        return [name for _, _, names in os.walk(self.media) for name in names]
+
+    def test_patient_records_go_and_the_payment_ledger_stays(self):
+        appointment = self._appointment()
+        Emr.objects.create(doctor=self.doctor, patient=self.patient, appointment=appointment, diagnosis="Flu")
+        payment = Payment.objects.create(appointment=appointment, amount=110000, status=Payment.Status.PAID)
+        PaymentTransaction.objects.create(kind=PaymentTransaction.Kind.CHARGE, amount=1100, payment=payment)
+        request = self._request(self.patient_user)
+        self.assertEqual(len(self._stored_files()), 1)
+
+        self.assertEqual(delete_due_accounts(), 1)
+
+        self.patient_user.refresh_from_db()
+        appointment.refresh_from_db()
+        request.refresh_from_db()
+        self.assertEqual(self.patient_user.get_full_name(), "Deleted User")
+        self.assertFalse(self.patient_user.is_active)
+        self.assertEqual(self.patient_user.phone, "")
+        self.assertFalse(Emr.objects.filter(patient=self.patient).exists())
+        self.assertEqual(appointment.consultation_type, "Removed")
+        self.assertTrue(PaymentTransaction.objects.filter(payment=payment).exists())
+        self.assertEqual(self._stored_files(), [])
+        self.assertEqual(request.status, AccountDeletionRequest.Status.COMPLETED)
+        self.assertEqual(request.reason, "")
+        self.assertEqual(mail.outbox[-1].to, ["ana@test.com"])
+
+    def test_deleted_log_keeps_no_email_address(self):
+        self._request(self.patient_user)
+        delete_due_accounts()
+        log = AccountDeletionLog.objects.get()
+        self.assertNotIn("ana", log.email)
+        self.assertEqual(log.role, User.Role.PATIENT)
+
+    def test_email_can_register_again_and_old_session_ends(self):
+        token = RefreshToken.for_user(self.patient_user)
+        self._request(self.patient_user)
+        delete_due_accounts()
+        self.assertEqual(
+            self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {token.access_token}").status_code, 401,
+        )
+        resp = self.client.post(
+            "/api/accounts/register/patient",
+            data={
+                "email": "ana@test.com", "password": "Password123!", "first_name": "Ana", "last_name": "Reyes",
+                "date_of_birth": "1990-01-01", "phone": "09171234567",
+            },
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    def test_doctor_deletion_keeps_the_patients_records(self):
+        appointment = self._appointment()
+        record = Emr.objects.create(
+            doctor=self.doctor, patient=self.patient, appointment=appointment,
+            signed_by_name="Dr. Ben Cruz", signed_by_license="1234567",
+        )
+        self._request(self.doctor_user)
+
+        self.assertEqual(delete_due_accounts(), 1)
+
+        self.doctor.refresh_from_db()
+        record.refresh_from_db()
+        self.assertFalse(self.doctor.is_listed)
+        self.assertFalse(self.doctor.verification_status)
+        self.assertEqual(self.doctor.bio, "")
+        self.assertEqual(record.signed_by_name, "Dr. Ben Cruz")
+
+    def test_chats_go_for_a_deleted_account(self):
+        thread = ChatThread.objects.create(user_low=self.patient_user, user_high=self.doctor_user)
+        ChatParticipant.objects.create(thread=thread, user=self.patient_user)
+        ChatParticipant.objects.create(thread=thread, user=self.doctor_user)
+        ChatMessage.objects.create(thread=thread, sender=self.patient_user, message_text="Hello")
+        self._request(self.patient_user)
+        delete_due_accounts()
+        self.assertFalse(ChatThread.objects.filter(pk=thread.pk).exists())
+
+    def test_other_peoples_entries_stop_naming_them(self):
+        ActivityLog.objects.create(user=self.doctor_user, action=ActivityLog.Action.UPDATED_PROFILE, details="Saw Ana Reyes")
+        Notification.objects.create(
+            recipient=self.doctor_user, notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Cancelled", body="Ana Reyes cancelled",
+        )
+        self._request(self.patient_user)
+        delete_due_accounts()
+        self.assertEqual(ActivityLog.objects.get(user=self.doctor_user).details, "Saw Deleted User")
+        self.assertFalse(Notification.objects.filter(body__contains="Ana Reyes").exists())
+
+    def test_not_due_cancelled_and_rejected_are_left_alone(self):
+        self._request(self.patient_user, days_ago=-1)
+        self._request(self.patient_user, status=AccountDeletionRequest.Status.CANCELLED)
+        self._request(self.patient_user, status=AccountDeletionRequest.Status.REJECTED)
+        self.assertEqual(delete_due_accounts(), 0)
+        self.patient_user.refresh_from_db()
+        self.assertTrue(self.patient_user.is_active)
+
+    def test_unreviewed_and_approved_requests_both_run(self):
+        self._request(self.patient_user, status=AccountDeletionRequest.Status.APPROVED)
+        self._request(self.doctor_user, status=AccountDeletionRequest.Status.PENDING)
+        self.assertEqual(delete_due_accounts(), 2)
+
+    def _assert_on_hold(self, user):
+        request = self._request(user)
+        self.assertEqual(delete_due_accounts(), 0)
+        delete_due_accounts()
+        user.refresh_from_db()
+        request.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertEqual(request.status, AccountDeletionRequest.Status.PENDING)
+        # Told once, however many sweeps find it waiting.
+        self.assertEqual(Notification.objects.filter(recipient=self.staff, title="Account deletion on hold").count(), 1)
+
+    def test_open_appointment_holds_the_deletion(self):
+        self._appointment(status=Appointment.Status.CONFIRMED)
+        self._assert_on_hold(self.patient_user)
+
+    def test_unsettled_refund_holds_the_deletion(self):
+        appointment = self._appointment(status=Appointment.Status.CANCELLED)
+        payment = Payment.objects.create(appointment=appointment, amount=100000)
+        RefundRequest.objects.create(
+            appointment=appointment, payment=payment, patient=self.patient, doctor=self.doctor, amount=1000,
+            reason="x", status=RefundRequest.Status.APPROVED, disbursement_status=RefundRequest.DisbursementStatus.FAILED,
+        )
+        self._assert_on_hold(self.patient_user)
+
+    def test_unpaid_earnings_hold_a_doctors_deletion(self):
+        DoctorEarning.objects.create(
+            appointment=self._appointment(), doctor=self.doctor, gross_amount=1000, platform_fee=0, net_amount=995,
+            status=DoctorEarning.Status.PENDING,
+        )
+        self._assert_on_hold(self.doctor_user)
+
+    def test_suspended_account_is_held(self):
+        User.objects.filter(pk=self.patient_user.pk).update(is_suspended=True)
+        self.patient_user.refresh_from_db()
+        self._assert_on_hold(self.patient_user)
+
+    def test_the_sweep_runs_it(self):
+        self._request(self.patient_user)
+        self.assertEqual(run_all_sweeps()["accounts_deleted"], 1)
+
+    def test_one_failure_doesnt_stop_the_rest(self):
+        self._request(self.patient_user)
+        self._request(self.doctor_user)
+        with patch("accounts.deletion._erase_patient", side_effect=RuntimeError("boom")):
+            self.assertEqual(delete_due_accounts(), 1)
+        self.patient_user.refresh_from_db()
+        self.assertTrue(self.patient_user.is_active)
+
+
+class FeePolicyTests(TestCase):
+    # The worked example in the Terms of Service (Consultation, Platform, and
+    # Transfer Fees); change the page if these rates or this result change.
+    @override_settings(
+        PLATFORM_FEE_RATE=Decimal("10"), TRANSFER_FEE_RATE=Decimal("1.5"), TAX_RATE=Decimal("12"),
+        WITHHOLDING_TAX_RATE=Decimal("0.5"), PLATFORM_FEE_PAID_BY="patient", TRANSFER_FEE_PAID_BY="platform",
+        TAX_BASE="platform_fee", TAX_PRICING="inclusive",
+    )
+    def test_terms_example(self):
+        fees = compute_fee_breakdown(1000)
+        self.assertEqual(fees["platform_fee_amount"], Decimal("100.00"))
+        self.assertEqual(fees["tax_amount"], Decimal("10.71"))
+        self.assertEqual(fees["total_amount"], Decimal("1100.00"))
+        self.assertEqual(fees["transfer_fee_amount"], Decimal("16.50"))
+        self.assertEqual(fees["withholding_tax"], Decimal("5.00"))
+        self.assertEqual(fees["doctor_net"], Decimal("995.00"))
 
 
 class LogoutAuditTests(TestCase):

@@ -867,7 +867,7 @@ export default function Appointments() {
               const isCancelling = cancelId === a.id;
               const otherOnline = isOtherPartyOnline(a);
               // Past the window a confirmed booking can still be cancelled as
-              // an emergency (not counted against the monthly limit).
+              // an emergency, even at the monthly limit (it still counts toward it).
               const canEmergencyCancel = !isDoctor && a.status === "confirmed" && isPast(cancelDeadline);
               const canDoctorPropose = isDoctor && a.status === "confirmed" && !checkStartingSoonOrLive(a).isLive;
               const isDoctorProposal = a.status === "pending_confirmation" && a.is_reschedule && a.reschedule_requested_by === "doctor";

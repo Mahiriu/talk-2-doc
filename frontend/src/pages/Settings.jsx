@@ -916,11 +916,11 @@ const FAQ_ITEMS = [
   },
   {
     q: "Is my medical data and personal information secure?",
-    a: "Yes. In strict compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission regulations, all clinical records, consultation notes, and attachments are encrypted at rest and in transit. Access is limited strictly to you and your attending healthcare professional.",
+    a: "Yes. In strict compliance with Republic Act No. 10173 (Data Privacy Act of 2012) and National Privacy Commission regulations, connections to Talk2Doc are encrypted, and clinical notes are also encrypted in our database. Clinical records can be viewed only by you and the doctor who created them. See the Privacy Policy for details.",
   },
   {
     q: "How does the 30-day account deletion process work?",
-    a: "When you request account deletion, Talk2Doc grants a statutory 30-day cooling-off grace period. During these 30 days, your account is queued for review and you can cancel the request at any time directly in Settings by providing a cancellation reason. Health records remain archived pursuant to Philippine statutory medical retention regulations.",
+    a: "When you request account deletion, your account stays active for 30 days. During this time, administrators review the request and you can cancel it at any time in Settings by providing a cancellation reason. After 30 days your account is deleted, as soon as any open appointments, refunds, or doctor earnings are completed. A patient's medical records are deleted with the account, while payment records are kept for accounting and tax purposes without your name.",
   },
 ];
 
@@ -1197,7 +1197,7 @@ function AccountDeletionPanel({ user }) {
                   : "• You cannot book appointments with any doctors across the platform."}
               </p>
               <p className="text-[0.6875rem] text-black pt-1">
-                <strong>DPA 2012 & NPC Compliance Notice:</strong> You retain the statutory right to withdraw or cancel this deletion request during the 30-day cooling-off window. Medical records and transaction histories will be managed strictly pursuant to Republic Act No. 10173 and DOH healthcare recordkeeping standards.
+                <strong>What happens next:</strong> You can cancel this request at any time during the 30 days. After that, your account is deleted permanently, as soon as any open appointments, refunds, or doctor earnings are completed. See the Privacy Policy for what is removed and what is kept.
               </p>
             </div>
 

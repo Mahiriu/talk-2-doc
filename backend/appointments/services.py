@@ -414,6 +414,7 @@ def run_all_sweeps(doctor=None):
     appointment list/detail reads (there is no scheduler on the free hosting
     plan), from POST /appointments/sweeps/run and from
     `manage.py run_payment_sweeps`."""
+    from accounts.deletion import delete_due_accounts
     from payments.refunds import sync_open_refunds
     from payments.services import release_due_earnings
     from .queue import sweep_queues
@@ -427,4 +428,6 @@ def run_all_sweeps(doctor=None):
         "auto_completed": auto_complete_sessions(doctor),
         "earnings_released": release_due_earnings(),
         "refunds_checked": sync_open_refunds(),
+        # Last: the rules above are what settle what a deletion waits for.
+        "accounts_deleted": delete_due_accounts(),
     }
