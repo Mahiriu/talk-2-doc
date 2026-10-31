@@ -263,6 +263,43 @@ def _format_datetime(val) -> str:
     return str(val)
 
 
+# Set into each email rather than linked, so the logo shows on first open: a
+# linked image can appear broken until the mail app has fetched it.
+EMAIL_LOGO_CID = "talk2doc-logo"
+EMAIL_LOGO_PATH = os.path.join(os.path.dirname(__file__), "assets", "logo-email.png")
+
+# Phones: one column and larger text. Email apps without media query support
+# keep the two-column desktop layout.
+EMAIL_PHONE_STYLES = """
+    @media only screen and (max-width: 600px) {
+      .t2d-outer { padding: 12px 8px !important; }
+      .t2d-pad { padding: 20px 18px !important; }
+      .t2d-col { display: block !important; width: 100% !important; box-sizing: border-box; text-align: left !important; }
+      .t2d-gap { display: none !important; }
+      .t2d-next { padding-top: 18px !important; }
+      .t2d-col p.t2d-label, .t2d-rows td.t2d-label { font-size: 12px !important; line-height: 18px !important; }
+      .t2d-name { font-size: 17px !important; }
+      .t2d-text, .t2d-text p { font-size: 14px !important; line-height: 22px !important; }
+      .t2d-rows td { font-size: 14px !important; line-height: 28px !important; }
+      .t2d-total { font-size: 15px !important; }
+      .t2d-small { font-size: 12px !important; line-height: 18px !important; }
+    }
+"""
+
+
+class BrandedEmail(EmailMultiAlternatives):
+    """An HTML email with the logo inside it, referenced as cid:EMAIL_LOGO_CID."""
+
+    def message(self, **kwargs):
+        msg = super().message(**kwargs)
+        with open(EMAIL_LOGO_PATH, "rb") as logo:
+            msg.get_body(("html",)).add_related(
+                logo.read(), maintype="image", subtype="png", cid=f"<{EMAIL_LOGO_CID}>",
+                disposition="inline", filename="talk2doc-logo.png",
+            )
+        return msg
+
+
 def generate_invoice_html(invoice_data: dict) -> str:
     """
     Renders an HTML email layout matching frontend/src/templates/InvoiceTemplate.jsx.
@@ -273,14 +310,14 @@ def generate_invoice_html(invoice_data: dict) -> str:
     fee_rows_html = "".join(
         f"""<tr>
                         <td>{label}:</td>
-                        <td align="right">&#8369;{amount:,.2f}</td>
+                        <td align="right" style="white-space: nowrap; padding-left: 12px;">&#8369;{amount:,.2f}</td>
                       </tr>"""
         for label, amount in invoice_fee_lines(invoice_data)
     )
     tax_rows_html = "".join(
         f"""<tr>
                         <td>{label}:</td>
-                        <td align="right">&#8369;{amount:,.2f}</td>
+                        <td align="right" style="white-space: nowrap; padding-left: 12px;">&#8369;{amount:,.2f}</td>
                       </tr>"""
         for label, amount in invoice_tax_lines(invoice_data)
     )
@@ -303,20 +340,18 @@ def generate_invoice_html(invoice_data: dict) -> str:
 
     provider_badge = invoice_data["payment_provider"].split()[0].upper()
 
-    frontend_url = getattr(settings, "FRONTEND_URL", "https://www.talk2doc.online").rstrip("/")
-    logo_img_url = f"{frontend_url}/logo.png"
-
     html = f"""<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Proof of Payment - Talk2Doc</title>
+  <style>{EMAIL_PHONE_STYLES}  </style>
 </head>
-<body style="margin: 0; padding: 24px 12px; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111827;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111827;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f1f5f9;">
     <tr>
-      <td align="center">
+      <td class="t2d-outer" align="center" style="padding: 24px 12px;">
         <!-- Main Container -->
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 680px; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
           
@@ -327,28 +362,28 @@ def generate_invoice_html(invoice_data: dict) -> str:
 
           <!-- Content Wrapper -->
           <tr>
-            <td style="padding: 32px 32px 32px 32px;">
+            <td class="t2d-pad" style="padding: 32px 32px 32px 32px;">
 
               {test_banner_html}
 
               <!-- Header Table with Official Talk2Doc Icon -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom: 1px solid #e5e7eb; padding-bottom: 24px; margin-bottom: 24px;">
                 <tr>
-                  <td valign="top" style="vertical-align: top;">
+                  <td class="t2d-col" valign="top" style="vertical-align: top;">
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td style="width: 44px; height: 44px; vertical-align: middle; text-align: center;">
-                          <img src="{logo_img_url}" alt="Talk2Doc Logo" width="40" height="40" style="width: 40px; height: 40px; max-width: 40px; max-height: 40px; object-fit: contain; border-radius: 8px; display: block;" />
+                        <td width="44" style="width: 44px; min-width: 44px; height: 44px; vertical-align: middle; text-align: center;">
+                          <img src="cid:{EMAIL_LOGO_CID}" alt="" width="40" height="40" style="width: 40px; min-width: 40px; height: 40px; border: 0; display: block;" />
                         </td>
-                        <td style="padding-left: 12px; vertical-align: middle;">
+                        <td style="padding-left: 12px; vertical-align: middle; white-space: nowrap;">
                           <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #111827; letter-spacing: -0.5px;">Talk2Doc</h1>
                           <p style="margin: 2px 0 0 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 1px;">TELEHEALTH PLATFORM</p>
                         </td>
                       </tr>
                     </table>
                   </td>
-                  <td valign="top" align="right" style="vertical-align: top; text-align: right;">
-                    <div style="margin-bottom: 8px;"><span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; letter-spacing: 0.5px;">PROOF OF PAYMENT</span></div>
+                  <td class="t2d-col t2d-next t2d-text" valign="top" align="right" style="vertical-align: top; text-align: right;">
+                    <div style="margin-bottom: 8px;"><span style="display: inline-block; background-color: #0f172a; border: 1px solid #64748b; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; letter-spacing: 0.5px;">PROOF OF PAYMENT</span></div>
                     <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Reference No:</strong> {invoice_data['invoice_no']}</p>
                     <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Date Issued:</strong> {date_issued_str}</p>
                     <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Time:</strong> {invoice_data['time_issued']}</p>
@@ -359,15 +394,15 @@ def generate_invoice_html(invoice_data: dict) -> str:
               <!-- Paid By & Payment For -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom: 1px solid #e5e7eb; padding-bottom: 20px; margin-bottom: 24px;">
                 <tr>
-                  <td width="45%" valign="top" style="vertical-align: top;">
-                    <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAID BY</p>
-                    <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #111827;">{invoice_data['patient_name']}</h3>
+                  <td class="t2d-col" width="45%" valign="top" style="vertical-align: top;">
+                    <p class="t2d-label" style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAID BY</p>
+                    <h3 class="t2d-name" style="margin: 0; font-size: 15px; font-weight: 700; color: #111827;">{invoice_data['patient_name']}</h3>
                   </td>
-                  <td width="55%" valign="top" align="right" style="vertical-align: top; text-align: right;">
-                    <p style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAYMENT FOR</p>
+                  <td class="t2d-col t2d-next t2d-text" width="55%" valign="top" align="right" style="vertical-align: top; text-align: right;">
+                    <p class="t2d-label" style="margin: 0 0 6px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.8px;">PAYMENT FOR</p>
                     <p style="margin: 0 0 2px 0; font-size: 13px; font-weight: 700; color: #111827;">Online consultation with {invoice_data['doctor_name']}</p>
                     <p style="margin: 0 0 3px 0; font-size: 12px; color: #6b7280;">{invoice_data['doctor_specialization']}</p>
-                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #111827;"><strong>Appointment:</strong> <strong style="color: #2bb673;">{invoice_data['appointment_ref']}</strong></p>
+                    <p style="margin: 0 0 3px 0; font-size: 12px; color: #111827;"><strong>Appointment:</strong> <strong style="color: #15803d;">{invoice_data['appointment_ref']}</strong></p>
                     <p style="margin: 0; font-size: 12px; color: #111827;"><strong>Schedule:</strong> {consult_date_str}, {invoice_data['time_slot']}</p>
                   </td>
                 </tr>
@@ -376,29 +411,29 @@ def generate_invoice_html(invoice_data: dict) -> str:
               <!-- Payment Breakdown & Totals -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 28px;">
                 <tr>
-                  <td width="48%" valign="top" style="vertical-align: top;">
+                  <td class="t2d-col t2d-text" width="48%" valign="top" style="vertical-align: top;">
                     <div style="background-color: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px;">
-                      <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: 700; color: #111827;">PAYMENT BREAKDOWN &nbsp;&nbsp;<span style="color: #2bb673;">[PAID VIA {provider_badge}]</span></p>
+                      <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: 700; color: #111827;">PAYMENT BREAKDOWN &nbsp;&nbsp;<span style="color: #15803d;">[PAID VIA {provider_badge}]</span></p>
                       <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Payment Method:</strong> {invoice_data['payment_method']}</p>
                       <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Payment Provider:</strong> {invoice_data['payment_provider']}</p>
                       <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Transaction Ref:</strong> {invoice_data['transaction_ref']}</p>
                       <p style="margin: 0; font-size: 11px; line-height: 17px; color: #6b7280;"><strong>Paid Timestamp:</strong> {paid_time_str}</p>
                     </div>
                   </td>
-                  <td width="4%" style="width: 4%;">&nbsp;</td>
-                  <td width="48%" valign="top" style="vertical-align: top;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 12px; line-height: 22px; color: #4b5563;">
+                  <td class="t2d-gap" width="4%" style="width: 4%;">&nbsp;</td>
+                  <td class="t2d-col t2d-next" width="48%" valign="top" style="vertical-align: top;">
+                    <table class="t2d-rows" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 12px; line-height: 22px; color: #4b5563;">
                       {fee_rows_html}
                     </table>
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #111827; border-bottom: 2px solid #111827; margin-top: 10px; padding: 8px 0;">
                       <tr>
-                        <td style="font-size: 13px; font-weight: 700; color: #111827; letter-spacing: 0.3px;">TOTAL AMOUNT PAID:</td>
-                        <td align="right" style="font-size: 18px; font-weight: 800; color: #2bb673;">{gross_fmt}</td>
+                        <td class="t2d-total" style="font-size: 13px; font-weight: 700; color: #111827; letter-spacing: 0.3px;">TOTAL AMOUNT PAID:</td>
+                        <td align="right" style="font-size: 18px; font-weight: 800; color: #15803d; white-space: nowrap; padding-left: 12px;">{gross_fmt}</td>
                       </tr>
                     </table>
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563; margin-top: 10px;">
+                    <table class="t2d-rows" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563; margin-top: 10px;">
                       <tr>
-                        <td colspan="2" style="font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.5px;">TAX BREAKDOWN</td>
+                        <td class="t2d-label" colspan="2" style="font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.5px;">TAX BREAKDOWN</td>
                       </tr>
                       {tax_rows_html}
                     </table>
@@ -413,8 +448,8 @@ def generate_invoice_html(invoice_data: dict) -> str:
                 <tr>
                   <td valign="top" style="vertical-align: top;">
                     <p style="margin: 0 0 2px 0; font-size: 11px; font-weight: 700; color: #111827;">Notice to Patient:</p>
-                    <p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated proof of payment from Talk2Doc Telehealth Platform. It is not a BIR-registered official receipt or invoice.</p>
-                    <p style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for trusting Talk2Doc for your telehealth care.</p>
+                    <p class="t2d-small" style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated proof of payment from Talk2Doc Telehealth Platform. It is not a BIR-registered official receipt or invoice.</p>
+                    <p class="t2d-small" style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for trusting Talk2Doc for your telehealth care.</p>
                   </td>
                 </tr>
               </table>
@@ -875,7 +910,7 @@ def send_invoice_email(appointment: Appointment, payment: Payment = None) -> boo
 
         subject = f"{'[TEST] ' if invoice_data.get('is_test') else ''}Proof of Payment {invoice_data['invoice_no']} - Talk2Doc"
 
-        email = EmailMultiAlternatives(
+        email = BrandedEmail(
             subject=subject,
             body=text_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
@@ -909,7 +944,6 @@ def send_invoice_email(appointment: Appointment, payment: Payment = None) -> boo
 def generate_payout_html(data: dict) -> str:
     """The payout email, in the same layout as the proof of payment email."""
     frontend_url = getattr(settings, "FRONTEND_URL", "https://www.talk2doc.online").rstrip("/")
-    logo_img_url = f"{frontend_url}/logo.png"
     test_banner_html = (
         """<p style="margin: 0 0 16px 0; font-size: 11px; color: #6b7280;">Test payout. No real money was sent.</p>"""
         if data["is_test"] else ""
@@ -917,7 +951,7 @@ def generate_payout_html(data: dict) -> str:
     amount_rows_html = "".join(
         f"""<tr>
                         <td style="padding: 4px 0;">{html.escape(label)}:</td>
-                        <td align="right" style="padding: 4px 0;">{html.escape(value)}</td>
+                        <td align="right" style="padding: 4px 0 4px 12px; white-space: nowrap;">{html.escape(value)}</td>
                       </tr>"""
         for label, value in data["amount_rows"]
     )
@@ -935,38 +969,39 @@ def generate_payout_html(data: dict) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Payout Confirmation - Talk2Doc</title>
+  <style>{EMAIL_PHONE_STYLES}  </style>
 </head>
-<body style="margin: 0; padding: 24px 12px; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111827;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111827;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f1f5f9;">
     <tr>
-      <td align="center">
+      <td class="t2d-outer" align="center" style="padding: 24px 12px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 680px; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
           <tr>
             <td style="background-color: #2bb673; height: 6px; line-height: 6px; font-size: 6px;">&nbsp;</td>
           </tr>
           <tr>
-            <td style="padding: 32px;">
+            <td class="t2d-pad" style="padding: 32px;">
 
               {test_banner_html}
 
               <!-- Header -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom: 1px solid #e5e7eb; padding-bottom: 24px; margin-bottom: 24px;">
                 <tr>
-                  <td valign="top" style="vertical-align: top;">
+                  <td class="t2d-col" valign="top" style="vertical-align: top;">
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td style="width: 44px; height: 44px; vertical-align: middle; text-align: center;">
-                          <img src="{logo_img_url}" alt="Talk2Doc Logo" width="40" height="40" style="width: 40px; height: 40px; max-width: 40px; max-height: 40px; object-fit: contain; border-radius: 8px; display: block;" />
+                        <td width="44" style="width: 44px; min-width: 44px; height: 44px; vertical-align: middle; text-align: center;">
+                          <img src="cid:{EMAIL_LOGO_CID}" alt="" width="40" height="40" style="width: 40px; min-width: 40px; height: 40px; border: 0; display: block;" />
                         </td>
-                        <td style="padding-left: 12px; vertical-align: middle;">
+                        <td style="padding-left: 12px; vertical-align: middle; white-space: nowrap;">
                           <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #111827; letter-spacing: -0.5px;">Talk2Doc</h1>
                           <p style="margin: 2px 0 0 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 1px;">TELEHEALTH PLATFORM</p>
                         </td>
                       </tr>
                     </table>
                   </td>
-                  <td valign="top" align="right" style="vertical-align: top; text-align: right;">
-                    <div style="margin-bottom: 8px;"><span style="display: inline-block; background-color: #0f172a; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; letter-spacing: 0.5px;">PAYOUT CONFIRMATION</span></div>
+                  <td class="t2d-col t2d-next t2d-text" valign="top" align="right" style="vertical-align: top; text-align: right;">
+                    <div style="margin-bottom: 8px;"><span style="display: inline-block; background-color: #0f172a; border: 1px solid #64748b; color: #ffffff; font-size: 10px; font-weight: 800; padding: 4px 10px; letter-spacing: 0.5px;">PAYOUT CONFIRMATION</span></div>
                     <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Payout No:</strong> {data['payout_no']}</p>
                     <p style="margin: 0; font-size: 12px; line-height: 17px; color: #111827;"><strong>Date Sent:</strong> {data['date_sent']}</p>
                   </td>
@@ -980,23 +1015,23 @@ def generate_payout_html(data: dict) -> str:
               <!-- Transfer Details & Totals -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 28px;">
                 <tr>
-                  <td width="48%" valign="top" style="vertical-align: top;">
+                  <td class="t2d-col" width="48%" valign="top" style="vertical-align: top;">
                     <div style="background-color: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px;">
                       <p style="margin: 0 0 10px 0; font-size: 10px; font-weight: 700; color: #6b7280; letter-spacing: 0.5px;">TRANSFER DETAILS</p>
-                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563;">
+                      <table class="t2d-rows" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 11px; line-height: 18px; color: #4b5563;">
                         {transfer_rows_html}
                       </table>
                     </div>
                   </td>
-                  <td width="4%" style="width: 4%;">&nbsp;</td>
-                  <td width="48%" valign="top" style="vertical-align: top;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 12px; line-height: 18px; color: #4b5563;">
+                  <td class="t2d-gap" width="4%" style="width: 4%;">&nbsp;</td>
+                  <td class="t2d-col t2d-next" width="48%" valign="top" style="vertical-align: top;">
+                    <table class="t2d-rows" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 12px; line-height: 18px; color: #4b5563;">
                       {amount_rows_html}
                     </table>
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top: 1px solid #111827; border-bottom: 2px solid #111827; margin-top: 10px; padding: 8px 0;">
                       <tr>
-                        <td style="font-size: 13px; font-weight: 700; color: #111827; letter-spacing: 0.3px;">NET AMOUNT SENT:</td>
-                        <td align="right" style="font-size: 18px; font-weight: 800; color: #2bb673;">{html.escape(data['amount'])}</td>
+                        <td class="t2d-total" style="font-size: 13px; font-weight: 700; color: #111827; letter-spacing: 0.3px;">NET AMOUNT SENT:</td>
+                        <td align="right" style="font-size: 18px; font-weight: 800; color: #15803d; white-space: nowrap; padding-left: 12px;">{html.escape(data['amount'])}</td>
                       </tr>
                     </table>
                   </td>
@@ -1006,13 +1041,13 @@ def generate_payout_html(data: dict) -> str:
               <!-- Notice -->
               <div style="border-top: 1px solid #e5e7eb; padding-top: 20px;">
                 <p style="margin: 0 0 2px 0; font-size: 11px; font-weight: 700; color: #111827;">Notice to Doctor:</p>
-                <p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated payout confirmation from Talk2Doc Telehealth Platform. It is not a BIR Form 2307.</p>
-                <p style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for caring for patients on Talk2Doc.</p>
+                <p class="t2d-small" style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 14px;">This is a system-generated payout confirmation from Talk2Doc Telehealth Platform. It is not a BIR Form 2307.</p>
+                <p class="t2d-small" style="margin: 0; font-size: 10px; color: #6b7280;">Thank you for caring for patients on Talk2Doc.</p>
               </div>
 
               <div style="text-align: center; margin-top: 32px; padding: 14px 20px; background-color: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1;">
                 <p style="margin: 0; font-size: 12px; color: #475569; font-weight: 500;">
-                  See your earnings on your <a href="{frontend_url}/appointments" style="color: #2bb673; font-weight: 700;">Talk2Doc dashboard</a>.
+                  See your earnings on your <a href="{frontend_url}/appointments" style="color: #15803d; font-weight: 700;">Talk2Doc dashboard</a>.
                 </p>
               </div>
 
@@ -1078,7 +1113,7 @@ def send_payout_email(payout, earnings) -> bool:
             "transfer_rows": transfer_rows,
         })
 
-        email = EmailMultiAlternatives(
+        email = BrandedEmail(
             subject=f"{'[TEST] ' if is_test else ''}Payout of {amount} sent - Talk2Doc",
             body=text_message,
             from_email=settings.DEFAULT_FROM_EMAIL,

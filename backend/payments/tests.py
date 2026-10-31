@@ -20,7 +20,7 @@ from notifications.models import Notification
 from .api import _earnings_summary_for, _mark_paid
 from .fees import compute_fee_breakdown
 from .invoice_service import (
-    build_invoice_data, generate_invoice_html, generate_invoice_pdf, invoice_fee_lines, invoice_tax_lines,
+    EMAIL_LOGO_CID, build_invoice_data, generate_invoice_html, generate_invoice_pdf, invoice_fee_lines, invoice_tax_lines,
 )
 from .models import DoctorEarning, DoctorPayoutDetail, Payment, PaymentTransaction, RefundRequest
 from .paymongo import get_payment_id_from_checkout_session
@@ -925,6 +925,15 @@ class PaymentEmailTests(PaymentTestBase):
         self.assertTrue(filename.endswith(".pdf"))
         self.assertEqual(mimetype, "application/pdf")
         self.assertTrue(content.startswith(b"%PDF"))
+        self._assert_logo_is_inside_the_email(message)
+
+    def _assert_logo_is_inside_the_email(self, message):
+        built = message.message()
+        html_part = built.get_body(("html",))
+        self.assertIn(f"cid:{EMAIL_LOGO_CID}", html_part.get_content())
+        logo = next(part for part in built.walk() if part["Content-ID"] == f"<{EMAIL_LOGO_CID}>")
+        self.assertEqual(logo.get_content_type(), "image/png")
+        self.assertEqual(logo.get_content_disposition(), "inline")
 
     def test_paying_for_a_booking_emails_the_proof_of_payment_once(self):
         payment = self._pay()
@@ -965,7 +974,7 @@ class PaymentEmailTests(PaymentTestBase):
         self.assertTrue(message.subject.startswith("[TEST] "))
         html_body = message.alternatives[0][0]
         self.assertIn("PAYOUT CONFIRMATION", html_body)
-        self.assertIn("logo.png", html_body)
+        self._assert_logo_is_inside_the_email(message)
         self.assertIn("Test payout. No real money was sent.", html_body)
         for body in (message.body, message.alternatives[0][0]):
             self.assertIn("\u20b1500.00", body)
