@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Camera, CheckCircle2, ChevronDown, Eye, EyeOff, LoaderCircle, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import BackButton from "../components/BackButton";
-import { registerDoctor, scanDoctorLicense, extractError, logout } from "../api/authService"; // <-- service
+import { registerDoctor, scanDoctorLicense, extractError, markRegistrationSession, endRegistrationSession } from "../api/authService"; // <-- service
 import {
   isValidName,
   isValidSuffix,
@@ -811,7 +811,7 @@ export default function DoctorRegister() {
   const handleVerified = () => {
     clearPendingVerification();
     setPendingVerification(null);
-    logout();
+    endRegistrationSession();
     clearSession(SESSION_KEY);
     setStatusModal({ status: "success", title: "Account Verified!", message: "You can now log in." });
   };
@@ -834,6 +834,7 @@ export default function DoctorRegister() {
     try {
       await registerDoctor(form, frontFile, backFile);   // <-- one clean call, mapping done inside
       setStatusModal(null);
+      markRegistrationSession();
       setPendingVerification(savePendingVerification(form.email.trim()));
     } catch (err) {
       setStatusModal(null);

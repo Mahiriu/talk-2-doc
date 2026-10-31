@@ -20,6 +20,7 @@ const FIELD_MESSAGES = {
 
 const GENERIC = "Something went wrong. Please try again.";
 const OFFLINE = "Could not reach the server. Please try again.";
+const SESSION_ENDED = "Your session ended. Please log in again.";
 
 const labelOf = (field) => {
   const text = String(field).replace(/_/g, " ");
@@ -59,6 +60,8 @@ export function extractError(err) {
       // An HTML error page is not a message.
       return data.trim().startsWith("<") ? GENERIC : data;
     }
+    // The server's reply to a request with no login at all.
+    if (err.response.status === 401 && data.detail === "Unauthorized") return SESSION_ENDED;
     return toText(data.detail) || toText(data.message) || toText(data) || GENERIC;
   }
   // No response. An error already turned into a sentence by a handler

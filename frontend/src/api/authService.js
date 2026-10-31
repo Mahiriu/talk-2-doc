@@ -24,10 +24,17 @@ import { clearLogoutReason } from "../utils/logoutReason";
 // --- Token helpers ---------------------------------------------------------
 // Small wrappers so no component has to remember the localStorage key names.
 
+// Set while the stored session is the one a sign-up started, only so it can
+// wait for the email to be verified. All tabs share one session, so without
+// this the registration tab, on seeing the account verified, would also log
+// out a real log in made since in another tab. saveTokens() clears it.
+const REGISTRATION_SESSION_KEY = "t2d_registration_session";
+
 // Both of these start a new session (every caller is a log in or sign up),
 // so the data cache from any earlier session is emptied first — one account
 // never sees another's cached data, even in a shared browser.
 export function saveTokens({ access, refresh }) {
+  localStorage.removeItem(REGISTRATION_SESSION_KEY);
   queryClient.clear();
   clearLogoutReason(); // a new session: any "why you were logged out" is old news
   if (access) localStorage.setItem("access", access);
@@ -44,6 +51,7 @@ export function replaceTokens({ access, refresh }) {
 }
 
 export function clearTokens() {
+  localStorage.removeItem(REGISTRATION_SESSION_KEY);
   queryClient.clear();
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
@@ -124,6 +132,17 @@ export function logout({ byUser = false } = {}) {
     }
   }
   clearTokens();
+}
+
+// Called once registering has finished and is waiting for the email link.
+export function markRegistrationSession() {
+  localStorage.setItem(REGISTRATION_SESSION_KEY, "1");
+}
+
+// The account was verified: the session sign-up started has done its job.
+// One from a log in in another tab isn't ours to end.
+export function endRegistrationSession() {
+  if (localStorage.getItem(REGISTRATION_SESSION_KEY)) logout();
 }
 
 // Plain axios: the tokens are about to be cleared, so the shared instance's

@@ -2,7 +2,7 @@ import {useState, useEffect, useRef} from "react";
 import {Eye, EyeOff, ChevronDown, Camera, X} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import BackButton from "../components/BackButton";
-import { registerPatient, googleAuth, extractError, logout } from "../api/authService"; // <-- service
+import { registerPatient, googleAuth, extractError, markRegistrationSession, endRegistrationSession } from "../api/authService"; // <-- service
 import { submitParentalConsent } from "../api/patientProfileHandler";
 import { FAMILY_ROLES, GUARDIAN_ID_TYPES } from "../constants/parentalConsent";
 import { isValidName, isValidPhone, isValidEmail, isPastOrPresentDate, calculateAge } from "../utils/validators";
@@ -303,6 +303,7 @@ export default function PatientRegister() {
         }
         setStatusModal(null);
         setLoading(false);
+        markRegistrationSession();
         setPendingVerification(savePendingVerification(form.email.trim()));
     };
 
@@ -311,7 +312,7 @@ export default function PatientRegister() {
     const handleVerified = (user) => {
         clearPendingVerification();
         setPendingVerification(null);
-        logout();
+        endRegistrationSession();
         clearSession(SESSION_KEY);
         setStatusModal({
             status: "success",

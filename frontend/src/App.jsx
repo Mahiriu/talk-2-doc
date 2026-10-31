@@ -101,23 +101,47 @@ import VerifyEmail from "./pages/VerifyEmail";
 import { setLogoutReason, setLogoutReasonIfNone, loginPathFor } from "./utils/logoutReason";
 import { AUTH_CHANGED_EVENT } from "./api/authEvents";
 
+const INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
+// Activity is shared between tabs, because they share one session: a tab left
+// open for an hour mustn't log out someone busy in another one. Written at most
+// this often, since mouse movement fires constantly.
+const LAST_ACTIVITY_KEY = "t2d_last_activity";
+const ACTIVITY_WRITE_MS = 10 * 1000;
+
 function useInactivityTimer() {
   const navigate = useNavigate();
   const timerRef = useRef(null);
 
   useEffect(() => {
-    const handleActivity = () => {
+    let lastWrite = 0;
+
+    const schedule = (delay) => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        const token = localStorage.getItem("access");
-        if (token) {
-          // Read before logout() clears it; the log in page says why.
-          const loginPath = loginPathFor(getCurrentUser());
-          setLogoutReason("inactive");
-          logout();
-          navigate(loginPath);
-        }
-      }, 60 * 60 * 1000);
+      timerRef.current = setTimeout(check, delay);
+    };
+
+    const check = () => {
+      const idle = Date.now() - (Number(localStorage.getItem(LAST_ACTIVITY_KEY)) || 0);
+      if (idle < INACTIVITY_LIMIT_MS) {
+        schedule(INACTIVITY_LIMIT_MS - idle);
+        return;
+      }
+      const token = localStorage.getItem("access");
+      if (token) {
+        // Read before logout() clears it; the log in page says why.
+        const loginPath = loginPathFor(getCurrentUser());
+        setLogoutReason("inactive");
+        logout();
+        navigate(loginPath);
+      }
+    };
+
+    const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastWrite < ACTIVITY_WRITE_MS) return;
+      lastWrite = now;
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+      schedule(INACTIVITY_LIMIT_MS);
     };
 
     handleActivity();

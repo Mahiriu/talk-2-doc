@@ -19,6 +19,8 @@ import {
 import { getCurrentUser, getMyDeletionRequest, isAuthenticated } from "../api/authService";
 import { savePendingBooking } from "../utils/pendingBooking";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { useAuthSession } from "../hooks/useAuthSession";
+import { setLogoutReasonIfNone } from "../utils/logoutReason";
 import { buildSlotsForDay, overlapsBooked, overlapsHeld } from "../utils/scheduleSlots";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import { resolveMediaUrl } from "../api/axios";
@@ -328,13 +330,6 @@ export default function PatientBooking() {
   const passedPick = /^\d{4}-\d{2}-\d{2}$/.test(location.state?.pick?.date || "") ? location.state.pick : null;
   const pickDate = passedPick ? new Date(`${passedPick.date}T00:00:00`) : null;
 
-  // A guest is about to be redirected to /login by the guard above — remember
-  // the doctor (and time) they picked so logging in brings them straight back here.
-  useEffect(() => {
-    if (!isAuthenticated() && passedDoctor) savePendingBooking(passedDoctor, passedPick);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const [step, setStep] = useState(passedPick ? 2 : 1);
   const [pickNotice, setPickNotice] = useState("");
 
@@ -633,6 +628,25 @@ export default function PatientBooking() {
 
   const scheduleDate = selectedDay ? `${viewYear}-${pad(viewMonth + 1)}-${pad(selectedDay)}` : null;
 
+  // A guest, or someone whose session just ended here, is sent to /login by the
+  // guard above — remember the doctor and time so logging in brings them back.
+  const rememberBooking = () => {
+    if (!passedDoctor) return;
+    const pick = selectedSlot && scheduleDate ? { date: scheduleDate, start: selectedSlot.start, end: selectedSlot.end } : null;
+    savePendingBooking(passedDoctor, pick);
+  };
+  const { authenticated } = useAuthSession();
+  useEffect(() => {
+    if (!authenticated) rememberBooking();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticated]);
+
+  const leaveForLogin = () => {
+    rememberBooking();
+    setLogoutReasonIfNone("expired");
+    navigate("/login", { replace: true });
+  };
+
   // Only matters when the selected day is today — any other day is either
   // fully in the future (nothing to gray out) or already blocked by
   // isPastDay on the calendar itself.
@@ -761,6 +775,10 @@ export default function PatientBooking() {
 
   const handleBook = async () => {
     if (booking) return;
+    if (!isAuthenticated()) {
+      leaveForLogin();
+      return;
+    }
     if (hasActiveDeletion) {
       setBookError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
       return;
@@ -807,6 +825,11 @@ export default function PatientBooking() {
       const { checkout_url } = await startCheckout(appt.id);
       window.location.href = checkout_url;
     } catch (err) {
+      // The session ended while this was on its way.
+      if (!isAuthenticated()) {
+        leaveForLogin();
+        return;
+      }
       setBookError(err.message);
       if (!appt && isNow) {
         // The queue closed or filled up meanwhile: offer a time instead,
