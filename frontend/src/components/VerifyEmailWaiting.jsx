@@ -130,8 +130,8 @@ export default function VerifyEmailWaiting({ email, sentAt, accent = "#14b8a6", 
         )}
 
         {notYet && !sessionLost && (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Not verified yet. Open the link in the email, then try again.
+          <p className="mt-3 text-xs text-gray-600">
+            Your email isn&apos;t verified yet. Please check your inbox or spam folder.
           </p>
         )}
         {note && <p className="mt-3 text-xs text-gray-600">{note}</p>}
