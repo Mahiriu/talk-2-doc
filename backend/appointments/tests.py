@@ -638,6 +638,30 @@ class AppointmentConfirmationWorkflowTests(TestCase):
         self.assertTrue(hasattr(appt, "refund_request"))
         self.assertEqual(appt.refund_request.reason, "Family emergency")
 
+    def test_patient_is_told_when_cancelling_before_the_doctor_confirms(self):
+        from notifications.models import Notification
+        appt = self._make_appointment(status=Appointment.Status.PENDING_CONFIRMATION)
+        resp = self.client.patch(
+            f"/api/appointments/{appt.id}/status",
+            data=json.dumps({"status": "cancelled", "reason": "Busy"}),
+            content_type="application/json",
+            **_auth_header(self.patient_user),
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        note = Notification.objects.get(
+            recipient=self.patient_user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        )
+        self.assertEqual(note.title, "Appointment cancelled")
+        self.assertIn("refund", note.body)
+        self.assertEqual(note.related_appointment, appt)
+        # The doctor is still told as well.
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.doctor_user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+        ).exists())
+
     def test_patient_can_cancel_pending_confirmation_appointment(self):
         from payments.models import RefundRequest
         appt = self._make_appointment(status=Appointment.Status.PENDING_CONFIRMATION)

@@ -1196,6 +1196,14 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 related_appointment=appointment,
                 is_urgent=True,
             )
+            notify(
+                recipient=request.user,
+                notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+                title="Appointment cancelled",
+                body=f"Your appointment on {appointment.schedule_date} was cancelled. {patient_refund_note(refund_request)}".strip(),
+                link="/appointments?tab=cancelled",
+                related_appointment=appointment,
+            )
         else:
             notify(
                 recipient=appointment.patient.user,
