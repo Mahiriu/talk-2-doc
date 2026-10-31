@@ -60,9 +60,10 @@ ON_HOLD_TITLE = "Account deletion on hold"
 
 
 def stored_files(files):
-    """(storage, name) pairs for the given file fields, skipping empty ones.
-    Taken before the rows go, since deleting a row leaves its file behind."""
-    return [(file.storage, file.name) for file in files if file]
+    """(storage, name) pairs for the given file fields, skipping empty ones and
+    a Google photo, which is only an address and isn't ours to delete. Taken
+    before the rows go, since deleting a row leaves its file behind."""
+    return [(file.storage, file.name) for file in files if file and not file.name.startswith("http")]
 
 
 def account_uploads(user):

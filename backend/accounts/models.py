@@ -40,7 +40,9 @@ class User(AbstractUser):
     date_of_birth = models.DateField(null=True, blank=True)
     phone = models.CharField(max_length=11, blank=True, validators=[phone_validator])
     address = models.CharField(max_length=255, blank=True)
-    profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
+    # Longer than an upload's path needs: a Google sign-in stores the full
+    # address of the photo Google gives us, which can pass the usual 100.
+    profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True, max_length=500)
     is_suspended = models.BooleanField(default=False)
     suspension_reason = models.CharField(max_length=255, blank=True)
     suspended_at = models.DateTimeField(null=True, blank=True)

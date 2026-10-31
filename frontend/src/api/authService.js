@@ -90,11 +90,15 @@ export async function getMe() {
   return res.data;
 }
 
+// Signing in shows a window that can't be closed while it waits, so a request
+// that never gets an answer must end on its own, with an error to try again.
+const SIGN_IN_TIMEOUT_MS = 30 * 1000;
+
 // Log in, store the returned tokens, and hand the data back to the caller.
 // Emails are trimmed before sending: phone keyboards often add a space after
 // an autocompleted address, which the server would treat as another email.
 export async function login(email, password) {
-  const res = await api.post("/accounts/login", { email: email.trim(), password });
+  const res = await api.post("/accounts/login", { email: email.trim(), password }, { timeout: SIGN_IN_TIMEOUT_MS });
   saveTokens(res.data); // assumes the API returns { access, refresh }
   saveUser(res.data.user); // so components can show the patient/doctor's name
   return res.data;
@@ -106,7 +110,7 @@ export async function login(email, password) {
 // Response also carries `needs_license` — true for a brand-new doctor
 // account, so the caller can route them to submit their license next.
 export async function googleAuth(credential, role) {
-  const res = await api.post("/accounts/google-auth", { credential, role });
+  const res = await api.post("/accounts/google-auth", { credential, role }, { timeout: SIGN_IN_TIMEOUT_MS });
   saveTokens(res.data);
   saveUser(res.data.user);
   return res.data;

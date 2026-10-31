@@ -31,12 +31,12 @@ const inputs = "w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 te
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const isValidEmail = (value) => EMAIL_REGEX.test(value);
 
-const defaultLoginSession = { email: "", password: "" };
+const defaultLoginSession = { email: "" };
 
 export default function LogIn() {
     const [saved] = useState(() => loadSession(SESSION_KEY, defaultLoginSession));
     const [email, setEmail] = useState(saved.email);
-    const [password, setPassword] = useState(saved.password);
+    const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [emailError, setEmailError] = useState("");
     const [passwordError, setPasswordError] = useState("");
@@ -137,8 +137,10 @@ export default function LogIn() {
     };
 
     useEffect(() => {
-        saveSession(SESSION_KEY, { email, password });
-    }, [email, password]);
+        // Never the password: it would sit readable in the browser, and an old
+        // attempt could come back into the field, looking like what was typed.
+        saveSession(SESSION_KEY, { email });
+    }, [email]);
 
     useEffect(() => {
         if (resendCooldown <= 0) return;
@@ -185,7 +187,7 @@ export default function LogIn() {
     // token storage, and error parsing all live in the service. Whether the
     // password actually matches the one set at registration can only be
     // verified server-side (passwords are hashed) — that comes back as a 401
-    // ("Invalid Credentials") and is surfaced via `error` below.
+    // and is surfaced via `error` below.
     const helperSignIn = async () => {
         setError("");
 
@@ -291,6 +293,10 @@ export default function LogIn() {
                     onBlur={handlePasswordBlur}
                     className={inputs + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                     placeholder="Enter your password"
+                    autoComplete="current-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                 />
                 <button
                     type="button"

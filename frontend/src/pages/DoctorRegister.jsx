@@ -502,6 +502,10 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, agreeDpa, se
             type={showPw ? "text" : "password"}
             className={pill + " pr-11 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
             placeholder="Enter your password"
+            autoComplete="new-password"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={form.pass}
             onChange={set("pass")}
           />
@@ -536,6 +540,10 @@ function Step3({ form, set, error, rules, loading, agree, setAgree, agreeDpa, se
             type={showConfirm ? "text" : "password"}
             className={pill + " pr-11 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
             placeholder="Confirm your password"
+            autoComplete="new-password"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={form.confirm}
             onChange={set("confirm")}
           />
@@ -635,7 +643,9 @@ export default function DoctorRegister() {
 
   const navigate = useNavigate();
 
-  const [form, setForm] = useState(saved.form);
+  // The password fields aren't restored or saved with the rest of the form: a
+  // password must not sit readable in the browser. Asked for again after a reload.
+  const [form, setForm] = useState({ ...saved.form, pass: "", confirm: "" });
 
   // Selected files can't survive sessionStorage (browsers don't allow
   // serializing File objects), so they're re-prompted if the user navigates
@@ -710,7 +720,7 @@ export default function DoctorRegister() {
   const [agreeDpa, setAgreeDpa] = useState(Boolean(saved.agreeDpa));
 
   useEffect(() => {
-    saveSession(SESSION_KEY, { step, form, agree, agreeDpa });
+    saveSession(SESSION_KEY, { step, form: { ...form, pass: "", confirm: "" }, agree, agreeDpa });
   }, [step, form, agree, agreeDpa]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));

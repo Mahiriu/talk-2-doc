@@ -6,11 +6,13 @@ import string
 import urllib.parse
 from collections import Counter
 from datetime import timedelta
+from functools import partial
 import requests
 from ninja import Router, File, Form
 from ninja.files import UploadedFile
 from ninja.pagination import paginate, PageNumberPagination
 from ninja.throttling import AnonRateThrottle
+from google.auth import exceptions as google_exceptions
 from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
@@ -516,6 +518,7 @@ def register_doctor(
         "user": user,
     }
 
+LOGIN_FAILED_MESSAGE = "Incorrect email or password. Check both, or use Forgot Password."
 GOOGLE_ONLY_LOGIN_MESSAGE = (
     "This account signs in with Google. Use \"Continue with Google\", or set a password with Forgot Password."
 )
@@ -531,13 +534,13 @@ def _check_login_credentials(email, password):
         # log instead (no address recorded) — counted, it shows how often
         # people fail to sign in at all.
         logger.warning("login_failed_unknown_email")
-        raise HttpError(401, "Invalid Credentials")
+        raise HttpError(401, LOGIN_FAILED_MESSAGE)
     if not user.has_usable_password():
         log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Password log in tried on a Google account", ActivityLog.Status.FAILED)
         raise HttpError(401, GOOGLE_ONLY_LOGIN_MESSAGE)
     if not user.check_password(password):
         log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Invalid password attempt", ActivityLog.Status.FAILED)
-        raise HttpError(401, "Invalid Credentials")
+        raise HttpError(401, LOGIN_FAILED_MESSAGE)
     return user
 
 
@@ -567,24 +570,40 @@ def login(request, data: LoginSchema):
     }
 
 
+# Checking a credential fetches Google's keys. The library would wait 120 seconds
+# for them, as long as the server allows a whole request, so a slow answer used
+# to leave the sign-in window spinning for two minutes.
+GOOGLE_KEYS_TIMEOUT_SECONDS = 10
+
+
+def _verify_google_credential(credential):
+    """What Google says about this sign-in, or the error to show for it."""
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HttpError(500, "Google sign-in isn't configured yet.")
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            credential,
+            partial(google_requests.Request(), timeout=GOOGLE_KEYS_TIMEOUT_SECONDS),
+            settings.GOOGLE_CLIENT_ID,
+        )
+    except google_exceptions.TransportError:
+        logger.exception("Couldn't reach Google to check a sign-in")
+        raise HttpError(503, "We couldn't reach Google just now. Please try again.")
+    except (ValueError, google_exceptions.GoogleAuthError):
+        raise HttpError(400, "Invalid Google credential")
+    # Google itself hasn't confirmed this address, so it proves nothing here.
+    if not idinfo.get("email") or idinfo.get("email_verified") is False:
+        raise HttpError(400, "Invalid Google credential")
+    return idinfo
+
+
 # Google sign-in/sign-up. `data.role` ("patient"/"doctor") is only sent by the
 # Register pages — the Login page omits it, since it only signs in to an
 # account that already exists. Staff accounts never go through Google.
 @router.post("/google-auth", response=GoogleAuthOutSchema)
 def google_auth(request, data: GoogleAuthSchema):
-    if not settings.GOOGLE_CLIENT_ID:
-        raise HttpError(500, "Google sign-in isn't configured yet.")
-
-    try:
-        idinfo = google_id_token.verify_oauth2_token(
-            data.credential, google_requests.Request(), settings.GOOGLE_CLIENT_ID
-        )
-    except ValueError:
-        raise HttpError(400, "Invalid Google credential")
-
+    idinfo = _verify_google_credential(data.credential)
     email = idinfo.get("email")
-    if not email:
-        raise HttpError(400, "Invalid Google credential")
     google_id = idinfo.get("sub")
 
     user = User.objects.filter(email__iexact=email).first()
@@ -618,9 +637,25 @@ def google_auth(request, data: GoogleAuthSchema):
         if not user.profile_picture and idinfo.get("picture"):
             user.profile_picture = idinfo.get("picture")
             updated = True
-            
+
+        # Google has now proven this email belongs to whoever is signing in, so
+        # the account counts as verified (the page guards send an unverified one
+        # straight back to log in). The password and sessions go with it: they
+        # came from a registration nobody proved, which may not have been this
+        # person's, and could otherwise still get into the account afterwards.
+        # A real owner can set a new password with Forgot Password.
+        if not user.is_verified:
+            user.is_verified = True
+            user.email_verified_at = timezone.now()
+            user.sessions_revoked_at = timezone.now()
+            user.set_unusable_password()
+            updated = True
+
         if updated:
-            user.save(update_fields=["google_id", "auth_provider", "first_name", "last_name", "profile_picture"])
+            user.save(update_fields=[
+                "google_id", "auth_provider", "first_name", "last_name", "profile_picture",
+                "is_verified", "email_verified_at", "sessions_revoked_at", "password",
+            ])
 
         log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in with Google")
         refresh = RefreshToken.for_user(user)
@@ -675,23 +710,12 @@ def google_auth(request, data: GoogleAuthSchema):
 # one account can't be linked to someone else's Google identity.
 @router.post("/me/link-google", response=UserOutSchema, auth=JWTAuth())
 def link_google_account(request, data: GoogleLinkSchema):
-    if not settings.GOOGLE_CLIENT_ID:
-        raise HttpError(500, "Google sign-in isn't configured yet.")
-
     user = request.user
     if user.role == User.Role.STAFF:
         raise HttpError(403, "Staff accounts can't link Google sign-in")
 
-    try:
-        idinfo = google_id_token.verify_oauth2_token(
-            data.credential, google_requests.Request(), settings.GOOGLE_CLIENT_ID
-        )
-    except ValueError:
-        raise HttpError(400, "Invalid Google credential")
-
+    idinfo = _verify_google_credential(data.credential)
     email = idinfo.get("email")
-    if not email:
-        raise HttpError(400, "Invalid Google credential")
     if email.lower() != user.email.lower():
         raise HttpError(400, "That Google account's email doesn't match your account email.")
 

@@ -1,6 +1,6 @@
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
-from accounts.deletion import delete_due_accounts
+from accounts.deletion import account_uploads, delete_due_accounts
 from accounts.models import AccountDeletionLog, AccountDeletionRequest, Doctor, Patient, User
 from appointments.models import Appointment
 from appointments.services import run_all_sweeps
@@ -23,6 +23,7 @@ from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from google.auth.exceptions import GoogleAuthError, TransportError
 
 from doctors.testing import license_photo
 
@@ -1039,7 +1040,7 @@ class SignInFixesTests(TestCase):
 
         resp = self._post("/api/accounts/login", {"email": "sign@test.com ", "password": "nope"})
         self.assertEqual(resp.status_code, 401)
-        self.assertEqual(resp.json()["detail"], "Invalid Credentials")
+        self.assertEqual(resp.json()["detail"], "Incorrect email or password. Check both, or use Forgot Password.")
         self.assertTrue(ActivityLog.objects.filter(user=self.user, action="failed_log_in").exists())
 
     def test_unknown_email_is_refused_and_counted_in_the_server_log(self):
@@ -1215,6 +1216,88 @@ class CancelRegistrationTests(TestCase):
 
     def test_needs_a_login(self):
         self.assertEqual(self.client.post("/api/accounts/register/cancel").status_code, 401)
+
+
+@override_settings(GOOGLE_CLIENT_ID="test-client")
+class GoogleSignInTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="ana@gmail.com", email="ana@gmail.com", password="Password123!",
+            first_name="Ana", last_name="Reyes", role=User.Role.PATIENT,
+        )
+        Patient.objects.create(user=self.user)
+
+    def _sign_in(self, google_says=None, error=None, role=None):
+        google_says = {"email": "ana@gmail.com", "email_verified": True, "sub": "google-1", **(google_says or {})}
+        with patch("accounts.api.google_id_token.verify_oauth2_token", return_value=google_says, side_effect=error) as verify:
+            resp = self.client.post(
+                "/api/accounts/google-auth", data=json.dumps({"credential": "x", "role": role}),
+                content_type="application/json",
+            )
+        self.verify = verify
+        return resp
+
+    def test_unverified_account_becomes_verified(self):
+        resp = self._sign_in()
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.json()["user"]["is_verified"])
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_verified)
+        self.assertIsNotNone(self.user.email_verified_at)
+
+    def test_a_password_set_before_google_proved_the_email_stops_working(self):
+        # Issued a minute ago: revocation compares whole seconds, so that a
+        # sign-in's own new tokens pass.
+        before = RefreshToken.for_user(self.user).access_token
+        before["iat"] = int(timezone.now().timestamp()) - 60
+        self._sign_in()
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.has_usable_password())
+        self.assertEqual(self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {before}").status_code, 401)
+
+    def test_the_tokens_from_that_sign_in_work(self):
+        access = self._sign_in().json()["access"]
+        self.assertEqual(self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {access}").status_code, 200)
+
+    def test_verified_account_keeps_its_password(self):
+        User.objects.filter(pk=self.user.pk).update(is_verified=True)
+        self.assertEqual(self._sign_in().status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("Password123!"))
+
+    def test_email_google_hasnt_confirmed_is_refused(self):
+        self.assertEqual(self._sign_in({"email_verified": False}).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_verified)
+
+    def test_not_reaching_google_says_so(self):
+        with self.assertLogs("accounts.api", level="ERROR"):
+            resp = self._sign_in(error=TransportError("timed out"))
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("couldn't reach Google", resp.json()["detail"])
+
+    def test_bad_credentials_are_refused_not_a_server_error(self):
+        for error in (ValueError("expired"), GoogleAuthError("wrong issuer")):
+            self.assertEqual(self._sign_in(error=error).status_code, 400)
+
+    def test_waiting_on_googles_keys_is_time_limited(self):
+        self._sign_in()
+        self.assertEqual(self.verify.call_args.args[1].keywords["timeout"], 10)
+
+    def test_long_photo_address_fits(self):
+        picture = "https://lh3.googleusercontent.com/a/" + "x" * 300
+        self.assertEqual(self._sign_in({"picture": picture}).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.profile_picture.name, picture)
+        self.assertGreaterEqual(User._meta.get_field("profile_picture").max_length, len(picture))
+
+    def test_no_account_on_the_login_page_says_sign_up(self):
+        self.assertEqual(self._sign_in({"email": "new@gmail.com"}).status_code, 404)
+
+    def test_a_google_photo_isnt_treated_as_our_file(self):
+        self._sign_in({"picture": "https://lh3.googleusercontent.com/a/photo"})
+        self.user.refresh_from_db()
+        self.assertEqual(account_uploads(self.user), [])
 
 
 class AccountDeletionTests(TestCase):

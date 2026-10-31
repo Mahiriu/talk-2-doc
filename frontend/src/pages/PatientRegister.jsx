@@ -108,8 +108,6 @@ const defaultSession = {
     step: 1,
     // guardian*: the parent/guardian consent a patient under 18 must give.
     form: {fName:"", lName:"", DoB:"", phone:"", email:"", idType:"national_id", guardianName:"", guardianRole:"", guardianIdType:""},
-    pass: "",
-    confirm: "",
     agree: false,
     idConsent: false,
 };
@@ -169,8 +167,10 @@ export default function PatientRegister() {
     const [step, setStep] = useState(saved.step);
     const [dir, setDir] = useState("next");
     const [form, setForm] = useState(saved.form);
-    const [pass, setPass] = useState(saved.pass);
-    const [confirm, setConfirm] = useState(saved.confirm);
+    // Not restored or saved with the rest of the form: a password must not sit
+    // readable in the browser. It's asked for again after a reload.
+    const [pass, setPass] = useState("");
+    const [confirm, setConfirm] = useState("");
     const [showPass, setShowPass] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
     const [statusModal, setStatusModal] = useState(null);
@@ -190,8 +190,8 @@ export default function PatientRegister() {
     const navigate = useNavigate();
 
     useEffect(() => {
-        saveSession(SESSION_KEY, { step, form, pass, confirm, agree, idConsent });
-    }, [step, form, pass, confirm, agree, idConsent]);
+        saveSession(SESSION_KEY, { step, form, agree, idConsent });
+    }, [step, form, agree, idConsent]);
 
     const go = (target, direction) => {
         setError("");
@@ -526,6 +526,10 @@ export default function PatientRegister() {
                                 type={showPass ? "text" : "password"}
                                 className={inputBox + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                                 placeholder="Enter your password"
+                                autoComplete="new-password"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellCheck={false}
                                 value={pass}
                                 onChange={(e)=> setPass(e.target.value)}/>
                                 <button
@@ -558,6 +562,10 @@ export default function PatientRegister() {
                               type={showConfirm ? "text" : "password"}
                               className={inputBox + " pr-10 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"}
                               placeholder="Confirm your password"
+                              autoComplete="new-password"
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              spellCheck={false}
                               value={confirm}
                               onChange={(e)=> setConfirm(e.target.value)}/>
                               <button
