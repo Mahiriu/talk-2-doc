@@ -1,3 +1,7 @@
+from django.utils import timezone
+from ninja_jwt.tokens import RefreshToken
+from accounts.models import User
+from core.models import ActivityLog
 import json
 from unittest.mock import MagicMock, patch
 
@@ -1067,3 +1071,34 @@ class SignInFixesTests(TestCase):
         token.set_exp(lifetime=-timedelta(seconds=1))
         resp = self._post("/api/token/refresh", {"refresh": str(token)})
         self.assertEqual(resp.status_code, 401)
+
+
+class LogoutAuditTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="lo", email="lo@test.com", password="x", role=User.Role.PATIENT)
+        self.headers = {"HTTP_AUTHORIZATION": f"Bearer {RefreshToken.for_user(self.user).access_token}"}
+
+    def _logged(self):
+        return ActivityLog.objects.filter(user=self.user, action=ActivityLog.Action.LOGGED_OUT)
+
+    def test_logging_out_is_recorded_and_marks_offline(self):
+        User.objects.filter(pk=self.user.pk).update(last_seen_at=timezone.now())
+        resp = self.client.post("/api/accounts/me/logout", **self.headers)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(self._logged().count(), 1)
+        self.assertEqual(self._logged().first().module, "Authentication")
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.last_seen_at)
+
+    def test_a_session_ending_by_itself_is_not_recorded(self):
+        self.assertEqual(self.client.post("/api/accounts/me/offline", **self.headers).status_code, 200)
+        self.assertEqual(self._logged().count(), 0)
+
+    def test_needs_a_login(self):
+        self.assertEqual(self.client.post("/api/accounts/me/logout").status_code, 401)
+
+    def test_the_audit_log_can_filter_by_it(self):
+        self.client.post("/api/accounts/me/logout", **self.headers)
+        rows = self.client.get("/api/core/activity-logs?action=logged_out", **self.headers)
+        self.assertEqual(rows.status_code, 200, rows.content)
+        self.assertEqual(rows.json()["count"], 1)

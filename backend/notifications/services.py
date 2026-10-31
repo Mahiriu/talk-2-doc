@@ -1,7 +1,7 @@
 from .models import Notification
 
 
-def notify(recipient, notification_type, title, body="", link="", is_urgent=False, related_thread=None):
+def notify(recipient, notification_type, title, body="", link="", is_urgent=False, related_thread=None, related_appointment=None):
     """Creates a Notification for `recipient` (a User instance). Call this
     right after the event it describes actually happens (mirrors the
     AppointmentStatusHistory.objects.create(...) pattern used elsewhere)."""
@@ -13,4 +13,5 @@ def notify(recipient, notification_type, title, body="", link="", is_urgent=Fals
         link=link,
         is_urgent=is_urgent,
         related_thread=related_thread,
+        related_appointment=related_appointment,
     )

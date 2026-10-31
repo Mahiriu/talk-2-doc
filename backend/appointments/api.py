@@ -577,6 +577,7 @@ def accept_appointment(request, id: int):
         title="Appointment confirmed",
         body=f"{doctor_label} confirmed your appointment on {appointment.schedule_date} at {time_str}.",
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
     return appointment
@@ -626,6 +627,7 @@ def reject_appointment(request, id: int, data: RejectAppointmentSchema):
         title="Appointment declined",
         body=f"{_doctor_label(request.user)} was unable to accept your appointment on {appointment.schedule_date}. {patient_refund_note(refund_request)}".strip(),
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
     appointment.refresh_from_db()
@@ -673,6 +675,7 @@ def request_reschedule(request, id: int, data: RescheduleRequestSchema):
         title="Reschedule Request",
         body=f"{patient_name} requested to reschedule their appointment to {data.schedule_date} at {time_str}.",
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
     return appointment
@@ -761,6 +764,7 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
             title="Reschedule accepted",
             body=f"{doctor_label} accepted your reschedule request. Your appointment is confirmed for {new_date} at {time_str}.",
             link="/appointments",
+            related_appointment=appointment,
             is_urgent=True,
         )
     elif data.decision == "reject":
@@ -786,6 +790,7 @@ def review_reschedule(request, id: int, data: RescheduleReviewSchema):
             title="Reschedule request declined",
             body=f"{doctor_label} was unable to accept your reschedule request. Your appointment remains confirmed for {appointment.schedule_date} at {time_str}.",
             link="/appointments",
+            related_appointment=appointment,
         )
     else:
         raise HttpError(400, "Decision must be 'accept' or 'reject'")
@@ -836,6 +841,7 @@ def propose_reschedule(request, id: int, data: RescheduleRequestSchema):
             "Accept it, or decline for a full refund."
         ),
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
     return appointment
@@ -881,6 +887,7 @@ def respond_to_reschedule(request, id: int, data: RescheduleResponseSchema):
             title="New time accepted",
             body=f"{patient_name} accepted your proposed time: {appointment.schedule_date} at {appointment.schedule_time.strftime('%I:%M %p').lstrip('0')}.",
             link="/appointments",
+            related_appointment=appointment,
             is_urgent=True,
         )
         return appointment
@@ -919,6 +926,7 @@ def respond_to_reschedule(request, id: int, data: RescheduleResponseSchema):
         title="Proposed time declined",
         body=f"{patient_name} declined your proposed new time, so the appointment was cancelled and refunded.",
         link="/appointments?tab=cancelled",
+        related_appointment=appointment,
         is_urgent=True,
     )
     appointment.refresh_from_db()
@@ -978,6 +986,7 @@ def request_cancellation(request, id: int, data: CancellationRequestSchema):
         title="Emergency cancellation" if emergency else "Appointment cancelled",
         body=f"{request.user.get_full_name()} cancelled their appointment on {appointment.schedule_date}. Reason: {data.reason}"[:500],
         link="/appointments?tab=cancelled",
+        related_appointment=appointment,
         is_urgent=True,
     )
     notify(
@@ -986,6 +995,7 @@ def request_cancellation(request, id: int, data: CancellationRequestSchema):
         title="Appointment cancelled",
         body=f"Your appointment on {appointment.schedule_date} was cancelled. {patient_refund_note(refund_request)}".strip(),
         link="/appointments?tab=cancelled",
+        related_appointment=appointment,
     )
     appointment.refresh_from_db()
     return appointment
@@ -1036,6 +1046,7 @@ def void_payment(request, id: int, data: VoidPaymentSchema):
         title="Cancellation approved",
         body=f"{_doctor_label(request.user)} approved your cancellation. {patient_refund_note(refund_request)}".strip(),
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
     appointment.refresh_from_db()
@@ -1072,6 +1083,7 @@ def decline_cancellation(request, id: int, data: RejectAppointmentSchema):
         title="Cancellation request declined",
         body=f"{doctor_label} declined your cancellation request. Your appointment remains confirmed for {appointment.schedule_date}.",
         link="/appointments",
+        related_appointment=appointment,
     )
     return appointment
 
@@ -1181,6 +1193,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 title="Appointment cancelled",
                 body=f"{actor_label} cancelled their appointment on {appointment.schedule_date}.",
                 link="/appointments",
+                related_appointment=appointment,
                 is_urgent=True,
             )
         else:
@@ -1190,6 +1203,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
                 title="Appointment cancelled",
                 body=f"{_doctor_label(request.user)} cancelled your appointment on {appointment.schedule_date}. {patient_refund_note(refund_request)}".strip(),
                 link="/appointments",
+                related_appointment=appointment,
                 is_urgent=True,
             )
     elif new_status == Appointment.Status.CONFIRMED and request.user.role == "doctor":
@@ -1199,6 +1213,7 @@ def update_status(request, id: int, data: AppointmentStatusUpdateSchema):
             title="Appointment confirmed",
             body=f"{_doctor_label(request.user)} confirmed your appointment on {appointment.schedule_date}.",
             link="/appointments",
+            related_appointment=appointment,
         )
 
     appointment.refresh_from_db()
@@ -1253,6 +1268,7 @@ def start_meet(request, id: int):
         title="Consultation started",
         body=f"{_doctor_label(request.user)} started your consultation — join now.",
         link=f"/room/{appointment.id}",
+        related_appointment=appointment,
         is_urgent=True,
     )
     return appointment
@@ -1318,6 +1334,7 @@ def _notify_session_outcome(appointment, doctor_user):
             title="Consultation ended",
             body=f"Your consultation with {doctor_label} has ended.",
             link="/appointments",
+            related_appointment=appointment,
         )
         return
     hours = int(earning_release_delay().total_seconds() // 3600)
@@ -1331,6 +1348,7 @@ def _notify_session_outcome(appointment, doctor_user):
             f"for a review from Appointments within {hours} hours."
         ),
         link="/appointments?tab=cancelled",
+        related_appointment=appointment,
         is_urgent=True,
     )
 
@@ -1384,6 +1402,7 @@ def request_refund_review(request, id: int, data: RefundReviewRequestSchema):
         title="Refund review requested",
         body=f"{request.user.get_full_name()} asked for a review of the {appointment.schedule_date} consultation. Its payout is on hold until an admin decides.",
         link="/appointments",
+        related_appointment=appointment,
     )
     appointment.refresh_from_db()
     return appointment
@@ -1419,6 +1438,7 @@ def set_scribe_consent(request, id: int, data: ScribeConsentUpdateSchema):
             else f"{patient_label} declined AI Scribe for this consultation."
         ),
         link=f"/room/{appointment.id}",
+        related_appointment=appointment,
         is_urgent=True,
     )
     return appointment

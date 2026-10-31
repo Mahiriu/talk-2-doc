@@ -314,7 +314,8 @@ GET /doctors            - list all doctors in row of 10 (paginated)
 GET /doctors/online     - which of the given doctor ids (?ids=1,2,3) are online right now
 
 POST /me/heartbeat      - activity status: the caller's app is open (marks them online)
-POST /me/offline        - activity status: the caller is logging out (marks them offline)
+POST /me/offline        - activity status: the session ended by itself (marks them offline)
+POST /me/logout         - the caller chose to log out: marks them offline and logs it
 POST /me/guide-complete - the caller finished or skipped the User Guide tour
 
 POST /register/patient  - patient registration
@@ -370,6 +371,12 @@ def presence_heartbeat(request):
 @router.post("/me/offline", auth=JWTAuth())
 def presence_offline(request):
     User.objects.filter(pk=request.user.pk).update(last_seen_at=None)
+    return {"online": False}
+
+@router.post("/me/logout", auth=JWTAuth())
+def log_out(request):
+    User.objects.filter(pk=request.user.pk).update(last_seen_at=None)
+    log_activity(request.user, ActivityLog.Action.LOGGED_OUT, "Logged out")
     return {"online": False}
 
 @router.post("/me/guide-complete", response=UserOutSchema, auth=JWTAuth())

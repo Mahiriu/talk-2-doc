@@ -41,6 +41,11 @@ class Notification(models.Model):
     related_thread = models.ForeignKey(
         "chats.ChatThread", null=True, blank=True, on_delete=models.CASCADE, related_name="notifications"
     )
+    # The appointment this is about, so a notification about another day can
+    # open that appointment (see notifications.api._open_link).
+    related_appointment = models.ForeignKey(
+        "appointments.Appointment", null=True, blank=True, on_delete=models.SET_NULL, related_name="notifications"
+    )
 
     class Meta:
         ordering = ["-created_at"]

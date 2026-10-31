@@ -1,3 +1,4 @@
+from core.text import title_case_name
 from ninja import Field, Schema
 from datetime import date, time, datetime, timedelta
 from decimal import Decimal
@@ -296,11 +297,11 @@ class AppointmentOutSchema(Schema):
 
     @staticmethod
     def resolve_patient_first_name(obj):
-        return obj.patient.user.first_name
+        return title_case_name(obj.patient.user.first_name)
 
     @staticmethod
     def resolve_patient_last_name(obj):
-        return obj.patient.user.last_name
+        return title_case_name(obj.patient.user.last_name)
 
     @staticmethod
     def resolve_patient_age(obj):
@@ -321,7 +322,7 @@ class AppointmentOutSchema(Schema):
     def resolve_doctor_name(obj):
         try:
             user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
-            return f"{user.first_name} {user.last_name}".strip() if user else None
+            return title_case_name(f"{user.first_name} {user.last_name}") if user else None
         except Exception:
             return None
 
@@ -329,7 +330,7 @@ class AppointmentOutSchema(Schema):
     def resolve_doctor_first_name(obj):
         try:
             user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
-            return user.first_name if user else None
+            return title_case_name(user.first_name) if user else None
         except Exception:
             return None
 
@@ -337,7 +338,7 @@ class AppointmentOutSchema(Schema):
     def resolve_doctor_last_name(obj):
         try:
             user = getattr(obj.doctor, "user", None) if getattr(obj, "doctor", None) else None
-            return user.last_name if user else None
+            return title_case_name(user.last_name) if user else None
         except Exception:
             return None
 

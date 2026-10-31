@@ -474,6 +474,7 @@ def _notify_claim_ready(refund_request):
             + (f" before {expires}." if expires else ".")
         ),
         link="/appointments?tab=cancelled",
+        related_appointment=refund_request.appointment,
         is_urgent=True,
     )
 
@@ -488,6 +489,7 @@ def _notify_refund_completed(refund_request):
         title="Refund completed",
         body=f"Your {amount} refund for your consultation with {doctor_label} has been completed.",
         link="/appointments?tab=cancelled",
+        related_appointment=appointment,
         is_urgent=True,
     )
     notify(

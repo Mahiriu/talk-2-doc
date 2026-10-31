@@ -921,3 +921,39 @@ class EmrExportTests(TestCase):
         self._get()
         log = ActivityLog.objects.filter(user=self.doctor_user, action=ActivityLog.Action.VIEWED_MEDICAL_RECORD).latest("id")
         self.assertIn(f"Downloaded medical record #{self.emr.id}", log.details)
+
+
+class NameFormattingTests(TestCase):
+    def setUp(self):
+        self.doctor_user = User.objects.create_user(username="ndoc", email="ndoc@test.com", password="x", first_name="ana", last_name="CRUZ", role=User.Role.DOCTOR)
+        self.doctor = Doctor.objects.create(user=self.doctor_user, verification_status=True)
+        self.patient_user = User.objects.create_user(username="npat", email="npat@test.com", password="x", first_name="mike", last_name="c.", role=User.Role.PATIENT)
+        self.patient = Patient.objects.create(user=self.patient_user)
+        self.appointment = Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_type="General", schedule_date=date(2026, 10, 1),
+            schedule_time=time(10, 0), duration_minutes=30, status=Appointment.Status.COMPLETED,
+        )
+
+    def test_saving_formats_the_name(self):
+        self.patient_user.refresh_from_db()
+        self.assertEqual((self.patient_user.first_name, self.patient_user.last_name), ("Mike", "C."))
+        self.patient_user.first_name = "MICHAEL"
+        self.patient_user.save(update_fields=["first_name"])
+        self.patient_user.refresh_from_db()
+        self.assertEqual(self.patient_user.first_name, "Michael")
+
+    def test_names_already_stored_badly_still_read_well(self):
+        User.objects.filter(pk=self.patient_user.pk).update(first_name="mike", last_name="c.")
+        rows = self.client.get("/api/medical-records/patients", **_auth_header(self.doctor_user)).json()["items"]
+        self.assertEqual((rows[0]["first_name"], rows[0]["last_name"]), ("Mike", "C."))
+        detail = self.client.get(f"/api/medical-records/patients/{self.patient.id}", **_auth_header(self.doctor_user)).json()
+        self.assertEqual((detail["first_name"], detail["last_name"]), ("Mike", "C."))
+        emr = Emr.objects.create(doctor=self.doctor, patient=self.patient, visit_date=date(2026, 10, 1))
+        data = self.client.get(f"/api/medical-records/emr/{emr.id}", **_auth_header(self.doctor_user)).json()
+        self.assertEqual(data["patient_name"], "Mike C.")
+        appt = self.client.get(f"/api/appointments/{self.appointment.id}", **_auth_header(self.doctor_user)).json()
+        self.assertEqual((appt["patient_first_name"], appt["patient_last_name"]), ("Mike", "C."))
+
+    def test_search_still_finds_them(self):
+        rows = self.client.get("/api/medical-records/patients?search=mike", **_auth_header(self.doctor_user)).json()["items"]
+        self.assertEqual(len(rows), 1)

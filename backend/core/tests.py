@@ -1,3 +1,5 @@
+from django.test import SimpleTestCase
+from core.text import title_case_name
 from datetime import time
 from decimal import Decimal
 import json
@@ -290,3 +292,22 @@ class DoctorVisibilityAndSuspensionTests(TestCase):
         # Doctor is visible again!
         resp_unsuspended = self.client.get("/api/accounts/doctors")
         self.assertTrue(any(d["id"] == self.doctor.id for d in resp_unsuspended.json().get("items", [])))
+
+
+class TitleCaseNameTests(SimpleTestCase):
+    def test_names(self):
+        for typed, expected in [
+            ("mike c.", "Mike C."),
+            ("MIKE C.", "Mike C."),
+            ("  mike   c. ", "Mike C."),
+            ("mIKE", "Mike"),
+            ("o'brien", "O'Brien"),
+            ("anne-marie", "Anne-Marie"),
+            ("McDonald", "McDonald"),
+            ("nu\u00f1ez", "Nu\u00f1ez"),
+            ("JOSE RIZAL III", "Jose Rizal III"),
+            ("jose rizal jr.", "Jose Rizal Jr."),
+            ("", ""),
+        ]:
+            self.assertEqual(title_case_name(typed), expected, typed)
+        self.assertEqual(title_case_name(None), "")

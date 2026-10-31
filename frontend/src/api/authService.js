@@ -15,6 +15,7 @@
 // error. Use extractError(err) inside catch to turn it into a clean string.
 // ---------------------------------------------------------------------------
 
+import axios from "axios";
 import api from "./axios";
 import { queryClient } from "./queryClient";
 import { notifyAuthChanged } from "./authEvents";
@@ -108,14 +109,36 @@ export async function googleAuth(credential, role) {
 // offline right away instead of leaving it to lapse on its own. The token is
 // passed explicitly because the request interceptor reads localStorage only
 // after clearTokens() below has already emptied it.
-export function logout() {
+//
+// byUser: the person pressed Log Out (rather than the session timing out, say),
+// which goes in their Audit Log.
+export function logout({ byUser = false } = {}) {
   const token = localStorage.getItem("access");
   if (token) {
-    api
-      .post("/accounts/me/offline", null, { headers: { Authorization: `Bearer ${token}` } })
-      .catch(() => {});
+    if (byUser) {
+      reportLogout(token, localStorage.getItem("refresh")).catch(() => {});
+    } else {
+      api
+        .post("/accounts/me/offline", null, { headers: { Authorization: `Bearer ${token}` } })
+        .catch(() => {});
+    }
   }
   clearTokens();
+}
+
+// Plain axios: the tokens are about to be cleared, so the shared instance's
+// refresh-and-retry can't run. An expired access token would otherwise lose the
+// log entry, so this renews it with the refresh token and tries once more.
+async function reportLogout(access, refresh) {
+  const { baseURL } = api.defaults;
+  const send = (token) => axios.post(`${baseURL}/accounts/me/logout`, null, { headers: { Authorization: `Bearer ${token}` } });
+  try {
+    await send(access);
+  } catch (err) {
+    if (err.response?.status !== 401 || !refresh) throw err;
+    const { data } = await axios.post(`${baseURL}/token/refresh`, { refresh });
+    await send(data.access);
+  }
 }
 
 // Record that the logged-in user has been through (or dismissed) the User

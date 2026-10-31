@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 from ninja import Router, Schema
 from ninja.errors import HttpError
@@ -5,6 +6,7 @@ from core.auth import JWTAuth
 from django.utils import timezone
 from django.db.models import Q
 from accounts.models import Doctor, User
+from appointments.models import Appointment
 from .models import Notification
 from .schemas import NotificationOutSchema, NotificationListOutSchema
 from .services import notify
@@ -27,13 +29,55 @@ router = Router(auth=JWTAuth())
 REMINDER_WINDOW_MINUTES = 60
 
 
-def _serialize(n):
+# Links that only open a list, or a live view of one appointment. Fine for
+# today's appointments, but they can't show one from another day.
+_LIST_LINKS = {"/appointments", "/appointments?tab=cancelled", "/appointments?tab=today"}
+_LIVE_LINK = re.compile(r"^/(?:room|queue)/(\d+)$")
+
+
+def _appointment_id(n):
+    if n.related_appointment_id:
+        return n.related_appointment_id
+    # Older notifications only have the id in their link. A chat message's
+    # link stays as it is: it opens the conversation.
+    match = _LIVE_LINK.match(n.link or "")
+    if match and n.notification_type != Notification.NotificationType.NEW_MESSAGE:
+        return int(match.group(1))
+    return None
+
+
+def _open_link(n, schedule_dates, today):
+    """Where opening a notification goes: the appointment's own page when it's
+    about another day, instead of a list that opens on today."""
+    if not (n.link in _LIST_LINKS or _LIVE_LINK.match(n.link or "")):
+        return n.link
+    if n.notification_type == Notification.NotificationType.NEW_MESSAGE:
+        return n.link
+    appointment_id = _appointment_id(n)
+    schedule_date = schedule_dates.get(appointment_id)
+    if schedule_date is not None:
+        return n.link if schedule_date == today else f"/appointments/{appointment_id}"
+    # From before notifications recorded their appointment: the closest page is
+    # the past appointments, rather than today's.
+    if n.link == "/appointments" and timezone.localtime(n.created_at).date() < today:
+        return "/appointments?tab=archive"
+    return n.link
+
+
+def _serialize_all(rows):
+    ids = {i for i in (_appointment_id(n) for n in rows) if i}
+    schedule_dates = dict(Appointment.objects.filter(id__in=ids).values_list("id", "schedule_date"))
+    today = timezone.localdate()
+    return [_serialize(n, _open_link(n, schedule_dates, today)) for n in rows]
+
+
+def _serialize(n, link=None):
     return {
         "id": str(n.id),
         "notification_type": n.notification_type,
         "title": n.title,
         "body": n.body,
-        "link": n.link,
+        "link": n.link if link is None else link,
         "is_urgent": n.is_urgent,
         "is_read": n.is_read,
         "created_at": n.created_at,
@@ -101,7 +145,7 @@ def _reminder_items(user):
             "notification_type": "appointment_reminder",
             "title": "Appointment Reminder",
             "body": f"You have an appointment with {other_name} in {minutes_until} minutes.",
-            "link": "/appointments",
+            "link": "/appointments" if a.schedule_date == now.date() else f"/appointments/{a.id}",
             "is_urgent": False,
             "is_read": True,
             # Real Notification rows are timezone-aware (USE_TZ=True), but `now`
@@ -122,7 +166,12 @@ def list_notifications(request):
     qs = Notification.objects.filter(recipient=request.user)
     reminders = _reminder_items(request.user)
 
-    items = [_serialize(n) for n in qs[:100]] + reminders
+    # The urgent count is of unread ones, so all of those are always listed,
+    # however old: the count can't promise more than the list shows.
+    recent = list(qs[:100])
+    if recent:
+        recent += list(qs.filter(is_urgent=True, is_read=False, created_at__lt=recent[-1].created_at))
+    items = _serialize_all(recent) + reminders
     items.sort(key=lambda x: x["created_at"], reverse=True)
 
     today = timezone.localdate()

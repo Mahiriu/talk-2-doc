@@ -12,6 +12,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from core.models import ActivityLog
 from core.services import log_activity
+from core.text import title_case_name
 from .models import (
     Emr, EmrRevision, Prescription, PatientHealthHistory, PatientHealthHistoryChange, LabRequest, Referral,
     PrescriptionTemplate, PrescriptionTemplateItem,
@@ -941,8 +942,8 @@ def get_my_patient(request, id: int):
 
     return {
         "id": patient.id,
-        "first_name": patient.user.first_name,
-        "last_name": patient.user.last_name,
+        "first_name": title_case_name(patient.user.first_name),
+        "last_name": title_case_name(patient.user.last_name),
         "age": _age_from_dob(patient.user.date_of_birth),
         "gender": patient.user.gender,
         "phone": patient.user.phone,

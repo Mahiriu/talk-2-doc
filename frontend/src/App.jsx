@@ -86,6 +86,7 @@ import PatientRecords from "./pages/PatientRecords";
 import EmrForm from "./pages/EmrForm";
 import Appointments from "./pages/Appointments";
 import Room from "./pages/Room";
+import AppointmentDetail from "./pages/AppointmentDetail";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentCancel from "./pages/PaymentCancel";
 import PaymentSimulate from "./pages/PaymentSimulate";
@@ -181,7 +182,7 @@ function useCrossTabSession() {
 // Which navbar item is highlighted on each page.
 function activeNavKey(pathname) {
     if (["/doctor-dashboard", "/patient-dashboard", "/patient-booking"].includes(pathname) || pathname.startsWith("/payment/")) return "dashboard";
-    if (pathname === "/appointments" || pathname.startsWith("/queue/")) return "appointments";
+    if (pathname === "/appointments" || pathname.startsWith("/appointments/") || pathname.startsWith("/queue/")) return "appointments";
     if (pathname.startsWith("/consult-now/")) return "dashboard";
     if (pathname === "/notifications") return "alerts";
     if (pathname === "/settings") return "settings";
@@ -271,6 +272,7 @@ function App  () {
                 <Route path="/emr/:appointmentId" element={<EmrForm/>}/>
                 <Route path="/emr/record/:emrId" element={<EmrForm/>}/>
                 <Route path="/appointments" element={<Appointments/>}/>
+                <Route path="/appointments/:appointmentId" element={<AppointmentDetail/>}/>
                 <Route path="/payment/success" element={<PaymentSuccess/>}/>
                 <Route path="/payment/cancel" element={<PaymentCancel/>}/>
                 <Route path="/payment/simulate" element={<PaymentSimulate/>}/>

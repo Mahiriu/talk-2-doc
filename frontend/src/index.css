@@ -291,18 +291,6 @@ html[data-theme="dark"] {
      --btn-pulse                  the ring's color (a translucent rgba)
    The :root prefix lets the hover beat dark-theme.css's color rules for the
    same element (e.g. a resting text-slate-700). */
-@keyframes t2d-btn-pulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--btn-pulse, var(--btn-pulse-auto));
-  }
-  70% {
-    box-shadow: 0 0 0 8px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
 /* In the components layer, so a button's own utility classes (a resting
    border-slate-200, text-slate-700) still win at rest. */
 @layer components {
@@ -369,12 +357,6 @@ html[data-theme="dark"] {
    or "Live" badge in Go to Room would vanish on white otherwise). */
 :root [data-hover-kind]:is(:hover, :focus-visible) :where(*) {
   color: inherit !important;
-}
-
-/* Search bars: a green pulse on hover. */
-:where(input[type="search"], input[placeholder^="Search" i]):hover {
-  --btn-pulse: rgba(22, 163, 74, 0.4);
-  animation: t2d-btn-pulse 1.4s ease-out infinite;
 }
 
 /* A list that scrolls inside its own card: the same thin teal scrollbar as
@@ -799,7 +781,6 @@ html[data-theme="dark"] {
   :root .t2d-pulse-btn:hover,
   :root .t2d-pulse-btn:focus-visible,
   :root [data-hover-kind]:is(:hover, :focus-visible),
-  :where(input[type="search"], input[placeholder^="Search" i]):hover,
   .t2d-guide-searching,
   .t2d-fade-in,
   .t2d-fade-out,
@@ -810,8 +791,7 @@ html[data-theme="dark"] {
   }
   /* No pulsing: a steady ring instead. */
   :root .t2d-pulse-btn:hover,
-  :root .t2d-pulse-btn:focus-visible,
-  :where(input[type="search"], input[placeholder^="Search" i]):hover {
+  :root .t2d-pulse-btn:focus-visible {
     box-shadow: 0 0 0 3px var(--btn-pulse);
   }
   :root [data-hover-kind]:is(:hover, :focus-visible) {

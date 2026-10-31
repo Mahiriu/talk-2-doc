@@ -255,6 +255,7 @@ def after_paid(appointment):
             title="Payment while you were unavailable",
             body=f"{appointment.patient.user.get_full_name()} finished paying to see you while you were unavailable, so they were refunded in full.",
             link=QUEUE_LINK,
+            related_appointment=appointment,
         )
         return
     # In line for real: save the details from the booking form and log it.
@@ -271,6 +272,7 @@ def after_paid(appointment):
         title="You're in the queue",
         body=f"You're number {position} in line for Dr. {doctor.user.get_full_name()}. We'll let you know when it's your turn.",
         link=f"/queue/{appointment.id}",
+        related_appointment=appointment,
     )
     notify(
         recipient=doctor.user,
@@ -278,6 +280,7 @@ def after_paid(appointment):
         title="New patient in your queue",
         body=f"{patient.get_full_name()} joined your queue ({waiting(doctor).count()} waiting).",
         link=QUEUE_LINK,
+        related_appointment=appointment,
     )
 
 
@@ -320,6 +323,7 @@ def cancel_entry(appointment, *, reason, by, changed_by=None, patient_title, not
         title=patient_title,
         body=f"{reason}. {patient_refund_note(refund_request)}".strip(),
         link=f"/queue/{appointment.id}",
+        related_appointment=appointment,
         is_urgent=by != Appointment.Party.PATIENT,
     )
     if notify_doctor:
@@ -329,6 +333,7 @@ def cancel_entry(appointment, *, reason, by, changed_by=None, patient_title, not
             title="Patient left your queue",
             body=f"{appointment.patient.user.get_full_name()} left your queue.",
             link=QUEUE_LINK,
+            related_appointment=appointment,
         )
     return appointment
 
@@ -449,6 +454,7 @@ def call_next(doctor, doctor_user):
         title="It's your turn",
         body=f"{doctor_name} is ready for you — join within {minutes} minutes to keep your place.",
         link=f"/room/{appointment.id}",
+        related_appointment=appointment,
         is_urgent=True,
     )
     _email_its_your_turn(appointment, doctor_name, minutes)
@@ -532,6 +538,7 @@ def sweep_queues(doctor=None):
             title="Patient skipped",
             body=f"{appt.patient.user.get_full_name()} didn't join in time and was skipped. You can call the next patient.",
             link=QUEUE_LINK,
+            related_appointment=appt,
         )
         count += 1
     local = scheduling.local_now()

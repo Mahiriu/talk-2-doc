@@ -158,6 +158,7 @@ def expire_stale_pending_confirmation(doctor=None):
             title="Appointment request expired",
             body=f"Your booking on {appt.schedule_date} was not confirmed in time and has been cancelled. {patient_refund_note(refund_request)}".strip(),
             link="/appointments",
+            related_appointment=appt,
         )
         notify(
             recipient=appt.doctor.user,
@@ -165,6 +166,7 @@ def expire_stale_pending_confirmation(doctor=None):
             title="Appointment request expired",
             body=f"The unconfirmed appointment on {appt.schedule_date} with {appt.patient.user.get_full_name()} expired and was cancelled.",
             link="/appointments",
+            related_appointment=appt,
         )
         count += 1
 
@@ -220,6 +222,7 @@ def mark_doctor_no_shows(doctor=None):
             title="Your doctor didn't join",
             body=f"Dr. {appt.doctor.user.get_full_name()} didn't start your {appt.schedule_date} session in time. {patient_refund_note(refund_request)}".strip(),
             link="/appointments?tab=cancelled",
+            related_appointment=appt,
             is_urgent=True,
         )
         notify(
@@ -228,6 +231,7 @@ def mark_doctor_no_shows(doctor=None):
             title="Missed session",
             body=f"You didn't start the {appt.schedule_date} session with {appt.patient.user.get_full_name()} in time. It was recorded as a doctor no-show and the patient was refunded.",
             link="/appointments?tab=cancelled",
+            related_appointment=appt,
             is_urgent=True,
         )
         count += 1
@@ -253,6 +257,7 @@ def _notify_running_late(appointment):
             f"next. If it hasn't started by {limit.strftime('%I:%M %p').lstrip('0')}, you'll be refunded in full."
         ),
         link=link,
+        related_appointment=appointment,
         is_urgent=True,
     )
 
@@ -306,6 +311,7 @@ def expire_unanswered_reschedules(doctor=None):
                 title="Appointment cancelled",
                 body=f"Your doctor's proposed new time wasn't answered in time, so the appointment was cancelled. {patient_refund_note(refund_request)}".strip(),
                 link="/appointments?tab=cancelled",
+                related_appointment=appt,
                 is_urgent=True,
             )
             notify(
@@ -314,6 +320,7 @@ def expire_unanswered_reschedules(doctor=None):
                 title="Proposed time not answered",
                 body=f"{appt.patient.user.get_full_name()} didn't answer your proposed new time, so the appointment was cancelled and refunded.",
                 link="/appointments?tab=cancelled",
+                related_appointment=appt,
             )
         else:
             if now < original_start:
@@ -343,6 +350,7 @@ def expire_unanswered_reschedules(doctor=None):
                     title="Reschedule request expired",
                     body=body,
                     link="/appointments",
+                    related_appointment=appt,
                     is_urgent=True,
                 )
         count += 1

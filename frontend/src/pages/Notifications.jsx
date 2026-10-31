@@ -95,10 +95,13 @@ function formatRelativeTime(iso) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+// Urgent until it's been read: the same rule as the count on the Urgent card.
+const isUrgent = (n) => n.is_urgent && !n.is_read;
+
 const FILTERS = [
   { key: "unread", label: "Unread", Icon: Bell, color: Colors.blue, bg: Colors.blueTint, pulse: "rgba(37, 99, 235, 0.42)", match: (n) => !n.is_read },
   { key: "today", label: "Today", Icon: Clock, color: Colors.amberText, bg: Colors.amberBg, pulse: "rgba(234, 179, 8, 0.5)", match: (n) => isToday(n.created_at) },
-  { key: "urgent", label: "Urgent", Icon: AlertCircle, color: Colors.danger, bg: Colors.dangerTint, pulse: "rgba(220, 38, 38, 0.4)", match: (n) => n.is_urgent },
+  { key: "urgent", label: "Urgent", Icon: AlertCircle, color: Colors.danger, bg: Colors.dangerTint, pulse: "rgba(220, 38, 38, 0.4)", match: isUrgent },
 ];
 
 function StatCard({ filter, count, active, onClick }) {
@@ -126,22 +129,29 @@ function NotificationRow({ n, onMarkRead, onView }) {
   const meta = TYPE_META[n.notification_type] || DEFAULT_META;
   const { Icon, bg, color } = meta;
   const hasLink = Boolean(n.link) && !EMAILED_RECEIPT_TITLES.includes(n.title);
+  const urgent = isUrgent(n);
 
   return (
     <div
       onClick={() => hasLink && onView(n)}
-      className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 transition hover:bg-slate-50/70 ${
+      className={`flex flex-col gap-3 border-l-2 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 transition hover:bg-slate-50/70 ${
         hasLink ? "cursor-pointer" : ""
-      }`}
+      } ${urgent ? "border-l-red-500" : "border-l-transparent"}`}
     >
       <div className="flex min-w-0 items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: bg, color }}>
           <Icon size={16} />
         </span>
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: Colors.textDark }}>
+          <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold" style={{ color: Colors.textDark }}>
             {n.title}
             {!n.is_read && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: Colors.blue }} />}
+            {urgent && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-red-700">
+                <AlertCircle size={11} aria-hidden="true" />
+                Urgent
+              </span>
+            )}
           </p>
           {n.body && (
             <p className="mt-0.5 text-xs" style={{ color: Colors.textMute }}>{n.body}</p>
@@ -311,7 +321,7 @@ export default function Notifications() {
               {activeFilter ? `No ${filter.label.toLowerCase()} notifications.` : "No notifications yet."}
             </p>
           ) : (
-            <div className="divide-y" style={{ borderColor: Colors.cardBorder }}>
+            <div className="divide-y divide-slate-100">
               {visibleItems.map((n) => (
                 <NotificationRow key={n.id} n={n} onMarkRead={handleMarkRead} onView={handleView} />
               ))}

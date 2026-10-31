@@ -433,6 +433,7 @@ def _notify_payment_confirmed(appointment):
         title="New Appointment Awaiting Confirmation",
         body=f"{patient_name} booked and paid for a consultation on {appointment.schedule_date}. Please review and confirm.",
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
     notify(
@@ -441,6 +442,7 @@ def _notify_payment_confirmed(appointment):
         title="Payment received",
         body=f"Payment of {fee_label} received from {patient_name} for consultation.",
         link="/appointments",
+        related_appointment=appointment,
     )
 
     notify(
@@ -449,6 +451,7 @@ def _notify_payment_confirmed(appointment):
         title="Payment received",
         body=f"Your payment was received. Your appointment on {appointment.schedule_date} is pending doctor confirmation.",
         link="/appointments",
+        related_appointment=appointment,
     )
     notify(
         recipient=patient,
@@ -472,6 +475,7 @@ def _notify_late_payment(appointment, refund_request=None):
             f"{patient_refund_note(refund_request) or 'You will be refunded in full.'}"
         ),
         link="/appointments",
+        related_appointment=appointment,
         is_urgent=True,
     )
 
@@ -1008,6 +1012,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
             title="Refund approved",
             body=f"Your {fee_label} refund for your consultation with {doctor_label} was approved.",
             link="/appointments?tab=cancelled",
+            related_appointment=refund_request.appointment,
             is_urgent=True,
         )
     else:
@@ -1025,6 +1030,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
             title="Refund request declined",
             body=f"Your refund request for your consultation with {doctor_label} was declined. Reason: {refund_request.staff_notes}"[:500],
             link="/appointments",
+            related_appointment=refund_request.appointment,
             is_urgent=True,
         )
         notify(
@@ -1033,6 +1039,7 @@ def review_refund_request(request, id: int, data: RefundReviewInSchema):
             title="Refund request declined",
             body=f"The refund request from {patient_name} (requested {request_date}) was declined.",
             link="/appointments",
+            related_appointment=refund_request.appointment,
         )
 
     return _staff_refund(refund_request.id)

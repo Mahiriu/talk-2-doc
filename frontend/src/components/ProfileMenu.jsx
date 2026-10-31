@@ -48,7 +48,7 @@ export default function ProfileMenu({ name, photoUrl, size = "h-8 w-8", placemen
 
   // Logging out lands on the public landing page rather than the login form.
   const confirmLogout = () => {
-    logout();
+    logout({ byUser: true });
     setShowLogoutConfirm(false);
     navigate("/");
   };

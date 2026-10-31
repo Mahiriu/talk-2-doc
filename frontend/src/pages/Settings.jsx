@@ -1335,6 +1335,7 @@ const ACTIVITY_ACTIONS = {
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+    { value: "logged_out", label: "Logged Out", module: "Authentication" },
     { value: "changed_password", label: "Changed Password", module: "Authentication" },
   ],
   patient: [
@@ -1346,6 +1347,7 @@ const ACTIVITY_ACTIONS = {
     { value: "updated_profile", label: "Updated Profile", module: "Profile" },
     { value: "failed_log_in", label: "Failed Log In", module: "Authentication" },
     { value: "successful_log_in", label: "Successful Log In", module: "Authentication" },
+    { value: "logged_out", label: "Logged Out", module: "Authentication" },
     { value: "changed_password", label: "Changed Password", module: "Authentication" },
   ],
 };
@@ -1380,7 +1382,7 @@ function pageWindow(current, total) {
 
 const PAGE_SIZE = 10;
 
-function AuditLogsPage({ role, onBack }) {
+function AuditLogsPage({ role }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [draftFrom, setDraftFrom] = useState("");
@@ -1440,10 +1442,6 @@ function AuditLogsPage({ role, onBack }) {
     <div className="min-h-screen w-full" style={{ background: Colors.page, color: Colors.textDark }}>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <button type="button" onClick={onBack} className="mb-4 text-sm text-slate-500 transition hover:text-slate-700">
-          ← Back to Settings
-        </button>
-
         <h1 className="mb-5 text-xl font-bold sm:text-2xl">{title}</h1>
 
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -1618,7 +1616,7 @@ function AuditLogsPage({ role, onBack }) {
 export default function Settings() {
   useRoleGuard(["patient", "doctor"]);
   const [user, setUser] = useState(() => getCurrentUser());
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialSection = searchParams.get("section") || "account";
   const [section, setSection] = useState(initialSection);
   // On mobile each section is its own full-screen view (list, then detail);
@@ -1631,6 +1629,11 @@ export default function Settings() {
     if (s) {
       setSection(s);
       setMobileDetailOpen(true);
+    } else {
+      // Audit Logs takes the whole page, so it has a URL of its own: leaving it
+      // (the Settings link in the sidebar, or browser Back) returns to Settings.
+      setSection((current) => (current === "audit" ? "account" : current));
+      setMobileDetailOpen(false);
     }
   }, [searchParams]);
 
@@ -1647,7 +1650,7 @@ export default function Settings() {
   const activeSection = sections.some((s) => s.key === section) ? section : "account";
 
   if (activeSection === "audit") {
-    return <AuditLogsPage role={role} onBack={() => { setSection("account"); setMobileDetailOpen(false); }} />;
+    return <AuditLogsPage role={role} />;
   }
 
   return (
@@ -1667,7 +1670,14 @@ export default function Settings() {
               <button
                 key={key}
                 type="button"
-                onClick={() => { setSection(key); setMobileDetailOpen(true); }}
+                onClick={() => {
+                  if (key === "audit") {
+                    setSearchParams({ section: "audit" });
+                    return;
+                  }
+                  setSection(key);
+                  setMobileDetailOpen(true);
+                }}
                 className="w-full rounded-lg px-4 py-3.5 text-left text-base font-semibold transition hover:bg-slate-50 md:px-3 md:py-2 md:text-sm"
                 style={{ color: activeSection === key ? Colors.green : Colors.textDark }}
               >

@@ -1,3 +1,4 @@
+from core.text import title_case_name
 from datetime import timedelta
 
 from django.db import models
@@ -56,6 +57,11 @@ class User(AbstractUser):
     sessions_revoked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        self.first_name = title_case_name(self.first_name)
+        self.last_name = title_case_name(self.last_name)
+        super().save(*args, **kwargs)
 
     @property
     def is_online(self):

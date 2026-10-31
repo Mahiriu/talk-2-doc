@@ -1,5 +1,6 @@
 from ninja import Schema
 from datetime import date, datetime
+from core.text import title_case_name
 
 
 def _age_from_dob(dob):
@@ -217,7 +218,7 @@ class EmrOutSchema(Schema):
 
     @staticmethod
     def resolve_doctor_name(obj):
-        return f"Dr. {obj.doctor.user.first_name} {obj.doctor.user.last_name}".strip()
+        return title_case_name(f"Dr. {obj.doctor.user.first_name} {obj.doctor.user.last_name}")
 
     @staticmethod
     def resolve_doctor_license_number(obj):
@@ -231,7 +232,7 @@ class EmrOutSchema(Schema):
 
     @staticmethod
     def resolve_patient_name(obj):
-        return f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip()
+        return title_case_name(f"{obj.patient.user.first_name} {obj.patient.user.last_name}")
 
     @staticmethod
     def resolve_patient_birthdate(obj):
@@ -315,7 +316,7 @@ class LabRequestOutSchema(Schema):
     @staticmethod
     def resolve_doctor_name(obj):
         u = obj.emr.doctor.user
-        return f"Dr. {u.first_name} {u.last_name}".strip()
+        return title_case_name(f"Dr. {u.first_name} {u.last_name}")
 
     @staticmethod
     def resolve_doctor_license_number(obj):
@@ -330,7 +331,7 @@ class LabRequestOutSchema(Schema):
     @staticmethod
     def resolve_patient_name(obj):
         u = obj.emr.patient.user
-        return f"{u.first_name} {u.last_name}".strip()
+        return title_case_name(f"{u.first_name} {u.last_name}")
 
     @staticmethod
     def resolve_patient_age(obj):
@@ -421,7 +422,7 @@ class ReferralOutSchema(Schema):
     @staticmethod
     def resolve_doctor_name(obj):
         u = obj.emr.doctor.user
-        return f"Dr. {u.first_name} {u.last_name}".strip()
+        return title_case_name(f"Dr. {u.first_name} {u.last_name}")
 
     @staticmethod
     def resolve_doctor_specialization(obj):
@@ -447,7 +448,7 @@ class ReferralOutSchema(Schema):
     @staticmethod
     def resolve_patient_name(obj):
         u = obj.emr.patient.user
-        return f"{u.first_name} {u.last_name}".strip()
+        return title_case_name(f"{u.first_name} {u.last_name}")
 
     @staticmethod
     def resolve_patient_age(obj):
@@ -538,11 +539,11 @@ class PatientListOutSchema(Schema):
 
     @staticmethod
     def resolve_first_name(obj):
-        return obj.user.first_name
+        return title_case_name(obj.user.first_name)
 
     @staticmethod
     def resolve_last_name(obj):
-        return obj.user.last_name
+        return title_case_name(obj.user.last_name)
 
     @staticmethod
     def resolve_age(obj):
