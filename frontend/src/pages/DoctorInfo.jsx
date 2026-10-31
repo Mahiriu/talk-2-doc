@@ -192,6 +192,8 @@ export default function DoctorInfo() {
     sessionStorage.getItem("last_viewed_doctor_id");
 
   const isDoctor = getCurrentUser()?.role === "doctor";
+  // A signed-in patient or doctor already has the app's sidebar for getting around.
+  const showFooter = !isDoctor && getCurrentUser()?.role !== "patient";
   // Online with slots left today: an "Available now" badge; Book Now then
   // offers their queue ("As soon as possible") as well as a time.
   const walkIn = useOpenQueues(doctorId ? [Number(doctorId)] : []).get(Number(doctorId));
@@ -351,7 +353,7 @@ export default function DoctorInfo() {
             </Link>
           </div>
         </main>
-        <Footer />
+        {showFooter && <Footer />}
       </div>
     );
   }
@@ -718,7 +720,7 @@ export default function DoctorInfo() {
         scheduledDate={deletionRequest?.scheduled_deletion_date}
       />
 
-      <Footer />
+      {showFooter && <Footer />}
     </div>
   );
 }

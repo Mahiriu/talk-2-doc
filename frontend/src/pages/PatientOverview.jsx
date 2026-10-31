@@ -372,7 +372,7 @@ function CardButtons({ doctors, onBook }) {
   const isDoctor = getCurrentUser()?.role === "doctor";
 
   return (
-    <div className="flex shrink-0 flex-wrap gap-3">
+    <div className="flex shrink-0 flex-wrap gap-3 md:flex-nowrap">
       <button
         data-guide="view-info"
         onClick={() => navigate("/doctor-info", { state: { doctor: doctors } })}
@@ -421,7 +421,9 @@ function DoctorCards({ doctors, onBook, walkIn }) {
 
       {/* Slots + actions (responsive across mobile, tablet, and desktop) */}
       <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
+        {/* The hours wrap to whatever room is left; the buttons keep their size,
+            side by side at the card's right edge. */}
+        <div className="md:min-w-0 md:flex-1">
           <p className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-gray-400">Weekly consultation hours</p>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {(doctors.slots ?? []).map((slot, i) => (
@@ -429,7 +431,7 @@ function DoctorCards({ doctors, onBook, walkIn }) {
             ))}
           </div>
         </div>
-        <div className="flex flex-col items-start gap-2 md:items-end">
+        <div className="flex flex-col items-start gap-2 md:shrink-0 md:items-end">
           {walkIn && !isDoctorUser() && (
             <AvailableNowBadge spotsLeft={walkIn.spots_left} estimatedWaitMinutes={walkIn.estimated_wait_minutes} />
           )}
