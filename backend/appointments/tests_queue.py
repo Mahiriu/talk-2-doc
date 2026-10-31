@@ -392,6 +392,15 @@ class OneScheduleTests(TestCase):
         self.assertEqual(rows[1]["status"], "confirmed")
         self.assertEqual(rows[2]["status"], "pending_confirmation")
 
+    def test_the_timeline_shows_each_patients_photo_when_they_have_one(self):
+        with_photo = self.patients[1]
+        with_photo.profile_picture = "https://example.test/photo.jpg"
+        with_photo.save(update_fields=["profile_picture"])
+        self._booked(with_photo, timezone.now() + timedelta(hours=1))
+        self._booked(self.patients[2], timezone.now() + timedelta(hours=2))
+        rows = self.client.get("/api/queue/doctor", **_auth(self.doc_user)).json()["timeline"]
+        self.assertEqual([r["patient_profile_picture"] for r in rows], ["https://example.test/photo.jpg", None])
+
     def test_the_timeline_puts_the_live_session_first(self):
         walk = self._walk_in_live()
         self._booked(self.patients[1], timezone.now() + timedelta(hours=1))

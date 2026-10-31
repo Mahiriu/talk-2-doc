@@ -25,6 +25,7 @@ from medical_records.schemas import PatientHealthHistoryInSchema
 from .api import CONCERN_MAX_LENGTH, _check_doctor_bookable, _check_patient_may_book
 from .booking_holds import build_intake
 from .models import Appointment
+from .schemas import AppointmentOutSchema
 
 router = Router(auth=JWTAuth())
 S = Appointment.Status
@@ -107,6 +108,7 @@ class TimelineRowOut(Schema):
     patient_name: str
     patient_age: int | None
     patient_gender: str
+    patient_profile_picture: str | None
     concern: str
     # When they're due: the booked time, or an estimate for the queue.
     when: datetime
@@ -346,6 +348,7 @@ def _timeline(doctor):
             "patient_name": f"{user.first_name} {user.last_name}".strip(),
             "patient_age": _age(user.date_of_birth),
             "patient_gender": user.gender or "",
+            "patient_profile_picture": AppointmentOutSchema.resolve_patient_profile_picture(appt),
             "concern": appt.consultation_type,
             "when": when,
             "estimated": False,
