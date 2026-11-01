@@ -31,6 +31,13 @@ def listing_status(doctor):
             "link": "/doctor-profile",
         },
         {
+            "key": "payout",
+            "label": "Payout method turned on",
+            "done": has_payout,
+            "hint": "Add a GCash, Maya or bank account and switch it on, so patients' payments can reach you.",
+            "link": "/settings?section=payment",
+        },
+        {
             "key": "fee",
             "label": "Consultation fee set",
             "done": has_fee,
@@ -43,13 +50,6 @@ def listing_status(doctor):
             "done": has_schedule,
             "hint": "Turn on the days and hours you take consultations.",
             "link": "/doctor-schedule",
-        },
-        {
-            "key": "payout",
-            "label": "Payout method turned on",
-            "done": has_payout,
-            "hint": "Add a GCash, Maya or bank account and switch it on, so patients' payments can reach you.",
-            "link": "/settings?section=payment",
         },
     ]
     # Set by Talk2Doc, not the doctor.

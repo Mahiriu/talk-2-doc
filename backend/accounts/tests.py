@@ -957,6 +957,9 @@ class PublicListingTests(TestCase):
         self.assertEqual(missing, {"payout"})
         self.assertEqual(status["missing"], ["Payout method turned on"])
 
+    def test_steps_come_in_the_order_they_are_done(self):
+        self.assertEqual([s["key"] for s in self._status()["steps"]], ["verified", "payout", "fee", "schedule"])
+
     def test_complete_profile_is_listed(self):
         self._complete_profile()
         self.assertIn(self.doctor.id, self._listed_ids())
