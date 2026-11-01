@@ -98,7 +98,7 @@ function SettingsRow({ label, children }) {
   );
 }
 
-function PanelHeader({ title, description, onCancel, onContinue, continueLabel = "Continue", continueDisabled = false }) {
+function PanelHeader({ title, description, onCancel, cancelLabel = "Cancel", onContinue, continueLabel = "Continue", continueDisabled = false }) {
   return (
     <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div>
@@ -117,7 +117,7 @@ function PanelHeader({ title, description, onCancel, onContinue, continueLabel =
             className="rounded-full border px-4 py-1.5 text-xs font-semibold transition hover:bg-slate-50 sm:text-sm"
             style={{ borderColor: Colors.cardBorder, color: Colors.textDark }}
           >
-            Cancel
+            {cancelLabel}
           </button>
           <button
             type="button"
@@ -798,6 +798,7 @@ function PaymentMethodsPanel() {
         title="Payment Methods"
         description="Enable the methods you accept and fill in your account details. Patients booking with you will only be able to choose from what you enable here — the rest show as unavailable."
         onCancel={handleCancel}
+        cancelLabel="Undo"
         onContinue={handleSave}
         continueLabel={saving ? "Saving..." : "Save changes"}
         continueDisabled={saving}
