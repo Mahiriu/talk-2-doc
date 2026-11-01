@@ -381,12 +381,6 @@ function CardButtons({ doctors, onBook }) {
         View Info
       </button>
       {!isDoctor && (
-        <GuestSignUpButton
-          doctor={doctors}
-          className="rounded-md border bg-white px-5 py-2 text-sm font-medium transition-colors hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
-        />
-      )}
-      {!isDoctor && (
         <button
           data-guide="book-now"
           onClick={() => (onBook ? onBook(doctors) : navigate("/patient-booking", { state: { doctor: doctors } }))}
