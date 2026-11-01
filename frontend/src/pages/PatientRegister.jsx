@@ -128,7 +128,7 @@ function IdPrivacyModal({ open, onClose, accent }) {
 
         <div className="space-y-4 text-sm text-gray-600 leading-relaxed overflow-y-auto max-h-[60vh]">
           <p>
-            Patients under 18 need a parent or legal guardian&apos;s consent before consultations can be booked. Under the{" "}
+            Patients under 18 need the consent of a parent, legal guardian, or relative acting as their guardian before consultations can be booked. Under the{" "}
             <strong>Data Privacy Act of 2012 (DPA)</strong> and healthcare privacy standards, here is how the guardian&apos;s ID is handled.
           </p>
 
