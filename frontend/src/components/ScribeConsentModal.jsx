@@ -2,10 +2,9 @@ import { Captions, ShieldCheck } from "lucide-react";
 
 // Shown to the patient the first time they try to join a meet, before the
 // call opens. The doctor is told which way the patient answered (see the
-// toast in WaitingRoom and CallStub's scribe button tooltip), but the answer
-// doesn't disable anything — AI Scribe stays available to the doctor for
-// their own notes either way. The copy below is worded so it doesn't
-// promise otherwise.
+// toast in WaitingRoom and CallStub's scribe button tooltip). AI Scribe only
+// runs after the patient accepts: CallStub disables its button and the backend
+// refuses the audio otherwise (_get_doctor_appointment in telehealth/api.py).
 export default function ScribeConsentModal({ open, doctorName, onAccept, onDecline, busy }) {
   if (!open) return null;
 
@@ -29,7 +28,7 @@ export default function ScribeConsentModal({ open, doctorName, onAccept, onDecli
           <ul className="mt-2 space-y-1.5">
             <li className="flex gap-2">
               <span aria-hidden="true">•</span>
-              <span>Listens to the conversation and writes it down as text while you talk.</span>
+              <span>Records the conversation and turns it into text.</span>
             </li>
             <li className="flex gap-2">
               <span aria-hidden="true">•</span>
@@ -37,7 +36,7 @@ export default function ScribeConsentModal({ open, doctorName, onAccept, onDecli
             </li>
             <li className="flex gap-2">
               <span aria-hidden="true">•</span>
-              <span>Only your doctor can see it — it's just here to save them time typing.</span>
+              <span>Uses an outside AI service to do this. In Talk2Doc, only your doctor can see the transcript.</span>
             </li>
           </ul>
         </div>
