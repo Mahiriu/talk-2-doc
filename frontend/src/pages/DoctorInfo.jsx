@@ -25,6 +25,7 @@ import { resolveMediaUrl } from "../api/axios";
 import { useOnlineDoctors } from "../hooks/usePresence";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceLabel } from "../components/PresenceBadge";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 import { AffiliationList } from "../components/HospitalAffiliations";
 import { getAffiliations } from "../utils/affiliations";
 
@@ -315,6 +316,7 @@ export default function DoctorInfo() {
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",
       isOnline: doctorIsOnline,
+      isBetaTester: Boolean(doctorDetail?.is_beta_tester ?? passedDoctor?.isBetaTester),
     }),
     [doctorDetail, passedDoctor, doctorId, doctorIsOnline]
   );
@@ -387,8 +389,12 @@ export default function DoctorInfo() {
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <h1 className="text-xl font-bold">{doctor.name}</h1>
+                    {doctor.isBetaTester && <BetaTesterBadge />}
                     <PresenceLabel online={doctor.isOnline} />
                   </div>
+                  {doctor.isBetaTester && (
+                    <p className="mt-0.5 text-xs text-slate-500">This doctor is helping test Talk2Doc during its beta.</p>
+                  )}
                   <p className="text-base font-semibold mb-5">{doctor.credentials}</p>
 
                   <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">

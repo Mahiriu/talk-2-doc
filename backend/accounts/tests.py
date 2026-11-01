@@ -978,6 +978,51 @@ class PublicListingTests(TestCase):
         self.client.patch(url, data={"listed": True}, content_type="application/json", **_auth_header(self.staff))
         self.assertIn(self.doctor.id, self._listed_ids())
 
+    def test_admin_can_add_and_remove_the_beta_tester_badge(self):
+        self._complete_profile()
+        badge = lambda: next(d for d in self.client.get("/api/accounts/doctors").json()["items"] if d["id"] == self.doctor.id)["is_beta_tester"]
+        self.assertTrue(badge())
+        url = f"/api/doctors/verifications/{self.doctor.id}/beta-tester"
+        resp = self.client.patch(url, data={"beta_tester": False}, content_type="application/json", **_auth_header(self.staff))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertFalse(resp.json()["is_beta_tester"])
+        self.assertFalse(badge())
+        self.client.patch(url, data={"beta_tester": True}, content_type="application/json", **_auth_header(self.staff))
+        self.assertTrue(badge())
+
+    def test_only_staff_can_change_the_beta_tester_badge(self):
+        resp = self.client.patch(
+            f"/api/doctors/verifications/{self.doctor.id}/beta-tester", data={"beta_tester": False},
+            content_type="application/json", **_auth_header(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_migration_removes_the_badge_only_from_the_excluded_doctors(self):
+        from importlib import import_module
+        from django.apps import apps
+        from accounts.models import Doctor, User
+
+        def doctor(first, last):
+            user = User.objects.create_user(
+                username=f"{first}{last}@test.com", email=f"{first}{last}@test.com", password="x",
+                role=User.Role.DOCTOR, first_name=first, last_name=last,
+            )
+            return Doctor.objects.create(user=user)
+
+        reiann = doctor("Reiann Jacob", "David")
+        davidson = doctor("Davidson", "Cruz")
+        davidson_last = doctor("Ana", "Davidson")
+        other_david = doctor("Maria", "David")
+
+        import_module("accounts.migrations.0024_doctor_is_beta_tester").remove_badge_from_excluded_doctors(apps, None)
+
+        flags = {d.id: d.is_beta_tester for d in Doctor.objects.all()}
+        self.assertFalse(flags[reiann.id])
+        self.assertFalse(flags[davidson.id])
+        self.assertFalse(flags[davidson_last.id])
+        self.assertTrue(flags[other_david.id])
+        self.assertTrue(flags[self.doctor.id])
+
     def test_only_staff_can_change_the_listing(self):
         resp = self.client.patch(
             f"/api/doctors/verifications/{self.doctor.id}/listing", data={"listed": False},

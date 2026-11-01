@@ -55,6 +55,7 @@ import TranscriptModal from "../components/TranscriptModal";
 import RescheduleModal from "../components/RescheduleModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 
 const Colors = {
   headerBg: "#d9ebef",
@@ -893,6 +894,7 @@ export default function Appointments() {
                           {displayName}
                           {displaySuffix}
                         </p>
+                        {!isDoctor && a.doctor_is_beta_tester && <BetaTesterBadge />}
                         <PresenceLabel online={otherOnline} />
                       </div>
                       {!isDoctor && doctor?.specialization && (

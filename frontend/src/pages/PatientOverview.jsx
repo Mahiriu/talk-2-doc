@@ -40,6 +40,7 @@ import Footer from "../components/Footer";
 import BackButton from "../components/BackButton";
 import DeletionBlockedModal from "../components/DeletionBlockedModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 import { AffiliationSummary } from "../components/HospitalAffiliations";
 import { getAffiliations, getPracticeLocations } from "../utils/affiliations";
 
@@ -87,6 +88,7 @@ function DoctorInfo({ doctors }) {
           <UserPen size={15} className="shrink-0 text-gray-700" />
           <h3 className="font-semibold text-gray-800">{doctors.name}</h3>
         </div>
+        {doctors.isBetaTester && <BetaTesterBadge />}
         <PresenceLabel online={doctors.isOnline} />
       </div>
       {/* Primary hospital, with the rest behind a "+N more" toggle. */}
@@ -501,6 +503,7 @@ function mapDoctor(doctor, availableWeekdays, cheapestFee, schedule = []) {
     bio: doctor.bio,
     fee: cheapestFee,
     isOnline: Boolean(doctor.is_online),
+    isBetaTester: Boolean(doctor.is_beta_tester),
     photo: doctor.profile_picture ? resolveMediaUrl(doctor.profile_picture) : "",
     // The raw weekly windows, for the day-times window.
     schedule,

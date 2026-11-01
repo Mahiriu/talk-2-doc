@@ -117,6 +117,7 @@ class AppointmentOutSchema(Schema):
     doctor_name: str | None = None
     doctor_first_name: str | None = None
     doctor_last_name: str | None = None
+    doctor_is_beta_tester: bool = False
     doctor_user_id: int
     patient_user_id: int
     # Activity status of each party (see accounts.models.User.is_online).
@@ -329,6 +330,11 @@ class AppointmentOutSchema(Schema):
             return title_case_name(user.last_name) if user else None
         except Exception:
             return None
+
+    @staticmethod
+    def resolve_doctor_is_beta_tester(obj):
+        doctor = getattr(obj, "doctor", None)
+        return bool(doctor and doctor.is_beta_tester)
 
     @staticmethod
     def resolve_doctor_profile_picture(obj):

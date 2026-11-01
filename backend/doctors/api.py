@@ -324,6 +324,22 @@ def set_listing(request, id: int, data: ListingSchema):
     return _attach_latest_license_and_verification(doctor)
 
 
+class BetaTesterSchema(Schema):
+    beta_tester: bool
+
+
+# Add or remove the "Beta tester" badge patients see on a doctor.
+@router.patch("/verifications/{id}/beta-tester", response=VerificationDetailOutSchema)
+def set_beta_tester(request, id: int, data: BetaTesterSchema):
+    _require_staff(request)
+    doctor = Doctor.objects.select_related("user").filter(id=id).first()
+    if doctor is None:
+        raise HttpError(404, "Doctor not found")
+    doctor.is_beta_tester = data.beta_tester
+    doctor.save(update_fields=["is_beta_tester", "updated_at"])
+    return _attach_latest_license_and_verification(doctor)
+
+
 @router.get("/verification-requirements", response=list[RequirementOptionSchema])
 def list_verification_requirements(request):
     return [{"code": code, "label": label} for code, label in REQUIREMENT_CHOICES]

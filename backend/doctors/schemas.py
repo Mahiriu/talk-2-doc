@@ -305,6 +305,7 @@ class VerificationDetailOutSchema(Schema):
     # Public listing: shown to patients? what's missing? hidden by an admin?
     listing: dict = {}
     is_listed: bool = True
+    is_beta_tester: bool = True
     duplicate_accounts: list[dict] = []
     is_suspended: bool = False
     suspension_reason: str = ""

@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { formatWait, useSequentialPoll } from "../hooks/useQueue";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 import { getQueueEntry, leaveQueue } from "../api/queueHandler";
 import { startCheckout } from "../api/paymentHandler";
 
@@ -177,7 +178,10 @@ export default function QueueStatus() {
       <main className="mx-auto w-full max-w-md px-4 py-10 sm:px-6">
         <header className="t2d-rise mb-6 text-center">
           <p className="text-xs font-medium text-slate-500">Consult now</p>
-          <h1 className="mt-0.5 truncate text-lg font-semibold text-slate-900">{entry.doctor_name}</h1>
+          <div className="mt-0.5 flex min-w-0 items-center justify-center gap-2">
+            <h1 className="truncate text-lg font-semibold text-slate-900">{entry.doctor_name}</h1>
+            {entry.doctor_is_beta_tester && <BetaTesterBadge />}
+          </div>
           {!ended && <StepDots current={step} />}
         </header>
 

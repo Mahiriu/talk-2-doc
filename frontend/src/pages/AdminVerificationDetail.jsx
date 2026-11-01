@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { getVerificationDetail, reviewVerification, getVerificationRequirements, setDoctorListing } from "../api/verificationHandler";
+import { getVerificationDetail, reviewVerification, getVerificationRequirements, setDoctorListing, setDoctorBetaTester } from "../api/verificationHandler";
 import { extractError } from "../api/authService";
 import { resolveMediaUrl } from "../api/axios";
 import { getLicenseStatus } from "../utils/validators";
@@ -122,6 +122,47 @@ function RequirementBadges({ codes, labelFor }) {
           {labelFor(code)}
         </span>
       ))}
+    </div>
+  );
+}
+
+// The "Beta tester" badge patients see on this doctor, and the button that adds
+// or removes it.
+function BetaTesterCard({ v, onToggle }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const toggle = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await onToggle();
+    } catch (e) {
+      setErr(extractError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: `1px solid ${Colors.cardBorder}` }}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-bold" style={{ color: Colors.textDark }}>Beta tester badge</h3>
+          <p className="mt-1 text-xs" style={{ color: Colors.textMute }}>
+            {v.is_beta_tester ? "Patients see this badge beside the doctor's name." : "Patients don't see this badge on this doctor."}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={busy}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold disabled:opacity-50 ${
+            v.is_beta_tester ? "border-red-300 bg-white text-red-600" : "border-teal-600 bg-teal-600 text-white"
+          }`}
+        >
+          {busy ? "Saving…" : v.is_beta_tester ? "Remove badge" : "Add badge"}
+        </button>
+      </div>
+      {err && <p className="mt-2 text-xs text-red-600">{err}</p>}
     </div>
   );
 }
@@ -362,6 +403,14 @@ export default function AdminVerificationDetail() {
               v={v}
               onToggle={async () => {
                 const updated = await setDoctorListing(id, !v.is_listed);
+                setVerification(updated);
+              }}
+            />
+
+            <BetaTesterCard
+              v={v}
+              onToggle={async () => {
+                const updated = await setDoctorBetaTester(id, !v.is_beta_tester);
                 setVerification(updated);
               }}
             />

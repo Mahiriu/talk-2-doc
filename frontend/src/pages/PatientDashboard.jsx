@@ -30,6 +30,7 @@ import DashboardSearch from "../components/DashboardSearch";
 import MeetingTimer from "../components/MeetingTimer";
 import JoinCallModal from "../components/JoinCallModal";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 
 // `room_available` (from AppointmentOutSchema) is the backend's "can this
 // consultation room be opened" signal, so it gates the button rather than
@@ -396,6 +397,7 @@ export default function PatientDashboard() {
       field: doctor?.field || a.consultation_type || "Consultation",
       photoUrl: doctor?.photoUrl || (a.doctor_profile_picture ? resolveMediaUrl(a.doctor_profile_picture) : ""),
       online: isDoctorOnline(a.doctor_id, doctor?.isOnline ?? a.doctor_is_online),
+      isBetaTester: Boolean(a.doctor_is_beta_tester),
     };
   };
 
@@ -636,6 +638,7 @@ export default function PatientDashboard() {
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-2">
                     <p className="truncate text-base font-semibold">{nextDoctor.name}</p>
+                    {nextDoctor.isBetaTester && <BetaTesterBadge />}
                     <PresenceLabel online={nextDoctor.online} />
                   </div>
                   <p className="truncate text-sm" style={{ color: Colors.textMute }} title={nextDoctor.field}>

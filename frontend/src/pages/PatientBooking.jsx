@@ -35,6 +35,7 @@ import { getPatientHealthHistory } from "../api/emrHandler";
 import StatusModal from "../components/StatusModal";
 import DatePicker from "../components/DatePicker";
 import { PresenceLabel } from "../components/PresenceBadge";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 import { getAffiliations } from "../utils/affiliations";
 
 const Colors = {
@@ -181,6 +182,7 @@ function DoctorCard({ doctor }) {
       <DoctorPhoto photo={doctor.photo} name={doctor.name} />
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <h1 className="text-lg font-bold">{doctor.name}</h1>
+        {doctor.isBetaTester && <BetaTesterBadge />}
         <PresenceLabel online={doctor.isOnline} />
       </div>
       <p className="text-sm font-semibold mb-4" style={{ color: Colors.muted }}>
@@ -578,6 +580,7 @@ export default function PatientBooking() {
         ? resolveMediaUrl(doctorDetail.profile_picture)
         : passedDoctor?.photo || "",
       isOnline: doctorIsOnline,
+      isBetaTester: Boolean(doctorDetail?.is_beta_tester ?? passedDoctor?.isBetaTester),
     }),
     [doctorDetail, passedDoctor, doctorId, doctorIsOnline]
   );

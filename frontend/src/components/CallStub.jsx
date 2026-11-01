@@ -21,6 +21,7 @@ import {
 import { getCallToken } from "../api/telehealthHandler";
 import { clearScribeUploads, queueScribePart } from "../utils/scribeUploads";
 import { PresenceLabel } from "./PresenceBadge";
+import BetaTesterBadge from "./BetaTesterBadge";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { isBareMedia } from "../utils/chatFiles";
 import { getMeetingWindow } from "../utils/meetingWindow";
@@ -82,7 +83,7 @@ function formatMessageTime(iso) {
 // here on the same cadence as the waiting-room chat (see Room.jsx's
 // POLL_MS interval). Sizing/position/animation is owned by the dock
 // wrapper in CallStub so this panel can share the dock with AI Scribe.
-function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMessage, onSendAttachment, threadId, sending, onClose }) {
+function ChatPanel({ otherName, otherIsBetaTester = false, otherOnline, messages, currentUserId, onSendMessage, onSendAttachment, threadId, sending, onClose }) {
   const [sharedOpen, setSharedOpen] = useState(false);
   const scrollRef = useRef(null);
 
@@ -97,6 +98,7 @@ function ChatPanel({ otherName, otherOnline, messages, currentUserId, onSendMess
           <p className="text-sm font-semibold" style={{ color: Colors.textDark }}>In-call messages</p>
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-xs" style={{ color: Colors.textMute }}>Chatting with {otherName}</p>
+            {otherIsBetaTester && <BetaTesterBadge />}
             <PresenceLabel online={otherOnline} />
           </div>
         </div>
@@ -1044,6 +1046,7 @@ function EndingSoonToast({ toast }) {
 export default function CallStub({
   myName,
   otherName,
+  otherIsBetaTester = false,
   myPhoto,
   otherPhoto,
   otherOnline = false,
@@ -1480,6 +1483,7 @@ export default function CallStub({
               >
                 <ChatPanel
                   otherName={otherName}
+                  otherIsBetaTester={otherIsBetaTester}
                   otherOnline={otherOnline}
                   messages={messages}
                   currentUserId={currentUserId}

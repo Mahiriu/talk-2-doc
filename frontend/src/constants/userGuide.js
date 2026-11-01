@@ -12,6 +12,9 @@
 //   items   - [label, explanation] pairs listed under the body
 //   note    - a caveat worth setting apart
 //   missing - shown when the first target isn't on the page
+//   emptyBody - replaces body, items and note when the first target isn't on
+//             the page because there is nothing to act on yet (an empty list),
+//             so the tour describes what's on screen. The guide list ignores it.
 //
 // Wording here must match the real labels on screen (button text, tab names),
 // since the whole point is that users can find them.
@@ -152,7 +155,7 @@ export const DOCTOR_GUIDE = [
           ["Reschedule or cancel", "These requests show on the appointment for you to approve or decline."],
           ["Tabs", "Today is everyone you'll see today. Upcoming is later dates. Archive is finished. Cancelled is the rest."],
         ],
-        missing: "No requests right now. New ones appear here with Accept and Decline buttons.",
+        emptyBody: "No requests right now. New bookings appear here with Accept and Decline buttons, and you have 24 hours to answer.",
       },
     ],
   },
@@ -174,7 +177,7 @@ export const DOCTOR_GUIDE = [
           ["Create EMR / View/Edit EMR", "Archive tab: write or update the medical record."],
           ["View Transcript", "Archive tab: read the AI Scribe transcript."],
         ],
-        missing: "No appointments here yet. The buttons appear on each appointment once a patient books you.",
+        emptyBody: "No appointments here yet. Once a patient books you, each appointment has buttons for what you can do, like Go to Room and Cancel.",
       },
     ],
   },
@@ -204,7 +207,7 @@ export const DOCTOR_GUIDE = [
     steps: [
       {
         route: "/patient-records",
-        target: "emr-list",
+        target: ["emr-view-details", "emr-list"],
         title: "Medical Records (EMR)",
         body: "Records lists every patient you have seen. Press View Details to open one.",
         items: [
@@ -212,6 +215,7 @@ export const DOCTOR_GUIDE = [
           ["Fill it in", "Complaint, history, notes and diagnosis. Save Draft keeps your work."],
           ["Sign & Finalize", "Add your signature to finish. It needs a diagnosis and one prescription."],
         ],
+        emptyBody: "Records lists every patient you have seen. Yours is empty for now. You can create your first EMR after your first consultation.",
       },
     ],
   },
@@ -231,7 +235,7 @@ export const DOCTOR_GUIDE = [
           ["Quick add", "View Details also lets you add one to the latest record."],
           ["For the patient", "It shows in their Profile › Prescription tab as a PDF."],
         ],
-        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+        emptyBody: "You write prescriptions inside a patient's EMR. No patient records yet, so you can do this after your first consultation.",
       },
     ],
   },
@@ -253,7 +257,7 @@ export const DOCTOR_GUIDE = [
           ["Send to patient", "They're notified and can download it under My Records › Lab Requests."],
         ],
         note: "Save the EMR first. Lab requests are optional and not needed to sign.",
-        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+        emptyBody: "You request lab tests inside a patient's EMR. No patient records yet, so you can do this after your first consultation.",
       },
     ],
   },
@@ -275,7 +279,7 @@ export const DOCTOR_GUIDE = [
           ["Send to patient", "They're notified and can download it under My Records › Referrals."],
         ],
         note: "Save the EMR first. The patient's details are added for you.",
-        missing: "No patient records yet. Each patient gets a View Details button after your first consultation.",
+        emptyBody: "You refer patients from inside their EMR. No patient records yet, so you can do this after your first consultation.",
       },
     ],
   },
@@ -347,7 +351,7 @@ export const PATIENT_GUIDE = [
         target: ["view-info", "doctor-search"],
         title: "View a doctor's information",
         body: "Press View Info to see the doctor's experience, hospitals, schedule, fee and reviews.",
-        missing: "No doctors listed right now. Each doctor will have a View Info button.",
+        emptyBody: "No doctors listed right now. Each doctor will have a View Info button with their experience, schedule and fee.",
       },
     ],
   },
@@ -369,7 +373,7 @@ export const PATIENT_GUIDE = [
           ["4. Payment", "Check the fee, then press Proceed to Payment."],
         ],
         note: "After you pay, the doctor has 24 hours to accept. If they do not, you are refunded in full automatically.",
-        missing: "No doctors listed right now. Each doctor will have a Book Now button.",
+        emptyBody: "No doctors listed right now. Each doctor will have a Book Now button: pick a time, tell the doctor your concern, then pay.",
       },
     ],
   },
@@ -390,7 +394,7 @@ export const PATIENT_GUIDE = [
           ["Cancel", "Cancel within 24 hours of booking for a full refund. You get 3 per month. After that, only for an emergency."],
           ["Rate Doctor", "Archive tab: rate a finished visit."],
         ],
-        missing: "No appointments here yet. The buttons appear once you book a doctor.",
+        emptyBody: "No appointments here yet. Once you book a doctor, each appointment has buttons like Go to Room, Reschedule and Cancel.",
       },
     ],
   },

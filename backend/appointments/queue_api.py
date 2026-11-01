@@ -74,6 +74,7 @@ class QueueEntryOut(Schema):
     id: int
     doctor_id: int
     doctor_name: str
+    doctor_is_beta_tester: bool
     status: str
     consultation_type: str
     position: int | None
@@ -185,6 +186,7 @@ def _entry(appointment):
         "id": appointment.id,
         "doctor_id": doctor.id,
         "doctor_name": _doctor_name(doctor),
+        "doctor_is_beta_tester": doctor.is_beta_tester,
         "status": appointment.status,
         "consultation_type": appointment.consultation_type,
         "position": position,

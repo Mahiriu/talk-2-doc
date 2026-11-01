@@ -9,6 +9,7 @@ import ScribeConsentModal from "./ScribeConsentModal";
 import ScribeNotesModal from "./ScribeNotesModal";
 import Toast from "./Toast";
 import { PresenceDot, PresenceLabel } from "./PresenceBadge";
+import BetaTesterBadge from "./BetaTesterBadge";
 import { closeCall, openCall, setCallAttached, updateCallProps, useCallView } from "../hooks/useActiveCall";
 import { ChatComposer, ChatMessageContent, SharedItemsButton, SharedItemsPanel } from "./ChatAttachments";
 import { isBareMedia } from "../utils/chatFiles";
@@ -268,6 +269,7 @@ export default function WaitingRoom({
   roomAvailable,
   roomUnavailableReason,
   otherName,
+  otherIsBetaTester = false,
   myName,
   myPhoto,
   otherPhoto,
@@ -813,6 +815,7 @@ export default function WaitingRoom({
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-2">
                   <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>{otherName}</p>
+                  {otherIsBetaTester && <BetaTesterBadge />}
                   <PresenceLabel online={otherOnline} />
                 </div>
                 <p className="text-xs" style={{ color: Colors.textMute }}>
@@ -910,6 +913,7 @@ export default function WaitingRoom({
         <PublishCallProps
           myName={myName}
           otherName={otherName}
+          otherIsBetaTester={otherIsBetaTester}
           myPhoto={myPhoto}
           otherPhoto={otherPhoto}
           otherOnline={otherOnline}

@@ -5,6 +5,7 @@ import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { stableMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 
 const STATUS = {
   pending_payment: { label: "Awaiting payment", tone: "bg-amber-50 text-amber-700" },
@@ -61,7 +62,7 @@ function Row({ label, children }) {
   );
 }
 
-function Person({ name, photo, detail }) {
+function Person({ name, photo, detail, isBetaTester = false }) {
   const [failed, setFailed] = useState(false);
   const initials = name.split(" ").filter((w) => /^[a-z]/i.test(w) && w !== "Dr.").slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   return (
@@ -72,8 +73,11 @@ function Person({ name, photo, detail }) {
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">{initials}</span>
       )}
       <div className="min-w-0">
-        <p className="truncate font-semibold text-slate-900">{name}</p>
-        {detail && <p className="truncate text-xs text-slate-500">{detail}</p>}
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="truncate font-semibold text-slate-900">{name}</p>
+          {isBetaTester && <BetaTesterBadge />}
+        </div>
+        {detail &&<p className="truncate text-xs text-slate-500">{detail}</p>}
       </div>
     </div>
   );
@@ -134,7 +138,7 @@ export default function AppointmentDetail() {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Person name={name} photo={photo} detail={detail} />
+          <Person name={name} photo={photo} detail={detail} isBetaTester={!isDoctor && a.doctor_is_beta_tester} />
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${status.tone}`}>{status.label}</span>
         </div>
 

@@ -296,6 +296,9 @@ function TourStep({ step, index, total, onNext, onBack, onExit, onLeftPage }) {
   // The step's stand-in explanation, for when its real subject isn't on the
   // page (whether the card ended up on a stand-in element or on nothing).
   const showMissing = Boolean(step.missing && anchor && !anchor.isPrimary);
+  // Nothing to act on yet (an empty list): instructions for it would describe
+  // a screen the user isn't looking at, so the step says what's there instead.
+  const showEmpty = Boolean(step.emptyBody && anchor && !anchor.isPrimary);
   const Icon = step.Icon;
 
   // Kept on screen so the ring stays visible when the element touches an edge.
@@ -381,7 +384,7 @@ function TourStep({ step, index, total, onNext, onBack, onExit, onLeftPage }) {
             {step.title}
           </h2>
           <div className="mt-1.5">
-            <GuideStepContent step={step} />
+            <GuideStepContent step={showEmpty ? { body: step.emptyBody } : step} />
           </div>
           {showMissing && (
             <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">

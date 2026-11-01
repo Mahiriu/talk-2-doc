@@ -134,6 +134,9 @@ class Doctor(models.Model):
     # Talk2Doc can hide a doctor from the public list (e.g. a duplicate
     # account) without suspending them; see accounts/listing.py.
     is_listed = models.BooleanField(default=True)
+    # Shows the "Beta tester" badge wherever patients see this doctor's name.
+    # Talk2Doc adds or removes it from the admin portal.
+    is_beta_tester = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 

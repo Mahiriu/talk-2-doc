@@ -337,6 +337,7 @@ class DoctorOutSchema(Schema):
     review_average: float | None
     review_count: int
     verification_status: bool
+    is_beta_tester: bool
     is_online: bool
 
     @staticmethod

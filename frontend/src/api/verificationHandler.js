@@ -51,3 +51,10 @@ export async function setDoctorListing(id, listed) {
   const res = await api.patch(`/doctors/verifications/${id}/listing`, { listed });
   return res.data;
 }
+
+// PATCH add (betaTester: true) or remove (false) the "Beta tester" badge
+// patients see on a doctor. Returns the updated verification detail.
+export async function setDoctorBetaTester(id, betaTester) {
+  const res = await api.patch(`/doctors/verifications/${id}/beta-tester`, { beta_tester: betaTester });
+  return res.data;
+}

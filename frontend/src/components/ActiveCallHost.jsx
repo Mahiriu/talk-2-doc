@@ -25,6 +25,7 @@ function liveProps(appointment, isDoctor) {
   return {
     otherInCall: isDoctor ? appointment.patient_in_call : appointment.doctor_in_call,
     otherOnline: Boolean(isDoctor ? appointment.patient_is_online : appointment.doctor_is_online),
+    otherIsBetaTester: !isDoctor && Boolean(appointment.doctor_is_beta_tester),
     patientJoined: Boolean(appointment.patient_joined_at || appointment.patient_in_call),
     scribeConsent: appointment.ai_scribe_consent,
     nextAppointmentStart: appointment.next_appointment_start,

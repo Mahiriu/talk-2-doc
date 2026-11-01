@@ -294,6 +294,7 @@ export default function Room() {
           roomAvailable={appointment.room_available}
           roomUnavailableReason={roomUnavailableReason}
           otherName={otherName}
+          otherIsBetaTester={!amDoctor && appointment.doctor_is_beta_tester}
           myName={myName}
           myPhoto={myPhoto}
           otherPhoto={otherPhoto}
