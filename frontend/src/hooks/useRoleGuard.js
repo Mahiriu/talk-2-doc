@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useAuthSession } from "./useAuthSession";
 
 // Redirects away unless the logged-in user's role is one of `allowedRoles`.
@@ -24,9 +24,22 @@ import { useAuthSession } from "./useAuthSession";
 // The check runs again whenever the session changes (log out or a different
 // account in another tab, a session ending), not only when the page opens —
 // otherwise the page stayed up while the navbar showed the guest header.
+//
+// A logged-out visitor who reaches a guarded page with Back (the pages from
+// before they logged out are still in the history) passes through it to the
+// entry before, instead of being sent to log in. Otherwise each such page
+// reopens the log in page they just left, so Back seems to do nothing. Opening
+// or reloading the page still goes to log in: its address may be a link they
+// want to log in for.
+const LOADED_ENTRY_KEY = window.history.state?.key;
+
 export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest = false, guestRedirectTo } = {}) {
   const navigate = useNavigate();
+  const { key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
   const { user: sessionUser, key: sessionKey } = useAuthSession();
+  const sessionOnArrival = useRef(sessionKey);
+  const passedThrough = useRef(false);
 
   useEffect(() => {
     const go = (to) => navigate(to, { replace: true });
@@ -36,7 +49,19 @@ export function useRoleGuard(allowedRoles, redirectTo = "/login", { allowGuest =
     }
     const user = sessionUser;
     if (!user) {
-      if (!allowGuest) go(guestRedirectTo ?? redirectTo);
+      if (allowGuest) return;
+      const cameBack =
+        navigationType === "POP" &&
+        locationKey !== "default" &&
+        locationKey !== LOADED_ENTRY_KEY &&
+        sessionKey === sessionOnArrival.current;
+      if (!cameBack) {
+        go(guestRedirectTo ?? redirectTo);
+      } else if (!passedThrough.current) {
+        passedThrough.current = true;
+        if (window.history.state?.idx > 0) navigate(-1);
+        else go("/");
+      }
       return;
     }
     if (!user.is_verified) {
