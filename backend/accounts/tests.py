@@ -990,6 +990,13 @@ class PublicListingTests(TestCase):
         self.client.patch(url, data={"beta_tester": True}, content_type="application/json", **_auth_header(self.staff))
         self.assertTrue(badge())
 
+    def test_doctor_sees_their_own_beta_tester_badge(self):
+        url = "/api/doctors/me/profile"
+        self.assertTrue(self.client.get(url, **_auth_header(self.doctor_user)).json()["is_beta_tester"])
+        self.doctor.is_beta_tester = False
+        self.doctor.save(update_fields=["is_beta_tester"])
+        self.assertFalse(self.client.get(url, **_auth_header(self.doctor_user)).json()["is_beta_tester"])
+
     def test_only_staff_can_change_the_beta_tester_badge(self):
         resp = self.client.patch(
             f"/api/doctors/verifications/{self.doctor.id}/beta-tester", data={"beta_tester": False},

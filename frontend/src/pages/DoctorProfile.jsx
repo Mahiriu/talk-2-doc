@@ -40,6 +40,7 @@ import {
 import PhotoCropModal, { useFilePreview } from "../components/PhotoCropModal";
 import RenewLicenseModal from "../components/RenewLicenseModal";
 import WhatYouCanDoCard from "../components/WhatYouCanDoCard";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 import ImageLightboxModal from "../components/ImageLightboxModal";
 import VerificationStepsCard from "../components/VerificationStepsCard";
 import SubmittedToast from "../components/SubmittedToast";
@@ -1297,6 +1298,7 @@ export default function DoctorProfile() {
                         {displayName}
                       </h2>
                       {profile.verification_status && <BadgeCheck size={18} style={{ color: DocDash.blue }} />}
+                      {profile.is_beta_tester && <BetaTesterBadge />}
                     </div>
                     <p className="text-sm" style={{ color: DocDash.textMute }}>
                       {profile.specialization || "Specialization not set"}

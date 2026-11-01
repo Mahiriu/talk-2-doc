@@ -30,6 +30,7 @@ import { getPatientAppointments } from "../api/patientAppointmentHandler";
 import { getDoctorById } from "../api/doctorAppointmentHandler";
 import { listMyEmr, listPrescriptions, listPrescriptionFiles, listMyLabRequests, listMyReferrals } from "../api/emrHandler";
 import PrescriptionFileRow from "../components/PrescriptionFileRow";
+import BetaTesterBadge from "../components/BetaTesterBadge";
 import { getRecordsUnread, markRecordsRead, NOTIFICATIONS_CHANGED_EVENT } from "../api/notificationHandler";
 import {
   getMyPatientProfile,
@@ -254,9 +255,12 @@ function DoctorRow({ doctor, info }) {
           </span>
         )}
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
-            {name}
-          </p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate text-sm font-semibold" style={{ color: Colors.textDark }}>
+              {name}
+            </p>
+            {doctor?.is_beta_tester && <BetaTesterBadge />}
+          </div>
           <p className="truncate text-xs" style={{ color: Colors.textMute }}>
             {doctor?.specialization || "General Medicine"}
           </p>

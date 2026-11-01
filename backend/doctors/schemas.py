@@ -508,6 +508,7 @@ class DoctorProfileOutSchema(Schema):
     affiliations: list[DoctorAffiliationOutSchema]
     profile_picture: str | None
     verification_status: bool
+    is_beta_tester: bool
     member_since: date
     total_patients: int
     review_average: float | None
