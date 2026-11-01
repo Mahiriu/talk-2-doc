@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import random
 import re
@@ -17,6 +18,7 @@ from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 from .schemas import (
     PatientRegisterSchema, DoctorRegisterSchema, LicenseScanOutSchema, LoginSchema, TokenOutSchema, DoctorOutSchema,
+    LoginOutSchema, LoginVerifySchema, LoginVerifyOutSchema, LoginResendSchema,
     DoctorFilterOptionsSchema,
     PatientProfileOutSchema, PatientProfileUpdateSchema, ChangePasswordSchema, SetPasswordSchema,
     ChangeEmailRequestSchema, ChangeEmailConfirmSchema,
@@ -29,7 +31,7 @@ from .schemas import (
     SuspendUserSchema, DeletionRequestCreateSchema, DeletionRequestCancelSchema,
     DeletionRequestReviewSchema, DeletionRequestOutSchema, OnlineDoctorsOutSchema,
 )
-from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, EmailChangeRequest, ParentalConsent, AccountDeletionRequest, online_cutoff
+from .models import User, Doctor, Patient, AccountDeletionLog, PasswordResetOTP, LoginOTP, TrustedDevice, EmailChangeRequest, ParentalConsent, AccountDeletionRequest, online_cutoff
 from .deletion import account_uploads, delete_stored_files
 from ninja.errors import HttpError
 from core.auth import JWTAuth
@@ -276,6 +278,9 @@ def _save_new_password(user, new_password, details, logout_other_devices):
         user.sessions_revoked_at = timezone.now()
         details += " and logged out of other devices"
     user.save()
+    # Whatever the old password got past the login step no longer counts.
+    TrustedDevice.objects.filter(user=user).delete()
+    LoginOTP.objects.filter(user=user).delete()
     log_activity(user, ActivityLog.Action.CHANGED_PASSWORD, details)
     _send_password_changed_notice(user)
 
@@ -323,15 +328,17 @@ POST /me/guide-complete - the caller finished or skipped the User Guide tour
 
 POST /register/patient  - patient registration
 POST /register/doctor   - doctor registration
-POST /login             - doctor and patient login
-POST /google-auth       - Google sign-in/sign-up for patients and doctors
+POST /login             - doctor and patient login: emails a code unless the device is trusted
+POST /login/verify      - second step of /login and /staff/login: check the code, start the session
+POST /login/resend      - email a new login code
+POST /google-auth       - Google sign-in/sign-up for patients and doctors (no login code)
 POST /me/link-google    - link Google sign-in to the caller's already-authenticated account
 
 POST /forgot-password/request     - request a password-reset code by email
 POST /forgot-password/verify-otp  - check a reset code without consuming it
 POST /forgot-password/confirm     - verify the reset code and set a new password
 
-POST  /staff/login       - staff/admin login (separate portal, never patients/doctors)
+POST  /staff/login       - staff/admin login (separate portal, never patients/doctors): always emails a code
 GET   /staff/dashboard   - staff/admin dashboard stats
 PATCH /staff/me/profile  - staff updates own editable fields
 
@@ -544,8 +551,122 @@ def _check_login_credentials(email, password):
     return user
 
 
+LOGIN_CHALLENGE_SALT = "talk2doc-login-challenge"
+# Longer than one code lasts, so "Resend code" still works after one expires.
+LOGIN_CHALLENGE_TTL_MINUTES = 30
+LOGIN_ATTEMPT_EXPIRED_MESSAGE = "Your log in attempt has expired. Please log in again."
+
+
+def _active_login_code(user):
+    return (
+        LoginOTP.objects.filter(user=user, consumed_at__isnull=True, expires_at__gt=timezone.now())
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def _send_login_code_email(user, code):
+    name = user.first_name or "there"
+    html_message = (
+        f"<p>Hi {name},</p>"
+        f"<p>Your Talk2Doc log in code is: <strong>{code}</strong></p>"
+        f"<p>This code will expire in {OTP_TTL_MINUTES} minutes. Never share it with anyone.</p>"
+        f"<p>If you didn't try to log in, someone may know your password. "
+        f"Please reset it from the log in page right away.</p>"
+        f"<p>— Talk2Doc</p>"
+    )
+    message = (
+        f"Hi {name},\n\n"
+        f"Your Talk2Doc log in code is: {code}\n\n"
+        f"This code will expire in {OTP_TTL_MINUTES} minutes. Never share it with anyone.\n\n"
+        "If you didn't try to log in, someone may know your password. "
+        "Please reset it from the log in page right away.\n\n"
+        "— Talk2Doc"
+    )
+    try:
+        send_mail(
+            "Your Talk2Doc log in code",
+            message,
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Failed to send login code to user %s", user.id)
+        return False
+
+
+def _issue_login_code(user):
+    codes = LoginOTP.objects.filter(user=user)
+    _check_code_send_limits(codes)
+    # Only the most recently requested code should ever work.
+    codes.filter(consumed_at__isnull=True).update(consumed_at=timezone.now())
+    code = _generate_otp()
+    row = LoginOTP.objects.create(
+        user=user,
+        code_hash=make_password(code),
+        expires_at=timezone.now() + timedelta(minutes=OTP_TTL_MINUTES),
+    )
+    if not _send_login_code_email(user, code) and not settings.DEBUG:
+        # Otherwise the next try would count this undelivered code as already sent.
+        row.delete()
+        raise HttpError(502, "We couldn't send your code right now. Please try again shortly.")
+    return code
+
+
+def _start_login_challenge(user):
+    """The password was correct; what's left is the emailed code. Pressing Log
+    In again right after doesn't send a second email: the first code still works."""
+    response = {"otp_required": True, "challenge": TimestampSigner(salt=LOGIN_CHALLENGE_SALT).sign(str(user.pk))}
+    latest = _active_login_code(user)
+    if latest is not None and (timezone.now() - latest.created_at).total_seconds() < CODE_RESEND_SECONDS:
+        return response
+    return _with_debug_code(response, _issue_login_code(user))
+
+
+def _user_from_login_challenge(challenge):
+    # Rechecks the account too: it may have been suspended since the password step.
+    try:
+        user_id = int(TimestampSigner(salt=LOGIN_CHALLENGE_SALT).unsign(
+            (challenge or "").strip(), max_age=LOGIN_CHALLENGE_TTL_MINUTES * 60,
+        ))
+    except (BadSignature, ValueError):
+        raise HttpError(400, LOGIN_ATTEMPT_EXPIRED_MESSAGE)
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        raise HttpError(400, LOGIN_ATTEMPT_EXPIRED_MESSAGE)
+    if user.is_suspended:
+        reason = user.suspension_reason or "Account suspended by administrator."
+        raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
+    return user
+
+
+def _trusted_device_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _is_trusted_device(user, token):
+    if not token or user.role == User.Role.STAFF:
+        return False
+    return TrustedDevice.objects.filter(
+        user=user, token_hash=_trusted_device_hash(token), expires_at__gt=timezone.now(),
+    ).exists()
+
+
+def _trust_this_device(user):
+    now = timezone.now()
+    TrustedDevice.objects.filter(user=user, expires_at__lte=now).delete()
+    token = secrets.token_urlsafe(32)
+    TrustedDevice.objects.create(
+        user=user, token_hash=_trusted_device_hash(token), expires_at=now + TrustedDevice.LIFETIME,
+    )
+    return token
+
+
 # login for both doctor and patient
-@router.post("/login", response=TokenOutSchema)
+@router.post("/login", response=LoginOutSchema)
 def login(request, data: LoginSchema):
     user = _check_login_credentials(data.email, data.password)
 
@@ -561,13 +682,39 @@ def login(request, data: LoginSchema):
     if user.role == User.Role.STAFF:
         raise HttpError(403, "Staff accounts must log in from the staff portal")
 
+    if not _is_trusted_device(user, data.trusted_device_token):
+        return _start_login_challenge(user)
+
+    log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in from a trusted device")
+    return {**_fresh_tokens(user), "user": user}
+
+
+@router.post("/login/verify", response=LoginVerifyOutSchema)
+def verify_login_code(request, data: LoginVerifySchema):
+    user = _user_from_login_challenge(data.challenge)
+    otp = _active_login_code(user)
+    if otp is None:
+        raise HttpError(400, "Your code has expired. Please request a new one.")
+    try:
+        _check_code(otp, data.otp)
+    except HttpError:
+        log_activity(user, ActivityLog.Action.FAILED_LOG_IN, "Incorrect log in code", ActivityLog.Status.FAILED)
+        raise
+    otp.delete()
+
     log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
-    refresh = RefreshToken.for_user(user)
-    return {
-        "access": str(refresh.access_token),
-        "refresh": str(refresh),
-        "user": user,
-    }
+    response = {**_fresh_tokens(user), "user": user}
+    # Staff enter a code at every log in, whatever the request asks for.
+    if data.trust_device and user.role != User.Role.STAFF:
+        response["trusted_device_token"] = _trust_this_device(user)
+    return response
+
+
+@router.post("/login/resend")
+def resend_login_code(request, data: LoginResendSchema):
+    user = _user_from_login_challenge(data.challenge)
+    code = _issue_login_code(user)
+    return _with_debug_code({"detail": f"We sent a new code to {user.email}."}, code)
 
 
 # Checking a credential fetches Google's keys. The library would wait 120 seconds
@@ -732,7 +879,7 @@ def link_google_account(request, data: GoogleLinkSchema):
 
 # staff/admin login — the mirror image of the guard in login(): a correct
 # password for a patient/doctor account is rejected here too.
-@router.post("/staff/login", response=TokenOutSchema)
+@router.post("/staff/login", response=LoginOutSchema)
 def login_staff(request, data: StaffLoginSchema):
     user = _check_login_credentials(data.email, data.password)
 
@@ -743,13 +890,7 @@ def login_staff(request, data: StaffLoginSchema):
         reason = user.suspension_reason or "Account suspended by administrator."
         raise HttpError(403, f"Your account has been suspended. Reason: {reason}. Please contact support.")
 
-    log_activity(user, ActivityLog.Action.SUCCESSFUL_LOG_IN, "Logged in successfully")
-    refresh = RefreshToken.for_user(user)
-    return {
-        "access": str(refresh.access_token),
-        "refresh": str(refresh),
-        "user": user,
-    }
+    return _start_login_challenge(user)
 
 
 # Forgot Password (unauthenticated) — request a code, verify it, then set a

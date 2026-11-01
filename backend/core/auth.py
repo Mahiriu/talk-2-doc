@@ -9,7 +9,7 @@ so a logged-out device can't just fetch a new access token either.
 from ninja_extra import ControllerBase, api_controller, http_post
 from ninja_extra.permissions import AllowAny
 from ninja_jwt.authentication import JWTAuth as BaseJWTAuth
-from ninja_jwt.controller import TokenObtainPairController, TokenVerificationController, schema
+from ninja_jwt.controller import TokenVerificationController, schema
 from ninja_jwt.exceptions import AuthenticationFailed
 from ninja_jwt.settings import api_settings
 from ninja_jwt.tokens import RefreshToken
@@ -39,9 +39,10 @@ class JWTAuth(BaseJWTAuth):
 
 
 # Replaces ninja_jwt's NinjaJWTDefaultController (registered in config/urls.py)
-# with the same /token/pair, /token/verify and /token/refresh endpoints.
+# with its /token/verify and /token/refresh endpoints. Not /token/pair: it hands
+# out tokens for a password alone, which would skip the login code.
 @api_controller("/token", permissions=[AllowAny], tags=["token"], auth=None)
-class TokenController(ControllerBase, TokenVerificationController, TokenObtainPairController):
+class TokenController(ControllerBase, TokenVerificationController):
     auto_import = False
 
     @http_post(

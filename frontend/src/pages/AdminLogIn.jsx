@@ -7,6 +7,7 @@ import { loadSession, saveSession, clearSession } from "../utils/sessionForm";
 import StatusModal from "../components/StatusModal";
 import { readLogoutReason, clearLogoutReason } from "../utils/logoutReason";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
+import LoginCodeModal from "../components/LoginCodeModal";
 
 const SESSION_KEY = "t2d_staff_login";
 
@@ -28,12 +29,12 @@ const inputs = "w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 te
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const isValidEmail = (value) => EMAIL_REGEX.test(value);
 
-const defaultLoginSession = { email: "", password: "" };
+const defaultLoginSession = { email: "" };
 
 export default function AdminLogIn() {
     const [saved] = useState(() => loadSession(SESSION_KEY, defaultLoginSession));
     const [email, setEmail] = useState(saved.email);
-    const [password, setPassword] = useState(saved.password);
+    const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [emailError, setEmailError] = useState("");
     const [passwordError, setPasswordError] = useState("");
@@ -41,12 +42,15 @@ export default function AdminLogIn() {
     const [showPass, setShowPass] = useState(false);
     const [statusModal, setStatusModal] = useState(null);
     const [forgotOpen, setForgotOpen] = useState(false);
+    const [pendingLogin, setPendingLogin] = useState(null); // waiting on the emailed code
 
     const navigate = useNavigate();
 
     useEffect(() => {
-        saveSession(SESSION_KEY, { email, password });
-    }, [email, password]);
+        // Never the password: it would sit readable in the browser. This also
+        // overwrites one saved here by an earlier version of this page.
+        saveSession(SESSION_KEY, { email });
+    }, [email]);
 
     // Why the app logged this admin out (session expired, inactivity), if it did.
     useEffect(() => {
@@ -96,18 +100,23 @@ export default function AdminLogIn() {
         setLoading(true);
         setStatusModal({ status: "loading", title: "Logging you in...", message: "Please wait a moment." });
         try {
-            await loginAdmin(email, password);
-            clearSession(SESSION_KEY);
-            setStatusModal({ status: "success", title: "You are successfully logged in!" });
-            setTimeout(() => {
-                navigate("/admin-dashboard");
-            }, 900);
+            setPendingLogin(await loginAdmin(email, password));
+            setStatusModal(null);
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));
         } finally {
             setLoading(false);
         }
+    };
+
+    const finishLogin = () => {
+        setPendingLogin(null);
+        clearSession(SESSION_KEY);
+        setStatusModal({ status: "success", title: "You are successfully logged in!" });
+        setTimeout(() => {
+            navigate("/admin-dashboard");
+        }, 900);
     };
 
     const handleForgotPasswordClick = () => {
@@ -218,6 +227,15 @@ export default function AdminLogIn() {
             clearLogoutReason();
             setStatusModal(null);
         }}
+      />
+
+      <LoginCodeModal
+        open={Boolean(pendingLogin)}
+        email={email.trim()}
+        login={pendingLogin}
+        accent={blue_button}
+        onClose={() => setPendingLogin(null)}
+        onVerified={finishLogin}
       />
 
       <ForgotPasswordModal

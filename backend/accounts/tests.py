@@ -1,7 +1,8 @@
 from django.utils import timezone
 from ninja_jwt.tokens import RefreshToken
 from accounts.deletion import account_uploads, delete_due_accounts
-from accounts.models import AccountDeletionLog, AccountDeletionRequest, Doctor, Patient, User
+from accounts.api import CODE_MAX_PER_HOUR
+from accounts.models import AccountDeletionLog, AccountDeletionRequest, Doctor, LoginOTP, Patient, TrustedDevice, User
 from appointments.models import Appointment
 from appointments.services import run_all_sweeps
 from chats.models import ChatMessage, ChatParticipant, ChatThread
@@ -10,8 +11,10 @@ from medical_records.models import Emr
 from notifications.models import Notification
 from payments.fees import compute_fee_breakdown
 from payments.models import DoctorEarning, Payment, PaymentTransaction, RefundRequest
+import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from datetime import timedelta
@@ -22,10 +25,27 @@ import requests
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.signing import TimestampSigner
 from django.test import TestCase, override_settings
 from google.auth.exceptions import GoogleAuthError, TransportError
 
 from doctors.testing import license_photo
+
+
+def _emailed_code():
+    return re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+
+
+def _log_in(test, email, password="Password123!", url="/api/accounts/login"):
+    """Password, then the emailed code. Returns the finished log in's JSON."""
+    def post(path, body):
+        return test.client.post(path, data=json.dumps(body), content_type="application/json")
+
+    started = post(url, {"email": email, "password": password})
+    test.assertEqual(started.status_code, 200, started.content)
+    finished = post("/api/accounts/login/verify", {"challenge": started.json()["challenge"], "otp": _emailed_code()})
+    test.assertEqual(finished.status_code, 200, finished.content)
+    return finished.json()
 
 
 class DoctorRegistrationPrcTests(TestCase):
@@ -361,15 +381,7 @@ class UserGuideCompletionTests(TestCase):
         Patient.objects.create(user=self.user)
 
     def test_new_account_has_not_completed_the_guide(self):
-        import json
-
-        resp = self.client.post(
-            "/api/accounts/login",
-            data=json.dumps({"email": "guide_patient@test.com", "password": "Password123!"}),
-            content_type="application/json",
-        )
-        self.assertEqual(resp.status_code, 200)
-        self.assertFalse(resp.json()["user"]["guide_completed"])
+        self.assertFalse(_log_in(self, "guide_patient@test.com")["user"]["guide_completed"])
 
     def test_guide_complete_is_recorded_once(self):
         resp = self.client.post("/api/accounts/me/guide-complete", **_auth_header(self.user))
@@ -1079,6 +1091,7 @@ class SignInFixesTests(TestCase):
         for email in ["sign@test.com ", " sign@test.com", "  SIGN@Test.com  "]:
             resp = self._post("/api/accounts/login", {"email": email, "password": "Password123!"})
             self.assertEqual(resp.status_code, 200, f"{email!r}: {resp.content}")
+            self.assertTrue(resp.json()["otp_required"])
 
     def test_staff_login_ignores_spaces_around_the_email(self):
         from accounts.models import User
@@ -1121,7 +1134,7 @@ class SignInFixesTests(TestCase):
     def test_refresh_token_rotates_and_lasts_seven_days(self):
         from ninja_jwt.tokens import RefreshToken
 
-        login = self._post("/api/accounts/login", {"email": "sign@test.com", "password": "Password123!"}).json()
+        login = _log_in(self, "sign@test.com")
         first = RefreshToken(login["refresh"])
         self.assertEqual(first["exp"] - first["iat"], 7 * 24 * 3600)
 
@@ -1141,6 +1154,217 @@ class SignInFixesTests(TestCase):
         token.set_exp(lifetime=-timedelta(seconds=1))
         resp = self._post("/api/token/refresh", {"refresh": str(token)})
         self.assertEqual(resp.status_code, 401)
+
+
+class LoginCodeTests(TestCase):
+    """A correct password isn't enough: staff enter an emailed code at every
+    log in, patients and doctors unless the device is trusted (30 days)."""
+
+    def setUp(self):
+        self.patient = User.objects.create_user(
+            username="otp@test.com", email="otp@test.com", password="Password123!",
+            first_name="Sol", role=User.Role.PATIENT, is_verified=True,
+        )
+        Patient.objects.create(user=self.patient)
+        self.doctor = User.objects.create_user(
+            username="otpdoc@test.com", email="otpdoc@test.com", password="Password123!",
+            role=User.Role.DOCTOR, is_verified=True,
+        )
+        Doctor.objects.create(user=self.doctor)
+        self.staff = User.objects.create_user(
+            username="otpstaff@test.com", email="otpstaff@test.com", password="Password123!",
+            role=User.Role.STAFF, is_verified=True,
+        )
+
+    def _post(self, url, body):
+        return self.client.post(url, data=json.dumps(body), content_type="application/json")
+
+    def _start(self, email="otp@test.com", url="/api/accounts/login", **extra):
+        resp = self._post(url, {"email": email, "password": "Password123!", **extra})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()
+
+    def _verify(self, challenge, code, **extra):
+        return self._post("/api/accounts/login/verify", {"challenge": challenge, "otp": code, **extra})
+
+    def _wrong_code(self):
+        return "000000" if _emailed_code() != "000000" else "111111"
+
+    def test_password_alone_gives_no_session(self):
+        for email, url in [
+            ("otp@test.com", "/api/accounts/login"),
+            ("otpdoc@test.com", "/api/accounts/login"),
+            ("otpstaff@test.com", "/api/accounts/staff/login"),
+        ]:
+            data = self._start(email, url)
+            self.assertTrue(data["otp_required"])
+            self.assertIsNone(data["access"])
+            self.assertIsNone(data["refresh"])
+            self.assertIsNone(data["user"])
+            self.assertEqual(mail.outbox[-1].to, [email])
+        self.assertFalse(ActivityLog.objects.filter(action="successful_log_in").exists())
+
+    def test_token_pair_endpoint_is_gone(self):
+        resp = self._post("/api/token/pair", {"email": "otp@test.com", "username": "otp@test.com", "password": "Password123!"})
+        self.assertEqual(resp.status_code, 404)
+
+    def test_correct_code_starts_the_session_once(self):
+        challenge = self._start()["challenge"]
+        code = _emailed_code()
+        resp = self._verify(challenge, code)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["user"]["email"], "otp@test.com")
+        self.assertIsNone(resp.json()["trusted_device_token"])
+        self.assertEqual(self.client.get("/api/accounts/me", HTTP_AUTHORIZATION=f"Bearer {resp.json()['access']}").status_code, 200)
+        self.assertTrue(ActivityLog.objects.filter(user=self.patient, action="successful_log_in").exists())
+        self.assertEqual(self._verify(challenge, code).status_code, 400)
+
+    def test_wrong_code_is_refused_and_logged(self):
+        challenge = self._start()["challenge"]
+        self.assertEqual(self._verify(challenge, self._wrong_code()).status_code, 400)
+        self.assertTrue(ActivityLog.objects.filter(user=self.patient, action="failed_log_in").exists())
+
+    def test_too_many_wrong_codes_kill_the_code(self):
+        challenge = self._start()["challenge"]
+        code, wrong = _emailed_code(), self._wrong_code()
+        for _ in range(LoginOTP.MAX_ATTEMPTS):
+            self.assertEqual(self._verify(challenge, wrong).status_code, 400)
+        self.assertEqual(self._verify(challenge, code).status_code, 400)
+
+    def test_expired_code_is_refused(self):
+        challenge = self._start()["challenge"]
+        LoginOTP.objects.filter(user=self.patient).update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self._verify(challenge, _emailed_code()).status_code, 400)
+
+    def test_forged_or_expired_challenge_is_refused(self):
+        challenge = self._start()["challenge"]
+        code = _emailed_code()
+        self.assertEqual(self._verify(f"{self.patient.pk}:forged:sig", code).status_code, 400)
+        # A password reset signature for this user doesn't open the login step.
+        self.assertEqual(self._verify(TimestampSigner(salt="talk2doc-password-reset").sign(str(self.patient.pk)), code).status_code, 400)
+        with patch("accounts.api.LOGIN_CHALLENGE_TTL_MINUTES", -1):
+            self.assertEqual(self._verify(challenge, code).status_code, 400)
+
+    def test_suspended_after_the_password_step_is_refused(self):
+        challenge = self._start()["challenge"]
+        User.objects.filter(pk=self.patient.pk).update(is_suspended=True)
+        self.assertEqual(self._verify(challenge, _emailed_code()).status_code, 403)
+
+    def test_logging_in_again_right_away_keeps_the_first_code(self):
+        self._start()
+        code = _emailed_code()
+        count = len(mail.outbox)
+        challenge = self._start()["challenge"]
+        self.assertEqual(len(mail.outbox), count)
+        self.assertEqual(self._verify(challenge, code).status_code, 200)
+
+    def test_resend_waits_a_minute_and_replaces_the_old_code(self):
+        challenge = self._start()["challenge"]
+        old = _emailed_code()
+        self.assertEqual(self._post("/api/accounts/login/resend", {"challenge": challenge}).status_code, 429)
+
+        LoginOTP.objects.filter(user=self.patient).update(created_at=timezone.now() - timedelta(seconds=61))
+        self.assertEqual(self._post("/api/accounts/login/resend", {"challenge": challenge}).status_code, 200)
+        new = _emailed_code()
+        if new != old:
+            self.assertEqual(self._verify(challenge, old).status_code, 400)
+        self.assertEqual(self._verify(challenge, new).status_code, 200)
+
+    def test_unused_codes_are_capped_per_hour_but_finished_log_ins_are_not(self):
+        for _ in range(CODE_MAX_PER_HOUR + 1):
+            _log_in(self, "otp@test.com")
+            LoginOTP.objects.filter(user=self.patient).update(created_at=timezone.now() - timedelta(seconds=61))
+
+        challenge = self._start()["challenge"]
+        for _ in range(CODE_MAX_PER_HOUR - 1):
+            LoginOTP.objects.filter(user=self.patient).update(created_at=timezone.now() - timedelta(seconds=61))
+            self.assertEqual(self._post("/api/accounts/login/resend", {"challenge": challenge}).status_code, 200)
+        LoginOTP.objects.filter(user=self.patient).update(created_at=timezone.now() - timedelta(seconds=61))
+        self.assertEqual(self._post("/api/accounts/login/resend", {"challenge": challenge}).status_code, 429)
+
+    @override_settings(DEBUG=False)
+    def test_code_that_could_not_be_sent_is_not_kept(self):
+        with patch("accounts.api.send_mail", side_effect=OSError("smtp down")):
+            with self.assertLogs("accounts.api", level="ERROR"):
+                resp = self._post("/api/accounts/login", {"email": "otp@test.com", "password": "Password123!"})
+        self.assertEqual(resp.status_code, 502)
+        self.assertFalse(LoginOTP.objects.filter(user=self.patient).exists())
+
+    def _trust(self, email="otp@test.com"):
+        challenge = self._start(email)["challenge"]
+        resp = self._verify(challenge, _emailed_code(), trust_device=True)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()["trusted_device_token"]
+
+    def test_trusted_device_skips_the_code_for_patient_and_doctor(self):
+        for email in ["otp@test.com", "otpdoc@test.com"]:
+            token = self._trust(email)
+            count = len(mail.outbox)
+            data = self._start(email, trusted_device_token=token)
+            self.assertFalse(data["otp_required"])
+            self.assertEqual(data["user"]["email"], email)
+            self.assertTrue(data["access"])
+            self.assertEqual(len(mail.outbox), count)
+
+    def test_trusted_token_is_stored_hashed_and_lasts_thirty_days(self):
+        token = self._trust()
+        device = TrustedDevice.objects.get(user=self.patient)
+        self.assertNotEqual(device.token_hash, token)
+        self.assertNotIn(token, device.token_hash)
+        self.assertAlmostEqual(device.expires_at, timezone.now() + timedelta(days=30), delta=timedelta(minutes=1))
+
+    def test_trusted_token_still_needs_the_password(self):
+        token = self._trust()
+        resp = self._post("/api/accounts/login", {"email": "otp@test.com", "password": "wrong", "trusted_device_token": token})
+        self.assertEqual(resp.status_code, 401)
+
+    def test_expired_trust_asks_for_the_code_again(self):
+        token = self._trust()
+        TrustedDevice.objects.filter(user=self.patient).update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertTrue(self._start(trusted_device_token=token)["otp_required"])
+
+    def test_another_accounts_or_made_up_token_is_not_trusted(self):
+        token = self._trust("otpdoc@test.com")
+        self.assertTrue(self._start(trusted_device_token=token)["otp_required"])
+        self.assertTrue(self._start(trusted_device_token="made-up")["otp_required"])
+
+    def test_changing_password_ends_trust_and_pending_codes(self):
+        token = self._trust()
+        challenge = self._start()["challenge"]
+        code = _emailed_code()
+        access = RefreshToken.for_user(self.patient).access_token
+        resp = self.client.post(
+            "/api/accounts/me/change-password",
+            data=json.dumps({"current_password": "Password123!", "new_password": "NewPass456!"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {access}",
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertFalse(TrustedDevice.objects.filter(user=self.patient).exists())
+        self.assertEqual(self._verify(challenge, code).status_code, 400)
+        again = self._post("/api/accounts/login", {"email": "otp@test.com", "password": "NewPass456!", "trusted_device_token": token})
+        self.assertTrue(again.json()["otp_required"])
+
+    def test_staff_can_never_trust_a_device(self):
+        url = "/api/accounts/staff/login"
+        challenge = self._start("otpstaff@test.com", url)["challenge"]
+        resp = self._verify(challenge, _emailed_code(), trust_device=True)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertIsNone(resp.json()["trusted_device_token"])
+        self.assertFalse(TrustedDevice.objects.filter(user=self.staff).exists())
+
+        # Even a trust row that somehow exists is ignored at the staff portal.
+        token = "planted"
+        TrustedDevice.objects.create(
+            user=self.staff, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        self.assertTrue(self._start("otpstaff@test.com", url, trusted_device_token=token)["otp_required"])
+
+    def test_portals_stay_separate_before_any_code_is_sent(self):
+        self.assertEqual(self._post("/api/accounts/login", {"email": "otpstaff@test.com", "password": "Password123!"}).status_code, 403)
+        self.assertEqual(self._post("/api/accounts/staff/login", {"email": "otp@test.com", "password": "Password123!"}).status_code, 403)
+        self.assertEqual(mail.outbox, [])
 
 
 class CancelRegistrationTests(TestCase):

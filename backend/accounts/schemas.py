@@ -40,10 +40,21 @@ class LicenseScanOutSchema(Schema):
 class LoginSchema(Schema):
     email: str
     password: str
+    trusted_device_token: str | None = None
 
 class StaffLoginSchema(Schema):
     email: str
     password: str
+
+# Second step of logging in: `challenge` comes from the login response and shows
+# the password was already correct, so the browser needn't hold on to it.
+class LoginVerifySchema(Schema):
+    challenge: str
+    otp: str
+    trust_device: bool = False
+
+class LoginResendSchema(Schema):
+    challenge: str
 
 # No email field: email changes go through /me/change-email, which verifies
 # the new address before switching to it.
@@ -132,6 +143,19 @@ class TokenOutSchema(Schema):
     access: str
     refresh: str
     user: UserOutSchema
+
+# Either the session (a trusted device), or otp_required with the challenge
+# to send back with the emailed code.
+class LoginOutSchema(Schema):
+    access: str | None = None
+    refresh: str | None = None
+    user: UserOutSchema | None = None
+    otp_required: bool = False
+    challenge: str | None = None
+    debug_otp: str | None = None
+
+class LoginVerifyOutSchema(TokenOutSchema):
+    trusted_device_token: str | None = None
 
 class GoogleAuthSchema(Schema):
     credential: str  # Google ID token (JWT) from the frontend's Google Sign-In popup

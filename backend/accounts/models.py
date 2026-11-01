@@ -232,6 +232,34 @@ class PasswordResetOTP(models.Model):
         return self.consumed_at is None and self.expires_at > timezone.now()
 
 
+class LoginOTP(models.Model):
+    # The emailed code asked for after a correct password at log in. Hashed
+    # like PasswordResetOTP.code_hash. A used code's row is deleted, so only
+    # codes that were never used count towards the hourly limit on sending
+    # them - logging in often can't lock anyone out.
+    MAX_ATTEMPTS = 5
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_otps")
+    code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class TrustedDevice(models.Model):
+    # A browser that may skip the login code for a while (patients and doctors
+    # only). The browser keeps the random token and only its SHA-256 is stored;
+    # it still needs the correct password alongside it. The lifetime is fixed:
+    # using the device doesn't extend it.
+    LIFETIME = timedelta(days=30)
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="trusted_devices")
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class EmailChangeRequest(models.Model):
     # Backs the "Change email" flow in Settings (request code -> confirm
     # code). The account email only changes once the code sent to new_email

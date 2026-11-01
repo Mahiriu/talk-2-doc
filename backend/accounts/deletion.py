@@ -40,9 +40,11 @@ from .models import (
     Doctor,
     DoctorAffiliation,
     EmailChangeRequest,
+    LoginOTP,
     ParentalConsent,
     Patient,
     PasswordResetOTP,
+    TrustedDevice,
     User,
 )
 
@@ -182,6 +184,8 @@ def _erase_user(user):
     user.notifications.all().delete()
     user.activity_logs.all().delete()
     PasswordResetOTP.objects.filter(user=user).delete()
+    LoginOTP.objects.filter(user=user).delete()
+    TrustedDevice.objects.filter(user=user).delete()
     EmailChangeRequest.objects.filter(user=user).delete()
     SupportTicket.objects.filter(Q(user=user) | Q(email__iexact=email)).delete()
     _erase_mentions(name, email)

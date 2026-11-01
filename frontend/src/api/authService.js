@@ -94,13 +94,58 @@ export async function getMe() {
 // that never gets an answer must end on its own, with an error to try again.
 const SIGN_IN_TIMEOUT_MS = 30 * 1000;
 
-// Log in, store the returned tokens, and hand the data back to the caller.
+// Browsers this person chose to trust skip the login code for 30 days. Kept per
+// email since browsers get shared, and left alone by clearTokens() since it has
+// to outlast logging out. On its own a token can't log anyone in.
+const TRUSTED_DEVICES_KEY = "t2d_trusted_devices";
+
+function readTrustedDevices() {
+  try {
+    return JSON.parse(localStorage.getItem(TRUSTED_DEVICES_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTrustedDevice(email, token) {
+  localStorage.setItem(TRUSTED_DEVICES_KEY, JSON.stringify({ ...readTrustedDevices(), [email.trim().toLowerCase()]: token }));
+}
+
+// Log in. Usually this only gets as far as `otp_required`: nothing is stored
+// yet and the caller asks for the emailed code, then calls verifyLoginCode().
+// Otherwise (a trusted device) the returned tokens are stored as usual.
 // Emails are trimmed before sending: phone keyboards often add a space after
 // an autocompleted address, which the server would treat as another email.
 export async function login(email, password) {
-  const res = await api.post("/accounts/login", { email: email.trim(), password }, { timeout: SIGN_IN_TIMEOUT_MS });
+  const trustedDeviceToken = readTrustedDevices()[email.trim().toLowerCase()];
+  const res = await api.post(
+    "/accounts/login",
+    { email: email.trim(), password, trusted_device_token: trustedDeviceToken },
+    { timeout: SIGN_IN_TIMEOUT_MS },
+  );
+  if (res.data.otp_required) return res.data;
   saveTokens(res.data); // assumes the API returns { access, refresh }
   saveUser(res.data.user); // so components can show the patient/doctor's name
+  return res.data;
+}
+
+// Second step of login() and loginAdmin(). `trustDevice` asks to skip the code
+// on this browser for 30 days; the backend never grants that to staff.
+export async function verifyLoginCode(email, challenge, otp, trustDevice = false) {
+  const res = await api.post(
+    "/accounts/login/verify",
+    { challenge, otp, trust_device: trustDevice },
+    { timeout: SIGN_IN_TIMEOUT_MS },
+  );
+  if (res.data.trusted_device_token) saveTrustedDevice(email, res.data.trusted_device_token);
+  saveTokens(res.data);
+  saveUser(res.data.user);
+  return res.data;
+}
+
+// Response may include `debug_otp` in dev, same as requestPasswordReset().
+export async function resendLoginCode(challenge) {
+  const res = await api.post("/accounts/login/resend", { challenge }, { timeout: SIGN_IN_TIMEOUT_MS });
   return res.data;
 }
 
@@ -275,10 +320,10 @@ export async function confirmEmailChange(otp) {
 // Log in a staff/admin account. Separate endpoint from login() — the backend
 // rejects patient/doctor credentials here, and rejects staff credentials
 // on the regular login() endpoint, so the two portals never cross over.
+// Always answers `otp_required`: staff enter the emailed code at every log in,
+// and verifyLoginCode() is what stores the session.
 export async function loginAdmin(email, password) {
-  const res = await api.post("/accounts/staff/login", { email: email.trim(), password });
-  saveTokens(res.data);
-  saveUser(res.data.user);
+  const res = await api.post("/accounts/staff/login", { email: email.trim(), password }, { timeout: SIGN_IN_TIMEOUT_MS });
   return res.data;
 }
 export const loginStaff = loginAdmin;

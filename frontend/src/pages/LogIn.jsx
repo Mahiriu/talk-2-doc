@@ -9,6 +9,7 @@ import { takePendingBooking } from "../utils/pendingBooking";
 import { readLogoutReason, clearLogoutReason } from "../utils/logoutReason";
 import StatusModal from "../components/StatusModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
+import LoginCodeModal from "../components/LoginCodeModal";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 
 const SESSION_KEY = "t2d_login";
@@ -45,6 +46,7 @@ export default function LogIn() {
     const [statusModal, setStatusModal] = useState(null);
     const [forgotOpen, setForgotOpen] = useState(false);
     const [resendCooldown, setResendCooldown] = useState(0);
+    const [pendingLogin, setPendingLogin] = useState(null); // waiting on the emailed code
 
     const navigate = useNavigate();
 
@@ -206,15 +208,25 @@ export default function LogIn() {
         setStatusModal({ status: "loading", title: "Logging you in...", message: "Please wait a moment." });
         try {
             const data = await login(email, password);   // <-- one clean call
-            clearSession(SESSION_KEY);
-            setStatusModal({ status: "success", title: "You are successfully logged in!" });
-            setTimeout(() => goAfterLogin(data.user), 900);
+            if (data.otp_required) {
+                setStatusModal(null);
+                setPendingLogin(data);
+                return;
+            }
+            finishLogin(data);
         } catch (err) {
             setStatusModal(null);
             setError(extractError(err));    // <-- readable message from service, e.g. wrong password
         } finally {
             setLoading(false);
         }
+    };
+
+    const finishLogin = (data) => {
+        setPendingLogin(null);
+        clearSession(SESSION_KEY);
+        setStatusModal({ status: "success", title: "You are successfully logged in!" });
+        setTimeout(() => goAfterLogin(data.user), 900);
     };
 
     // Login only signs in to an account that already exists (role is omitted,
@@ -374,6 +386,16 @@ export default function LogIn() {
             clearLogoutReason();
             setStatusModal(null);
         }}
+      />
+
+      <LoginCodeModal
+        open={Boolean(pendingLogin)}
+        email={email.trim()}
+        login={pendingLogin}
+        allowTrustDevice
+        accent={blue_button}
+        onClose={() => setPendingLogin(null)}
+        onVerified={finishLogin}
       />
 
       <ForgotPasswordModal

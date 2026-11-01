@@ -10,7 +10,7 @@ A web-based telehealth platform that connects patients with licensed doctors for
 
 ## Features
 
-- **Patient, doctor, and admin accounts** — sign up with email (OTP verification) or Google Sign-In.
+- **Patient, doctor, and admin accounts** — sign up with email (OTP verification) or Google Sign-In. Password logins also need an emailed code: admins every time, patients and doctors unless the device is trusted (30 days).
 - **Doctor verification** — doctors register with their PRC license; the ID photo is read automatically (OCR) to fill in license details, and admins approve accounts.
 - **Find a doctor** — search by name or specialty and see who is online now.
 - **Appointments** — book, reschedule, or cancel consultations.
