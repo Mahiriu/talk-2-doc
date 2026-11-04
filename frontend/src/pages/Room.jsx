@@ -222,12 +222,21 @@ export default function Room() {
     lastConsultation: appointment.last_consultation,
   };
 
+  // Another account was signed into this browser since the page loaded, so
+  // the server refused the message: reload to show the account really in use.
+  const reloadIfSessionChanged = (err) => {
+    if (err?.cause?.response?.status === 409) window.location.reload();
+  };
+
   const handleSendMessage = async (text) => {
     if (!thread) return;
     setSending(true);
     try {
-      const msg = await sendMessage(thread.id, text);
+      const msg = await sendMessage(thread.id, text, user?.id);
       setMessages((list) => [...list, msg]);
+    } catch (err) {
+      reloadIfSessionChanged(err);
+      throw err;
     } finally {
       setSending(false);
     }
@@ -240,8 +249,11 @@ export default function Room() {
     if (!thread) return;
     setSending(true);
     try {
-      const msg = await sendAttachment(thread.id, file, text);
+      const msg = await sendAttachment(thread.id, file, text, user?.id);
       setMessages((list) => [...list, msg]);
+    } catch (err) {
+      reloadIfSessionChanged(err);
+      throw err;
     } finally {
       setSending(false);
     }

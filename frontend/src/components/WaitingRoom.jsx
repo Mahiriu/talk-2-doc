@@ -852,7 +852,7 @@ export default function WaitingRoom({
               </p>
             ) : (
               messages.map((m, index) => {
-                const mine = m.sender_id === currentUserId;
+                const mine = m.is_mine ?? Number(m.sender_id) === Number(currentUserId);
                 const prevMessage = index > 0 ? messages[index - 1] : null;
                 const showDateDivider = !prevMessage || !isSameDay(new Date(m.sent_at), new Date(prevMessage.sent_at));
 

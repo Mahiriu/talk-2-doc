@@ -153,3 +153,70 @@ class ChatAttachmentTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIsNone(resp.json()["attachment_url"])
         self.assertIsNone(resp.json()["attachment_kind"])
+
+    def _say(self, user, text, **extra):
+        return self.client.post(
+            f"/api/chats/threads/{self.thread_id}/messages",
+            data={"message_text": text, **extra}, content_type="application/json", **_auth(user),
+        )
+
+    def test_each_side_sees_its_own_messages_as_mine(self):
+        self._say(self.patient_user, "Hello po doc")
+        self._say(self.doctor_user, "Yes po")
+        for user, mine in ((self.patient_user, "Hello po doc"), (self.doctor_user, "Yes po")):
+            items = self.client.get(f"/api/chats/threads/{self.thread_id}/messages", **_auth(user)).json()["items"]
+            self.assertEqual([m["message_text"] for m in items if m["is_mine"]], [mine])
+
+    def test_send_refused_when_page_is_signed_in_as_someone_else(self):
+        # The page still shows the patient, but the browser's session is now the doctor's.
+        resp = self._say(self.doctor_user, "Hello po doc", sender_id=self.patient_user.id)
+        self.assertEqual(resp.status_code, 409)
+        resp = self.client.post(
+            f"/api/chats/threads/{self.thread_id}/attachments",
+            data={"file": _png(), "sender_id": self.patient_user.id}, **_auth(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertFalse(ChatMessage.objects.exists())
+
+        resp = self._say(self.patient_user, "Hello po doc", sender_id=self.patient_user.id)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["is_mine"])
+        self.assertEqual(ChatMessage.objects.get().sender, self.patient_user)
+
+    def test_doctor_status_changes_never_change_who_sent_what(self):
+        self._say(self.patient_user, "Hello po doc")
+        self._say(self.doctor_user, "Yes po")
+
+        def assert_senders_kept():
+            self.assertEqual(
+                {m.message_text: m.sender_id for m in ChatMessage.objects.all()},
+                {"Hello po doc": self.patient_user.id, "Yes po": self.doctor_user.id},
+            )
+            for user, mine in ((self.patient_user, "Hello po doc"), (self.doctor_user, "Yes po")):
+                resp = self.client.get(f"/api/chats/threads/{self.thread_id}/messages", **_auth(user))
+                if resp.status_code != 200:  # a suspended doctor is signed out, not shown the chat
+                    self.assertEqual(user, self.doctor_user)
+                    continue
+                self.assertEqual([m["message_text"] for m in resp.json()["items"] if m["is_mine"]], [mine])
+
+        # Payment methods turned off.
+        resp = self.client.put(
+            "/api/payments/payout-details",
+            data={"methods": [{"method": m, "is_enabled": False} for m in ("gcash", "maya", "bank")]},
+            content_type="application/json", **_auth(self.doctor_user),
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        assert_senders_kept()
+
+        # Doctor's license unverified, then the account itself.
+        self.doctor.verification_status = False
+        self.doctor.save()
+        assert_senders_kept()
+        self.doctor_user.is_verified = False
+        self.doctor_user.save()
+        assert_senders_kept()
+
+        # Suspended.
+        self.doctor_user.is_suspended = True
+        self.doctor_user.save()
+        assert_senders_kept()

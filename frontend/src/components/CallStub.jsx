@@ -121,7 +121,7 @@ function ChatPanel({ otherName, otherIsBetaTester = false, otherOnline, messages
           <p className="py-8 text-center text-xs" style={{ color: Colors.textMute }}>No messages yet — say hello.</p>
         ) : (
           messages.map((m) => {
-            const mine = m.sender_id === currentUserId;
+            const mine = m.is_mine ?? Number(m.sender_id) === Number(currentUserId);
             return (
               <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div

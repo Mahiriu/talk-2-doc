@@ -181,6 +181,14 @@ def _open_conversation(request, thread_id):
     return membership, other, appointment
 
 
+def _check_sender(request, sender_id):
+    """Refuses a message from a page that thinks a different account is signed
+    in than the one the request is authenticated as, so it can never be saved
+    under the other person's name."""
+    if sender_id is not None and sender_id != request.user.id:
+        raise HttpError(409, "You're signed in to a different account in this browser. Reload the page and try again.")
+
+
 def _notify_new_message(request, membership, other, appointment, what="a message"):
     sender_label = (
         f"Dr. {request.user.first_name} {request.user.last_name}".strip()
@@ -201,6 +209,7 @@ def _notify_new_message(request, membership, other, appointment, what="a message
 
 @router.post("/threads/{id}/messages", response=MessageOutSchema)
 def send_message(request, id: int, data: SendMessageSchema):
+    _check_sender(request, data.sender_id)
     membership, other, appointment = _open_conversation(request, id)
 
     if not data.message_text.strip():
@@ -244,7 +253,9 @@ def send_attachment(
     id: int,
     file: UploadedFile = File(...),
     message_text: str = Form(""),
+    sender_id: int | None = Form(None),
 ):
+    _check_sender(request, sender_id)
     membership, other, appointment = _open_conversation(request, id)
     kind = _attachment_type(file)
     name = (file.name or "attachment").strip()[-255:]
@@ -281,7 +292,7 @@ def shared_items(request, id: int):
     for m in ChatMessage.objects.filter(thread_id=id, message_text__icontains="http").order_by("-sent_at"):
         for raw in URL_RE.findall(m.message_text):
             url = raw.rstrip(".,!?;:)]}'\"")
-            links.append({"message_id": m.id, "sender_id": m.sender_id, "url": url, "sent_at": m.sent_at})
+            links.append({"message_id": m.id, "sender_id": m.sender_id, "is_mine": m.sender_id == request.user.id, "url": url, "sent_at": m.sent_at})
             if len(links) >= SHARED_LIMIT:
                 break
         if len(links) >= SHARED_LIMIT:

@@ -333,7 +333,7 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
 
   if (!open) return null;
   const items = state.data?.[tab] ?? [];
-  const who = (senderId) => (senderId === currentUserId ? "You" : otherName || "Them");
+  const who = (item) => ((item.is_mine ?? Number(item.sender_id) === Number(currentUserId)) ? "You" : otherName || "Them");
 
   return createPortal(
     <div
@@ -392,7 +392,7 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
                 const top = mediaTop(m);
                 return (
                   <li key={m.id}>
-                    <a href={url} target="_blank" rel="noopener noreferrer" title={`${m.attachment_name} · ${who(m.sender_id)} · ${formatDay(m.sent_at)}`} className="block aspect-square overflow-hidden rounded-lg bg-gray-100">
+                    <a href={url} target="_blank" rel="noopener noreferrer" title={`${m.attachment_name} · ${who(m)} · ${formatDay(m.sent_at)}`} className="block aspect-square overflow-hidden rounded-lg bg-gray-100">
                       {top === "image" ? (
                         <img src={url} alt={m.attachment_name || "Shared photo"} loading="lazy" className="h-full w-full object-cover" />
                       ) : top === "video" ? (
@@ -423,7 +423,7 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
                     <FileText size={18} className="shrink-0" style={{ color: TEAL }} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{m.attachment_name}</span>
-                      <span className="block text-xs" style={{ color: MUTED }}>{formatBytes(m.attachment_size)} · {who(m.sender_id)} · {formatDay(m.sent_at)}</span>
+                      <span className="block text-xs" style={{ color: MUTED }}>{formatBytes(m.attachment_size)} · {who(m)} · {formatDay(m.sent_at)}</span>
                     </span>
                     <Download size={16} className="shrink-0" style={{ color: MUTED }} />
                   </a>
@@ -438,7 +438,7 @@ export function SharedItemsPanel({ open, threadId, currentUserId, otherName, onC
                     <Link2 size={18} className="shrink-0" style={{ color: TEAL }} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-teal-700">{l.url}</span>
-                      <span className="block text-xs" style={{ color: MUTED }}>{who(l.sender_id)} · {formatDay(l.sent_at)}</span>
+                      <span className="block text-xs" style={{ color: MUTED }}>{who(l)} · {formatDay(l.sent_at)}</span>
                     </span>
                   </a>
                 </li>
