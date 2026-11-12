@@ -13,7 +13,7 @@ from django.db.models import Max
 from core.encryption import decrypt_value
 
 from .lab_tests import test_labels
-from .models import EmrRevision, PatientHealthHistory, PatientHealthHistoryChange
+from .models import Emr, EmrRevision, PatientHealthHistory, PatientHealthHistoryChange
 from .review_of_systems import ros_summary
 
 # Field -> label, in the order the form shows them. These are what a
@@ -119,7 +119,7 @@ def _display_name(user):
 # --- showing a change ---------------------------------------------------------
 
 def display_value(field, value):
-    if field == "notes":
+    if field in Emr.ENCRYPTED_FIELDS:
         return decrypt_value(value or "")
     if field == "ros_checklist":
         return ros_summary(value)

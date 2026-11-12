@@ -398,8 +398,9 @@ class AppointmentDetailOutSchema(AppointmentOutSchema):
 
     @staticmethod
     def resolve_clinical_notes(obj):
+        from core.encryption import decrypt_value
         emr = getattr(obj, "emr", None)
-        return emr.notes if emr else ""
+        return decrypt_value(emr.notes) if emr else ""
 
     @staticmethod
     def resolve_last_consultation(obj):

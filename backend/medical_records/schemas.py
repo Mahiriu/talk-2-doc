@@ -213,6 +213,22 @@ class EmrOutSchema(Schema):
     updated_at: datetime
 
     @staticmethod
+    def resolve_chief_complaint(obj):
+        return decrypt_value(obj.chief_complaint)
+
+    @staticmethod
+    def resolve_hpi_description(obj):
+        return decrypt_value(obj.hpi_description)
+
+    @staticmethod
+    def resolve_review_of_systems(obj):
+        return decrypt_value(obj.review_of_systems)
+
+    @staticmethod
+    def resolve_diagnosis(obj):
+        return decrypt_value(obj.diagnosis)
+
+    @staticmethod
     def resolve_notes(obj):
         return decrypt_value(obj.notes)
 
@@ -526,6 +542,10 @@ class EmrExportVisitSchema(Schema):
         return obj.name or (obj.appointment.consultation_type if obj.appointment_id else "")
 
     @staticmethod
+    def resolve_diagnosis(obj):
+        return decrypt_value(obj.diagnosis)
+
+    @staticmethod
     def resolve_medicines(obj):
         return [
             " ".join(part for part in (rx.medication_name, rx.dosage) if part)
@@ -615,6 +635,10 @@ class EncounterOutSchema(Schema):
     @staticmethod
     def resolve_schedule_date(obj):
         return obj.appointment.schedule_date if obj.appointment_id else obj.visit_date
+
+    @staticmethod
+    def resolve_diagnosis(obj):
+        return decrypt_value(obj.diagnosis)
 
 
 class PatientDetailOutSchema(Schema):

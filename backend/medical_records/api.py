@@ -145,7 +145,7 @@ def _apply_emr_changes(emr, data):
         elif name == "ros_checklist":
             value = _clean_ros(value)
         current = getattr(emr, name)
-        if name == "notes":
+        if name in Emr.ENCRYPTED_FIELDS:
             if decrypt_value(current or "") == value:
                 continue
             value = encrypt_value(value) if value else value
@@ -428,8 +428,9 @@ def create_emr(request, data: EmrCreateSchema):
         raise HttpError(400, "Either appointment_id or patient_id is required")
 
     fields = {name: getattr(data, name) for name in _DIRECT_EMR_FIELDS}
-    if "notes" in fields and fields["notes"]:
-        fields["notes"] = encrypt_value(fields["notes"])
+    for name in Emr.ENCRYPTED_FIELDS:
+        if fields.get(name):
+            fields[name] = encrypt_value(fields[name])
 
     social_dict = data.social_history.dict()
     history = PatientHealthHistory.objects.filter(patient=patient, doctor=doctor).first()

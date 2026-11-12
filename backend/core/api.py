@@ -173,8 +173,8 @@ def download_backup(request):
                 emr_data = [
                     [Paragraph("Visit Date:", bold_label), Paragraph(str(visit_d), body_style)],
                     [Paragraph("Doctor:", bold_label), Paragraph(f"{doc_name} ({emr.doctor.specialization or 'General Practice'})", body_style)],
-                    [Paragraph("Chief Complaint:", bold_label), Paragraph(emr.chief_complaint or "None specified", body_style)],
-                    [Paragraph("Diagnosis:", bold_label), Paragraph(emr.diagnosis or "None noted", body_style)],
+                    [Paragraph("Chief Complaint:", bold_label), Paragraph(decrypt_value(emr.chief_complaint) or "None specified", body_style)],
+                    [Paragraph("Diagnosis:", bold_label), Paragraph(decrypt_value(emr.diagnosis) or "None noted", body_style)],
                     [Paragraph("Clinical Notes:", bold_label), Paragraph(safe_notes or "None", body_style)],
                 ]
 
@@ -216,7 +216,7 @@ def download_backup(request):
         story.append(Paragraph(f"Consultation History ({records.count()})", h2_style))
         for emr in records[:30]:
             p_name = emr.patient.user.get_full_name() if emr.patient and emr.patient.user else "Patient"
-            story.append(Paragraph(f"• {emr.visit_date or emr.created_at.date()}: Consultation with {p_name} — Diagnosis: {emr.diagnosis or 'N/A'}", body_style))
+            story.append(Paragraph(f"• {emr.visit_date or emr.created_at.date()}: Consultation with {p_name} — Diagnosis: {decrypt_value(emr.diagnosis) or 'N/A'}", body_style))
             story.append(Spacer(1, 3))
     else:
         story.append(Paragraph("System administrator data export completed.", body_style))

@@ -9,8 +9,9 @@ them with ENCRYPTION_KEY, and also encrypts any of these values that were
 saved as plain text. Values already on ENCRYPTION_KEY are left alone, so it
 is safe to run more than once.
 
-Covers EMR notes (and the notes kept in each EMR revision) and doctor payout
-account numbers. Take a backup before running it with --apply.
+Covers the EMR fields in Emr.ENCRYPTED_FIELDS (and their copies kept in each
+EMR revision) and doctor payout account numbers. Take a backup before
+running it with --apply.
 """
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
@@ -22,8 +23,7 @@ from medical_records.models import Emr, EmrRevision
 from payments.models import DoctorPayoutDetail, Payout
 
 # (model, field) pairs holding one encrypted string each.
-COLUMNS = [
-    (Emr, "notes"),
+COLUMNS = [(Emr, name) for name in Emr.ENCRYPTED_FIELDS] + [
     (DoctorPayoutDetail, "account_number"),
     (Payout, "account_number"),
 ]
@@ -106,14 +106,17 @@ class Command(BaseCommand):
         self._report(f"{model._meta.db_table}.{field}", counts, apply)
 
     def _revisions(self, apply):
-        counts = {"legacy": 0, "plain": 0}
+        counts = {name: {"legacy": 0, "plain": 0} for name in Emr.ENCRYPTED_FIELDS}
         for pk, snap in EmrRevision.objects.values_list("pk", "snapshot").iterator():
             if not isinstance(snap, dict):
                 continue
-            new, kind = self._convert(snap.get("notes") or "", f"medical_records_emrrevision#{pk}")
-            if new is None:
-                continue
-            counts[kind] += 1
-            if apply:
-                EmrRevision.objects.filter(pk=pk).update(snapshot={**snap, "notes": new})
-        self._report("medical_records_emrrevision.snapshot.notes", counts, apply)
+            changes = {}
+            for name in Emr.ENCRYPTED_FIELDS:
+                new, kind = self._convert(snap.get(name) or "", f"medical_records_emrrevision#{pk}.{name}")
+                if new is not None:
+                    changes[name] = new
+                    counts[name][kind] += 1
+            if changes and apply:
+                EmrRevision.objects.filter(pk=pk).update(snapshot={**snap, **changes})
+        for name in Emr.ENCRYPTED_FIELDS:
+            self._report(f"medical_records_emrrevision.snapshot.{name}", counts[name], apply)

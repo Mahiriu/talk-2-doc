@@ -127,6 +127,29 @@ class ReencryptCommandTests(TestCase):
         emr.refresh_from_db()
         self.assertEqual(emr.notes, foreign)
 
+    def test_encrypts_plain_clinical_text_in_records_and_history(self):
+        emr = Emr.objects.create(
+            doctor=self.doctor, patient=self.patient, name="R", visit_date=date(2026, 1, 1),
+            diagnosis="Migraine", chief_complaint="Headache", hpi_description="", review_of_systems="No fever",
+            notes=encrypt_value("note"),
+        )
+        record_revision(emr, EmrRevision.Kind.CREATED)
+        notes_before = emr.notes
+
+        out = self._run("--apply")
+        self.assertIn("medical_records_emr.diagnosis: 0 on the old key, 1 plain text", out)
+        self.assertIn("medical_records_emrrevision.snapshot.diagnosis: 0 on the old key, 1 plain text", out)
+
+        emr.refresh_from_db()
+        for name, value in (("diagnosis", "Migraine"), ("chief_complaint", "Headache"), ("review_of_systems", "No fever")):
+            self.assertTrue(getattr(emr, name).startswith(PREFIX), name)
+            self.assertEqual(decrypt_value(getattr(emr, name)), value)
+        self.assertEqual(emr.hpi_description, "")
+        self.assertEqual(emr.notes, notes_before)  # already on the current key
+        snap = EmrRevision.objects.get(emr=emr).snapshot
+        self.assertEqual(decrypt_value(snap["diagnosis"]), "Migraine")
+        self.assertEqual(snap["name"], "R")
+
     @override_settings(ENCRYPTION_KEY="")
     def test_refuses_without_key(self):
         with self.assertRaises(CommandError):

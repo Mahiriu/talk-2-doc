@@ -11,6 +11,10 @@ class Emr(models.Model):
         NEW = "new", "New"
         ESTABLISHED = "established", "Established"
 
+    # Free-text clinical fields stored encrypted (core.encryption). Read them
+    # through decrypt_value; nothing may filter or search on them.
+    ENCRYPTED_FIELDS = ("chief_complaint", "hpi_description", "review_of_systems", "diagnosis", "notes")
+
     # Null when this EMR was created standalone (doctor's "Add EMR", or an
     # AI Scribe insert) rather than from a specific booked appointment — see
     # medical_records.api.create_emr. doctor/patient are stored directly

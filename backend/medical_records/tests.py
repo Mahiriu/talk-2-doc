@@ -568,6 +568,87 @@ class EmrVersioningTests(TestCase):
         self.assertEqual(changes["notes"]["after"], "second")  # shown decrypted
         self.assertEqual(Emr.objects.get(id=emr_id).current_version, 2)
 
+    CLINICAL_TEXT = {
+        "chief_complaint": "Headache for 3 days",
+        "hpi_description": "Throbbing, left side",
+        "review_of_systems": "No fever",
+        "diagnosis": "Migraine",
+        "notes": "Rest and fluids",
+    }
+
+    def test_clinical_text_is_stored_encrypted_and_shown_decrypted(self):
+        from core.encryption import decrypt_value
+        emr_id = self._create(**self.CLINICAL_TEXT)
+        stored = Emr.objects.get(id=emr_id)
+        for name, value in self.CLINICAL_TEXT.items():
+            raw = getattr(stored, name)
+            self.assertTrue(raw.startswith("enc::"), name)
+            self.assertNotIn(value, raw)
+            self.assertEqual(decrypt_value(raw), value)
+
+        data = self._api("get", f"/emr/{emr_id}").json()
+        for name, value in self.CLINICAL_TEXT.items():
+            self.assertEqual(data[name], value)
+        for user in (self.doctor_user, self.patient_user):
+            mine = self._api("get", "/me/emr", user=user).json()
+            self.assertEqual(mine[0]["diagnosis"], "Migraine")
+
+        patient = self._api("get", f"/patients/{self.patient.id}").json()
+        self.assertEqual(patient["latest_emr"]["chief_complaint"], "Headache for 3 days")
+        self.assertEqual([e["diagnosis"] for e in patient["encounters"]], ["Migraine"])
+
+    def test_editing_clinical_text_keeps_it_encrypted(self):
+        emr_id = self._create(**self.CLINICAL_TEXT)
+        resp = self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Tension headache", "review_of_systems": ""})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["diagnosis"], "Tension headache")
+        self.assertEqual(resp.json()["review_of_systems"], "")
+        stored = Emr.objects.get(id=emr_id)
+        self.assertTrue(stored.diagnosis.startswith("enc::"))
+        self.assertEqual(stored.review_of_systems, "")
+        self.assertEqual(stored.revisions.count(), 2)
+        # Same text again: no new version, even though each encryption differs.
+        self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Tension headache", "chief_complaint": "Headache for 3 days"})
+        self.assertEqual(stored.revisions.count(), 2)
+
+        changes = {c["field"]: c for c in self._api("get", f"/emr/{emr_id}/revisions").json()[0]["changes"]}
+        self.assertEqual(set(changes), {"diagnosis", "review_of_systems"})
+        self.assertEqual((changes["diagnosis"]["before"], changes["diagnosis"]["after"]), ("Migraine", "Tension headache"))
+
+    def test_records_saved_before_encryption_still_read(self):
+        # Rows from before this change hold plain text until reencrypt_values runs.
+        emr = Emr.objects.create(
+            doctor=self.doctor, patient=self.patient, appointment=self.appointments[0],
+            diagnosis="Old plain diagnosis", chief_complaint="Old complaint",
+        )
+        data = self._api("get", f"/emr/{emr.id}").json()
+        self.assertEqual(data["diagnosis"], "Old plain diagnosis")
+        self.assertEqual(data["chief_complaint"], "Old complaint")
+        resp = self._api("patch", f"/emr/{emr.id}", {"diagnosis": "Old plain diagnosis", "notes": "added"})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        emr.refresh_from_db()
+        self.assertEqual(emr.diagnosis, "Old plain diagnosis")  # unchanged, so not rewritten
+        self.assertTrue(emr.notes.startswith("enc::"))
+
+    def test_pdf_exports_show_decrypted_text(self):
+        from reportlab import rl_config
+        emr_id = self._create(**self.CLINICAL_TEXT)
+        self._sign(emr_id)
+        export = self._api("get", f"/emr/{emr_id}/export").json()
+        self.assertEqual(export["emr"]["diagnosis"], "Migraine")
+
+        old = rl_config.pageCompression
+        rl_config.pageCompression = 0
+        try:
+            for user in (self.patient_user, self.doctor_user):
+                resp = self.client.get("/api/core/backup", **_auth_header(user))
+                self.assertEqual(resp.status_code, 200)
+                pdf = b"".join(resp.streaming_content) if resp.streaming else resp.content
+                self.assertIn(b"Migraine", pdf)
+                self.assertNotIn(b"enc::", pdf)
+        finally:
+            rl_config.pageCompression = old
+
     def test_saving_without_changes_adds_no_version(self):
         emr_id = self._create()
         self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Migraine"})
@@ -578,7 +659,8 @@ class EmrVersioningTests(TestCase):
         self._sign(emr_id)
         resp = self._api("patch", f"/emr/{emr_id}", {"diagnosis": "Changed"})
         self.assertEqual(resp.status_code, 409)
-        self.assertEqual(Emr.objects.get(id=emr_id).diagnosis, "Migraine")
+        from core.encryption import decrypt_value
+        self.assertEqual(decrypt_value(Emr.objects.get(id=emr_id).diagnosis), "Migraine")
         resp = self.client.post(f"/api/medical-records/emr/{emr_id}/sign", **_auth_header(self.doctor_user))
         self.assertIn(resp.status_code, (409, 422))  # already signed (or no file) — never re-signed
         self.assertEqual(Emr.objects.get(id=emr_id).signed_by_name, "Dr. Ada Lovelace")
