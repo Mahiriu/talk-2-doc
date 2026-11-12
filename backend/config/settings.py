@@ -106,6 +106,9 @@ DATABASES = {
     'default': dj_database_url.config(
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
         conn_max_age=600,
+        # Deployed Postgres (Supabase) only over TLS. Local SQLite or a local
+        # Postgres under DEBUG are left as they are.
+        ssl_require=not DEBUG and os.getenv("DATABASE_URL", "").startswith("postgres"),
     )
 }
 
@@ -358,7 +361,11 @@ EMAIL_BACKEND = (
 )
 
 # FIELD ENCRYPTION (DATA PRIVACY)
-ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
+# Without ENCRYPTION_KEY, local development (DEBUG=True) falls back to the
+# public dev key; with DEBUG=False it stays empty and encrypting fails.
+from core.encryption import DEV_KEY  # noqa: E402
+
+ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "").strip() or (DEV_KEY.decode() if DEBUG else "")
 
 
 # SECURITY HEADERS
