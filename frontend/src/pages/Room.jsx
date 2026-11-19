@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, useNavigate, Link } from "react-router-dom";
-import { ArrowLeft, Clock, CreditCard, Loader2, Lock } from "lucide-react";
+import { ArrowLeft, ArrowRight, CreditCard, Loader2, Lock } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet, markPatientNoShow, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, sendAttachment, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { stableMediaUrl } from "../api/axios";
-import { formatPayBy, isAwaitingPayment, isUnpaidRequest } from "../utils/paymentDue";
+import { bookingStep, isAwaitingPayment, isUnpaidRequest, payByParts, timeLeftLabel } from "../utils/paymentDue";
+import BookingProgress, { Eyebrow } from "../components/BookingProgress";
 import WaitingRoom from "../components/WaitingRoom";
 import PaymentModal from "../components/PaymentModal";
 import Navbar from "../components/Navbar";
@@ -44,66 +45,114 @@ function formatSlot(dateStr, timeStr) {
   return `${formatLongDate(dateStr)} · ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
+// A request expires 24 hours after it's made, or at the appointment time if
+// that comes first (expire_stale_pending_confirmation in the backend).
+const REQUEST_TTL_HOURS = 24;
+
+function answerDeadline(appointment) {
+  const made = new Date(appointment.created_at).getTime() + REQUEST_TTL_HOURS * 3600000;
+  const start = new Date(`${appointment.schedule_date}T${appointment.schedule_time}`).getTime();
+  return new Date(Math.min(made, start)).toISOString();
+}
+
 // The room of a booking the patient hasn't paid for yet: while the doctor
 // decides, and then the payment that confirms it. Chat and the call stay
 // closed until it's paid (the server refuses both before then too).
 function PaymentGate({ appointment, doctorName, doctorPhoto, onPay }) {
   const accepted = isAwaitingPayment(appointment);
-  return (
-    <div className="mx-auto w-full max-w-xl rounded-2xl bg-white p-6 shadow-sm sm:p-8" style={{ border: "1px solid #eef0f2" }}>
-      <div className="flex items-center gap-3">
-        {doctorPhoto ? (
-          <img src={doctorPhoto} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">
-            {doctorName.split(" ").filter((w) => /^[a-z]/i.test(w) && w !== "Dr.").slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
-          </span>
-        )}
-        <div className="min-w-0">
-          <p className="truncate font-semibold" style={{ color: Colors.textDark }}>{doctorName}</p>
-          <p className="truncate text-xs" style={{ color: Colors.textMute }}>
-            {formatSlot(appointment.schedule_date, appointment.schedule_time)}
-          </p>
-        </div>
-      </div>
+  // The countdown moves on while the room stays open.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
-      {accepted ? (
-        <div className="mt-5 rounded-xl border border-sky-200 bg-sky-50/70 p-4">
-          <p className="text-sm font-semibold text-sky-950">Your doctor accepted this appointment</p>
-          <p className="mt-1 text-sm text-sky-900">
-            Pay by <strong>{formatPayBy(appointment.payment_due_at)}</strong> to confirm it. If it isn&apos;t paid by then,
-            it&apos;s cancelled and the time is released.
-          </p>
+  const deadline = accepted ? appointment.payment_due_at : answerDeadline(appointment);
+  const due = deadline ? payByParts(deadline) : null;
+  const initials = doctorName
+    .split(" ")
+    .filter((w) => /^[a-z]/i.test(w) && w !== "Dr.")
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+
+  return (
+    <section className="t2d-rise mx-auto w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="p-6 sm:p-8">
+        <Eyebrow>Consultation room</Eyebrow>
+        <h1 className="mt-3 text-2xl font-bold leading-tight tracking-tight text-slate-900 sm:text-[1.75rem]">
+          {accepted ? "Accepted. Pay to confirm." : "Sent. Waiting to be accepted."}
+        </h1>
+
+        <div className="mt-4 flex items-center gap-3">
+          {doctorPhoto ? (
+            <img src={doctorPhoto} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+          ) : (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700">
+              {initials}
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-900">{doctorName}</p>
+            <p className="truncate text-xs tabular-nums text-slate-500">
+              {formatSlot(appointment.schedule_date, appointment.schedule_time)}
+            </p>
+          </div>
+        </div>
+
+        <BookingProgress current={bookingStep(appointment)} className="mt-6" />
+
+        {due && (
+          <div className="mt-6 flex items-end justify-between gap-4 border-l-2 border-teal-500 pl-3">
+            <div>
+              <p className="text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                {accepted ? "Pay before" : "Doctor answers by"}
+              </p>
+              <p className="text-2xl font-bold leading-none tabular-nums text-slate-900">
+                {due.time} <span className="text-sm font-medium text-slate-500">{due.day}</span>
+              </p>
+            </div>
+            <p className="flex items-center gap-1.5 pb-0.5 text-xs font-semibold tabular-nums text-teal-700">
+              <span className="t2d-live-dot h-1.5 w-1.5 rounded-full bg-teal-500" aria-hidden="true" />
+              {timeLeftLabel(deadline, now)}
+            </p>
+          </div>
+        )}
+
+        <p className="mt-5 text-sm leading-relaxed text-slate-600">
+          {accepted
+            ? "Your doctor accepted the appointment. Pay before the deadline to confirm it; if it isn't paid by then, it's cancelled and the time is released."
+            : "You haven't been charged. Once your doctor accepts, you'll pay here to confirm it. If they don't answer in time, the request expires."}
+        </p>
+
+        {accepted && (
           <button
             type="button"
             onClick={onPay}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
+            className="group mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-teal-700 active:scale-[0.98] sm:w-auto"
           >
-            <CreditCard size={15} />
+            <CreditCard size={16} />
             Pay Now
+            <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
           </button>
-        </div>
-      ) : (
-        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-950">
-            <Clock size={15} className="shrink-0" />
-            Waiting for {doctorName} to accept
-          </p>
-          <p className="mt-1 text-sm text-amber-900">
-            You haven&apos;t been charged. Once they accept, you&apos;ll pay here to confirm it. If they don&apos;t answer
-            within 24 hours (or before the appointment time), the request expires.
-          </p>
-        </div>
-      )}
+        )}
+      </div>
 
-      <p className="mt-4 flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
-        <Lock size={12} className="shrink-0" />
-        Chat and the video call open once your appointment is paid.
-      </p>
-      <Link to="/appointments" className="mt-5 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
-        Back to Appointments
-      </Link>
-    </div>
+      <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+        <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
+          <li className="flex items-center gap-1.5">
+            <Lock size={12} className="shrink-0" /> Chat opens once paid
+          </li>
+          <li className="flex items-center gap-1.5">
+            <Lock size={12} className="shrink-0" /> Video call opens once paid
+          </li>
+        </ul>
+        <Link to="/appointments" className="text-sm font-semibold text-teal-700 hover:text-teal-800">
+          Back to Appointments
+        </Link>
+      </div>
+    </section>
   );
 }
 

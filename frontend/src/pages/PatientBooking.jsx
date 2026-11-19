@@ -32,6 +32,7 @@ import { getDoctorQueueInfo, getMyQueueEntry, joinQueue } from "../api/queueHand
 import { formatWait, useSequentialPoll } from "../hooks/useQueue";
 import { getPatientHealthHistory } from "../api/emrHandler";
 import StatusModal from "../components/StatusModal";
+import BookingConfirmedModal from "../components/BookingConfirmedModal";
 import DatePicker from "../components/DatePicker";
 import { PresenceLabel } from "../components/PresenceBadge";
 import BetaTesterBadge from "../components/BetaTesterBadge";
@@ -1606,14 +1607,15 @@ export default function PatientBooking() {
         accent={Colors.green}
       />
 
-      <StatusModal
-        open={Boolean(bookedRequest)}
-        status="success"
-        title="Appointment booked"
-        message={`${doctor?.name || "Your doctor"} will review it. Once they accept, you'll pay in the consultation room to confirm it. Nothing has been charged yet.`}
-        accent={Colors.green}
-        onClose={() => navigate(`/room/${bookedRequest.id}`, { replace: true, state: { appointment: bookedRequest } })}
-      />
+      {bookedRequest && (
+        <BookingConfirmedModal
+          doctorName={doctor?.name || "your doctor"}
+          when={selectedSlot && scheduleDate ? `${formatLongDate(scheduleDate)} · ${selectedSlot.label}` : ""}
+          amountDue={checkoutTotal}
+          onGoToRoom={() => navigate(`/room/${bookedRequest.id}`, { replace: true, state: { appointment: bookedRequest } })}
+          onViewAppointments={() => navigate("/appointments", { replace: true })}
+        />
+      )}
     </div>
   );
 }

@@ -650,11 +650,38 @@ html[data-theme="dark"] {
   animation: t2d-live-dot 1.8s ease-in-out infinite;
 }
 
+/* Booking progress (components/BookingProgress.jsx): the step a booking is
+   waiting on fills from left to right on a loop, like a readout waiting on
+   the next event. The fill takes the segment's text color. */
+@keyframes t2d-step-scan {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.t2d-step-scan {
+  position: relative;
+  overflow: hidden;
+}
+
+.t2d-step-scan::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  transform-origin: left;
+  animation: t2d-step-scan 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2d-rise,
   .t2d-number-settle,
   .t2d-callout-band,
-  .t2d-live-dot {
+  .t2d-live-dot,
+  .t2d-step-scan::after {
     animation: none;
   }
 }
