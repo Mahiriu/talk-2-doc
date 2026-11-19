@@ -1734,6 +1734,7 @@ export default function Appointments() {
               ? `Dr. ${doctorsById[payingAppointment.doctor_id].first_name} ${doctorsById[payingAppointment.doctor_id].last_name}`.trim()
               : ""
           }
+          cancelWindowHours={cancellationStatus?.window_hours}
           onClose={() => setPayingAppointment(null)}
         />
       )}

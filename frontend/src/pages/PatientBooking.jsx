@@ -759,7 +759,6 @@ export default function PatientBooking() {
   };
 
   const bookingFee = cheapestRate?.rate_amount ?? 0;
-  const cancellationWindowHours = cancellationStatus?.window_hours ?? 24;
 
   // Fee and tax lines this booking would be charged, from the backend so
   // they match the receipt. Until a quote arrives (or if it fails) the plain
@@ -1540,17 +1539,43 @@ export default function PatientBooking() {
                   </div>
                 </div>
 
-                <div className="mt-6 flex justify-end">
-                  <button
-                    type="button"
-                    disabled={hasActiveDeletion}
-                    onClick={() => setStep(4)}
-                    className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
-                    style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
-                  >
-                    {isNow ? "Continue to Payment" : "Continue to Review"}
-                  </button>
-                </div>
+                {isNow ? (
+                  <div className="mt-6 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={hasActiveDeletion}
+                      onClick={() => setStep(4)}
+                      className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
+                      style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
+                    >
+                      Continue to Payment
+                    </button>
+                  </div>
+                ) : (
+                  // A scheduled booking is a request: it's sent from here, and
+                  // paid for from My Appointments once the doctor accepts it.
+                  <div className="mt-6 flex flex-col items-end gap-2">
+                    <p className="text-right text-xs" style={{ color: Colors.muted }}>
+                      You won&apos;t be charged now. Once {doctor.name} accepts, you&apos;ll pay{" "}
+                      {formatPesoAmount(checkoutTotal)} from My Appointments to confirm it.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={booking || hasActiveDeletion}
+                      onClick={handleBook}
+                      className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
+                      style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.green }}
+                    >
+                      {booking && <Loader2 size={16} className="animate-spin" />}
+                      {booking ? "Sending Request..." : "Send Booking Request"}
+                    </button>
+                    {bookError && (
+                      <p className="text-sm" style={{ color: Colors.red }}>
+                        {bookError}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1609,7 +1634,8 @@ export default function PatientBooking() {
                   </div>
                 </div>
 
-                {isNow ? (
+                {/* Only "Consult now" reaches this step: a scheduled booking is
+                    sent as a request from the health history step. */}
                 <ul className="mt-4 list-disc space-y-1 pl-4 text-xs" style={{ color: Colors.muted }}>
                   <li>Paying takes your place in line — first paid, first served.</li>
                   <li>
@@ -1621,34 +1647,6 @@ export default function PatientBooking() {
                     full if the doctor can&apos;t see you today.
                   </li>
                 </ul>
-                ) : (
-                <ul className="mt-4 list-disc space-y-1 pl-4 text-xs" style={{ color: Colors.muted }}>
-                  <li>
-                    You won&apos;t be charged now. Your doctor reviews your request first; if they don&apos;t answer
-                    within 24 hours, it expires.
-                  </li>
-                  <li>
-                    Once they accept, pay from My Appointments by the deadline shown there to confirm it. Unpaid
-                    bookings are cancelled at the deadline.
-                  </li>
-                  <li>
-                    After you pay: full automatic refund if you cancel within {cancellationWindowHours} hours of paying,
-                    or if the doctor cancels, proposes a new time you decline, or doesn&apos;t join the consultation.
-                  </li>
-                  <li>
-                    After {cancellationWindowHours} hours you can only cancel for an emergency; our team reviews the
-                    refund.
-                  </li>
-                  <li>
-                    If you don&apos;t join a consultation your doctor attended, the fee isn&apos;t refunded. You can ask
-                    for a review if you had an emergency or a technical problem.
-                  </li>
-                  <li>
-                    The fee covers the booked session length. Your doctor may run over at no extra charge; a shorter
-                    session isn&apos;t partially refunded.
-                  </li>
-                </ul>
-                )}
 
                 <div className="mt-8 flex flex-col items-center gap-3">
                   <button
@@ -1660,12 +1658,10 @@ export default function PatientBooking() {
                   >
                     {booking ? (
                       <>
-                        <Loader2 size={16} className="animate-spin" /> {isNow ? "Proceeding to Payment..." : "Sending Request..."}
+                        <Loader2 size={16} className="animate-spin" /> Proceeding to Payment...
                       </>
-                    ) : isNow ? (
-                      "Proceed to Payment"
                     ) : (
-                      "Send Booking Request"
+                      "Proceed to Payment"
                     )}
                   </button>
                   {bookError && (

@@ -16,7 +16,7 @@ function formatSlot(dateStr, timeStr) {
 // Opened from "Pay Now" on a booking the doctor accepted (awaiting_payment):
 // what the patient is paying for and by when, then off to PayMongo's own
 // checkout page to pay. Nothing is charged here.
-export default function PaymentModal({ appointment, doctorName, onClose }) {
+export default function PaymentModal({ appointment, doctorName, cancelWindowHours = 24, onClose }) {
   const rateId = appointment?.consultation_rate_id;
   const [quote, setQuote] = useState(null);
   const [loadingQuote, setLoadingQuote] = useState(Boolean(rateId));
@@ -127,6 +127,14 @@ export default function PaymentModal({ appointment, doctorName, onClose }) {
             </>
           )}
         </div>
+
+        <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-slate-500">
+          <li>
+            Full automatic refund if you cancel within {cancelWindowHours} hours of paying, or if the doctor cancels,
+            proposes a new time you decline, or doesn&apos;t join. After that, only for an emergency, reviewed by our team.
+          </li>
+          <li>Not refunded if you miss a consultation your doctor attended, unless a review finds you had an emergency.</li>
+        </ul>
 
         <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
           <Lock size={12} className="shrink-0" />
