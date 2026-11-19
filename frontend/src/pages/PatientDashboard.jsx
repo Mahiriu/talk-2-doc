@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 
 import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
-import { formatPayBy } from "../utils/paymentDue";
+import { formatPayBy, isUnpaidRequest } from "../utils/paymentDue";
 import { searchDoctors } from "../api/doctorAppointmentHandler";
 import { listMyEmr, listPrescriptions } from "../api/emrHandler";
 import { getCurrentUser } from "../api/authService";
@@ -291,7 +291,8 @@ function RoomButton({ a, onBlocked, large = false }) {
       </Link>
     );
   }
-  if (a.room_available) {
+  // A booking not paid for yet opens too: its room is where the patient pays.
+  if (a.room_available || isUnpaidRequest(a)) {
     return (
       <Link
         to={`/room/${a.id}`}
@@ -465,8 +466,8 @@ export default function PatientDashboard() {
           Icon: CreditCard,
           tone: "blue",
           title: `${who} accepted your ${when} booking`,
-          text: `Pay by ${formatPayBy(a.payment_due_at)} to confirm it, or it's cancelled.`,
-          to: "/appointments",
+          text: `Pay in the room by ${formatPayBy(a.payment_due_at)} to confirm it, or it's cancelled.`,
+          to: `/room/${a.id}`,
           action: "Pay",
         });
       } else if (a.status === "cancellation_requested") {

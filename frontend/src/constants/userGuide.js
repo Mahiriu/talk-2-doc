@@ -369,9 +369,9 @@ export const PATIENT_GUIDE = [
         items: [
           ["1. Date and time", "Pick a green date, then a time."],
           ["2. Your concern", "Tell the doctor what you feel."],
-          ["3. Health history", "Allergies and past conditions. Only this doctor sees it. Then press Send Booking Request. Nothing is charged yet."],
+          ["3. Health history", "Allergies and past conditions. Only this doctor sees it. Then press Book Appointment. Nothing is charged yet."],
         ],
-        note: "The doctor has 24 hours to accept. Once they do, press Pay Now in My Appointments before the deadline shown there to confirm it.",
+        note: "The doctor has 24 hours to accept. Once they do, go to the room and pay before the deadline shown there to confirm it.",
         emptyBody: "No doctors listed right now. Each doctor will have a Book Now button: pick a time, tell the doctor your concern, then send your request.",
       },
     ],

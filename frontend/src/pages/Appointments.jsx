@@ -21,7 +21,6 @@ import {
   Loader2,
   PhoneCall,
   UserMinus,
-  CreditCard,
 } from "lucide-react";
 import { getMeetingWindow } from "../utils/meetingWindow";
 import { formatPayBy, isAwaitingPayment, isUnpaidRequest } from "../utils/paymentDue";
@@ -55,7 +54,6 @@ import JoinCallModal from "../components/JoinCallModal";
 import RateAppointmentModal from "../components/RateAppointmentModal";
 import TranscriptModal from "../components/TranscriptModal";
 import RescheduleModal from "../components/RescheduleModal";
-import PaymentModal from "../components/PaymentModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 import BetaTesterBadge from "../components/BetaTesterBadge";
@@ -479,8 +477,6 @@ export default function Appointments() {
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
-  const [payingAppointment, setPayingAppointment] = useState(null);
-
   // Patient-only: how many of the 3 monthly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
   // they've run out, and the refresh date can be surfaced up front.
@@ -1039,16 +1035,17 @@ export default function Appointments() {
                               <Users size={14} />
                               See your place in line
                             </Link>
-                          ) : !isDoctor && isAwaitingPayment(a) ? (
-                            // Accepted by the doctor: paying confirms it and opens the room.
-                            <button
-                              type="button"
-                              onClick={() => setPayingAppointment(a)}
+                          ) : !isDoctor && unpaidRequest ? (
+                            // Not paid for yet: the room shows where the request
+                            // stands, and is where the patient pays once it's accepted.
+                            <Link
+                              to={`/room/${a.id}`}
+                              state={{ appointment: a }}
                               className={`${ACTION_BUTTON} ${ACTION_TONES.primary}`}
                             >
-                              <CreditCard size={14} />
-                              Pay Now
-                            </button>
+                              <DoorOpen size={14} />
+                              Go to Room
+                            </Link>
                           ) : a.room_available ? (
                             <Link
                               to={`/room/${a.id}`}
@@ -1274,7 +1271,7 @@ export default function Appointments() {
                         </>
                       ) : (
                         <>
-                          <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> You haven&apos;t been charged. Once your doctor accepts, you&apos;ll have a few hours to pay. If they don&apos;t answer within 24 hours (or before the appointment time), the request expires.
+                          <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> You haven&apos;t been charged. Once your doctor accepts, you&apos;ll have a few hours to pay in the room. If they don&apos;t answer within 24 hours (or before the appointment time), the request expires.
                         </>
                       )}
                     </div>
@@ -1283,7 +1280,7 @@ export default function Appointments() {
                   {/* Accepted request: the patient pays to confirm it */}
                   {!isDoctor && isAwaitingPayment(a) && (
                     <div className="w-full rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900 sm:basis-full">
-                      <span className="font-semibold text-sky-950">Accepted by your doctor:</span> Pay by{" "}
+                      <span className="font-semibold text-sky-950">Accepted by your doctor:</span> Go to the room and pay by{" "}
                       <strong>{formatPayBy(a.payment_due_at)}</strong> to confirm this appointment. If it isn&apos;t paid by then, it&apos;s cancelled and the time is released.
                     </div>
                   )}
@@ -1725,20 +1722,6 @@ export default function Appointments() {
         appointment={transcriptAppointment}
         onClose={() => setTranscriptAppointment(null)}
       />
-
-      {payingAppointment && (
-        <PaymentModal
-          appointment={payingAppointment}
-          doctorName={
-            doctorsById[payingAppointment.doctor_id]
-              ? `Dr. ${doctorsById[payingAppointment.doctor_id].first_name} ${doctorsById[payingAppointment.doctor_id].last_name}`.trim()
-              : ""
-          }
-          cancelWindowHours={cancellationStatus?.window_hours}
-          onClose={() => setPayingAppointment(null)}
-        />
-      )}
-
       <RescheduleModal
         open={!!rescheduleAppointment}
         appointment={rescheduleAppointment}

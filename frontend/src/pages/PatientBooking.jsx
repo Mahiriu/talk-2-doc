@@ -12,7 +12,6 @@ import {
   Banknote,
   User,
   AlertTriangle,
-  Clock,
   Zap,
 } from "lucide-react";
 
@@ -239,76 +238,6 @@ function useFilePreview(file) {
   return preview;
 }
 
-// Step 1's "When?": join the doctor's queue now, or pick a date and time.
-// Shown only while the doctor can see someone today (or the patient is already
-// in a queue somewhere, so they can find their place).
-function WhenChoice({ doctorName, queueInfo, myQueueEntry, canQueue, isNow, onChange, onContinue, disabled }) {
-  const option = (active) =>
-    `flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-      active ? "border-teal-500 bg-teal-50 ring-1 ring-teal-500" : "border-slate-200 bg-white hover:bg-slate-50"
-    }`;
-  return (
-    <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
-      <p className="mb-3 flex items-center gap-2 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-slate-500">
-        <span className="h-3 w-0.5 rounded-full bg-teal-500" aria-hidden="true" />
-        When? <RequiredMark />
-      </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="When would you like to consult?">
-        <button
-          type="button"
-          role="radio"
-          aria-checked={isNow}
-          disabled={!canQueue}
-          onClick={() => onChange("now")}
-          className={`${option(isNow)} disabled:cursor-not-allowed disabled:opacity-60`}
-        >
-          <Zap size={18} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-              As soon as possible
-              {queueInfo?.accepting && (
-                <span className="t2d-live-dot h-1.5 w-1.5 rounded-full bg-teal-500" aria-hidden="true" />
-              )}
-            </span>
-            <span className="mt-0.5 block text-xs text-slate-500">
-              {myQueueEntry
-                ? "You're already in a queue."
-                : `Join ${doctorName}'s queue · ${queueInfo.waiting} waiting · ${formatWait(queueInfo.estimated_wait_minutes)}`}
-            </span>
-          </span>
-        </button>
-        <button type="button" role="radio" aria-checked={!isNow} onClick={() => onChange("scheduled")} className={option(!isNow)}>
-          <Calendar size={18} className="mt-0.5 shrink-0 text-teal-600" aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-slate-800">Pick a date and time</span>
-            <span className="mt-0.5 block text-xs text-slate-500">Book a slot that suits you.</span>
-          </span>
-        </button>
-      </div>
-      {myQueueEntry && (
-        <Link to={`/queue/${myQueueEntry.id}`} className="mt-3 inline-block text-xs font-semibold text-teal-700 underline">
-          See your place in line
-        </Link>
-      )}
-      {isNow && (
-        <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Clock size={13} aria-hidden="true" /> You pay to take your place; the doctor calls you in.
-          </p>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onContinue}
-            className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
-          >
-            Continue
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // Marks a field the booking can't go ahead without.
 function RequiredMark() {
   return (
@@ -397,15 +326,16 @@ export default function PatientBooking() {
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [cancelling, setCancelling] = useState(false);
-  // A scheduled booking is a request: sent here, paid for once the doctor accepts.
-  const [requestSent, setRequestSent] = useState(false);
+  // A scheduled booking is a request: booked here, paid for in its room once
+  // the doctor accepts. Holds the booked appointment once it's sent.
+  const [bookedRequest, setBookedRequest] = useState(null);
 
 
-  // When: "now" joins the doctor's "Consult now" queue (appointments/queue.py),
-  // "scheduled" books a date and time. A time picked on the doctor list, or
-  // a link to the old Consult now page, decides it up front; otherwise
-  // "As soon as possible" is preselected while the doctor's queue is open.
-  const [mode, setMode] = useState(passedPick ? "scheduled" : location.state?.mode === "now" ? "now" : null);
+  // Booking always picks a date and time: it's a request the doctor accepts,
+  // paid for afterwards from the room. "As soon as possible" (the doctor's
+  // "Consult now" queue, appointments/queue.py) is paid for up front, so it
+  // isn't offered here; "now" is only ever set back to "scheduled".
+  const [mode, setMode] = useState("scheduled");
   const [queueInfo, setQueueInfo] = useState(null);
   const [myQueueEntry, setMyQueueEntry] = useState(null);
   useEffect(() => {
@@ -416,7 +346,6 @@ export default function PatientBooking() {
         if (!active) return;
         setQueueInfo(info);
         setMyQueueEntry(mine);
-        setMode((m) => m ?? (info?.accepting && !mine ? "now" : "scheduled"));
       }
     );
     return () => {
@@ -815,8 +744,8 @@ export default function PatientBooking() {
         setConfirmedAppointment(appt);
       } else if (!isNow) {
         // A scheduled booking is a request: the doctor accepts it first and
-        // the patient pays after that, from My Appointments.
-        await bookAppointment({
+        // the patient pays after that, in the consultation room.
+        const booked = await bookAppointment({
           doctor_id: doctorId,
           consultation_rate_id: cheapestRate.id,
           consultation_type: concern.trim().slice(0, CONCERN_MAX),
@@ -826,7 +755,7 @@ export default function PatientBooking() {
           gender: sex || null,
           health_history: healthHistoryPayload(),
         });
-        setRequestSent(true);
+        setBookedRequest(booked);
         return;
       }
       const { checkout_url } = await startCheckout(appt.id);
@@ -978,22 +907,6 @@ export default function PatientBooking() {
               <DoctorCard doctor={doctor} />
 
               <div className="lg:col-span-2 flex flex-col gap-5">
-                {(queueInfo?.accepting || myQueueEntry) && (
-                  <WhenChoice
-                    doctorName={doctor.name}
-                    queueInfo={queueInfo}
-                    myQueueEntry={myQueueEntry}
-                    canQueue={canQueue}
-                    isNow={isNow}
-                    onChange={(next) => {
-                      setMode(next);
-                      setPickNotice("");
-                    }}
-                    onContinue={() => setStep(2)}
-                    disabled={hasActiveDeletion}
-                  />
-                )}
-
                 {/* Book for as low as */}
                 <div className="bg-white rounded-2xl shadow-sm p-5 sm:p-6">
                   <div className="flex items-center gap-2 mb-4">
@@ -1557,7 +1470,7 @@ export default function PatientBooking() {
                   <div className="mt-6 flex flex-col items-end gap-2">
                     <p className="text-right text-xs" style={{ color: Colors.muted }}>
                       You won&apos;t be charged now. Once {doctor.name} accepts, you&apos;ll pay{" "}
-                      {formatPesoAmount(checkoutTotal)} from My Appointments to confirm it.
+                      {formatPesoAmount(checkoutTotal)} in the consultation room to confirm it.
                     </p>
                     <button
                       type="button"
@@ -1567,7 +1480,7 @@ export default function PatientBooking() {
                       style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.green }}
                     >
                       {booking && <Loader2 size={16} className="animate-spin" />}
-                      {booking ? "Sending Request..." : "Send Booking Request"}
+                      {booking ? "Booking..." : "Book Appointment"}
                     </button>
                     {bookError && (
                       <p className="text-sm" style={{ color: Colors.red }}>
@@ -1694,12 +1607,12 @@ export default function PatientBooking() {
       />
 
       <StatusModal
-        open={requestSent}
+        open={Boolean(bookedRequest)}
         status="success"
-        title="Request sent"
-        message={`${doctor?.name || "Your doctor"} will review it. You'll get a notification when they accept, then pay from My Appointments to confirm. Nothing has been charged yet.`}
+        title="Appointment booked"
+        message={`${doctor?.name || "Your doctor"} will review it. Once they accept, you'll pay in the consultation room to confirm it. Nothing has been charged yet.`}
         accent={Colors.green}
-        onClose={() => navigate("/appointments", { replace: true })}
+        onClose={() => navigate(`/room/${bookedRequest.id}`, { replace: true, state: { appointment: bookedRequest } })}
       />
     </div>
   );

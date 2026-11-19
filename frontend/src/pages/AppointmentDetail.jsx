@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CreditCard, FileText, Loader2, MessageCircle, Video } from "lucide-react";
+import { ArrowLeft, FileText, Loader2, MessageCircle, Video } from "lucide-react";
 import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { stableMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
-import { formatPayBy, isAwaitingPayment } from "../utils/paymentDue";
+import { formatPayBy, isAwaitingPayment, isUnpaidRequest } from "../utils/paymentDue";
 import BetaTesterBadge from "../components/BetaTesterBadge";
-import PaymentModal from "../components/PaymentModal";
 
 const STATUS = {
   pending_payment: { label: "Awaiting payment", tone: "bg-amber-50 text-amber-700" },
@@ -129,7 +128,6 @@ export default function AppointmentDetail() {
   const isDoctor = getCurrentUser()?.role === "doctor";
   const [appointment, setAppointment] = useState(null);
   const [error, setError] = useState("");
-  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -210,19 +208,9 @@ export default function AppointmentDetail() {
 
         {isDoctor && a.request_health_history && <RequestHealthHistory history={a.request_health_history} />}
 
-        {(a.room_available || (isDoctor && a.has_emr) || (!isDoctor && isAwaitingPayment(a))) && (
+        {(a.room_available || (isDoctor && a.has_emr) || (!isDoctor && isUnpaidRequest(a))) && (
           <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-5">
-            {!isDoctor && isAwaitingPayment(a) && (
-              <button
-                type="button"
-                onClick={() => setPaying(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
-              >
-                <CreditCard size={15} />
-                Pay Now
-              </button>
-            )}
-            {a.room_available && (
+            {(a.room_available || (!isDoctor && isUnpaidRequest(a))) && (
               <Link
                 to={`/room/${a.id}`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
@@ -256,13 +244,6 @@ export default function AppointmentDetail() {
         <h1 className="mb-5 text-xl font-bold sm:text-2xl">Appointment Details</h1>
         {body()}
       </main>
-      {paying && appointment && (
-        <PaymentModal
-          appointment={appointment}
-          doctorName={appointment.doctor_name ? `Dr. ${appointment.doctor_name}` : ""}
-          onClose={() => setPaying(false)}
-        />
-      )}
     </div>
   );
 }

@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation, useNavigate, Link } from "react-router-dom";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Clock, CreditCard, Loader2, Lock } from "lucide-react";
 import Logo from "../assets/logo.png";
 import { getAppointmentDetail, startMeet, endMeet, markPatientNoShow, setScribeConsent, setCallPresence } from "../api/doctorAppointmentHandler";
 import { openThread, listMessages, sendMessage, sendAttachment, markThreadRead } from "../api/chatHandler";
 import { getCurrentUser } from "../api/authService";
 import { useRoleGuard } from "../hooks/useRoleGuard";
 import { stableMediaUrl } from "../api/axios";
+import { formatPayBy, isAwaitingPayment, isUnpaidRequest } from "../utils/paymentDue";
 import WaitingRoom from "../components/WaitingRoom";
+import PaymentModal from "../components/PaymentModal";
 import Navbar from "../components/Navbar";
 
 const Colors = {
@@ -33,6 +35,76 @@ function formatLongDate(dateStr) {
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+function formatSlot(dateStr, timeStr) {
+  if (!dateStr) return "";
+  const at = new Date(`${dateStr}T${timeStr || "00:00"}`);
+  if (Number.isNaN(at.getTime())) return dateStr;
+  return `${formatLongDate(dateStr)} · ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+// The room of a booking the patient hasn't paid for yet: while the doctor
+// decides, and then the payment that confirms it. Chat and the call stay
+// closed until it's paid (the server refuses both before then too).
+function PaymentGate({ appointment, doctorName, doctorPhoto, onPay }) {
+  const accepted = isAwaitingPayment(appointment);
+  return (
+    <div className="mx-auto w-full max-w-xl rounded-2xl bg-white p-6 shadow-sm sm:p-8" style={{ border: "1px solid #eef0f2" }}>
+      <div className="flex items-center gap-3">
+        {doctorPhoto ? (
+          <img src={doctorPhoto} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">
+            {doctorName.split(" ").filter((w) => /^[a-z]/i.test(w) && w !== "Dr.").slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="truncate font-semibold" style={{ color: Colors.textDark }}>{doctorName}</p>
+          <p className="truncate text-xs" style={{ color: Colors.textMute }}>
+            {formatSlot(appointment.schedule_date, appointment.schedule_time)}
+          </p>
+        </div>
+      </div>
+
+      {accepted ? (
+        <div className="mt-5 rounded-xl border border-sky-200 bg-sky-50/70 p-4">
+          <p className="text-sm font-semibold text-sky-950">Your doctor accepted this appointment</p>
+          <p className="mt-1 text-sm text-sky-900">
+            Pay by <strong>{formatPayBy(appointment.payment_due_at)}</strong> to confirm it. If it isn&apos;t paid by then,
+            it&apos;s cancelled and the time is released.
+          </p>
+          <button
+            type="button"
+            onClick={onPay}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
+          >
+            <CreditCard size={15} />
+            Pay Now
+          </button>
+        </div>
+      ) : (
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-950">
+            <Clock size={15} className="shrink-0" />
+            Waiting for {doctorName} to accept
+          </p>
+          <p className="mt-1 text-sm text-amber-900">
+            You haven&apos;t been charged. Once they accept, you&apos;ll pay here to confirm it. If they don&apos;t answer
+            within 24 hours (or before the appointment time), the request expires.
+          </p>
+        </div>
+      )}
+
+      <p className="mt-4 flex items-center gap-1.5 text-xs" style={{ color: Colors.textMute }}>
+        <Lock size={12} className="shrink-0" />
+        Chat and the video call open once your appointment is paid.
+      </p>
+      <Link to="/appointments" className="mt-5 inline-block text-sm font-semibold" style={{ color: Colors.green }}>
+        Back to Appointments
+      </Link>
+    </div>
+  );
 }
 
 // Container for /room/:appointmentId — owns data-fetching/polling for the
@@ -62,6 +134,10 @@ export default function Room() {
   const [thread, setThread] = useState(null);
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
+  // The payment modal opens by itself once the doctor has accepted (and the
+  // moment they do, while the patient waits here); "Not Now" keeps it closed
+  // until the patient presses Pay Now.
+  const [payDismissed, setPayDismissed] = useState(false);
 
   const loadAppointment = useCallback(async () => {
     try {
@@ -198,9 +274,7 @@ export default function Room() {
   } else if (appointment.status === "pending_confirmation") {
     roomUnavailableReason = "This appointment is awaiting doctor confirmation. Room access is not available until your doctor accepts the request.";
   } else if (appointment.status === "awaiting_payment") {
-    roomUnavailableReason = amDoctor
-      ? "You accepted this appointment. The room opens once the patient pays for it."
-      : "Your doctor accepted this appointment. The room opens once you've paid for it from My Appointments.";
+    roomUnavailableReason = "You accepted this appointment. The room opens once the patient pays for it.";
   } else if (appointment.status === "cancellation_requested") {
     roomUnavailableReason = "Cancellation has been requested for this appointment. Room access is unavailable.";
   } else if (appointment.status === "cancelled" || appointment.status === "canceled_refunded") {
@@ -304,6 +378,23 @@ export default function Room() {
       {/* Desktops: the room fills the screen beside the sidebar — its full
           height and width — and only the chat and details scroll inside. */}
       <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-6 sm:px-6 lg:flex lg:h-dvh lg:max-w-none lg:flex-col lg:py-5">
+        {!amDoctor && isUnpaidRequest(appointment) ? (
+          <>
+            <PaymentGate
+              appointment={appointment}
+              doctorName={otherName.startsWith("Dr.") ? otherName : `Dr. ${otherName}`}
+              doctorPhoto={otherPhoto}
+              onPay={() => setPayDismissed(false)}
+            />
+            {isAwaitingPayment(appointment) && !payDismissed && (
+              <PaymentModal
+                appointment={appointment}
+                doctorName={otherName.startsWith("Dr.") ? otherName : `Dr. ${otherName}`}
+                onClose={() => setPayDismissed(true)}
+              />
+            )}
+          </>
+        ) : (
         <WaitingRoom
           key={appointmentId}
           backTo={amDoctor ? "/appointments?tab=today" : "/appointments"}
@@ -348,6 +439,7 @@ export default function Room() {
           emrId={appointment.emr_id}
           autoJoin={autoJoin}
         />
+        )}
       </main>
     </div>
   );
