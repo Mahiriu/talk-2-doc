@@ -455,6 +455,12 @@ export default function WaitingRoom({
         message: "You cannot join the consultation until the doctor accepts the appointment request.",
       };
     }
+    if (status === "awaiting_payment") {
+      return {
+        title: "Awaiting Payment",
+        message: "The consultation can be joined once it's paid for.",
+      };
+    }
     if (status === "cancellation_requested") {
       return {
         title: "Cancellation Requested",

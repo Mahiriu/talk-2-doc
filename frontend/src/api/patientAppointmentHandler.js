@@ -96,7 +96,7 @@ export const requestReschedule = async (appointmentId, { schedule_date, schedule
   }
 };
 
-// POST patient cancels a confirmed booking. Within 24h of booking it's
+// POST patient cancels a confirmed booking. Within 24h of paying it's
 // cancelled and refunded automatically; after that only with
 // emergency=true, and the refund goes to an admin for review.
 export const requestCancellation = async (appointmentId, { reason, emergency = false }) => {

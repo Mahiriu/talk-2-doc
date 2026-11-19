@@ -143,6 +143,7 @@ const ACTIVE_APPOINTMENT_STATUSES = new Set([
   "confirmed",
   "in_progress",
   "pending_confirmation",
+  "awaiting_payment",
   "pending",
   "rescheduled",
 ]);

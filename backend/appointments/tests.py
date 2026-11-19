@@ -982,7 +982,7 @@ class AppointmentActivityStatusTests(TestCase):
 
 
 class PatientCancellationRuleTests(TestCase):
-    """Patients may cancel only within 24 hours of booking, and at most 3
+    """Patients may cancel only within 24 hours of paying, and at most 3
     times per calendar month (appointments/services.py)."""
 
     setUp = AppointmentConfirmationWorkflowTests.setUp
@@ -1032,7 +1032,7 @@ class PatientCancellationRuleTests(TestCase):
         self._age(appt, 25)
         resp = self._cancel(appt)
         self.assertEqual(resp.status_code, 403)
-        self.assertIn("within 24 hours of booking", resp.json()["detail"])
+        self.assertIn("within 24 hours of paying", resp.json()["detail"])
         appt.refresh_from_db()
         self.assertEqual(appt.status, Appointment.Status.PENDING_CONFIRMATION)
 
@@ -1041,7 +1041,7 @@ class PatientCancellationRuleTests(TestCase):
         self._age(appt, 30)
         resp = self._request_cancel(appt)
         self.assertEqual(resp.status_code, 403)
-        self.assertIn("within 24 hours of booking", resp.json()["detail"])
+        self.assertIn("within 24 hours of paying", resp.json()["detail"])
         appt.refresh_from_db()
         self.assertEqual(appt.status, Appointment.Status.CONFIRMED)
 
@@ -1303,15 +1303,31 @@ class PatientConcernTests(TestCase):
         self.assertTrue(pdf.startswith(b"%PDF"))
 
 
+def _unpaid_hold(test, user=None):
+    """An unpaid checkout hold (pending_payment) on Monday 10:00, as a
+    "Consult now" join or a booking from before requests leaves behind."""
+    from datetime import time
+    patient = (user or test.patient_user).patient_profile
+    return Appointment.objects.create(
+        doctor=test.doctor, patient=patient, consultation_rate=test.rate, consultation_type="Headache",
+        schedule_date=_next_weekday(0), schedule_time=time(10, 0), duration_minutes=30,
+        consultation_fee=1000, currency="PHP", status=Appointment.Status.PENDING_PAYMENT,
+    )
+
+
 @override_settings(PAYMENTS_MODE="simulation")
 class BookingHoldTests(TestCase):
-    """A booking is only a record once it's paid: until then it's a hidden
-    hold that leaves nothing behind if the patient backs out, and the
-    booking form's details wait on it until payment."""
+    """The booking form's details wait on the booking and are saved only once
+    it's paid. A scheduled booking is a request, paid for after the doctor
+    accepts it; an unpaid checkout hold leaves nothing behind if the patient
+    backs out."""
 
     setUp = AppointmentConfirmationWorkflowTests.setUp
 
     HISTORY = {"allergies": "Penicillin", "nkda": False, "pharmacy": "Mercury Drug", "lmp": "2026-10-01"}
+
+    def _accept(self, appt_id):
+        return self.client.post(f"/api/appointments/{appt_id}/accept", **_auth_header(self.doctor_user))
 
     def _book(self, **extra):
         from datetime import time
@@ -1343,50 +1359,68 @@ class BookingHoldTests(TestCase):
         self.assertFalse(PatientHealthHistory.objects.exists())
         self.assertFalse(PatientHealthHistoryChange.objects.exists())
 
-    def test_unpaid_booking_is_hidden_and_saves_nothing_yet(self):
+    def test_a_request_saves_nothing_to_the_records_yet(self):
         from core.models import ActivityLog
         from medical_records.models import PatientHealthHistory
         resp = self._book(date_of_birth="1995-05-11", gender="Female", health_history=self.HISTORY)
         self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["status"], Appointment.Status.PENDING_CONFIRMATION)
+        self.assertFalse(resp.json()["is_paid"])
         self.patient_user.refresh_from_db()
         self.assertEqual(str(self.patient_user.date_of_birth), "1995-05-10")
         self.assertEqual(self.patient_user.gender, "")
         self.assertFalse(PatientHealthHistory.objects.exists())
-        self.assertFalse(ActivityLog.objects.filter(user=self.patient_user).exists())
+        self.assertFalse(ActivityLog.objects.filter(user=self.patient_user, action="booked_appointment").exists())
+        # A request, unlike a hold, is a booking both sides can see.
         listed = self.client.get("/api/appointments/", **_auth_header(self.patient_user)).json()
-        self.assertEqual(listed["count"], 0)
+        self.assertEqual(listed["count"], 1)
+
+    def test_the_doctor_reads_the_requests_health_history_before_accepting(self):
+        appt_id = self._book(health_history=self.HISTORY).json()["id"]
+        detail = self.client.get(f"/api/appointments/{appt_id}", **_auth_header(self.doctor_user)).json()
+        self.assertEqual(detail["request_health_history"]["allergies"], "Penicillin")
+        self.assertEqual(detail["request_health_history"]["pharmacy"], "Mercury Drug")
 
     def test_backing_out_deletes_the_booking_without_a_trace(self):
-        appt_id = self._book(health_history=self.HISTORY).json()["id"]
-        self.assertEqual(self._checkout(appt_id).status_code, 200)
-        resp = self.client.delete(f"/api/appointments/{appt_id}/booking-hold", **_auth_header(self.patient_user))
+        hold = _unpaid_hold(self)
+        self.assertEqual(self._checkout(hold.id).status_code, 200)
+        resp = self.client.delete(f"/api/appointments/{hold.id}/booking-hold", **_auth_header(self.patient_user))
         self.assertEqual(resp.json(), {"discarded": True})
         self._no_records()
 
     def test_an_expired_hold_is_deleted_without_a_trace(self):
         from datetime import timedelta
         from appointments.services import expire_stale_pending_payment
-        appt_id = self._book().json()["id"]
-        self._checkout(appt_id)
-        Appointment.objects.filter(id=appt_id).update(created_at=timezone.now() - timedelta(hours=1))
+        hold = _unpaid_hold(self)
+        self._checkout(hold.id)
+        Appointment.objects.filter(id=hold.id).update(created_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(expire_stale_pending_payment(), 1)
         self._no_records()
 
-    def test_the_old_cancel_route_no_longer_turns_a_hold_into_a_record(self):
-        appt_id = self._book().json()["id"]
-        resp = self.client.patch(f"/api/appointments/{appt_id}/status", data=json.dumps({"status": "cancelled"}),
+    def test_withdrawing_a_request_is_free_and_forgets_its_details(self):
+        from payments.models import RefundRequest
+        appt_id = self._book(health_history=self.HISTORY).json()["id"]
+        resp = self.client.patch(f"/api/appointments/{appt_id}/status",
+                                 data=json.dumps({"status": "cancelled", "reason": "Found another time"}),
                                  content_type="application/json", **_auth_header(self.patient_user))
-        self.assertEqual(resp.status_code, 400)
-        self.assertFalse(Appointment.objects.filter(status=Appointment.Status.CANCELLED).exists())
+        self.assertEqual(resp.status_code, 200, resp.content)
+        appt = Appointment.objects.get(id=appt_id)
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertEqual(appt.booking_intake, {})
+        self.assertFalse(RefundRequest.objects.exists())
+        status = self.client.get("/api/appointments/cancellation-status", **_auth_header(self.patient_user)).json()
+        self.assertEqual(status["used"], 0)
 
     def test_paying_completes_the_booking_and_saves_the_form_details(self):
         from core.models import ActivityLog
         from medical_records.models import PatientHealthHistory, PatientHealthHistoryChange
         appt_id = self._book(date_of_birth="1995-05-11", gender="Female", health_history=self.HISTORY).json()["id"]
+        self.assertEqual(self._accept(appt_id).status_code, 200)
         payment_id = self._checkout(appt_id).json()["payment_id"]
         resp = self.client.post(f"/api/payments/{payment_id}/simulate", data=json.dumps({"outcome": "paid"}),
                                 content_type="application/json", **_auth_header(self.patient_user))
         self.assertTrue(resp.json()["is_paid"])
+        self.assertEqual(resp.json()["status"], Appointment.Status.CONFIRMED)
 
         self.patient_user.refresh_from_db()
         self.assertEqual((str(self.patient_user.date_of_birth), self.patient_user.gender), ("1995-05-11", "Female"))
@@ -1415,6 +1449,7 @@ class BookingHoldTests(TestCase):
     def test_checkout_needs_no_phone_number(self, create_session):
         create_session.return_value = {"id": "cs_1", "attributes": {"checkout_url": "https://pay.example/cs_1"}}
         appt_id = self._book().json()["id"]
+        self._accept(appt_id)
         self.assertEqual(self._checkout(appt_id).status_code, 200)
         self.assertIsNone(create_session.call_args.kwargs["billing"])  # PayMongo asks for it on its page
 
@@ -1430,7 +1465,7 @@ class BookingHoldTests(TestCase):
     @patch("payments.api.create_checkout_session")
     def test_an_online_checkout_is_closed_before_the_hold_is_deleted(self, create_session, retrieve, expire):
         create_session.return_value = {"id": "cs_2", "attributes": {"checkout_url": "https://pay.example/cs_2"}}
-        appt_id = self._book().json()["id"]
+        appt_id = _unpaid_hold(self).id
         self._checkout(appt_id)
         url = f"/api/appointments/{appt_id}/booking-hold"
 
@@ -1453,7 +1488,7 @@ class BookingHoldTests(TestCase):
     def test_an_unpaid_online_checkout_is_expired_then_deleted(self, create_session, retrieve, expire):
         create_session.return_value = {"id": "cs_3", "attributes": {"checkout_url": "https://pay.example/cs_3"}}
         retrieve.return_value = {"attributes": {"status": "active", "payments": []}}
-        appt_id = self._book().json()["id"]
+        appt_id = _unpaid_hold(self).id
         self._checkout(appt_id)
         resp = self.client.delete(f"/api/appointments/{appt_id}/booking-hold", **_auth_header(self.patient_user))
         self.assertEqual(resp.json(), {"discarded": True})
@@ -1480,9 +1515,10 @@ class PatientPhoneMaskingTests(TestCase):
 
 @override_settings(PAYMENTS_MODE="simulation")
 class SlotHoldTests(TestCase):
-    """A slot only reads as booked once its booking is paid. Leaving checkout
-    (by any back button) never blocks the patient who left, and another
-    patient sees "on hold" rather than "booked" while someone else pays."""
+    """A booking request takes its time straight away. An unpaid checkout
+    hold doesn't read as booked: leaving checkout (by any back button) never
+    blocks the patient who left, and another patient sees "on hold" rather
+    than "booked" while someone else pays."""
 
     setUp = AppointmentConfirmationWorkflowTests.setUp
 
@@ -1521,32 +1557,45 @@ class SlotHoldTests(TestCase):
                          content_type="application/json", **_auth_header(user))
 
     def test_my_own_unpaid_hold_never_shows_as_taken_to_me(self):
-        self.assertEqual(self._book(self.patient_user).status_code, 200)
+        _unpaid_hold(self)
         self.assertEqual(self._slots(self.patient_user), [])
 
     def test_another_patient_sees_on_hold_not_booked(self):
         other = self._other_patient()
-        self._book(self.patient_user)
+        _unpaid_hold(self)
         [slot] = self._slots(other)
         self.assertTrue(slot["held"])
 
     def test_coming_back_and_booking_the_same_slot_again_just_works(self):
-        first = self._book(self.patient_user)
+        hold = _unpaid_hold(self)
         second = self._book(self.patient_user)
         self.assertEqual(second.status_code, 200, second.content)
-        self.assertFalse(Appointment.objects.filter(id=first.json()["id"]).exists())
+        self.assertFalse(Appointment.objects.filter(id=hold.id).exists())
         self.assertEqual(Appointment.objects.filter(patient=self.patient).count(), 1)
 
     def test_another_patient_is_told_it_is_on_hold(self):
         other = self._other_patient()
-        self._book(self.patient_user)
+        _unpaid_hold(self)
         resp = self._book(other)
         self.assertEqual(resp.status_code, 409)
         self.assertIn("paying for this time", resp.json()["detail"])
 
+    def test_a_request_takes_its_time_for_everyone_before_it_is_paid(self):
+        other = self._other_patient()
+        self.assertEqual(self._book(self.patient_user).status_code, 200)
+        for user in (self.patient_user, other):
+            [slot] = self._slots(user)
+            self.assertFalse(slot["held"])
+        resp = self._book(other)
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json()["detail"], "This time slot is already booked")
+
     def test_a_paid_booking_reads_as_booked_for_everyone(self):
         other = self._other_patient()
-        self._pay(self.patient_user, self._book(self.patient_user).json()["id"])
+        appt_id = self._book(self.patient_user).json()["id"]
+        self.client.post(f"/api/appointments/{appt_id}/accept", **_auth_header(self.doctor_user))
+        self._pay(self.patient_user, appt_id)
+        self.assertEqual(Appointment.objects.get(id=appt_id).status, Appointment.Status.CONFIRMED)
         for user in (self.patient_user, other):
             [slot] = self._slots(user)
             self.assertFalse(slot["held"])
@@ -1556,30 +1605,328 @@ class SlotHoldTests(TestCase):
 
     def test_returning_to_the_booking_page_releases_my_holds_with_that_doctor(self):
         other = self._other_patient()
-        mine = self._book(self.patient_user).json()["id"]
+        mine = _unpaid_hold(self).id
         resp = self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(self.patient_user))
         self.assertEqual(resp.json(), {"released": 1})
         self.assertFalse(Appointment.objects.filter(id=mine).exists())
         self.assertEqual(self._slots(other), [])  # free for everyone straight away
 
-    def test_releasing_never_touches_paid_bookings_or_other_patients(self):
+    def test_releasing_never_touches_requests_paid_bookings_or_other_patients(self):
         other = self._other_patient()
-        theirs = self._book(other).json()["id"]
+        theirs = _unpaid_hold(self, other).id
         resp = self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(self.patient_user))
         self.assertEqual(resp.json(), {"released": 0})
         self.assertTrue(Appointment.objects.filter(id=theirs).exists())
         self._pay(other, theirs)
         self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(other))
         self.assertTrue(Appointment.objects.get(id=theirs).is_paid)
+        # A booking request isn't a checkout hold: coming back never drops it.
+        from datetime import time
+        request_id = self.client.post(
+            "/api/appointments/",
+            data=json.dumps({
+                "doctor_id": self.doctor.id, "consultation_rate_id": self.rate.id, "consultation_type": "Headache",
+                "schedule_date": str(_next_weekday(0)), "schedule_time": time(11, 0).isoformat(),
+            }),
+            content_type="application/json", **_auth_header(self.patient_user),
+        ).json()["id"]
+        self.client.delete(f"/api/appointments/booking-holds?doctor={self.doctor.id}", **_auth_header(self.patient_user))
+        self.assertTrue(Appointment.objects.filter(id=request_id).exists())
 
     @override_settings(PAYMENTS_MODE="test")
     @patch("payments.paymongo.retrieve_checkout_session", side_effect=requests.ConnectionError())
     @patch("payments.api.create_checkout_session")
     def test_a_checkout_that_cannot_be_closed_yet_is_explained(self, create_session, _retrieve):
         create_session.return_value = {"id": "cs_9", "attributes": {"checkout_url": "https://pay.example/cs_9"}}
-        appt_id = self._book(self.patient_user).json()["id"]
+        appt_id = _unpaid_hold(self).id
         self.client.post(f"/api/payments/appointments/{appt_id}/checkout", **_auth_header(self.patient_user))
         self.assertEqual(self._slots(self.patient_user), [])
         resp = self._book(self.patient_user)
         self.assertEqual(resp.status_code, 409)
         self.assertIn("still closing", resp.json()["detail"])
+
+
+@override_settings(PAYMENTS_MODE="simulation")
+class BookingRequestFlowTests(TestCase):
+    """A scheduled booking is a request: the doctor accepts or declines it
+    first, and the patient pays only after it's accepted (awaiting_payment),
+    by a deadline. A declined or expired request was never paid for, so it
+    needs no refund."""
+
+    setUp = AppointmentConfirmationWorkflowTests.setUp
+    _other_patient = SlotHoldTests._other_patient
+
+    HISTORY = {"allergies": "Penicillin", "nkda": False, "pharmacy": "Mercury Drug"}
+
+    def _book(self, user=None, at=None, **extra):
+        from datetime import time
+        body = {
+            "doctor_id": self.doctor.id,
+            "consultation_rate_id": self.rate.id,
+            "consultation_type": "Headache",
+            "schedule_date": str(_next_weekday(0)),
+            "schedule_time": (at or time(10, 0)).isoformat(),
+            **extra,
+        }
+        return self.client.post("/api/appointments/", data=json.dumps(body), content_type="application/json",
+                                **_auth_header(user or self.patient_user))
+
+    def _accept(self, appt_id):
+        return self.client.post(f"/api/appointments/{appt_id}/accept", **_auth_header(self.doctor_user))
+
+    def _checkout(self, appt_id):
+        return self.client.post(f"/api/payments/appointments/{appt_id}/checkout", **_auth_header(self.patient_user))
+
+    def _pay(self, appt_id):
+        payment_id = self._checkout(appt_id).json()["payment_id"]
+        return self.client.post(f"/api/payments/{payment_id}/simulate", data=json.dumps({"outcome": "paid"}),
+                                content_type="application/json", **_auth_header(self.patient_user))
+
+    def _cancel(self, appt_id, user):
+        return self.client.patch(f"/api/appointments/{appt_id}/status",
+                                 data=json.dumps({"status": "cancelled", "reason": "Plans changed"}),
+                                 content_type="application/json", **_auth_header(user))
+
+    def test_the_doctor_is_told_of_a_request_and_sees_it_unpaid(self):
+        from datetime import time
+        from notifications.models import Notification
+        # Another patient's checkout in progress stays out of the doctor's list.
+        hold = _unpaid_hold(self, self._other_patient())
+        appt_id = self._book(at=time(11, 0)).json()["id"]
+        self.assertTrue(Notification.objects.filter(recipient=self.doctor_user, title="New Appointment Request").exists())
+        listed = self.client.get("/api/appointments/?tab=upcoming", **_auth_header(self.doctor_user)).json()["items"]
+        self.assertEqual([a["id"] for a in listed], [appt_id])
+        self.assertFalse(listed[0]["is_paid"])
+        self.assertNotIn(hold.id, [a["id"] for a in listed])
+
+    def test_accepting_asks_the_patient_to_pay_by_a_deadline(self):
+        from datetime import timedelta
+        from notifications.models import Notification
+        appt_id = self._book().json()["id"]
+        resp = self._accept(appt_id)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        appt = Appointment.objects.get(id=appt_id)
+        self.assertEqual(appt.status, Appointment.Status.AWAITING_PAYMENT)
+        self.assertAlmostEqual(appt.payment_due_at, timezone.now() + timedelta(hours=6), delta=timedelta(minutes=1))
+        self.assertFalse(resp.json()["room_available"])
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.patient_user, title="Accepted — please pay to confirm").exists()
+        )
+
+    def test_paying_confirms_it_and_opens_the_room(self):
+        from payments.models import DoctorEarning
+        appt_id = self._book().json()["id"]
+        self._accept(appt_id)
+        resp = self._pay(appt_id)
+        self.assertEqual(resp.json()["status"], Appointment.Status.CONFIRMED)
+        appt = Appointment.objects.get(id=appt_id)
+        self.assertTrue(appt.is_paid)
+        self.assertIsNotNone(appt.paid_at)
+        self.assertEqual(DoctorEarning.objects.get(appointment=appt).status, DoctorEarning.Status.HELD)
+        detail = self.client.get(f"/api/appointments/{appt_id}", **_auth_header(self.patient_user)).json()
+        self.assertTrue(detail["room_available"])
+        self.assertIsNone(detail["request_health_history"])  # now in their records instead
+
+    def test_a_request_cannot_be_paid_for_before_the_doctor_accepts(self):
+        appt_id = self._book().json()["id"]
+        resp = self._checkout(appt_id)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("hasn't accepted", resp.json()["detail"])
+
+    def test_a_request_cannot_be_confirmed_without_payment(self):
+        appt_id = self._book().json()["id"]
+        resp = self.client.patch(f"/api/appointments/{appt_id}/status", data=json.dumps({"status": "confirmed"}),
+                                 content_type="application/json", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(Appointment.objects.get(id=appt_id).status, Appointment.Status.PENDING_CONFIRMATION)
+
+    def test_a_request_whose_time_has_passed_cannot_be_accepted(self):
+        from datetime import time, timedelta
+        appt = Appointment.objects.create(
+            doctor=self.doctor, patient=self.patient, consultation_rate=self.rate, consultation_type="Headache",
+            schedule_date=timezone.localdate() - timedelta(days=1), schedule_time=time(10, 0), duration_minutes=30,
+            consultation_fee=1000, currency="PHP", status=Appointment.Status.PENDING_CONFIRMATION,
+        )
+        resp = self._accept(appt.id)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("already passed", resp.json()["detail"])
+
+    def test_declining_a_request_refunds_nothing_and_forgets_its_details(self):
+        from notifications.models import Notification
+        from payments.models import RefundRequest
+        appt_id = self._book(health_history=self.HISTORY).json()["id"]
+        resp = self.client.post(f"/api/appointments/{appt_id}/reject", data=json.dumps({"reason": "Fully booked"}),
+                                content_type="application/json", **_auth_header(self.doctor_user))
+        self.assertEqual(resp.status_code, 200)
+        appt = Appointment.objects.get(id=appt_id)
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertEqual(appt.booking_intake, {})
+        self.assertFalse(RefundRequest.objects.exists())
+        declined = Notification.objects.get(recipient=self.patient_user, title="Appointment declined")
+        self.assertNotIn("refund", declined.body.lower())
+
+    def test_an_unanswered_request_expires_without_a_refund(self):
+        from datetime import timedelta
+        from appointments.services import expire_stale_pending_confirmation
+        from payments.models import RefundRequest
+        appt_id = self._book(health_history=self.HISTORY).json()["id"]
+        Appointment.objects.filter(id=appt_id).update(created_at=timezone.now() - timedelta(hours=25))
+        self.assertEqual(expire_stale_pending_confirmation(), 1)
+        appt = Appointment.objects.get(id=appt_id)
+        self.assertEqual(appt.status, Appointment.Status.CANCELLED)
+        self.assertEqual(appt.booking_intake, {})
+        self.assertFalse(RefundRequest.objects.exists())
+
+    def test_an_unpaid_booking_is_cancelled_at_its_deadline_and_frees_the_time(self):
+        from datetime import timedelta
+        from appointments.services import expire_unpaid_confirmed
+        from notifications.models import Notification
+        appt_id = self._book(health_history=self.HISTORY).json()["id"]
+        self._accept(appt_id)
+        self.assertEqual(expire_unpaid_confirmed(), 0)  # not due yet
+        Appointment.objects.filter(id=appt_id).update(payment_due_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(expire_unpaid_confirmed(), 1)
+        appt = Appointment.objects.get(id=appt_id)
+        self.assertEqual((appt.status, appt.cancelled_by), (Appointment.Status.CANCELLED, Appointment.Party.SYSTEM))
+        self.assertEqual(appt.booking_intake, {})
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.patient_user, title="Booking cancelled — payment not received").exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.doctor_user, title="Booking cancelled — not paid").exists())
+        self.assertEqual(self._book(self._other_patient()).status_code, 200)
+
+    def test_paying_after_the_deadline_is_refunded_in_full(self):
+        from datetime import timedelta
+        from appointments.services import expire_unpaid_confirmed
+        from payments.models import RefundRequest
+        appt_id = self._book().json()["id"]
+        self._accept(appt_id)
+        payment_id = self._checkout(appt_id).json()["payment_id"]
+        Appointment.objects.filter(id=appt_id).update(payment_due_at=timezone.now() - timedelta(minutes=1))
+        expire_unpaid_confirmed()
+        self.client.post(f"/api/payments/{payment_id}/simulate", data=json.dumps({"outcome": "paid"}),
+                         content_type="application/json", **_auth_header(self.patient_user))
+        appt = Appointment.objects.get(id=appt_id)
+        # Never confirmed: the time was already released. The refund goes out
+        # automatically, so the booking may already read as refunded.
+        self.assertIn(appt.status, [Appointment.Status.CANCELLED, Appointment.Status.CANCELED_REFUNDED])
+        self.assertEqual(RefundRequest.objects.get(appointment=appt).reason_code, RefundRequest.ReasonCode.LATE_PAYMENT)
+
+    def test_checkout_is_refused_once_the_deadline_has_passed(self):
+        from datetime import timedelta
+        appt_id = self._book().json()["id"]
+        self._accept(appt_id)
+        Appointment.objects.filter(id=appt_id).update(payment_due_at=timezone.now() - timedelta(minutes=1))
+        resp = self._checkout(appt_id)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("has passed", resp.json()["detail"])
+
+    def test_the_patient_is_reminded_once_before_the_deadline(self):
+        from datetime import timedelta
+        from appointments.services import PAYMENT_REMINDER_TITLE, send_payment_reminders
+        from notifications.models import Notification
+        appt_id = self._book().json()["id"]
+        self._accept(appt_id)
+        self.assertEqual(send_payment_reminders(), 0)  # six hours left
+        Appointment.objects.filter(id=appt_id).update(payment_due_at=timezone.now() + timedelta(minutes=30))
+        self.assertEqual(send_payment_reminders(), 1)
+        self.assertEqual(send_payment_reminders(), 0)
+        self.assertEqual(Notification.objects.filter(recipient=self.patient_user, title=PAYMENT_REMINDER_TITLE).count(), 1)
+
+    def test_a_patient_may_have_three_unpaid_requests_at_once(self):
+        from datetime import time
+        first = self._book(at=time(9, 0)).json()["id"]
+        self._book(at=time(10, 0))
+        self._accept(self._book(at=time(11, 0)).json()["id"])  # accepted but unpaid still counts
+        resp = self._book(at=time(12, 0))
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("Pay for or cancel one", resp.json()["detail"])
+        self._accept(first)
+        self._pay(first)  # paid bookings don't count
+        self.assertEqual(self._book(at=time(12, 0)).status_code, 200)
+
+    def test_withdrawing_an_unpaid_booking_ignores_the_window_and_the_monthly_limit(self):
+        from datetime import date, time, timedelta
+        from appointments.models import AppointmentStatusHistory
+        for day in range(3):  # this month's allowance, used up on paid bookings
+            paid = AppointmentConfirmationWorkflowTests._make_appointment(
+                self, status=Appointment.Status.CANCELLED, schedule_date=date.today() + timedelta(days=20 + day),
+            )
+            AppointmentStatusHistory.objects.create(
+                appointment=paid, changed_by=self.patient_user,
+                old_status=Appointment.Status.CONFIRMED, new_status=Appointment.Status.CANCELLED,
+            )
+        status_url = "/api/appointments/cancellation-status"
+        self.assertTrue(self.client.get(status_url, **_auth_header(self.patient_user)).json()["limit_reached"])
+
+        request_id = self._book(at=time(9, 0)).json()["id"]
+        accepted_id = self._book(at=time(10, 0)).json()["id"]
+        self._accept(accepted_id)
+        Appointment.objects.filter(id__in=[request_id, accepted_id]).update(created_at=timezone.now() - timedelta(days=2))
+        for appt_id in (request_id, accepted_id):
+            self.assertEqual(self._cancel(appt_id, self.patient_user).status_code, 200)
+        self.assertEqual(self.client.get(status_url, **_auth_header(self.patient_user)).json()["used"], 3)
+
+    def test_the_cancellation_window_runs_from_payment(self):
+        from datetime import timedelta
+        from payments.models import RefundRequest
+        appt_id = self._book().json()["id"]
+        # Requested long before the doctor answered.
+        Appointment.objects.filter(id=appt_id).update(created_at=timezone.now() - timedelta(hours=30))
+        self._accept(appt_id)
+        self._pay(appt_id)
+        resp = self.client.post(f"/api/appointments/{appt_id}/request-cancellation",
+                                data=json.dumps({"reason": "Plans changed"}), content_type="application/json",
+                                **_auth_header(self.patient_user))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        refund = RefundRequest.objects.get(appointment_id=appt_id)
+        self.assertEqual(refund.reason_code, RefundRequest.ReasonCode.PATIENT_CANCELLED)
+
+    def test_the_doctor_can_cancel_a_booking_waiting_for_payment(self):
+        from payments.models import RefundRequest
+        appt_id = self._book().json()["id"]
+        self._accept(appt_id)
+        self.assertEqual(self._cancel(appt_id, self.doctor_user).status_code, 200)
+        self.assertEqual(Appointment.objects.get(id=appt_id).status, Appointment.Status.CANCELLED)
+        self.assertFalse(RefundRequest.objects.exists())
+
+    def test_the_payment_deadline(self):
+        from datetime import timedelta
+        from appointments.services import payment_deadline
+        now = timezone.now()
+
+        def due_for(starts_in):
+            start = timezone.localtime(now + starts_in).replace(tzinfo=None)
+            appt = Appointment(schedule_date=start.date(), schedule_time=start.time())
+            return payment_deadline(appt, now=now) - now
+
+        self.assertEqual(due_for(timedelta(days=2)), timedelta(hours=6))  # plenty of time: six hours
+        self.assertEqual(due_for(timedelta(hours=3)), timedelta(hours=2))  # an hour before the start
+        self.assertEqual(due_for(timedelta(minutes=40)), timedelta(minutes=25))  # accepted late: 15 minutes before
+        self.assertEqual(due_for(timedelta(minutes=10)), timedelta(minutes=10))  # never past the start
+
+    @override_settings(PAYMENTS_MODE="test")
+    @patch("payments.paymongo.expire_checkout_session")
+    @patch("payments.paymongo.retrieve_checkout_session")
+    @patch("payments.api.create_checkout_session")
+    def test_a_new_checkout_closes_the_old_one_so_nobody_pays_twice(self, create_session, retrieve, expire):
+        from datetime import timedelta
+        from payments.models import Payment
+        appt_id = self._book().json()["id"]
+        self._accept(appt_id)
+        create_session.return_value = {"id": "cs_old", "attributes": {"checkout_url": "https://pay.example/cs_old"}}
+        old = Payment.objects.get(id=self._checkout(appt_id).json()["payment_id"])
+        Payment.objects.filter(id=old.id).update(created_at=timezone.now() - timedelta(minutes=30))
+
+        retrieve.return_value = {"attributes": {"status": "active", "payments": []}}
+        create_session.return_value = {"id": "cs_new", "attributes": {"checkout_url": "https://pay.example/cs_new"}}
+        self.assertEqual(self._checkout(appt_id).json()["checkout_url"], "https://pay.example/cs_new")
+        expire.assert_called_once_with("cs_old")
+        old.refresh_from_db()
+        self.assertEqual(old.status, Payment.Status.FAILED)
+
+        # The open one turns out to be paid: it's recorded, not paid again.
+        Payment.objects.filter(checkout_session_id="cs_new").update(created_at=timezone.now() - timedelta(minutes=30))
+        retrieve.return_value = {"attributes": {"status": "active", "payments": [{"attributes": {"status": "paid"}}]}}
+        resp = self._checkout(appt_id)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(Appointment.objects.get(id=appt_id).status, Appointment.Status.CONFIRMED)

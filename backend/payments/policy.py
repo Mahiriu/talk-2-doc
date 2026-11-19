@@ -48,6 +48,29 @@ def auto_complete_hard_limit():
     return timedelta(minutes=setting("AUTO_COMPLETE_HARD_LIMIT_MINUTES", 180))
 
 
+def payment_due_window():
+    """How long a patient has to pay once the doctor accepts their request."""
+    return timedelta(hours=setting("PAYMENT_DUE_HOURS", 6))
+
+
+def payment_due_before_start():
+    """The payment deadline never falls later than this before the start..."""
+    return timedelta(minutes=setting("PAYMENT_DUE_BEFORE_START_MINUTES", 60))
+
+
+def payment_due_last_call():
+    """...unless the doctor accepted after that point: then this before it."""
+    return timedelta(minutes=setting("PAYMENT_DUE_LAST_CALL_MINUTES", 15))
+
+
+def payment_reminder_lead():
+    return timedelta(minutes=setting("PAYMENT_REMINDER_MINUTES", 60))
+
+
+def max_unpaid_bookings():
+    return setting("MAX_UNPAID_BOOKINGS", 3)
+
+
 def refund_claim_link_lifetime():
     return timedelta(days=setting("REFUND_CLAIM_LINK_DAYS", 3))
 

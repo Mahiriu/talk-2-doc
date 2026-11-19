@@ -361,17 +361,19 @@ export default function DoctorDashboard() {
         const hoursLeft = a.created_at
           ? Math.ceil(REQUEST_TTL_HOURS - (now - new Date(a.created_at).getTime()) / 3600000)
           : null;
+        // A request is paid for once accepted; older bookings were paid first.
+        const paidNote = a.is_paid ? "Already paid." : "They pay once you accept.";
         items.push({
           key: `request-${a.id}`,
           kind: "request",
           appointment: a,
           Icon: Inbox,
           tone: "amber",
-          title: `${name} booked ${formatSlot(a.schedule_date, a.schedule_time)}`,
+          title: `${name} ${a.is_paid ? "booked" : "requested"} ${formatSlot(a.schedule_date, a.schedule_time)}`,
           text:
             hoursLeft != null && hoursLeft > 0
-              ? `Already paid. Expires in about ${hoursLeft} ${hoursLeft === 1 ? "hour" : "hours"} if you don't answer.`
-              : "Already paid. Requests you don't answer expire after 24 hours.",
+              ? `${paidNote} Expires in about ${hoursLeft} ${hoursLeft === 1 ? "hour" : "hours"} if you don't answer.`
+              : `${paidNote} Requests you don't answer expire after 24 hours.`,
         });
       } else if (a.status === "pending_confirmation" && a.reschedule_requested_by !== "doctor") {
         // A time the doctor proposed isn't listed: that one is the patient's to answer.

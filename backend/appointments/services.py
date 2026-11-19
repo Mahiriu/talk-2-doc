@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta
 from django.utils import timezone
 from notifications.models import Notification
@@ -6,6 +7,8 @@ from payments.constants import UNPAID_TTL_MINUTES
 from .activity import log_cancelled, log_reschedule_not_accepted
 from .models import Appointment, AppointmentStatusHistory
 
+logger = logging.getLogger(__name__)
+
 CONFIRMATION_TTL_HOURS = 24
 
 # How many times a patient may cancel any of their own appointments within a
@@ -13,9 +16,9 @@ CONFIRMATION_TTL_HOURS = 24
 # refreshes on the 1st of the next month.
 PATIENT_MAX_MONTHLY_CANCELLATIONS = 3
 
-# A patient can only cancel an appointment within this many hours of booking
-# it (its created_at). After that it stays booked; the doctor can still
-# cancel, and the patient can still reschedule.
+# A patient can only cancel an appointment within this many hours of paying
+# for it (paid_at, or created_at for one paid as it was booked). After that it
+# stays booked; the doctor can still cancel, and the patient can reschedule.
 PATIENT_CANCELLATION_WINDOW_HOURS = 24
 
 
@@ -29,8 +32,11 @@ def _current_month_bounds():
 
 
 def patient_cancellation_deadline(appointment):
-    """The moment after which the patient can no longer cancel this one."""
-    return appointment.created_at + timedelta(hours=PATIENT_CANCELLATION_WINDOW_HOURS)
+    """The moment after which the patient can no longer cancel this one. The
+    window runs from when it was paid for: a booking request is paid only
+    after the doctor accepts it, which may be a day after it was made."""
+    booked = appointment.paid_at or appointment.created_at
+    return booked + timedelta(hours=PATIENT_CANCELLATION_WINDOW_HOURS)
 
 
 def patient_cancellation_window_open(appointment):
@@ -41,17 +47,27 @@ def get_patient_cancellation_status(patient):
     """How many of the patient's monthly cancellation allowance they've used,
     across every doctor they've booked with, and when the count refreshes.
 
-    Backing out of an unpaid booking (old_status pending_payment) doesn't
-    count — that's abandoning a checkout, not cancelling a booked
-    appointment — and neither does leaving a "Consult now" queue."""
+    Only paid bookings count. Withdrawing a request the patient hasn't paid
+    for yet, or backing out of a checkout, isn't cancelling a booked
+    appointment — and neither is leaving a "Consult now" queue."""
+    from django.db.models import Q
+    from payments.models import Payment
+
     start, end = _current_month_bounds()
     used = AppointmentStatusHistory.objects.filter(
+        # is_paid is cleared again by a refund, so also ask whether money moved.
+        Q(appointment__is_paid=True)
+        | Q(appointment__payments__status__in=[
+            Payment.Status.PAID, Payment.Status.REFUND_PENDING, Payment.Status.REFUNDED,
+        ]),
         appointment__patient=patient,
         changed_by=patient.user,
         new_status=Appointment.Status.CANCELLED,
         changed_at__date__gte=start,
         changed_at__date__lt=end,
-    ).exclude(old_status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.QUEUED]).count()
+    ).exclude(
+        old_status__in=[Appointment.Status.PENDING_PAYMENT, Appointment.Status.QUEUED],
+    ).distinct().count()
     remaining = max(PATIENT_MAX_MONTHLY_CANCELLATIONS - used, 0)
     return {
         "used": used,
@@ -110,10 +126,12 @@ def expire_stale_pending_confirmation(doctor=None):
     """Step 2 Path B: Auto-expiration
     If an appointment in PENDING_CONFIRMATION (with is_reschedule=False)
     is not confirmed by the doctor within 24 hours of creation OR its
-    scheduled start time has passed, it is cancelled and — the patient not
-    being at fault — refunded automatically."""
+    scheduled start time has passed, it is cancelled. A booking request
+    hasn't been paid for, so nothing is owed; one paid before payment moved
+    after the doctor's answer is refunded automatically."""
     from payments.models import RefundRequest
     from payments.refunds import open_refund, patient_refund_note
+    from .booking_holds import drop_booking_intake
 
     now = timezone.now()
     created_cutoff = now - timedelta(hours=CONFIRMATION_TTL_HOURS)
@@ -143,7 +161,11 @@ def expire_stale_pending_confirmation(doctor=None):
             new_status=Appointment.Status.CANCELLED,
             reason="Request expired without doctor confirmation",
         )
-        log_cancelled(appt, Appointment.Party.SYSTEM, "The doctor didn't confirm the booking in time")
+        log_cancelled(
+            appt, Appointment.Party.SYSTEM, "The doctor didn't confirm the booking in time", unpaid=not appt.is_paid
+        )
+        if not appt.is_paid:
+            drop_booking_intake(appt)
 
         refund_request = open_refund(
             appt,
@@ -171,6 +193,164 @@ def expire_stale_pending_confirmation(doctor=None):
         count += 1
 
     return count
+
+
+# Bookings that wait on the doctor or on the patient's payment: they hold a
+# time, but nothing has been paid for them yet.
+UNPAID_REQUEST_STATUSES = [Appointment.Status.PENDING_CONFIRMATION, Appointment.Status.AWAITING_PAYMENT]
+
+
+def unpaid_booking_requests(patient):
+    return Appointment.objects.filter(
+        patient=patient,
+        kind=Appointment.Kind.SCHEDULED,
+        is_paid=False,
+        is_reschedule=False,
+        status__in=UNPAID_REQUEST_STATUSES,
+    )
+
+
+def payment_deadline(appointment, now=None):
+    """When the patient must have paid for a request the doctor just accepted:
+    PAYMENT_DUE_HOURS from now, but no later than PAYMENT_DUE_BEFORE_START
+    before the start — or PAYMENT_DUE_LAST_CALL before it when accepted later
+    than that — and never past the start itself."""
+    from payments.policy import payment_due_before_start, payment_due_last_call, payment_due_window
+
+    now = now or timezone.now()
+    start = appointment_start(appointment)
+    due = min(now + payment_due_window(), start - payment_due_before_start())
+    if due <= now:
+        due = start - payment_due_last_call()
+    if due <= now:
+        due = start
+    return due
+
+
+def _cancel_unpaid_booking(appt, reason, history_reason):
+    """Cancels a booking that was never paid for: frees its time, closes any
+    unfinished payment attempt and clears the details it held."""
+    from payments.models import Payment
+    from .booking_holds import drop_booking_intake
+
+    old_status = appt.status
+    appt.status = Appointment.Status.CANCELLED
+    appt.cancellation_reason = reason
+    appt.cancelled_by = Appointment.Party.SYSTEM
+    appt.save(update_fields=["status", "cancellation_reason", "cancelled_by", "updated_at"])
+    appt.payments.filter(status=Payment.Status.PENDING).update(status=Payment.Status.FAILED)
+    drop_booking_intake(appt)
+    AppointmentStatusHistory.objects.create(
+        appointment=appt, changed_by=None, old_status=old_status,
+        new_status=Appointment.Status.CANCELLED, reason=history_reason,
+    )
+    log_cancelled(appt, Appointment.Party.SYSTEM, reason, unpaid=True)
+
+
+def expire_unpaid_confirmed(doctor=None):
+    """An accepted request the patient didn't pay for by its payment_due_at is
+    cancelled, so the doctor's time is free again. A checkout still open on
+    it is closed first; one that was paid after all is marked paid instead,
+    and one that can't be confirmed closed is left for the next sweep, so a
+    late payment always lands on a booking (and is refunded from it)."""
+    from payments.api import _mark_paid
+    from payments.models import Payment
+    from payments.policy import MODE_SIMULATION
+    from .booking_holds import _close_checkout
+
+    lapsed = Appointment.objects.filter(
+        status=Appointment.Status.AWAITING_PAYMENT,
+        is_paid=False,
+        payment_due_at__lte=timezone.now(),
+    ).select_related("patient__user", "doctor__user")
+    if doctor is not None:
+        lapsed = lapsed.filter(doctor=doctor)
+
+    count = 0
+    for appt in lapsed:
+        outcome = "closed"
+        for payment in appt.payments.filter(status=Payment.Status.PENDING).exclude(checkout_session_id=""):
+            if payment.mode == MODE_SIMULATION:
+                continue
+            outcome = _close_checkout(payment)
+            if outcome == "paid":
+                _mark_paid(payment)
+                break
+            if outcome == "unknown":
+                logger.warning("Kept unpaid booking %s: couldn't confirm its checkout is closed", appt.id)
+                break
+        if outcome != "closed":
+            continue
+
+        _cancel_unpaid_booking(
+            appt,
+            "Payment wasn't completed by the deadline",
+            "Payment deadline passed without payment",
+        )
+        when = f"{appt.schedule_date} at {_time_label(appt.schedule_time)}"
+        notify(
+            recipient=appt.patient.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Booking cancelled — payment not received",
+            body=f"Your appointment on {when} was cancelled because it wasn't paid for by the deadline. You weren't charged.",
+            link="/appointments?tab=cancelled",
+            related_appointment=appt,
+            is_urgent=True,
+        )
+        notify(
+            recipient=appt.doctor.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CANCELLED,
+            title="Booking cancelled — not paid",
+            body=f"{appt.patient.user.get_full_name()} didn't pay for the appointment on {when}, so it was cancelled and the time is free again.",
+            link="/appointments?tab=cancelled",
+            related_appointment=appt,
+        )
+        count += 1
+    return count
+
+
+PAYMENT_REMINDER_TITLE = "Payment due soon"
+
+
+def send_payment_reminders(doctor=None):
+    """One reminder per accepted request, PAYMENT_REMINDER_MINUTES before its
+    payment deadline, for a patient who hasn't paid yet."""
+    from payments.policy import payment_reminder_lead
+
+    now = timezone.now()
+    due_soon = Appointment.objects.filter(
+        status=Appointment.Status.AWAITING_PAYMENT,
+        is_paid=False,
+        payment_due_at__gt=now,
+        payment_due_at__lte=now + payment_reminder_lead(),
+    ).exclude(
+        notifications__title=PAYMENT_REMINDER_TITLE,
+    ).select_related("patient__user", "doctor__user")
+    if doctor is not None:
+        due_soon = due_soon.filter(doctor=doctor)
+
+    count = 0
+    for appt in due_soon:
+        doctor_label = f"Dr. {appt.doctor.user.first_name} {appt.doctor.user.last_name}".strip()
+        due = timezone.localtime(appt.payment_due_at)
+        notify(
+            recipient=appt.patient.user,
+            notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
+            title=PAYMENT_REMINDER_TITLE,
+            body=(
+                f"Pay for your appointment with {doctor_label} on {appt.schedule_date} by "
+                f"{_time_label(due.time())} to keep it. Unpaid bookings are cancelled at the deadline."
+            ),
+            link="/appointments",
+            related_appointment=appt,
+            is_urgent=True,
+        )
+        count += 1
+    return count
+
+
+def _time_label(value):
+    return value.strftime("%I:%M %p").lstrip("0")
 
 
 def mark_doctor_no_shows(doctor=None):
@@ -423,6 +603,8 @@ def run_all_sweeps(doctor=None):
         "queue": sweep_queues(doctor),
         "expired_unpaid": expire_stale_pending_payment(doctor),
         "expired_unconfirmed": expire_stale_pending_confirmation(doctor),
+        "payment_reminders": send_payment_reminders(doctor),
+        "expired_unpaid_confirmed": expire_unpaid_confirmed(doctor),
         "expired_reschedules": expire_unanswered_reschedules(doctor),
         "doctor_no_shows": mark_doctor_no_shows(doctor),
         "auto_completed": auto_complete_sessions(doctor),

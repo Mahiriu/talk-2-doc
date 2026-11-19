@@ -124,6 +124,9 @@ class AppointmentOutSchema(Schema):
     doctor_is_online: bool
     patient_is_online: bool
     is_paid: bool
+    paid_at: datetime | None = None
+    # Accepted booking requests (awaiting_payment): pay by this or it's cancelled.
+    payment_due_at: datetime | None = None
     meeting_started_at: datetime | None
     ai_scribe_consent: str
     doctor_in_call: bool
@@ -370,6 +373,17 @@ class AppointmentDetailOutSchema(AppointmentOutSchema):
     # room can warn them before running over into it.
     next_appointment_start: datetime | None = None
     overrun_warning_minutes: int = 5
+    # The health history sent with a booking request, so the doctor can read
+    # it before accepting. It's saved to the patient's records only once the
+    # booking is paid (booking_holds.py); after that it's in their records.
+    request_health_history: PatientHealthHistoryInSchema | None = None
+
+    @staticmethod
+    def resolve_request_health_history(obj):
+        if obj.is_paid:
+            return None
+        history = (obj.booking_intake or {}).get("health_history")
+        return PatientHealthHistoryInSchema(**history) if history else None
 
     @staticmethod
     def resolve_next_appointment_start(obj):
@@ -382,6 +396,7 @@ class AppointmentDetailOutSchema(AppointmentOutSchema):
             status__in=[
                 Appointment.Status.CONFIRMED,
                 Appointment.Status.PENDING_CONFIRMATION,
+                Appointment.Status.AWAITING_PAYMENT,
                 Appointment.Status.CANCELLATION_REQUESTED,
             ],
         ).exclude(id=obj.id)

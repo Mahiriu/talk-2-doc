@@ -24,6 +24,9 @@ export default function PaymentSuccess() {
   const navigate = useNavigate();
 
   const [state, setState] = useState("checking"); // checking | paid | pending | error
+  // Paying for a booking the doctor accepted confirms it; one paid before the
+  // doctor's answer (the old order) still waits on them.
+  const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
   const pollCount = useRef(0);
 
@@ -47,6 +50,7 @@ export default function PaymentSuccess() {
             navigate(`/queue/${appointmentId}`, { replace: true });
             return;
           }
+          setConfirmed(data.status === "confirmed");
           setState("paid");
           return;
         }
@@ -88,9 +92,11 @@ export default function PaymentSuccess() {
           {state === "paid" && (
             <>
               <CheckCircle2 size={48} className="mx-auto mb-4" style={{ color: Colors.green }} />
-              <h2 className="text-lg font-bold mb-1">Payment Received</h2>
+              <h2 className="text-lg font-bold mb-1">{confirmed ? "Appointment Confirmed" : "Payment Received"}</h2>
               <p className="text-sm mb-4" style={{ color: Colors.muted }}>
-                Your payment is securely held while awaiting confirmation from your doctor. You'll receive a notification once accepted.
+                {confirmed
+                  ? "Your payment was received and your appointment is confirmed. The room opens from My Appointments when it's time."
+                  : "Your payment is securely held while awaiting confirmation from your doctor. You'll receive a notification once accepted."}
               </p>
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6 text-left">
                 <div className="flex items-start gap-3">

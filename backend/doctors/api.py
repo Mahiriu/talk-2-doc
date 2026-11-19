@@ -738,8 +738,9 @@ def get_my_dashboard(request):
     doctor = _require_doctor(request)
     today = timezone.localdate()
 
-    # Only paid appointments count toward dashboard stats, matching the
-    # doctor-facing appointments list (unpaid bookings never reach a doctor).
+    # Only paid appointments count toward dashboard stats and today's list: a
+    # booking request isn't a consultation until it's paid (requests show
+    # among the doctor's to-dos instead).
     paid = doctor.appointments.filter(is_paid=True)
     today_qs = paid.filter(schedule_date=today).exclude(status=Appointment.Status.CANCELLED)
 

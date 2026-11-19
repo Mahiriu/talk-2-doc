@@ -149,7 +149,7 @@ export const DOCTOR_GUIDE = [
         route: "/appointments",
         target: ["appointment-request", "appointment-tabs"],
         title: "Accept appointments",
-        body: "New bookings are already paid. Press Accept to confirm, or Decline and give a reason.",
+        body: "Press Accept on a new booking, or Decline and give a reason. The patient pays after you accept, and it's confirmed once they do.",
         items: [
           ["24 hours", "A request you do not answer expires after a day."],
           ["Reschedule or cancel", "These requests show on the appointment for you to approve or decline."],
@@ -359,7 +359,7 @@ export const PATIENT_GUIDE = [
     key: "book",
     Icon: CreditCard,
     title: "Book and pay",
-    summary: "Pick a time and pay online in four steps.",
+    summary: "Pick a time, send a request, and pay once the doctor accepts.",
     steps: [
       {
         route: "/find-doctors",
@@ -370,10 +370,10 @@ export const PATIENT_GUIDE = [
           ["1. Date and time", "Pick a green date, then a time."],
           ["2. Your concern", "Tell the doctor what you feel."],
           ["3. Health history", "Allergies and past conditions. Only this doctor sees it."],
-          ["4. Payment", "Check the fee, then press Proceed to Payment."],
+          ["4. Review", "Check the fee, then press Send Booking Request. Nothing is charged yet."],
         ],
-        note: "After you pay, the doctor has 24 hours to accept. If they do not, you are refunded in full automatically.",
-        emptyBody: "No doctors listed right now. Each doctor will have a Book Now button: pick a time, tell the doctor your concern, then pay.",
+        note: "The doctor has 24 hours to accept. Once they do, press Pay Now in My Appointments before the deadline shown there to confirm it.",
+        emptyBody: "No doctors listed right now. Each doctor will have a Book Now button: pick a time, tell the doctor your concern, then send your request.",
       },
     ],
   },
@@ -391,7 +391,7 @@ export const PATIENT_GUIDE = [
         items: [
           ["Go to Room", "Chat with your doctor and join the video call."],
           ["Reschedule", "Ask to move to another time. No extra fee."],
-          ["Cancel", "Cancel within 24 hours of booking for a full refund. You get 3 per month. After that, only for an emergency."],
+          ["Cancel", "Cancel within 24 hours of paying for a full refund. You get 3 per month. After that, only for an emergency. Cancelling before you pay is free."],
           ["Rate Doctor", "Archive tab: rate a finished visit."],
         ],
         emptyBody: "No appointments here yet. Once you book a doctor, each appointment has buttons like Go to Room, Reschedule and Cancel.",

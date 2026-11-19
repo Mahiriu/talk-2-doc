@@ -197,6 +197,10 @@ export default function Room() {
     roomUnavailableReason = "You're in the doctor's queue. The room opens when they call you in — see your place in line from My Appointments.";
   } else if (appointment.status === "pending_confirmation") {
     roomUnavailableReason = "This appointment is awaiting doctor confirmation. Room access is not available until your doctor accepts the request.";
+  } else if (appointment.status === "awaiting_payment") {
+    roomUnavailableReason = amDoctor
+      ? "You accepted this appointment. The room opens once the patient pays for it."
+      : "Your doctor accepted this appointment. The room opens once you've paid for it from My Appointments.";
   } else if (appointment.status === "cancellation_requested") {
     roomUnavailableReason = "Cancellation has been requested for this appointment. Room access is unavailable.";
   } else if (appointment.status === "cancelled" || appointment.status === "canceled_refunded") {

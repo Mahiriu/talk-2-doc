@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  CreditCard,
   DoorOpen,
   NotebookPen,
   Pill,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { getPatientAppointments, getCancellationStatus } from "../api/patientAppointmentHandler";
+import { formatPayBy } from "../utils/paymentDue";
 import { searchDoctors } from "../api/doctorAppointmentHandler";
 import { listMyEmr, listPrescriptions } from "../api/emrHandler";
 import { getCurrentUser } from "../api/authService";
@@ -48,6 +50,12 @@ function explainRoomUnavailable(a) {
       message: a.is_reschedule
         ? "Your reschedule request is currently awaiting doctor review. The room will be available once accepted."
         : "You cannot access the room until your doctor has accepted the appointment request.",
+    };
+  }
+  if (a.status === "awaiting_payment") {
+    return {
+      title: "Awaiting Payment",
+      message: "The room opens once you've paid for this appointment.",
     };
   }
   if (a.status === "cancellation_requested") {
@@ -126,6 +134,7 @@ const STATUS_CHIPS = {
   confirmed: { label: "Confirmed", className: "bg-green-50 text-green-700 border-green-200" },
   in_progress: { label: "In progress", className: "bg-blue-50 text-blue-700 border-blue-200" },
   pending_confirmation: { label: "Pending Confirmation", className: "bg-amber-50 text-amber-700 border-amber-200" },
+  awaiting_payment: { label: "Awaiting Payment", className: "bg-sky-50 text-sky-700 border-sky-200" },
   reschedule_pending: { label: "Reschedule Pending", className: "bg-amber-50 text-amber-700 border-amber-200" },
   cancellation_requested: { label: "Cancellation Pending", className: "bg-red-50 text-red-700 border-red-200" },
 };
@@ -444,9 +453,21 @@ export default function PatientDashboard() {
           Icon: Clock,
           tone: "amber",
           title: `Waiting for ${who} to confirm your ${when} booking`,
-          text: "If it isn't confirmed within 24 hours, the request expires and a refund is requested for you.",
+          text: a.is_paid
+            ? "If it isn't confirmed within 24 hours, the request expires and a refund is requested for you."
+            : "You haven't been charged. If it isn't confirmed within 24 hours, the request expires.",
           to: "/appointments",
           action: "View",
+        });
+      } else if (a.status === "awaiting_payment") {
+        items.push({
+          key: `pay-${a.id}`,
+          Icon: CreditCard,
+          tone: "blue",
+          title: `${who} accepted your ${when} booking`,
+          text: `Pay by ${formatPayBy(a.payment_due_at)} to confirm it, or it's cancelled.`,
+          to: "/appointments",
+          action: "Pay",
         });
       } else if (a.status === "cancellation_requested") {
         items.push({

@@ -23,12 +23,15 @@ OCCUPYING_STATUSES = [
     S.PENDING_PAYMENT,
     S.PENDING,
     S.PENDING_CONFIRMATION,
+    S.AWAITING_PAYMENT,
     S.CONFIRMED,
     S.CANCELLATION_REQUESTED,
     S.IN_PROGRESS,
 ]
 # Booked visits the doctor still owes, in the order they're due.
-UPCOMING_BOOKED_STATUSES = [S.PENDING, S.PENDING_CONFIRMATION, S.CONFIRMED, S.CANCELLATION_REQUESTED]
+UPCOMING_BOOKED_STATUSES = [
+    S.PENDING, S.PENDING_CONFIRMATION, S.AWAITING_PAYMENT, S.CONFIRMED, S.CANCELLATION_REQUESTED,
+]
 
 # A session still running is assumed to last at least this much longer, since
 # nobody knows when it will really end: a time right after it isn't offered.

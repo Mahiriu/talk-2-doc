@@ -397,6 +397,8 @@ export default function PatientBooking() {
   const [confirmedAppointment, setConfirmedAppointment] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  // A scheduled booking is a request: sent here, paid for once the doctor accepts.
+  const [requestSent, setRequestSent] = useState(false);
 
 
   // When: "now" joins the doctor's "Consult now" queue (appointments/queue.py),
@@ -742,7 +744,7 @@ export default function PatientBooking() {
     }
   }
 
-  // Checked here, saved only once the booking is paid (see handleBook).
+  // Checked here, saved to the patient's records only once the booking is paid.
   const handleContinueFromDetails = () => {
     if (hasActiveDeletion) {
       setDetailsError("You cannot book consultations while your account deletion is scheduled. Please cancel your deletion request in Settings.");
@@ -812,8 +814,10 @@ export default function PatientBooking() {
         });
         appt = { id: appointment_id };
         setConfirmedAppointment(appt);
-      } else if (!appt) {
-        appt = await bookAppointment({
+      } else if (!isNow) {
+        // A scheduled booking is a request: the doctor accepts it first and
+        // the patient pays after that, from My Appointments.
+        await bookAppointment({
           doctor_id: doctorId,
           consultation_rate_id: cheapestRate.id,
           consultation_type: concern.trim().slice(0, CONCERN_MAX),
@@ -823,7 +827,8 @@ export default function PatientBooking() {
           gender: sex || null,
           health_history: healthHistoryPayload(),
         });
-        setConfirmedAppointment(appt);
+        setRequestSent(true);
+        return;
       }
       const { checkout_url } = await startCheckout(appt.id);
       window.location.href = checkout_url;
@@ -859,11 +864,13 @@ export default function PatientBooking() {
     }
   };
 
-  // handleBook holds the slot (an unpaid "pending_payment" booking) before
-  // the patient pays. A booking only counts once it's paid, so if they back
-  // out of the wizard afterwards — e.g. checkout failed and they retreat
-  // instead of retrying — the hold is deleted here, leaving no record. Every
-  // Back button in the wizard routes through this.
+  // For "Consult now", handleBook holds a place (an unpaid "pending_payment"
+  // booking) before the patient pays. It only counts once it's paid, so if
+  // they back out of the wizard afterwards — e.g. checkout failed and they
+  // retreat instead of retrying — the hold is deleted here, leaving no record.
+  // (A scheduled booking is a request, paid for after the doctor accepts, so
+  // it never leaves a hold here.) Every Back button in the wizard routes
+  // through this.
   const goBack = async (leave) => {
     if (cancelling) return;
     const appt = confirmedAppointment;
@@ -924,7 +931,7 @@ export default function PatientBooking() {
 
           {cancellationStatus && !cancellationStatus.limit_reached && (
             <p className="mb-4 text-xs text-slate-500">
-              Cancellation policy: you can cancel within {cancellationStatus.window_hours ?? 24} hours of booking, up to{" "}
+              Cancellation policy: you can cancel within {cancellationStatus.window_hours ?? 24} hours of paying, up to{" "}
               {cancellationStatus.max} times a month.
             </p>
           )}
@@ -1541,7 +1548,7 @@ export default function PatientBooking() {
                     className="inline-flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-semibold text-white transition active:brightness-90 disabled:opacity-40"
                     style={{ backgroundColor: hasActiveDeletion ? Colors.faint : Colors.blue }}
                   >
-                    Continue to Payment
+                    {isNow ? "Continue to Payment" : "Continue to Review"}
                   </button>
                 </div>
               </div>
@@ -1617,8 +1624,16 @@ export default function PatientBooking() {
                 ) : (
                 <ul className="mt-4 list-disc space-y-1 pl-4 text-xs" style={{ color: Colors.muted }}>
                   <li>
-                    Full automatic refund if you cancel within {cancellationWindowHours} hours of booking, or if the
-                    doctor declines, cancels, proposes a new time you decline, or doesn&apos;t join the consultation.
+                    You won&apos;t be charged now. Your doctor reviews your request first; if they don&apos;t answer
+                    within 24 hours, it expires.
+                  </li>
+                  <li>
+                    Once they accept, pay from My Appointments by the deadline shown there to confirm it. Unpaid
+                    bookings are cancelled at the deadline.
+                  </li>
+                  <li>
+                    After you pay: full automatic refund if you cancel within {cancellationWindowHours} hours of paying,
+                    or if the doctor cancels, proposes a new time you decline, or doesn&apos;t join the consultation.
                   </li>
                   <li>
                     After {cancellationWindowHours} hours you can only cancel for an emergency; our team reviews the
@@ -1645,10 +1660,12 @@ export default function PatientBooking() {
                   >
                     {booking ? (
                       <>
-                        <Loader2 size={16} className="animate-spin" /> Proceeding to Payment...
+                        <Loader2 size={16} className="animate-spin" /> {isNow ? "Proceeding to Payment..." : "Sending Request..."}
                       </>
-                    ) : (
+                    ) : isNow ? (
                       "Proceed to Payment"
+                    ) : (
+                      "Send Booking Request"
                     )}
                   </button>
                   {bookError && (
@@ -1667,13 +1684,26 @@ export default function PatientBooking() {
       <StatusModal
         open={booking}
         status="loading"
-        title={confirmedAppointment ? "Redirecting to payment..." : "Booking your appointment..."}
+        title={
+          !isNow ? "Sending your request..." : confirmedAppointment ? "Redirecting to payment..." : "Booking your appointment..."
+        }
         message={
-          confirmedAppointment
+          !isNow
+            ? "Please wait while we send it to your doctor."
+            : confirmedAppointment
             ? "Please wait while we take you to the secure payment page."
             : "Please wait while we confirm your slot."
         }
         accent={Colors.green}
+      />
+
+      <StatusModal
+        open={requestSent}
+        status="success"
+        title="Request sent"
+        message={`${doctor?.name || "Your doctor"} will review it. You'll get a notification when they accept, then pay from My Appointments to confirm. Nothing has been charged yet.`}
+        accent={Colors.green}
+        onClose={() => navigate("/appointments", { replace: true })}
       />
     </div>
   );

@@ -101,6 +101,16 @@ def start_checkout(request, appointment_id: int):
         raise HttpError(400, "This appointment is already paid")
     if appointment.status == Appointment.Status.CANCELLED:
         raise HttpError(400, "This appointment was cancelled")
+    if appointment.status == Appointment.Status.PENDING_CONFIRMATION:
+        raise HttpError(400, "Your doctor hasn't accepted this request yet. You can pay once they do.")
+    # A booking request is paid for once the doctor accepts it; a "Consult
+    # now" visit (pending_payment) is paid for to join the queue.
+    if appointment.status not in (Appointment.Status.AWAITING_PAYMENT, Appointment.Status.PENDING_PAYMENT):
+        raise HttpError(400, "This appointment can't be paid for")
+    if appointment.status == Appointment.Status.AWAITING_PAYMENT and (
+        appointment.payment_due_at and timezone.now() >= appointment.payment_due_at
+    ):
+        raise HttpError(400, "The time to pay for this booking has passed, so it's being cancelled.")
     if not appointment.consultation_fee:
         raise HttpError(400, "This appointment has no fee to pay")
 
@@ -114,6 +124,12 @@ def start_checkout(request, appointment_id: int):
     )
     if payment:
         return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
+
+    # An accepted booking can be paid for over several hours, so an earlier
+    # checkout may still be open: close it before starting another, so the
+    # patient can never pay twice.
+    if mode != MODE_SIMULATION and _close_open_checkouts(appointment) == "paid":
+        raise HttpError(400, "This appointment is already paid")
 
     doctor_label = f"Dr. {appointment.doctor.user.first_name} {appointment.doctor.user.last_name}".strip()
     patient_user = appointment.patient.user
@@ -174,6 +190,25 @@ def start_checkout(request, appointment_id: int):
     payment.save(update_fields=["checkout_session_id", "checkout_url", "payment_intent_id", "updated_at"])
 
     return {"checkout_url": payment.checkout_url, "payment_id": payment.id}
+
+def _close_open_checkouts(appointment):
+    """Closes this appointment's unfinished PayMongo checkouts. Returns "paid"
+    if one turned out to be paid (it's recorded as paid here), else "closed"."""
+    from appointments.booking_holds import _close_checkout
+
+    pending = appointment.payments.filter(status=Payment.Status.PENDING).exclude(checkout_session_id="")
+    for payment in pending.exclude(mode=MODE_SIMULATION):
+        outcome = _close_checkout(payment)
+        if outcome == "paid":
+            _mark_paid(payment)
+            return "paid"
+        if outcome == "closed":
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=["status", "updated_at"])
+        else:
+            raise HttpError(502, "Could not reach the payment provider. Please try again.")
+    return "closed"
+
 
 @router.get("/appointments/{appointment_id}/status", response=PaymentStatusOutSchema)
 def payment_status(request, appointment_id: int):
@@ -341,7 +376,9 @@ def _mark_paid(payment, method_used=""):
 
         appointment = payment.appointment
         is_late = appointment.status == Appointment.Status.CANCELLED
-        completes_booking = appointment.status == Appointment.Status.PENDING_PAYMENT
+        # Paying for a request the doctor accepted confirms it.
+        confirms_booking = appointment.status == Appointment.Status.AWAITING_PAYMENT
+        completes_booking = appointment.status == Appointment.Status.PENDING_PAYMENT or confirms_booking
 
         payment.status = Payment.Status.REFUND_PENDING if is_late else Payment.Status.PAID
         payment.paid_at = timezone.now()
@@ -367,7 +404,9 @@ def _mark_paid(payment, method_used=""):
             old_status = appointment.status
             appointment.is_paid = True
             appointment.paid_at = timezone.now()
-            if appointment.status == Appointment.Status.PENDING_PAYMENT and not joins_queue:
+            if confirms_booking:
+                appointment.status = Appointment.Status.CONFIRMED
+            elif appointment.status == Appointment.Status.PENDING_PAYMENT and not joins_queue:
                 appointment.status = Appointment.Status.PENDING_CONFIRMATION
             appointment.save()
             record_earning(appointment, payment)
@@ -381,7 +420,11 @@ def _mark_paid(payment, method_used=""):
                     changed_by=None,
                     old_status=old_status,
                     new_status=appointment.status,
-                    reason="Payment received - pending doctor confirmation",
+                    reason=(
+                        "Payment received - appointment confirmed"
+                        if confirms_booking
+                        else "Payment received - pending doctor confirmation"
+                    ),
                 )
 
     if is_late:
@@ -406,6 +449,8 @@ def _mark_paid(payment, method_used=""):
 
     if joins_queue:
         after_paid(appointment)
+    elif confirms_booking:
+        _notify_booking_paid(appointment)
     else:
         _notify_payment_confirmed(appointment)
 
@@ -461,6 +506,35 @@ def _notify_payment_confirmed(appointment):
         link="",
     )
 
+
+def _notify_booking_paid(appointment):
+    """The patient paid for a request the doctor had accepted: it's confirmed."""
+    patient = appointment.patient.user
+    when = f"{appointment.schedule_date} at {appointment.schedule_time.strftime('%I:%M %p').lstrip('0')}"
+    notify(
+        recipient=appointment.doctor.user,
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Appointment paid and confirmed",
+        body=f"{patient.get_full_name()} paid {_fee_label(appointment)} for the consultation on {when}. It's confirmed.",
+        link="/appointments",
+        related_appointment=appointment,
+    )
+    notify(
+        recipient=patient,
+        notification_type=Notification.NotificationType.APPOINTMENT_CONFIRMED,
+        title="Appointment confirmed",
+        body=f"Your payment was received. Your appointment on {when} is confirmed.",
+        link="/appointments",
+        related_appointment=appointment,
+        is_urgent=True,
+    )
+    notify(
+        recipient=patient,
+        notification_type=Notification.NotificationType.PAYMENT_RECEIVED,
+        title="Proof of Payment Sent to Email",
+        body=f"Your proof of payment has been sent to your registered email ({patient.email}).",
+        link="",
+    )
 
 
 def _notify_late_payment(appointment, refund_request=None):

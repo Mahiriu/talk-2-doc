@@ -324,6 +324,16 @@ AUTO_COMPLETE_BUFFER_MINUTES = int(os.getenv("AUTO_COMPLETE_BUFFER_MINUTES", "30
 AUTO_COMPLETE_HARD_LIMIT_MINUTES = int(os.getenv("AUTO_COMPLETE_HARD_LIMIT_MINUTES", "180"))
 # Doctor is warned this long before the booked end when another patient follows.
 OVERRUN_WARNING_MINUTES = int(os.getenv("OVERRUN_WARNING_MINUTES", "5"))
+# A booking request is paid for only after the doctor accepts it. The patient
+# then has PAYMENT_DUE_HOURS, but never past PAYMENT_DUE_BEFORE_START_MINUTES
+# before the start (PAYMENT_DUE_LAST_CALL_MINUTES when accepted later than
+# that), is reminded PAYMENT_REMINDER_MINUTES before the deadline, and may
+# have at most MAX_UNPAID_BOOKINGS requests waiting on a doctor or a payment.
+PAYMENT_DUE_HOURS = int(os.getenv("PAYMENT_DUE_HOURS", "6"))
+PAYMENT_DUE_BEFORE_START_MINUTES = int(os.getenv("PAYMENT_DUE_BEFORE_START_MINUTES", "60"))
+PAYMENT_DUE_LAST_CALL_MINUTES = int(os.getenv("PAYMENT_DUE_LAST_CALL_MINUTES", "15"))
+PAYMENT_REMINDER_MINUTES = int(os.getenv("PAYMENT_REMINDER_MINUTES", "60"))
+MAX_UNPAID_BOOKINGS = int(os.getenv("MAX_UNPAID_BOOKINGS", "3"))
 # PayMongo: QR Ph refund claim links last 3 days; refunds allowed within 30
 # days of payment.
 REFUND_CLAIM_LINK_DAYS = int(os.getenv("REFUND_CLAIM_LINK_DAYS", "3"))

@@ -164,7 +164,7 @@ def _patient_busy_reason(patient_user):
     now = scheduling.local_now()
     soon = now + PATIENT_BOOKING_BUFFER
     booked = mine.filter(
-        status__in=[S.CONFIRMED, S.PENDING_CONFIRMATION], schedule_date__in=[now.date(), soon.date()],
+        status__in=[S.CONFIRMED, S.PENDING_CONFIRMATION, S.AWAITING_PAYMENT], schedule_date__in=[now.date(), soon.date()],
     )
     for appt in booked:
         start = datetime.combine(appt.schedule_date, appt.schedule_time)

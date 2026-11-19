@@ -1,12 +1,15 @@
-"""A booking only becomes a record once the patient has paid for it.
+"""The details from the booking form are saved only once the booking is paid.
 
-Until then the appointment row (status pending_payment) is just a hold on
-the time slot: it never appears in anyone's lists, logs or notifications,
-and the details the patient typed in the booking form — date of birth, sex
-and their health history for this doctor — wait on it (`booking_intake`)
-instead of being written to their profile. When payment goes through,
-`apply_booking_intake` saves those details and logs the booking. When the
-patient backs out, or the hold expires unpaid, `discard_booking_hold`
+The date of birth, sex and health history the patient typed in wait on the
+appointment (`booking_intake`) instead of being written to their profile, and
+`apply_booking_intake` saves them, and logs the booking, when payment goes
+through. A scheduled booking is a request first (pending_confirmation, then
+awaiting_payment once the doctor accepts), paid for after the doctor accepts;
+if it ends unpaid, `drop_booking_intake` clears the details it held.
+
+A "Consult now" visit pays first: until then its row (status pending_payment)
+is just a hold that never appears in anyone's lists, logs or notifications.
+When the patient backs out, or the hold expires unpaid, `discard_booking_hold`
 deletes it outright — nothing is left behind.
 """
 import logging
@@ -91,6 +94,14 @@ def apply_booking_intake(appointment):
     log_activity(user, ActivityLog.Action.BOOKED_APPOINTMENT, f"Appointment with Dr. {doctor.first_name} {doctor.last_name}".strip())
 
     if intake:
+        appointment.booking_intake = {}
+        appointment.save(update_fields=["booking_intake", "updated_at"])
+
+
+def drop_booking_intake(appointment):
+    """A booking request ended without being paid for: the patient details it
+    held were never saved to their records, and aren't kept either."""
+    if appointment.booking_intake:
         appointment.booking_intake = {}
         appointment.save(update_fields=["booking_intake", "updated_at"])
 

@@ -21,8 +21,10 @@ import {
   Loader2,
   PhoneCall,
   UserMinus,
+  CreditCard,
 } from "lucide-react";
 import { getMeetingWindow } from "../utils/meetingWindow";
+import { formatPayBy, isAwaitingPayment, isUnpaidRequest } from "../utils/paymentDue";
 import { RowTime, RowWaited, TodayHours } from "../components/DoctorToday";
 import { callNextPatient, getDoctorQueue, removeFromQueue } from "../api/queueHandler";
 import {
@@ -53,6 +55,7 @@ import JoinCallModal from "../components/JoinCallModal";
 import RateAppointmentModal from "../components/RateAppointmentModal";
 import TranscriptModal from "../components/TranscriptModal";
 import RescheduleModal from "../components/RescheduleModal";
+import PaymentModal from "../components/PaymentModal";
 import RefundStatusBadge from "../components/RefundStatusBadge";
 import { PresenceDot, PresenceLabel } from "../components/PresenceBadge";
 import BetaTesterBadge from "../components/BetaTesterBadge";
@@ -179,14 +182,16 @@ function formatLongDate(dateStr) {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
-// Patients can only cancel within this many hours of booking (the backend
+// Patients can only cancel within this many hours of paying (the backend
 // enforces it too, and reports its value as window_hours).
 const CANCEL_WINDOW_HOURS = 24;
 
 // When the patient's chance to cancel this appointment ends, or null if the
-// booking time is unknown (then the backend has the final say).
+// booking time is unknown (then the backend has the final say). It runs from
+// when it was paid for: a request is paid only after the doctor accepts it.
 function patientCancelDeadline(a, windowHours) {
-  const booked = a?.created_at ? new Date(a.created_at) : null;
+  const bookedAt = a?.paid_at || a?.created_at;
+  const booked = bookedAt ? new Date(bookedAt) : null;
   if (!booked || Number.isNaN(booked.getTime())) return null;
   return new Date(booked.getTime() + (windowHours ?? CANCEL_WINDOW_HOURS) * 3600 * 1000);
 }
@@ -209,6 +214,8 @@ function statusMeta(status, isReschedule, cancellationReason, rescheduleRequeste
       return isReschedule
         ? { label: "Reschedule Pending", bg: "#fef3c7", color: "#b45309" }
         : { label: "Pending Confirmation", bg: Colors.amberBg, color: Colors.amberText };
+    case "awaiting_payment":
+      return { label: "Awaiting Payment", bg: "#e0f2fe", color: "#0284c7" };
     case "queued":
       return { label: "In Queue", bg: "#ccfbf1", color: "#0f766e" };
     case "doctor_no_show":
@@ -472,6 +479,7 @@ export default function Appointments() {
   const [roomNotice, setRoomNotice] = useState(null);
   const [ratingAppointment, setRatingAppointment] = useState(null);
   const [transcriptAppointment, setTranscriptAppointment] = useState(null);
+  const [payingAppointment, setPayingAppointment] = useState(null);
 
   // Patient-only: how many of the 3 monthly cancellations (across every
   // doctor) they've used, so the Cancel button can be grayed out once
@@ -505,6 +513,14 @@ export default function Appointments() {
         message: a.is_reschedule
           ? "Your reschedule request is currently awaiting review by the doctor. The room will be available once accepted."
           : "You cannot access the consultation room until your doctor has accepted the appointment request.",
+      };
+    }
+    if (a.status === "awaiting_payment") {
+      return {
+        title: "Awaiting Payment",
+        message: isDoctor
+          ? "The patient hasn't paid yet. The room opens once they do."
+          : "The room opens once you've paid for this appointment.",
       };
     }
     if (a.status === "doctor_no_show" || a.status === "patient_no_show") {
@@ -797,7 +813,7 @@ export default function Appointments() {
               </span>
             ) : (
               <span>
-                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this month. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>. An appointment can only be cancelled within {cancellationStatus.window_hours ?? CANCEL_WINDOW_HOURS} hours of booking it.
+                You have <strong className="font-semibold text-slate-800">{cancellationStatus.remaining} of {cancellationStatus.max}</strong> cancellations left this month. Resets on <span className="font-medium text-slate-700">{formatLongDate(cancellationStatus.refreshes_at)}</span>. An appointment can only be cancelled within {cancellationStatus.window_hours ?? CANCEL_WINDOW_HOURS} hours of paying for it.
               </span>
             )}
           </div>
@@ -859,12 +875,16 @@ export default function Appointments() {
                 ? resolveMediaUrl(doctor.profile_picture)
                 : null;
               const canPatientReschedule = !isDoctor && a.status === "confirmed";
-              const cancellationBlocked = !isDoctor && !!cancellationStatus?.limit_reached;
+              // Nothing is paid for a request yet, so withdrawing it skips the
+              // cancellation window and the monthly limit.
+              const unpaidRequest = isUnpaidRequest(a);
+              const cancellationBlocked = !isDoctor && !unpaidRequest && !!cancellationStatus?.limit_reached;
               const cancelDeadline = !isDoctor ? patientCancelDeadline(a, cancellationStatus?.window_hours) : null;
-              const cancelWindowClosed = !isDoctor && !cancellationBlocked && isPast(cancelDeadline);
+              const cancelWindowClosed = !isDoctor && !unpaidRequest && !cancellationBlocked && isPast(cancelDeadline);
               const canCancel = !isDoctor
-                ? ["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked && !cancelWindowClosed
-                : ["confirmed", "in_progress"].includes(a.status);
+                ? unpaidRequest ||
+                  (["confirmed", "pending_confirmation"].includes(a.status) && !cancellationBlocked && !cancelWindowClosed)
+                : ["confirmed", "in_progress", "awaiting_payment"].includes(a.status);
               const isCancelling = cancelId === a.id;
               const otherOnline = isOtherPartyOnline(a);
               // Past the window a confirmed booking can still be cancelled as
@@ -1019,6 +1039,16 @@ export default function Appointments() {
                               <Users size={14} />
                               See your place in line
                             </Link>
+                          ) : !isDoctor && isAwaitingPayment(a) ? (
+                            // Accepted by the doctor: paying confirms it and opens the room.
+                            <button
+                              type="button"
+                              onClick={() => setPayingAppointment(a)}
+                              className={`${ACTION_BUTTON} ${ACTION_TONES.primary}`}
+                            >
+                              <CreditCard size={14} />
+                              Pay Now
+                            </button>
                           ) : a.room_available ? (
                             <Link
                               to={`/room/${a.id}`}
@@ -1125,7 +1155,7 @@ export default function Appointments() {
                             <button
                               type="button"
                               disabled
-                              title={`Appointments can only be cancelled within ${cancellationStatus?.window_hours ?? CANCEL_WINDOW_HOURS} hours of booking. The window for this one closed on ${formatDateTime(cancelDeadline)}.`}
+                              title={`Appointments can only be cancelled within ${cancellationStatus?.window_hours ?? CANCEL_WINDOW_HOURS} hours of paying. The window for this one closed on ${formatDateTime(cancelDeadline)}.`}
                               className={`${ACTION_BUTTON} ${ACTION_TONES.disabled}`}
                             >
                               <XCircle size={14} />
@@ -1177,10 +1207,17 @@ export default function Appointments() {
                   {/* Step 2 Path A & B Doctor: Initial Booking Awaiting Confirmation */}
                   {isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
                     <div data-guide="appointment-request" className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
-                        <p className="text-amber-700 text-[0.6875rem] mt-0.5">Unreviewed requests expire after 24 hours, and the patient is refunded automatically.</p>
-                      </div>
+                      {a.is_paid ? (
+                        <div>
+                          <span className="font-semibold text-amber-950">New Booking Request:</span> Patient has booked and paid for this consultation. Please confirm or decline.
+                          <p className="text-amber-700 text-[0.6875rem] mt-0.5">Unreviewed requests expire after 24 hours, and the patient is refunded automatically.</p>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="font-semibold text-amber-950">New Booking Request:</span> Accept to ask the patient to pay. It&apos;s confirmed once they do.
+                          <p className="text-amber-700 text-[0.6875rem] mt-0.5">Requests you don&apos;t answer expire after 24 hours. The patient hasn&apos;t been charged.</p>
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
@@ -1212,7 +1249,11 @@ export default function Appointments() {
                         placeholder="e.g. Schedule full, doctor unavailable..."
                         className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-400"
                       />
-                      <p className="text-[0.6875rem] text-red-700 mt-1">Declining refunds the patient in full automatically.</p>
+                      <p className="text-[0.6875rem] text-red-700 mt-1">
+                        {a.is_paid
+                          ? "Declining refunds the patient in full automatically."
+                          : "The patient hasn't paid, so there's nothing to refund."}
+                      </p>
                       <div className="mt-2.5 flex justify-end gap-2">
                         <button type="button" onClick={() => { setRejectId(null); setRejectReason(""); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600">
                           Cancel
@@ -1227,7 +1268,29 @@ export default function Appointments() {
                   {/* Step 2 Patient: Initial Booking Pending Confirmation Notice */}
                   {!isDoctor && a.status === "pending_confirmation" && !a.is_reschedule && (
                     <div className="w-full rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-xs text-amber-900 sm:basis-full">
-                      <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If it isn't confirmed within 24 hours (or before the appointment time), it's cancelled and you're refunded in full automatically.
+                      {a.is_paid ? (
+                        <>
+                          <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> Your payment has been securely processed. Your doctor will review and confirm this booking. If it isn't confirmed within 24 hours (or before the appointment time), it's cancelled and you're refunded in full automatically.
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-amber-950">Awaiting Doctor Confirmation:</span> You haven&apos;t been charged. Once your doctor accepts, you&apos;ll have a few hours to pay. If they don&apos;t answer within 24 hours (or before the appointment time), the request expires.
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Accepted request: the patient pays to confirm it */}
+                  {!isDoctor && isAwaitingPayment(a) && (
+                    <div className="w-full rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900 sm:basis-full">
+                      <span className="font-semibold text-sky-950">Accepted by your doctor:</span> Pay by{" "}
+                      <strong>{formatPayBy(a.payment_due_at)}</strong> to confirm this appointment. If it isn&apos;t paid by then, it&apos;s cancelled and the time is released.
+                    </div>
+                  )}
+                  {isDoctor && isAwaitingPayment(a) && (
+                    <div className="w-full rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900 sm:basis-full">
+                      <span className="font-semibold text-sky-950">Waiting for Payment:</span> You accepted this request. The patient has until{" "}
+                      <strong>{formatPayBy(a.payment_due_at)}</strong> to pay; if they don&apos;t, it&apos;s cancelled and the time is free again.
                     </div>
                   )}
 
@@ -1551,8 +1614,12 @@ export default function Appointments() {
                         placeholder="e.g. Patient schedule conflict, personal emergency"
                       />
                       <p className="mt-1 text-[0.6875rem] text-slate-500">
-                        {isDoctor
+                        {!a.is_paid && isDoctor
+                          ? "The patient hasn't paid yet, so there's nothing to refund."
+                          : isDoctor
                           ? "The patient is refunded in full automatically."
+                          : isUnpaidRequest(a)
+                          ? "You haven't been charged, and this doesn't count toward your monthly cancellations."
                           : cancelEmergency
                           ? "The cancellation window has closed, so our team reviews emergency cancellations before refunding. Add any details that help (e.g. hospital admission)."
                           : a.is_paid
@@ -1658,6 +1725,18 @@ export default function Appointments() {
         appointment={transcriptAppointment}
         onClose={() => setTranscriptAppointment(null)}
       />
+
+      {payingAppointment && (
+        <PaymentModal
+          appointment={payingAppointment}
+          doctorName={
+            doctorsById[payingAppointment.doctor_id]
+              ? `Dr. ${doctorsById[payingAppointment.doctor_id].first_name} ${doctorsById[payingAppointment.doctor_id].last_name}`.trim()
+              : ""
+          }
+          onClose={() => setPayingAppointment(null)}
+        />
+      )}
 
       <RescheduleModal
         open={!!rescheduleAppointment}

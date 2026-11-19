@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, FileText, Loader2, MessageCircle, Video } from "lucide-react";
+import { ArrowLeft, CreditCard, FileText, Loader2, MessageCircle, Video } from "lucide-react";
 import { getAppointmentDetail } from "../api/doctorAppointmentHandler";
 import { getCurrentUser } from "../api/authService";
 import { stableMediaUrl } from "../api/axios";
 import { useRoleGuard } from "../hooks/useRoleGuard";
+import { formatPayBy, isAwaitingPayment } from "../utils/paymentDue";
 import BetaTesterBadge from "../components/BetaTesterBadge";
+import PaymentModal from "../components/PaymentModal";
 
 const STATUS = {
   pending_payment: { label: "Awaiting payment", tone: "bg-amber-50 text-amber-700" },
   pending_confirmation: { label: "Awaiting confirmation", tone: "bg-amber-50 text-amber-700" },
+  awaiting_payment: { label: "Awaiting payment", tone: "bg-sky-50 text-sky-700" },
   queued: { label: "In queue", tone: "bg-teal-50 text-teal-700" },
   confirmed: { label: "Confirmed", tone: "bg-teal-50 text-teal-700" },
   in_progress: { label: "In progress", tone: "bg-teal-50 text-teal-700" },
@@ -62,6 +65,40 @@ function Row({ label, children }) {
   );
 }
 
+function yesNo(value) {
+  if (value == null) return "";
+  return value ? "Yes" : "No";
+}
+
+// The health history a patient sent with a booking request, for the doctor
+// to read before accepting. It's saved to the patient's records once paid.
+function RequestHealthHistory({ history }) {
+  const social = history.social_history || {};
+  const tobacco = [
+    social.tobacco_packs_per_day && `${social.tobacco_packs_per_day} packs a day`,
+    social.tobacco_years && `for ${social.tobacco_years} years`,
+  ].filter(Boolean).join(" ");
+  const alcohol = social.alcohol_drinks_per
+    ? `${social.alcohol_drinks_per} drinks a ${social.alcohol_period || "day"}`
+    : "";
+  return (
+    <div className="mt-5 border-t border-slate-100 pt-5">
+      <h2 className="text-sm font-semibold text-slate-900">Health history sent with this request</h2>
+      <dl className="mt-1 divide-y divide-slate-100">
+        <Row label="Allergies">{history.nkda ? "No known drug allergies" : history.allergies}</Row>
+        <Row label="Past medical & surgical">{history.past_medical_surgical}</Row>
+        <Row label="Pregnant">{yesNo(history.is_pregnant)}</Row>
+        <Row label="Breast-feeding">{yesNo(history.is_breastfeeding)}</Row>
+        <Row label="Last menstrual period">{history.lmp ? formatDate(history.lmp) : ""}</Row>
+        <Row label="Tobacco">{tobacco}</Row>
+        <Row label="Alcohol">{alcohol}</Row>
+        <Row label="Other substances">{social.drugs}</Row>
+        <Row label="Preferred pharmacy">{history.pharmacy}</Row>
+      </dl>
+    </div>
+  );
+}
+
 function Person({ name, photo, detail, isBetaTester = false }) {
   const [failed, setFailed] = useState(false);
   const initials = name.split(" ").filter((w) => /^[a-z]/i.test(w) && w !== "Dr.").slice(0, 2).map((w) => w[0]).join("").toUpperCase();
@@ -92,6 +129,7 @@ export default function AppointmentDetail() {
   const isDoctor = getCurrentUser()?.role === "doctor";
   const [appointment, setAppointment] = useState(null);
   const [error, setError] = useState("");
+  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -157,6 +195,7 @@ export default function AppointmentDetail() {
           <Row label="Fee">
             {a.consultation_fee != null ? `${formatMoney(a.consultation_fee, a.currency)} · ${a.is_paid ? "Paid" : "Not paid"}` : ""}
           </Row>
+          {isAwaitingPayment(a) && <Row label="Pay by">{formatPayBy(a.payment_due_at)}</Row>}
           {cancelled && (
             <Row label="Cancellation">
               {[CANCELLED_BY[a.cancelled_by] && `By ${CANCELLED_BY[a.cancelled_by]}`, a.cancellation_reason].filter(Boolean).join(": ")}
@@ -169,8 +208,20 @@ export default function AppointmentDetail() {
           )}
         </dl>
 
-        {(a.room_available || (isDoctor && a.has_emr)) && (
+        {isDoctor && a.request_health_history && <RequestHealthHistory history={a.request_health_history} />}
+
+        {(a.room_available || (isDoctor && a.has_emr) || (!isDoctor && isAwaitingPayment(a))) && (
           <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-5">
+            {!isDoctor && isAwaitingPayment(a) && (
+              <button
+                type="button"
+                onClick={() => setPaying(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
+              >
+                <CreditCard size={15} />
+                Pay Now
+              </button>
+            )}
             {a.room_available && (
               <Link
                 to={`/room/${a.id}`}
@@ -205,6 +256,13 @@ export default function AppointmentDetail() {
         <h1 className="mb-5 text-xl font-bold sm:text-2xl">Appointment Details</h1>
         {body()}
       </main>
+      {paying && appointment && (
+        <PaymentModal
+          appointment={appointment}
+          doctorName={appointment.doctor_name ? `Dr. ${appointment.doctor_name}` : ""}
+          onClose={() => setPaying(false)}
+        />
+      )}
     </div>
   );
 }

@@ -9,6 +9,9 @@ class Appointment(models.Model):
         PENDING_PAYMENT = "pending_payment", "Pending Payment"
         PENDING = "pending", "Pending"
         PENDING_CONFIRMATION = "pending_confirmation", "Pending Confirmation"
+        # The doctor accepted a booking request; the patient pays next, by
+        # payment_due_at, and only then is it confirmed (payments/api.py).
+        AWAITING_PAYMENT = "awaiting_payment", "Awaiting Payment"
         CONFIRMED = "confirmed", "Confirmed"
         CANCELLATION_REQUESTED = "cancellation_requested", "Cancellation Requested"
         IN_PROGRESS = "in_progress", "In Progress"
@@ -73,6 +76,9 @@ class Appointment(models.Model):
     cancelled_by = models.CharField(max_length=20, choices=Party.choices, blank=True)
     is_paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)
+    # Set when the doctor accepts an unpaid request (awaiting_payment): the
+    # patient pays by then or the booking is cancelled (expire_unpaid_confirmed).
+    payment_due_at = models.DateTimeField(null=True, blank=True)
     meeting_started_at = models.DateTimeField(null=True, blank=True)
     meeting_ended_at = models.DateTimeField(null=True, blank=True)
     # First time each side actually opened the call — the evidence behind a
